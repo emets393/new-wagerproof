@@ -7,6 +7,7 @@
 
 import { SupabaseClient } from '@supabase/supabase-js';
 import { type GeneratedPick } from '../generate-avatar-picks/pickSchema';
+import { fetchPublicBettingByGame } from './publicSplits';
 
 // =============================================================================
 // Types
@@ -567,8 +568,9 @@ async function fetchSignalDefsMap(
     // nba/ncaab_signal_defs carry the validated record as record_text ("364-234 (60.9%) ...") and the
     // live season as season_record_text (written by the nightly grader); the football defs carry
     // typical_hit ("~64%") and get their season from signal_performance. formatSlateFlag reads either.
+    // The basketball season_* counters feed the bettable gate (signalBettable), which needs numbers, not text.
     const columns: string = sport === 'nba' || sport === 'ncaab'
-      ? 'signal_key, display_name, one_liner, why_it_works, bet_direction, record_text, season_record_text'
+      ? 'signal_key, display_name, one_liner, why_it_works, bet_direction, typical_hit, tier, record_text, season_wins, season_losses, season_pushes, season_roi, season_record_text'
       : 'signal_key, display_name, one_liner, why_it_works, bet_direction, typical_hit';
     const { data, error } = await cfbClient
       .from(tableName)
@@ -745,7 +747,7 @@ async function fetchNBAGames(
   // 2026-10-13. The old nba_todays_games_predictions_with_accuracy_cache was built on
   // nba_predictions.model_fair_*, which has zero correlation with results, and is being dropped.
   const gameIds = [...new Set(games.map(g => String(g.game_id || '')).filter(Boolean))];
-  const [polymarketByGameKey, injuriesByTeam, modelByGameId, winProbByGameId, flagsByGameId, defMap, situationalByGameId, propsByGameId] = await Promise.all([
+  const [polymarketByGameKey, injuriesByTeam, modelByGameId, winProbByGameId, flagsByGameId, defMap, situationalByGameId, propsByGameId, publicByGameId] = await Promise.all([
     fetchPolymarketByGameKey(mainClient, 'nba', games),
     fetchNBAInjuriesByTeam(cfbClient, games, targetDate),
     fetchNBAModelByGameId(cfbClient, games, targetDate),
@@ -754,6 +756,8 @@ async function fetchNBAGames(
     fetchSignalDefsMap(cfbClient, 'nba'),
     fetchSituationalTrendsByGameId(cfbClient, 'nba_game_situational_trends_today', games),
     fetchNBAPropsByGameId(cfbClient, gameIds),
+    // Action Network tickets vs money (2026-12-07): no agent code read the splits board before this.
+    fetchPublicBettingByGame(cfbClient, 'nba', targetDate, games.map(g => ({ game_id: String(g.game_id || ''), home_team: String(g.home_team ?? ''), away_team: String(g.away_team ?? '') }))),
   ]);
 
   const formattedGames = games.map(game => {
@@ -768,14 +772,17 @@ async function fetchNBAGames(
       flagsByGameId.get(gid) || [],
       defMap,
       situationalByGameId.get(gid) || null,
-      propsByGameId.get(gid) || []
+      propsByGameId.get(gid) || [],
+      publicByGameId.get(gid) || null
     );
   });
   return { games, formattedGames };
 }
 
-// nba_model_preds rows for one game, keyed by market.
-type NBAModelRows = { spread?: Record<string, unknown>; total?: Record<string, unknown> };
+// nba_model_preds (+ nba_model_preds_h1 / ncaab h1 rows) for one game, keyed by market. On the h1 rows
+// the model_* / market_* columns hold FIRST-HALF numbers.
+type NBAModelRows = { spread?: Record<string, unknown>; total?: Record<string, unknown>; h1_spread?: Record<string, unknown>; h1_total?: Record<string, unknown> };
+const BASKETBALL_MODEL_MARKETS = new Set(['spread', 'total', 'h1_spread', 'h1_total']);
 
 // Join key shared with the web feed (nbaGames.ts abbrKey): the model/signal jobs write balldontlie-style
 // abbreviations (GSW, NYK, ...) so they line up with nba_input_values_view without a map.
@@ -792,21 +799,26 @@ async function fetchNBAModelByGameId(
 ): Promise<Map<string, NBAModelRows>> {
   const result = new Map<string, NBAModelRows>();
   try {
-    const { data, error } = await cfbClient
-      .from('nba_model_preds')
-      .select('espn_game_id, game_id, game_date, home_abbr, away_abbr, market, model_version, model_home_margin, model_total, market_home_spread, market_total, disagreement, tier, bet_side, bet_abbr, bet_line, as_of')
-      .eq('game_date', targetDate);
-    if (error || !data) {
-      console.warn('[agentGameHelpers] nba_model_preds fetch failed:', error?.message || 'No data');
+    const cols = 'espn_game_id, game_id, game_date, home_abbr, away_abbr, market, model_version, model_home_margin, model_total, market_home_spread, market_total, disagreement, tier, bet_side, bet_abbr, bet_line, as_of';
+    // The first-half model writes its own table (market = h1_spread / h1_total, same columns). Unread by
+    // agents until 2026-12-07; the 1H spread flag is the NBA market that has carried (21-16 this season).
+    const [fg, h1] = await Promise.all([
+      cfbClient.from('nba_model_preds').select(cols).eq('game_date', targetDate),
+      cfbClient.from('nba_model_preds_h1').select(cols).eq('game_date', targetDate),
+    ]);
+    if (fg.error || !fg.data) {
+      console.warn('[agentGameHelpers] nba_model_preds fetch failed:', fg.error?.message || 'No data');
       return result;
     }
+    if (h1.error) console.warn('[agentGameHelpers] nba_model_preds_h1 fetch failed:', h1.error.message);
+    const data = [...(fg.data as Record<string, unknown>[]), ...((h1.data ?? []) as Record<string, unknown>[])];
     const byAbbr = new Map<string, NBAModelRows>();
-    for (const row of data as Record<string, unknown>[]) {
+    for (const row of data) {
       const key = nbaAbbrKey(row.game_date, row.home_abbr, row.away_abbr);
       const gid = row.game_id != null ? String(row.game_id) : '';
       const entry = (gid && result.get(gid)) || byAbbr.get(key) || {};
       const market = String(row.market ?? '');
-      if (market === 'spread' || market === 'total') entry[market] = row;
+      if (BASKETBALL_MODEL_MARKETS.has(market)) entry[market as keyof NBAModelRows] = row;
       if (gid) result.set(gid, entry);
       byAbbr.set(key, entry);
     }
@@ -908,13 +920,32 @@ function formatNBAModel(
 ): Record<string, unknown> | null {
   const spread = model?.spread ?? null;
   const total = model?.total ?? null;
+  const h1Spread = model?.h1_spread ?? null;
+  const h1Total = model?.h1_total ?? null;
   const homeWinProb = asNumber(winProb?.home_win_prob);
-  if (!spread && !total && homeWinProb === null) return null;
+  if (!spread && !total && !h1Spread && !h1Total && homeWinProb === null) return null;
   const margin = asNumber(spread?.model_home_margin);
   const totalTier = total?.tier != null ? String(total.tier) : null;
   const totalLive = total !== null && totalTier !== 'warmup';
   // The college job fills bet_side on every row (pass included); a pick string only makes sense at bet/lean.
   const picks = (tier: unknown) => tier === 'bet' || tier === 'lean';
+  const h1Margin = asNumber(h1Spread?.model_home_margin);
+  // First-half rows carry 1H numbers in the same columns. The 1H SPREAD bet band is the best-graded
+  // market we run (college 1.5-3 pts 58.8% this season; NBA 6+ flag 21-16); 1H totals are display-only.
+  const firstHalf = (h1Spread || h1Total) ? {
+    pred_margin: h1Margin,
+    pred_spread: h1Margin === null ? null : -h1Margin,
+    market_home_spread: asNumber(h1Spread?.market_home_spread),
+    spread_edge: asNumber(h1Spread?.disagreement),
+    spread_pick: picks(h1Spread?.tier) ? (h1Spread?.bet_side ?? null) : null,
+    spread_tier: h1Spread?.tier ?? null,
+    pred_total: asNumber(h1Total?.model_total),
+    market_total: asNumber(h1Total?.market_total),
+    total_edge: asNumber(h1Total?.disagreement),
+    total_pick: null,
+    total_tier: h1Total?.tier ?? null,
+    note: 'First-half model. A 1H pick is submitted with period "h1" and the 1H line (e.g. "Pelicans 1H +2.5"). Only the 1H SPREAD at tier bet is a model play; 1H totals are display-only.',
+  } : null;
   return {
     source,
     model_version: spread?.model_version ?? total?.model_version ?? null,
@@ -922,6 +953,9 @@ function formatNBAModel(
     ml_prob: homeWinProb,
     spread_cover_prob: null,
     ou_prob: null,
+    // The slate's model_pick falls back to this when the full game has no bet (gameSource.modelPick).
+    predicted_h1_spread: firstHalf && h1Spread?.tier === 'bet' ? (h1Spread.bet_side ?? null) : null,
+    first_half: firstHalf,
     full_game: {
       pred_margin: margin,
       pred_spread: margin === null ? null : -margin,
@@ -987,7 +1021,7 @@ async function fetchNCAABGames(
   // CBBD ids the view already carries (game_id / home_team_id / away_team_id) — no abbr fallback
   // is needed, unlike the NBA tables.
   const teamIds = [...new Set(games.flatMap(g => [g.home_team_id, g.away_team_id]).filter(v => v != null).map(String))];
-  const [polymarketByGameKey, trendsByGameId, accuracyByGameId, modelByGameId, flagsByGameId, defMap, injuriesByTeamId, teamTrendsByTeamId] = await Promise.all([
+  const [polymarketByGameKey, trendsByGameId, accuracyByGameId, modelByGameId, flagsByGameId, defMap, injuriesByTeamId, teamTrendsByTeamId, publicByGameId] = await Promise.all([
     fetchPolymarketByGameKey(mainClient, 'ncaab', games),
     fetchSituationalTrendsByGameId(cfbClient, 'ncaab_game_situational_trends_today', games),
     fetchPredictionAccuracyByGameId(cfbClient, 'ncaab_todays_games_predictions_with_accuracy_cache', games, targetDate, false),
@@ -996,6 +1030,7 @@ async function fetchNCAABGames(
     fetchSignalDefsMap(cfbClient, 'ncaab'),
     fetchNCAABInjuriesByTeamId(cfbClient, teamIds, targetDate),
     fetchNCAABTeamTrendsByTeamId(cfbClient, teamIds),
+    fetchPublicBettingByGame(cfbClient, 'ncaab', targetDate, games.map(g => ({ game_id: String(g.game_id || ''), home_team: String(g.home_team ?? ''), away_team: String(g.away_team ?? '') }))),
   ]);
 
   const formattedGames = games.map(game => {
@@ -1011,7 +1046,8 @@ async function fetchNCAABGames(
       injuriesByTeamId.get(String(game.away_team_id ?? '')) || [],
       injuriesByTeamId.get(String(game.home_team_id ?? '')) || [],
       teamTrendsByTeamId.get(String(game.home_team_id ?? '')) || null,
-      teamTrendsByTeamId.get(String(game.away_team_id ?? '')) || null
+      teamTrendsByTeamId.get(String(game.away_team_id ?? '')) || null,
+      publicByGameId.get(gid) || null
     );
   });
   return { games, formattedGames };
@@ -1025,11 +1061,12 @@ async function fetchNCAABModelByGameId(
 ): Promise<Map<string, NBAModelRows>> {
   const result = new Map<string, NBAModelRows>();
   try {
+    // h1_spread / h1_total rows included since 2026-12-07: the college 1H spread band is the
+    // best-graded market we run (58.8% this season) and the agent can now submit period h1.
     const { data, error } = await cfbClient
       .from('ncaab_model_preds')
       .select('game_id, market, model_version, model_home_margin, model_total, market_home_spread, market_total, disagreement, tier, bet_side, bet_team, bet_line, home_win_prob, as_of')
-      .eq('game_date', targetDate)
-      .in('market', ['spread', 'total']);
+      .eq('game_date', targetDate);
     if (error || !data) {
       console.warn('[agentGameHelpers] ncaab_model_preds fetch failed:', error?.message || 'No data');
       return result;
@@ -1039,7 +1076,7 @@ async function fetchNCAABModelByGameId(
       if (!gid) continue;
       const entry = result.get(gid) || {};
       const market = String(row.market ?? '');
-      if (market === 'spread' || market === 'total') entry[market] = row;
+      if (BASKETBALL_MODEL_MARKETS.has(market)) entry[market as keyof NBAModelRows] = row;
       result.set(gid, entry);
     }
   } catch (error) {
@@ -1048,12 +1085,131 @@ async function fetchNCAABModelByGameId(
   return result;
 }
 
-// Markets an agent can stake in basketball. First-half and team-total flags are real signals,
-// but the submit schema's `h1` period and the grader's 1H path are NFL/CFB-only, and the owner
-// rule is that an agent bets ONLY the side a signal bets — a 1H flag must never become a
-// full-game bet. Those flags are dropped from the payload (counted in signals_excluded) until a
-// basketball 1H bet path exists.
-const BASKETBALL_AGENT_MARKETS = new Set(['spread', 'total', 'moneyline']);
+// Markets an agent can stake in basketball. First-half flags (h1_spread / h1_total) are included
+// since 2026-12-07: the submit schema's `h1` period is open to nba/ncaab and `all_game_results`
+// carries h1_* scores, so the grader's existing h1 branch grades them. A 1H flag is surfaced with
+// period 'h1' and base market 'spread' / 'total' — the owner rule is that an agent bets ONLY the
+// side (and period) a signal bets, so it must be submitted as a 1H pick, never a full-game one.
+// Team-total flags are still withheld (no basketball team_total bet path).
+const BASKETBALL_AGENT_MARKETS = new Set(['spread', 'total', 'moneyline', 'h1_spread', 'h1_total']);
+const BASKETBALL_H1_MARKETS = new Set(['h1_spread', 'h1_total']);
+const BASKETBALL_EXCLUDED_NOTE = 'team-total signals exist for this game but agents cannot stake that market in basketball';
+
+// One line per firing signal for the slate (`signals_brief` group). The deep payload's nested
+// all_time / season_to_date objects sit at compaction depth 5 and were rendered as "{…}" — no
+// agent ever saw a record (owner, 2026-12-07). Flat strings survive compaction.
+function signalBrief(f: Record<string, unknown>): string {
+  const name = String(f.display_name ?? f.name ?? f.rule ?? 'signal');
+  const side = f.side != null ? String(f.side) : '';
+  const period = f.period === 'h1' && !/\b1H\b/i.test(side) ? ' (1H)' : '';
+  const season = f.season_record ? `season ${f.season_record}` : 'season n/a';
+  const bt = f.backtest_record ? `back-test ${String(f.backtest_record).split(/[;(]/)[0].trim()}` : (f.validated_hit ? `back-test ${f.validated_hit}` : '');
+  const status = f.bettable === false ? ` ⚠ ${f.bettable_note ?? 'TRACKING ONLY'}` : f.bettable === true ? ' ✓ bettable' : '';
+  return `${name}: ${side}${period} — ${season}${bt ? `; ${bt}` : ''}${status}`;
+}
+
+// Whether an agent may stake a signal. The flag's `tier` alone is the wrong gate: every NBA
+// situational flag is written tier 'tracking' while its def is a 'candidate', so a 19-8 TV-under
+// read as "never bet" and the fleet skipped it. Rule: active/validated tiers are bettable unless
+// the live season says otherwise; a tracking flag earns bettable once this season's record is
+// winning on 5+ bets AND it has a validated back-test. Losing this season on 20+ bets = never.
+function signalBettable(tier: unknown, seasonW: number, seasonL: number, hasBacktest: boolean): { bettable: boolean; note: string | null } {
+  const n = seasonW + seasonL;
+  const hit = n > 0 ? seasonW / n : null;
+  if (n >= 20 && hit != null && hit < 0.5) return { bettable: false, note: `LOSING THIS SEASON (${seasonW}-${seasonL}) — context only` };
+  const t = String(tier ?? '');
+  if (t === 'active' || t === 'validated') return { bettable: true, note: null };
+  if (n >= 5 && seasonW > seasonL && hasBacktest) return { bettable: true, note: null };
+  if (n < 5) return { bettable: false, note: 'TRACKING ONLY — no live record yet' };
+  return { bettable: false, note: `TRACKING ONLY — season ${seasonW}-${seasonL} not yet winning` };
+}
+
+// Project one basketball flag row to the agent shape. Mirrors formatSlateFlag, but the two records
+// come from different places than football: the flag row carries record_text (the back-test) +
+// trigger_text (why it fired), and {sport}_signal_defs carries the season-to-date counters (the
+// nightly grader writes season_* on the def; there are no signal_performance rows for basketball).
+function formatBasketballFlag(
+  row: Record<string, unknown>,
+  defMap?: Map<string, Record<string, unknown>>
+): Record<string, unknown> {
+  const signalKey = String(row.signal_key ?? '');
+  const def = defMap?.get(signalKey);
+  const hasSeason = !!def && (def.season_wins != null || def.season_losses != null);
+  const rawMarket = String(row.market ?? '');
+  const isH1 = BASKETBALL_H1_MARKETS.has(rawMarket);
+  const sw = Number(def?.season_wins ?? 0), sl = Number(def?.season_losses ?? 0), sp = Number(def?.season_pushes ?? 0);
+  const seasonRecord = hasSeason ? `${sw}-${sl}${sp ? `-${sp}` : ''}` : null;
+  const seasonHit = hasSeason && sw + sl > 0 ? Math.round((sw / (sw + sl)) * 1000) / 10 : null;
+  const seasonRoi = hasSeason && def!.season_roi != null ? Number(def!.season_roi) : null;
+  const backtestRecord = (row.record_text ?? def?.record_text ?? null) as string | null;
+  const gate = signalBettable(row.tier, sw, sl, backtestRecord != null || def?.typical_hit != null);
+  return {
+    rule: signalKey,
+    name: def?.display_name ?? null,
+    display_name: def?.display_name ?? null,
+    bettable: gate.bettable,
+    bettable_note: gate.note,
+    // Base market + period: an h1_spread flag is a SPREAD bet with period 'h1'.
+    market: isH1 ? rawMarket.replace('h1_', '') : (rawMarket || null),
+    period: isH1 ? 'h1' : 'full',
+    raw_market: rawMarket || null,
+    side: row.side ?? null,
+    // Flat records (survive compaction; the nested objects below may not).
+    season_record: seasonRecord,
+    season_hit_rate: seasonHit,
+    season_roi: seasonRoi,
+    season_sample: hasSeason ? sw + sl + sp : null,
+    backtest_record: backtestRecord,
+    record_brief: `${seasonRecord ? `season ${seasonRecord}${seasonHit != null ? ` (${seasonHit}%)` : ''}` : 'no season record yet'}; back-test ${backtestRecord ?? def?.typical_hit ?? 'n/a'}`,
+    line: row.line ?? null,
+    bet_team: row.bet_team ?? null,
+    bet_direction: row.bet_direction ?? null,
+    bet_line: row.bet_line ?? null,
+    tier: row.tier ?? null,
+    conviction: row.conviction ?? null,
+    stake_units: row.stake_units ?? null,
+    grade_line: row.grade_line ?? null,
+    edge: row.edge ?? null,
+    trigger: row.trigger_text ?? null,
+    mammoth: false,
+    all_time: {
+      validated_hit: def?.typical_hit ?? null,
+      record: backtestRecord,
+      one_liner: def?.one_liner ?? null,
+      why_it_works: def?.why_it_works ?? null,
+      bet_direction: def?.bet_direction ?? null,
+    },
+    season_to_date: hasSeason ? {
+      sample: sw + sl + sp,
+      record: seasonRecord,
+      hit_rate: seasonHit,
+      roi: seasonRoi,
+      text: def!.season_record_text ?? null,
+    } : null,
+  };
+}
+
+// 1H lines for the vegas_lines.first_half block. The submit tool stamps a 1H total from
+// vegas_lines.first_half.total_close and a 1H spread/ML from h1_rl / h1_ml, so those keys matter.
+// College: the input view's h1_* columns (Odds API per-event capture) first, the model rows' market
+// columns as the fallback. NBA: the view has no 1H columns, so the model rows' consensus stands in.
+function basketballFirstHalfLines(game: Record<string, unknown>, model: NBAModelRows | null): Record<string, unknown> | null {
+  const h1Spread = model?.h1_spread ?? null;
+  const h1Total = model?.h1_total ?? null;
+  const homeSpread = asNumber(game.h1_spread) ?? asNumber(h1Spread?.market_home_spread);
+  const total = asNumber(game.h1_total) ?? asNumber(h1Total?.market_total ?? h1Spread?.market_total);
+  if (homeSpread === null && total === null) return null;
+  return {
+    home_spread: homeSpread,
+    away_spread: homeSpread === null ? null : -homeSpread,
+    total,
+    total_close: total,
+    ml_home_close: fmtML(game.h1_home_moneyline),
+    ml_away_close: fmtML(game.h1_away_moneyline),
+    as_of: game.h1_lines_as_of ?? h1Spread?.as_of ?? h1Total?.as_of ?? null,
+    source: game.h1_spread != null ? 'Odds API 1H capture' : 'Odds API 1H consensus at the model run',
+  };
+}
 
 // ncaab_slate_flags for the slate date (football flag contract + CBBD game_id + plain-language
 // trigger_text / record_text). Every market is kept here; the formatter splits bettable vs excluded.
@@ -2587,6 +2743,9 @@ function formatNFLGameFromSlate(
           .filter((f) => !isBlanketSignalKey('nfl', slateFlagSignalKey(f)))
           .map((f) => formatSlateFlag(f, perfMap, defMap))
       : null,
+    signals_brief: flags.length > 0
+      ? flags.filter((f) => !isBlanketSignalKey('nfl', slateFlagSignalKey(f))).map((f) => signalBrief(formatSlateFlag(f, perfMap, defMap)))
+      : null,
     // Pick cards (nfl_slate_picks) — the per-bet-type cards the app shows.
     pick_cards: picks.length > 0 ? picks.map((p) => formatSlatePick(p, 'nfl')) : null,
     // Player props — SIGNAL-GATED exactly as in the legacy formatter:
@@ -2783,6 +2942,9 @@ function formatCFBGameFromSlate(
           .filter((f) => !isBlanketSignalKey('cfb', slateFlagSignalKey(f)))
           .map((f) => formatSlateFlag(f, perfMap, defMap))
       : null,
+    signals_brief: flags.length > 0
+      ? flags.filter((f) => !isBlanketSignalKey('cfb', slateFlagSignalKey(f))).map((f) => signalBrief(formatSlateFlag(f, perfMap, defMap)))
+      : null,
     pick_cards: picks.length > 0 ? picks.map((p) => formatSlatePick(p, 'cfb')) : null,
     // Season-to-date ATS/OU/TT + 1H trends per team (cfb_team_trends). Keyed by
     // team_name; surfaced under `trends` so it's a stable named group.
@@ -2826,12 +2988,17 @@ function formatSlateFlag(
   const signalKey = String(row.signal_key ?? row.rule ?? '');
   const perf = perfMap?.get(signalKey);
   const def = defMap?.get(signalKey);
+  const gate = signalBettable(row.tier, Number(perf?.wins ?? 0), Number(perf?.losses ?? 0), def?.typical_hit != null);
   return {
     source: row.source ?? null,
     rule: row.rule ?? row.signal_key ?? null,
     name: def?.display_name ?? null,
+    display_name: def?.display_name ?? null,
     market: row.market ?? null,
     side: row.side ?? null,
+    period: String(row.market ?? '').startsWith('h1') ? 'h1' : 'full',
+    bettable: gate.bettable,
+    bettable_note: gate.note,
     line: row.line ?? null,
     price: row.price ?? null,
     edge: row.edge ?? null,
@@ -2842,6 +3009,13 @@ function formatSlateFlag(
     // Plain-language trigger for this game (NBA flags carry it; football flags do not).
     trigger: row.trigger_text ?? null,
     mammoth: row.mammoth ?? false,
+    // Flat copies of the two records: the nested objects below sit at compaction depth 5 inside
+    // get_signals / get_game_data and render as "{…}".
+    validated_hit: def?.typical_hit ?? null,
+    season_record: perf ? `${perf.wins ?? 0}-${perf.losses ?? 0}` : null,
+    season_hit_rate: perf?.hit_rate != null ? Number(perf.hit_rate) : null,
+    season_roi: perf?.roi != null ? Number(perf.roi) : null,
+    record_brief: `${perf ? `season ${perf.wins ?? 0}-${perf.losses ?? 0}${perf.hit_rate != null ? ` (${Number(perf.hit_rate)}%)` : ''}` : 'no season record yet'}; back-test ${def?.typical_hit ?? 'n/a'}`,
     // All-time validated record (static, from the signal definition).
     all_time: def ? {
       validated_hit: def.typical_hit ?? def.record_text ?? null,
@@ -3009,9 +3183,12 @@ function formatNBAGame(
   flags: Record<string, unknown>[],
   defMap: Map<string, Record<string, unknown>>,
   situationalTrends: Record<string, unknown> | null = null,
-  props: Record<string, unknown>[] = []
+  props: Record<string, unknown>[] = [],
+  publicBetting: Record<string, unknown> | null = null
 ): Record<string, unknown> {
   const gameId = String(game.game_id);
+  const agentFlags = flags.filter(f => BASKETBALL_AGENT_MARKETS.has(String(f.market ?? '')));
+  const signals = agentFlags.length > 0 ? agentFlags.map(f => formatBasketballFlag(f, defMap)) : null;
   // Prefer the explicit away_moneyline column from nba_input_values_view;
   // fall back to the complement formula only if the DB value is missing.
   const homeML = game.home_moneyline as number | null;
@@ -3036,7 +3213,10 @@ function formatNBAGame(
       home_ml: fmtML(homeML),
       away_ml: fmtML(awayML),
       total: game.total_line,
+      first_half: basketballFirstHalfLines(game, model),
     },
+    // Action Network tickets vs money per market (publicSplits.ts); null when the board has no match.
+    public_betting: publicBetting,
     team_stats: {
       home_pace: game.home_adj_pace ?? game.home_adj_pace_pregame,
       away_pace: game.away_adj_pace ?? game.away_adj_pace_pregame,
@@ -3059,10 +3239,14 @@ function formatNBAGame(
     // Originator model (nba_model_preds) + home_win_prob (nba_predictions). No prediction_accuracy
     // group: the old accuracy cache was built on dead numbers, so the deep tool simply skips NBA.
     model_predictions: formatNBAModel(model, winProb),
-    conviction: formatNBAConviction(flags),
-    // Signals (nba_slate_flags) in the same compact shape as the football flags; all_time carries the
-    // validated record_text from nba_signal_defs. No season_to_date yet (no NBA signal_performance rows).
-    signals: flags.length > 0 ? flags.map(f => formatSlateFlag(f, undefined, defMap)) : null,
+    conviction: formatNBAConviction(agentFlags),
+    // Signals (nba_slate_flags) with FLAT season / back-test records and the bettable gate
+    // (formatBasketballFlag); 1H flags carry period 'h1'. Team-total flags are withheld.
+    signals,
+    signals_brief: signals ? signals.map(signalBrief) : null,
+    signals_excluded: flags.length - agentFlags.length > 0
+      ? { count: flags.length - agentFlags.length, note: BASKETBALL_EXCLUDED_NOTE }
+      : null,
     // Player props from the NBA board, SIGNAL-GATED: is_bettable only on rows whose `flags` carry a rule key
     // (nba_prop_defs). get_props returns exactly those; submit grounds against them. See nba_slate_props.flags.
     props: props.length > 0 ? props : null,
@@ -3085,13 +3269,15 @@ function formatNCAABGame(
   awayInjuries: Record<string, unknown>[] = [],
   homeInjuries: Record<string, unknown>[] = [],
   homeTrends: Record<string, unknown> | null = null,
-  awayTrends: Record<string, unknown> | null = null
+  awayTrends: Record<string, unknown> | null = null,
+  publicBetting: Record<string, unknown> | null = null
 ): Record<string, unknown> {
   const gameId = String(game.game_id);
   const homeSpread = game.spread as number | null;
   const awaySpread = homeSpread !== null && homeSpread !== undefined ? -homeSpread : null;
   const agentFlags = flags.filter(f => BASKETBALL_AGENT_MARKETS.has(String(f.market ?? '')));
   const excluded = flags.length - agentFlags.length;
+  const signals = agentFlags.length > 0 ? agentFlags.map(f => formatBasketballFlag(f, defMap)) : null;
   // home_win_prob rides on the model rows (Φ(margin / σ), the same number ncaab_predictions carries).
   const winProb = model?.spread ?? model?.total ?? null;
 
@@ -3112,7 +3298,9 @@ function formatNCAABGame(
       home_ml: fmtML(game.homeMoneyline),
       away_ml: fmtML(game.awayMoneyline),
       total: game.over_under,
+      first_half: basketballFirstHalfLines(game, model),
     },
+    public_betting: publicBetting,
     team_stats: {
       home_pace: game.home_adj_pace,
       away_pace: game.away_adj_pace,
@@ -3145,11 +3333,12 @@ function formatNCAABGame(
     model_predictions: formatNBAModel(model, winProb, 'ncaab_model_preds', NCAAB_MODEL_TIERS),
     prediction_accuracy: predictionAccuracy,
     conviction: agentFlags.length > 0 ? formatNBAConviction(agentFlags) : null,
-    // Full-game signals (ncaab_slate_flags) in the football/NBA flag shape; trigger + record_text ride
-    // on the row, season_record_text on the def. 1H / team-total flags are withheld (see the constant).
-    signals: agentFlags.length > 0 ? agentFlags.map(f => formatSlateFlag(f, undefined, defMap)) : null,
+    // Signals (ncaab_slate_flags) with FLAT season / back-test records and the bettable gate
+    // (formatBasketballFlag); 1H flags carry period 'h1'. Team-total flags are withheld.
+    signals,
+    signals_brief: signals ? signals.map(signalBrief) : null,
     signals_excluded: excluded > 0
-      ? { count: excluded, note: 'first-half / team-total signals exist for this game but agents cannot stake those markets in basketball' }
+      ? { count: excluded, note: BASKETBALL_EXCLUDED_NOTE }
       : null,
     polymarket,
     game_data_complete: {

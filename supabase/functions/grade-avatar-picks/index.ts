@@ -67,8 +67,9 @@ interface GameResult {
   f5_away_score?: number | null;
   f5_total_runs?: number | null;
   f5_ou_result?: string | null;
-  // ── H1 (first-half) parallel fields, NFL/CFB only. ──
-  // Populated from football_game_results.h1_* when the game is final.
+  // ── H1 (first-half) parallel fields: NFL/CFB and, since 2026-12-07, NBA/NCAAB. ──
+  // Populated from football_game_results.h1_* (football) or all_game_results.h1_*
+  // (basketball; scripts/sql/all_game_results_h1_scores.sql) when the game is final.
   // The grader routes here for picks with period === 'h1', mirroring the
   // F5 (MLB) branch: ML uses h1_ml_result; spread/total grade score-based
   // against h1_home_score / h1_away_score and the agent's picked line.

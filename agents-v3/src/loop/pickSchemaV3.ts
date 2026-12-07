@@ -55,7 +55,7 @@ export const GeneratedPickV3Schema = GeneratedPickSchema.extend({
   // Zod layer (straights omit them) — the submit tool enforces they're all
   // present when bet_type==='prop'. A team_total names the team in `selection`.
   bet_type: z.enum(["spread", "moneyline", "total", "prop", "team_total"]),
-  // Override the base period enum (full|f5) to add 'h1' (NFL/CFB first half).
+  // Override the base period enum (full|f5) to add 'h1' (NFL/CFB/NBA/NCAAB first half).
   // Without this override a period='h1' pick would fail Zod parse → schema_invalid
   // even though the tool JSON Schema offers it. V2's base schema stays f5-only.
   period: z.enum(["full", "f5", "h1"]).optional().default("full"),
@@ -91,7 +91,7 @@ export function buildSubmitPicksSchema(band: UnitBand): Record<string, unknown> 
               enum: ["spread", "moneyline", "total", "prop", "team_total"],
               description: 'The bet type. Use "prop" for a player prop (NFL and NBA) — only props surfaced as bettable by get_props can be staked, and the four prop_* fields below are REQUIRED. Use "team_total" for a single team\'s total points (NFL/CFB) — put the team in `selection`, e.g. "Buffalo Bills Over 24.5".',
             },
-            period: { type: "string", enum: ["full", "f5", "h1"], description: 'f5 = first 5 innings (MLB only). h1 = first half — NFL/CFB only. Omit (defaults to full game) otherwise.' },
+            period: { type: "string", enum: ["full", "f5", "h1"], description: 'f5 = first 5 innings (MLB only). h1 = first half — NFL, CFB, NBA and NCAAB (spread / total / moneyline on the 1H line). Omit (defaults to full game) otherwise.' },
             selection: { type: "string", description: 'e.g. "Bills -1.5" / "Over 48.5" / "Yankees -120". For a 1H bet (period="h1"), the 1H line, e.g. "Bills 1H -1.5" / "Over 24.5 1H". For a team_total, the team + side + line, e.g. "Buffalo Bills Over 24.5". For a prop, the full human-readable selection, e.g. "Patrick Mahomes Over 275.5 Passing Yards".' },
             odds: { type: "string", description: 'American odds with explicit sign, e.g. "-110" / "+150".' },
             prop_player: { type: "string", description: 'REQUIRED when bet_type="prop". The player name copied VERBATIM from the get_props result, e.g. "Patrick Mahomes".' },
@@ -190,7 +190,7 @@ export function buildSubmitParlaySchema(band: UnitBand, maxLegs: number, opts?: 
                     enum: ["spread", "moneyline", "total", "prop", "team_total"],
                     description: 'The leg bet type. Use "prop" for a player prop (NFL and NBA) — only props surfaced as bettable by get_props can be a leg, and the four prop_* fields below are REQUIRED. Use "team_total" for a single team\'s total points (NFL/CFB) — put the team in `selection`, e.g. "Buffalo Bills Over 24.5".',
                   },
-                  period: { type: "string", enum: ["full", "f5", "h1"], description: 'f5 = first 5 innings (MLB only). h1 = first half — NFL/CFB only. Omit (defaults to full game) otherwise.' },
+                  period: { type: "string", enum: ["full", "f5", "h1"], description: 'f5 = first 5 innings (MLB only). h1 = first half — NFL, CFB, NBA and NCAAB (spread / total / moneyline on the 1H line). Omit (defaults to full game) otherwise.' },
                   selection: { type: "string", description: 'e.g. "Bills -1.5" / "Over 48.5" / "Yankees -120". For a 1H leg (period="h1"), the 1H line, e.g. "Bills 1H -1.5" / "Over 24.5 1H". For a team_total leg, the team + side + line, e.g. "Buffalo Bills Over 24.5". For a prop leg, the full human-readable selection, e.g. "Patrick Mahomes Over 275.5 Passing Yards".' },
                   odds: { type: "string", description: 'American odds with explicit sign, e.g. "-110" / "+150".' },
                   prop_player: { type: "string", description: 'REQUIRED when bet_type="prop". The player name copied VERBATIM from the get_props result, e.g. "Patrick Mahomes".' },

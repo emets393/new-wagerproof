@@ -25,16 +25,17 @@ this and still shows the old `prediction_accuracy` block.
 accuracy cache only: no signal, no model tier, no injuries, no ATS records. Keyed by the view's CBBD
 `game_id` / `home_team_id` / `away_team_id` (no abbr fallback needed, unlike NBA):
 
-- `signals` — `ncaab_slate_flags` through `formatSlateFlag`: `trigger` (why it fired, in plain language),
-  the side / line it bets, `tier`, `conviction`, `all_time.validated_hit` (the def's `record_text`) and
-  `season_to_date.record_text` (the def's `season_record_text`, written by the nightly grader). Only
-  `spread` / `total` / `moneyline` flags are included; first-half and team-total flags are counted in
-  `signals_excluded` because the submit schema's `h1` period and the grader's 1H path are NFL/CFB-only and
-  an agent bets only the side a signal bets.
-- `model_predictions` — the originator's spread + total rows from `ncaab_model_preds` through
+- `signals` — `ncaab_slate_flags` through `formatBasketballFlag` (since 2026-12-07; was `formatSlateFlag`):
+  `trigger` (why it fired, in plain language), the side / line it bets, `tier`, `conviction`, the FLAT
+  `season_record` / `season_hit_rate` / `season_roi` / `backtest_record` / `record_brief` fields and the
+  `bettable` gate (see "Flat records and the bettable gate" below). `spread` / `total` / `moneyline` /
+  `h1_spread` / `h1_total` flags are included — a 1H flag carries `period: "h1"` with the base market —
+  and only team-total flags are counted in `signals_excluded`.
+- `model_predictions` — the originator's spread + total + 1H rows from `ncaab_model_preds` through
   `formatNBAModel` with the college tier text (`bet` = the 1.5–4 point band; `pass` otherwise; the full-game
   total is context only). Pick strings are null outside bet/lean — the college job fills `bet_side` on pass
-  rows too. `ml_prob` / `home_win_prob` ride on the same rows. `prediction_accuracy` stays for now.
+  rows too. `ml_prob` / `home_win_prob` ride on the same rows. `first_half` holds the 1H rows and
+  `predicted_h1_spread` the 1H spread pick at tier `bet`. `prediction_accuracy` stays for now.
 - `conviction` — `formatNBAConviction` over the included flags; null when none fire.
 - `injuries` — `ncaab_injury_report` (covers.com), newest snapshot per team, Out first; null when neither
   team lists anyone.
@@ -43,6 +44,52 @@ accuracy cache only: no signal, no model tier, no injuries, no ATS records. Keye
 `get_signals` and `get_conviction` (readTools) are open to nba + ncaab, `get_injuries` and the `injuries`
 lens to ncaab, the `model_edge` lens to nba + ncaab, and the slate's `model_pick` reads a `bet`-tier row of
 the basketball model block. The "What NCAAB Does NOT Have" list and the availability table below predate
+this change.
+
+**Basketball since 2026-11-16 (V3 / `agents-v3/src/shared/agentGameHelpers.ts`).** Until then an NBA or NCAAB game reached
+the agent as lines + the accuracy cache only: no signal, no model tier, and for college no injuries and no ATS records.
+`fetchNBAGames` / `fetchNCAABGames` now also attach, keyed by the view's `game_id` / CBBD `team_id`:
+
+- `signals` — `{nba,ncaab}_slate_flags` rows for the day, each with `trigger` (plain-language why it fired), `bet_team` /
+  `bet_direction` / `bet_line`, `tier`, `conviction`, `all_time` (the flag's `record_text` + the def's one-liner / why) and
+  `season_to_date` (the def's `season_*` columns — the nightly grader writes them; there are no `signal_performance` rows for
+  basketball). **Since 2026-12-07** each signal also carries the two records as FLAT fields — `season_record`,
+  `season_hit_rate`, `season_roi`, `season_sample`, `backtest_record`, `record_brief` — because the nested `all_time` /
+  `season_to_date` objects sit at `compactDeepFetch` depth 5 and reached the model as the string `"{…}"` (no agent ever saw a
+  record). Each signal has `bettable` + `bettable_note` (`signalBettable`): active/validated tiers are bettable; a `tracking`
+  flag becomes bettable once its live season record is winning on 5+ bets with a validated back-test; anything losing on 20+
+  season bets is never bettable. (Every NBA situational flag is written `tier = tracking`, so the old tier-only gate told agents
+  the 19-8 TV-under was "never bet".) First-half flags (`h1_spread` / `h1_total`) are now included with `period: 'h1'` and the
+  base `market`; only team-total flags remain in `signals_excluded`.
+- `signals_brief` — one line per signal (`"<name>: <side> — season W-L; back-test …  ✓ bettable | ⚠ note"`), the group the
+  slate's `signals` lens projects (football too). Every agent gets the lens at priority 3 (`deriveSteeringProfile`).
+- `public_betting` — Action Network tickets-vs-money from `action_public_splits_board` (`agents-v3/src/shared/publicSplits.ts`),
+  matched to the slate by team name within the slate date (Action keys games its own way and uses short names: "Heat",
+  "W. Kentucky", "Texas A&M-CC"; `nameScore` prefix/abbreviation matching, 4/4 NBA and 13/14 NCAAB on 2026-12-07). Per market:
+  `*_tickets_pct` / `*_money_pct` for both sides, the line, the ticket count, and a `reads[]` line per market. The only graded
+  read is tickets-vs-money DIVERGENCE on the TOTAL (back the money side; CFB/NFL 2026, thin in basketball); spread/ML
+  divergence is reported as informational; a total with 90%+ of tickets on one side is called out as the one-sided early board
+  and ignored; markets under 100 tickets or at 0/100 are dropped. `get_public_betting` tool + the `public` lens (now
+  nba/ncaab too).
+- `vegas_lines.first_half` + `model_predictions.first_half` — the 1H spread/total line and the originator's 1H rows (college:
+  `ncaab_model_preds` markets `h1_spread` / `h1_total` and the view's `h1_*` line columns; NBA: `nba_model_preds_h1`, whose
+  `market_*` columns stand in for the line). `model_predictions.predicted_h1_spread` is set on a `bet`-tier 1H row and the slate's
+  `model_pick` falls back to it ("… (1H)"). `period: "h1"` is open to nba/ncaab in `pickSchemaV3` and `get_first_half` serves
+  both; grading works because `all_game_results` gained `h1_home_score` / `h1_away_score` / `h1_ml_result`
+  (`scripts/sql/all_game_results_h1_scores.sql`) and `gradePickFromView` already routed `h1` to those fields.
+- `model_predictions` — the originator's rows from `{nba,ncaab}_model_preds` with their `tier` (`bet` = validated band,
+  `lean` = display band, `pass` = model agrees with the market). `predicted_team` / `predicted_ou_direction` (the slate's
+  `model_pick`) are set only on a `bet` row.
+- `conviction` — derived from the included flags (strongest conviction, summed stake, active vs tracking counts).
+- NCAAB only: `injuries` from `ncaab_injury_report` (covers.com, newest snapshot per team, Out first) and `trends` /
+  `h2h_recent` from `ncaab_team_trends` (season SU / ATS / O/U records, last-5).
+
+`get_signals`, `get_conviction`, `get_first_half`, `get_public_betting` (readTools) and the `model_edge` / `signals` / `public`
+lenses (gameSource) are open to nba + ncaab; `get_injuries` and the `injuries` lens to ncaab. The V3 system prompt
+(`v3SystemPrompt.ts`, "Signals, the model, and public money") tells the agent how to weigh them: rank by season record then
+back-test, bet only the signal's side/market/period, confluence (winning signal + model `bet` tier + money) is the top stake,
+never the model against a winning signal. `agents-v3/scripts/probe-basketball-payload.ts` builds a day's NBA/NCAAB payloads
+read-only and prints what survives compaction. The "What NCAAB Does NOT Have" list and the availability table below predate
 this change.
 
 This document defines the exact data structure sent to AI agents for pick generation. Each sport has slightly different data available.

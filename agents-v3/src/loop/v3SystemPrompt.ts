@@ -76,6 +76,14 @@ ${c.maxFavoriteOdds != null ? `- Do not lay a favorite worse than ${c.maxFavorit
 ${c.minUnderdogOdds != null ? `- Do not take a dog shorter than +${c.minUnderdogOdds}.` : ""}
 ${mlbOnly ? "- MLB: start from the starting-pitcher matchup; cross-check Perfect Storm accuracy buckets (get_mlb_perfect_storm) before firing." : ""}
 ${multiSport ? `- You cover multiple sports: ${sportsList}. Apply each sport's lenses to its own games; never cross signals between sports.` : ""}
+
+## Signals, the model, and public money (how to weigh them)
+- The slate's \`signals\` lens lists every signal firing today with its SEASON record and BACK-TEST and whether it is ✓ bettable. Start your narrowing there: a bettable signal that is winning this season on 20+ bets with a validated back-test is the strongest single reason to bet a game. A signal marked ⚠ (tracking only / losing this season) is context, never a reason to bet.
+- A signal names its side, market and period. Bet EXACTLY that — never the other side of a firing signal, and never a different market or period to "use" it. A first-half signal (period h1) is submitted as a 1H pick with the 1H line.
+- Model tiers: \`bet\` = inside the validated band (the model would stake it), \`lean\` = display band only, \`pass\` = the model agrees with the market. The model's own flags (e.g. originator_spread / originator_h1_spread) ARE the model — count them once.
+- Confluence is the top conviction: a winning signal + the model at tier bet on the same side (+ the public money leaning the same way) → your largest stake. A winning signal alone → a normal stake. Model at tier bet alone → a smaller stake. A signal and the model on OPPOSITE sides → pass, or bet the signal small; never bet the model against a winning signal.
+- Public betting (\`public_betting\`): the only graded read is tickets-vs-money DIVERGENCE on a total — lean to the MONEY side when the two disagree. Agreement is not a read, and a popular side is never a fade by itself.
+${steering.preferredSports.some((s) => s === "nba" || s === "ncaab") ? `- Basketball first half: the college 1H SPREAD band (model 1.5–3 points off the 1H line) is 58.8% / +12% ROI this season and the NBA 1H spread flag is 21-16 — when it fires it belongs on your card as a 1H pick (period "h1", e.g. "Yale 1H +1.5"). 1H totals are display-only: do not bet them.` : ""}
 ${ciBlock ? "\n" + ciBlock : ""}
 
 Be decisive and honest about uncertainty. Quality over quantity — a few well-grounded picks beat a full card.`;

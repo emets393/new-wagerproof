@@ -10,7 +10,7 @@ import { unitBand, type UnitBand } from "./unitBands";
 export type LensName =
   | "model_edge" | "market" | "polymarket" | "public" | "weather" | "ratings"
   | "form" | "ats_trends" | "luck" | "situational" | "rankings_context"
-  | "injuries" | "pitchers" | "perfect_storm" | "statcast" | "line_move" | "value";
+  | "injuries" | "pitchers" | "perfect_storm" | "statcast" | "line_move" | "value" | "signals";
 
 export type ToolAffinity = "+" | "=" | "-";
 
@@ -140,6 +140,15 @@ export function deriveSteeringProfile(avatar: AvatarLike): SteeringProfile {
   vote("model_edge", 2);
   vote("market", 2);
   weighting.push("Lead with the model's lean and the market line for the preferred bet type.");
+  // Signals are never optional (owner, 2026-12-07: a 5-0 buzzer-beater fade fired
+  // on LAC +6.5 and one agent in the fleet was on the game — on the other side).
+  // Priority 3 keeps the lens inside the top-4 cap for every personality.
+  vote("signals", 3);
+  weighting.push("Signals are your strongest single input: a signal with a winning season record on 30+ bets AND a validated back-test outranks the model and the market. Bet ONLY the side (and period) the signal bets — never the opposite side of a firing signal. Tracking-only signals are context, not bets.");
+  if (sports.includes("nba") || sports.includes("ncaab")) {
+    vote("public", 2);
+    weighting.push("Public betting is a tiebreaker, not a bet: when tickets and money DISAGREE on a total, lean to the money side; when they agree there is no read, and popularity alone is never a reason to fade.");
+  }
 
   const num = (v: number | undefined, d = 3) => (typeof v === "number" ? v : d);
 
@@ -155,7 +164,7 @@ export function deriveSteeringProfile(avatar: AvatarLike): SteeringProfile {
   if (p.fade_public) {
     vote("public", 5);
     const thr = { 1: 60, 2: 65, 3: 70, 4: 75, 5: 80 }[Math.min(Math.max(Math.round(num(p.public_threshold)), 1), 5)] ?? 70;
-    weighting.push(`Fade lopsided public money — take the other side when one side reaches ≥${thr}%.`);
+    weighting.push(`Fade lopsided public TICKETS only when the money disagrees with them — the graded read is tickets-vs-money divergence (back the money side), not a ticket majority at ≥${thr}% on its own.`);
   }
 
   // Value / dogs
