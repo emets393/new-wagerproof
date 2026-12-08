@@ -1649,29 +1649,76 @@ def main():
     # which is precisely the contradiction that took the CFB board down on 2026-10-12. One
     # basis for all three.
     _FREEZE_H = float(os.environ.get("NFL_VERDICT_FREEZE_HOURS", "24"))
-    _kick_now = ((_dtmod.datetime.now(_dtmod.timezone.utc) + _dtmod.timedelta(hours=_FREEZE_H))
-                 .strftime("%Y-%m-%dT%H:%M:%S"))
-    _finq = requests.get(f"{BASE_URL}/nfl_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
-                         f"&final_home=not.is.null&select=game_id", headers=hdr, timeout=30)
-    _koq = requests.get(f"{BASE_URL}/nfl_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
-                        f"&kickoff=lt.{_kick_now}&select=game_id", headers=hdr, timeout=30)
-    _ko_ids = {str(x["game_id"]) for x in (_koq.json() if _koq.ok else [])}
-    _fin_ids = {str(x["game_id"]) for x in (_finq.json() if _finq.ok else [])} | _ko_ids
+    _utc_now = _dtmod.datetime.now(_dtmod.timezone.utc)
+    _now_iso = _utc_now.strftime("%Y-%m-%dT%H:%M:%S")
+    _kick_now = (_utc_now + _dtmod.timedelta(hours=_FREEZE_H)).strftime("%Y-%m-%dT%H:%M:%S")
+
+    def _slate_gids(pred):
+        r = requests.get(f"{BASE_URL}/nfl_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
+                         f"&{pred}&select=game_id", headers=hdr, timeout=30)
+        return {str(x["game_id"]) for x in (r.json() if r.ok else [])}
+
+    _final_ids = _slate_gids("final_home=not.is.null")
+    _ko_ids = _slate_gids(f"kickoff=lt.{_kick_now}")        # kicked off OR inside the window
+    # ALREADY UNDER WAY is a different question from INSIDE THE WINDOW, and flags treat the
+    # two differently (see the carve-out below). Finals ride along in case a final ever
+    # lands without a kickoff.
+    _started_ids = _slate_gids(f"kickoff=lt.{_now_iso}") | _final_ids
+    _fin_ids = _final_ids | _ko_ids
     if _fin_ids:
         picks = picks[~picks.game_id.astype(str).isin(_fin_ids)]
         print(f"  freezing picks on {len(_fin_ids)} game(s) kicked off or within {_FREEZE_H:g}h of kickoff")
     _pick_scope = f"season=eq.{SEASON}&week=eq.{WEEK}"
     if _fin_ids:
         _pick_scope += "&game_id=not.in.(" + ",".join(sorted(_fin_ids)) + ")"
-    # KICKED-OFF games keep their existing FLAG rows too — frozen pregame history.
-    # A played game's regenerated flags use post-game inputs, which turns any
-    # later signal grading into hindsight (CFB regime_* audit, 2026-09-16).
-    if _ko_ids:
-        fl = fl[~fl.game_id.astype(str).isin(_ko_ids)]
-        print(f"  freezing flags on {len(_ko_ids)} game(s) kicked off or within {_FREEZE_H:g}h of kickoff")
+    # ⛔ FLAGS FREEZE IN TWO TIERS, BECAUSE A FLAG IS NOT A VERDICT.
+    # A game inside the freeze window keeps every flag row it already carries — that pin
+    # stays exactly as it was. What it must ALSO do is accept a signal that first crosses
+    # inside the window, because the old single-tier freeze cut such a game out of both the
+    # delete scope and the insert, so a late crossing had nowhere to land at all.
+    # wk13 2026 JAX@CHI is the case. Its legacy probability went 0.2314 -> 0.1877 on the
+    # 12-06 10:32 prediction run, T-7.5h from an 18:00 kickoff, so legacy_fade qualified
+    # (<=0.20 -> bet HOME). signal_alerts.py reads nfl_predictions_epa directly — by design,
+    # so a held flag can never silence a push — and alerted "🚨 CHI -3" at 14:15. The flag
+    # itself was frozen out ("nfl_slate_flags carries only 0 of these" in that run's own
+    # log), and grade_nfl_sharp_flags.py grades FLAG ROWS, so the win was never counted:
+    # legacy_fade published 6-1-1 when it was 7-1-1 (CHI won 27-9). The fade is the signal
+    # MOST likely to cross late — wk8 MIA +7 crossed the 0.20 line six times in six days.
+    # So: a game already UNDER WAY stays fully frozen, because regenerating a played game's
+    # flags uses post-game inputs and turns later grading into hindsight (CFB regime_*
+    # audit, 2026-09-16). A game still to kick accepts a signal_key it does not already
+    # carry. ADDITIONS ONLY — an existing (game_id, signal_key) is never rewritten, so no
+    # published chip moves, and the one-basis rule above is untouched: a new flag row
+    # changes no pick side and no pinned verdict column. flags_active / flags_tracking are
+    # counted off the freshly built frame and are NOT in _VERDICT_COLS, so the games row was
+    # already advertising the frozen-out flag — letting the row land makes the card agree
+    # with itself rather than less.
+    _flag_hold = _ko_ids | _started_ids       # never delete these games' existing rows
+    _soon_ids = _flag_hold - _started_ids     # pinned, but open to a new signal_key
+    if _started_ids and len(fl):
+        fl = fl[~fl.game_id.astype(str).isin(_started_ids)]
+        print(f"  freezing flags on {len(_started_ids)} game(s) already under way")
+    if _soon_ids and len(fl):
+        _hq = requests.get(f"{BASE_URL}/nfl_slate_flags?season=eq.{SEASON}&week=eq.{WEEK}"
+                           "&game_id=in.(" + ",".join(sorted(_soon_ids)) + ")"
+                           "&select=game_id,signal_key", headers=hdr, timeout=30)
+        # ⛔ Never swallow a failed read into an empty set: "no held rows" would let every
+        # flag on every in-window game re-insert as a DUPLICATE beside the row already there.
+        if not _hq.ok:
+            sys.exit(f"read held flags: {_hq.status_code} {_hq.text[:300]}")
+        _held = {(str(x["game_id"]), str(x.get("signal_key"))) for x in _hq.json()}
+        _before = len(fl)
+        fl = fl[[not (str(r.game_id) in _soon_ids
+                      and (str(r.game_id), str(r.signal_key)) in _held)
+                 for r in fl.itertuples(index=False)]]
+        _new = fl[fl.game_id.astype(str).isin(_soon_ids)]
+        _names = sorted({f"{r.game_id}:{r.signal_key}" for r in _new.itertuples(index=False)})
+        print(f"  flags inside {_FREEZE_H:g}h of kickoff on {len(_soon_ids)} game(s): "
+              f"{_before - len(fl)} held, {len(_new)} new signal(s) landing"
+              + (f" — {', '.join(_names)}" if _names else ""))
     _flag_scope = f"season=eq.{SEASON}&week=eq.{WEEK}"
-    if _ko_ids:
-        _flag_scope += "&game_id=not.in.(" + ",".join(sorted(_ko_ids)) + ")"
+    if _flag_hold:
+        _flag_scope += "&game_id=not.in.(" + ",".join(sorted(_flag_hold)) + ")"
     for t, scope in (("nfl_slate_picks", _pick_scope),
                      ("nfl_slate_flags", _flag_scope)):
         resp = requests.delete(f"{BASE_URL}/{t}?{scope}", headers=hdr, timeout=60)
