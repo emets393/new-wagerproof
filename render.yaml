@@ -133,7 +133,16 @@ services:
         - render.yaml
     runtime: python
     plan: standard
-    schedule: "0 14,18,22 * 9-12,1-2 *"    # daily 10am/2pm/6pm ET, NFL season
+    # ⛔ THE MORNING PASS MUST RUN AFTER nfl-predictions, NOT BEFORE IT. It was 14:00, and
+    # nfl-predictions (cfb_automation) is `30 14 * 9-12,1,2 *` — so Mon–Sat the morning
+    # rebuild read a legacy prediction written the PREVIOUS day and every legacy signal was
+    # a day stale until the 18:00 pass. Sunday was covered by accident: nfl-predictions-sunday
+    # runs 10:30 and 16:30, which is the only reason the wk13 JAX@CHI fade was visible at all
+    # (0.1877 landed at 10:32, the 14:00 pass read it, the alert went out at 14:15). Moved to
+    # 15:00 so the weekday pass is 30 min BEHIND that day's prediction instead of 23.5h ahead
+    # of it. 18:00/22:00 already were. nfl-prop-report-daily also sits at 15:00 — separate
+    # service, separate instance, no contention.
+    schedule: "0 15,18,22 * 9-12,1-2 *"    # daily, 30 min after nfl-predictions (14:30 UTC)
     # (injuries: espn_nfl_injuries.py is step 0 of run_nfl_week.sh — see the game-day crons below)
     buildCommand: >-
       pip install -r research/requirements.txt &&
