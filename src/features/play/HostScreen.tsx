@@ -16,7 +16,6 @@ import { isMuted, setMuted, sfx, startMusic, stopMusic, unlockAudio } from "./so
 
 const YEARS = Array.from({ length: 2025 - 1986 + 1 }, (_, i) => 1986 + i);
 const REVEAL_SECONDS = 12;
-const CALL_REVEAL_SECONDS = 18;   // Hear the Call replays the clean clip (up to 15 s) at the reveal
 
 export default function HostScreen() {
   const [session, setSession] = useState<HostSession | null>(() => hostSession());
@@ -84,8 +83,7 @@ export default function HostScreen() {
   }, [msLeft, phaseKey]);
 
   // after a reveal, move on by itself
-  const revealFor = lobby?.question?.game_type === "hear_the_call" ? CALL_REVEAL_SECONDS : REVEAL_SECONDS;
-  const revealLeft = Math.max(0, revealFor - Math.floor(elapsed));
+  const revealLeft = Math.max(0, REVEAL_SECONDS - Math.floor(elapsed));
   useEffect(() => {
     if (!lobby || !session || paused || lobby.phase !== "reveal" || revealLeft > 0) return;
     run(`advance:${phaseKey}`, () => api.advance(session));

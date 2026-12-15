@@ -63,7 +63,7 @@ the same fact Guess the Player's draft clue shows. Hints only point at drafted s
 A famous Michigan broadcast call (≤15 s, giveaway names, teams and years bleeped) plays on the TV once; players
 pick the game from four choices (single choice, never typed). Scoring and the 50/50 hint are Season Trivia's;
 50 seconds, so the host's "Play again" (TV button, or the host phone's bar → `play_host('replay_call')` →
-`call_replays`) fits several listens. The reveal plays the clean version (18 s reveal). Answers read
+`call_replays`) fits several listens. The reveal is silent (normal 12 s) unless the host taps Play again, which plays the clean version. Answers read
 "2024 - Michigan vs. Ohio St." (`mich_game_label`; no bowl names, State → St.).
 - Audio is served from the site: `public/play/calls/{bleeped,clean}/NN.mp3`, where NN = `mich_calls.call_id`.
 - Clip metadata: `research/michigan-trivia/hear_the_call_clips.json` → `load_calls.py` → `mich_calls`. Decoys

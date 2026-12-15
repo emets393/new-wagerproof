@@ -191,23 +191,24 @@ function HostBar({ seat, lobby }: { seat: SeatSession; lobby: Lobby }) {
   const canReplay = lobby.question?.game_type === "hear_the_call" && (lobby.phase === "question" || lobby.phase === "reveal");
   return (
     <div className="sticky bottom-3 mt-4 z-20">
-      <div className="play-glass flex items-center gap-2 p-2">
-        <span className="play-label text-[10px] text-[color:var(--maize)] px-2">Host</span>
-        <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("pause")}>
-          <Pause className="h-5 w-5" /> Pause
-        </button>
-        {canReplay && (
-          <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("replay_call")}>
-            <RotateCcw className="h-5 w-5" /> Play again
+      <div className="play-glass p-2">
+        <div className="play-label text-[10px] text-[color:var(--maize)] px-1 pb-1.5">Host controls</div>
+        <div className="grid grid-cols-2 gap-2">
+          <button className="play-btn ghost !px-2 !py-2.5 flex items-center justify-center gap-1.5 !text-sm min-w-0" onClick={() => act("pause")}>
+            <Pause className="h-4 w-4 shrink-0" /> Pause
           </button>
-        )}
-        <ConfirmButton label="End game" confirm="Tap again" onConfirm={() => act("end")}
-          className="play-btn ghost flex-1 !py-2.5 text-base" />
-        {canSkip && (
-          <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("advance")}>
-            <SkipForward className="h-5 w-5" /> {lobby.phase === "video" ? "Skip video" : "Next"}
-          </button>
-        )}
+          <ConfirmButton label="End game" confirm="Tap again" onConfirm={() => act("end")} className="play-btn ghost !px-2 !py-2.5 flex items-center justify-center gap-1.5 !text-sm min-w-0" />
+          {canReplay && (
+            <button className="play-btn ghost !px-2 !py-2.5 flex items-center justify-center gap-1.5 !text-sm min-w-0" onClick={() => act("replay_call")}>
+              <RotateCcw className="h-4 w-4 shrink-0" /> Play again
+            </button>
+          )}
+          {canSkip && (
+            <button className="play-btn ghost !px-2 !py-2.5 flex items-center justify-center gap-1.5 !text-sm min-w-0" onClick={() => act("advance")}>
+              <SkipForward className="h-4 w-4 shrink-0" /> {lobby.phase === "video" ? "Skip video" : "Next"}
+            </button>
+          )}
+        </div>
       </div>
       {err && <div className="text-[#ff8080] text-center text-sm mt-1">{err}</div>}
     </div>

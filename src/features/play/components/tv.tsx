@@ -24,23 +24,24 @@ function QuestionTitle({ text, sub }: { text: string; sub?: string }) {
 
 // Hear the Call: plays one clip (served from public/play/calls, see callAudio.ts), `plays` times with a short gap,
 // over an equalizer that moves only while sound is actually coming out.
-function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay }:
-  { id: string; kind: CallKind; plays?: number; paused: boolean; replay?: number; onReplay?: () => void }) {
+function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay, autoplay = true }:
+  { id: string; kind: CallKind; plays?: number; paused: boolean; replay?: number; onReplay?: () => void; autoplay?: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   const url = callUrl(kind, id);
   const [missing, setMissing] = useState(false);
   const [playing, setPlaying] = useState(false);
   const count = useRef(0);
+  // host pressed "Play again" (TV button or host phone): start over from the top
+  const firstReplay = useRef(replay);
   useEffect(() => { count.current = 0; setMissing(false); }, [id, kind]);
   useEffect(() => {
     const a = ref.current;
     if (!a || !url) return;
     if (paused) { a.pause(); return; }
+    if (!autoplay && replay === firstReplay.current) return;   // reveal: silent unless the host asks
     a.muted = isMuted();
     a.play().catch(() => undefined);
   }, [url, paused]);
-  // host pressed "Play again" (TV button or host phone): start over from the top
-  const firstReplay = useRef(replay);
   useEffect(() => {
     const a = ref.current;
     if (!a || replay === firstReplay.current) return;
@@ -64,7 +65,7 @@ function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay }:
         ))}
       </div>
       <div className="play-label text-white/60 text-sm">
-        {missing ? "Couldn't load this clip" : playing ? (kind === "clean" ? "The full call" : "Listen…") : count.current >= plays ? "That's the call" : "Get ready…"}
+        {missing ? "Couldn't load this clip" : playing ? (kind === "clean" ? "The full call" : "Listen…") : count.current >= plays ? "That's the call" : autoplay ? "Get ready…" : "Play again for the full call"}
       </div>
       {onReplay && url && (
         <button className="play-glass px-5 py-2 play-label text-sm flex items-center gap-2" onClick={onReplay}>
@@ -301,7 +302,7 @@ export function RevealStage({ lobby, players, onReplay }: { lobby: Lobby; player
     const call = g === "hear_the_call";
     main = (
       <div className="w-full max-w-6xl flex flex-col gap-8">
-        {call ? <CallPlayer id={a.call_id} kind="clean" paused={!!lobby.paused_at} replay={lobby.call_replays} onReplay={onReplay} />
+        {call ? <CallPlayer id={a.call_id} kind="clean" autoplay={false} paused={!!lobby.paused_at} replay={lobby.call_replays} onReplay={onReplay} />
               : <div className="play-display text-4xl text-center">{q.question}</div>}
         <div className="grid grid-cols-2 gap-5">
           {(q.choices || []).map((c: string, i: number) => {
