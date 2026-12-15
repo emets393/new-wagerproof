@@ -47,6 +47,10 @@ alter table public.mich_play_lobbies add column if not exists pick_preview text;
 alter table public.mich_play_lobbies add column if not exists host_player_id uuid;
 -- set while paused; clocks are shifted forward by the pause length on resume
 alter table public.mich_play_lobbies add column if not exists paused_at timestamptz;
+-- Hear the Call audio lives on the TV laptop, not the site; the TV says whether it has the clips loaded
+alter table public.mich_play_lobbies add column if not exists calls_ready boolean not null default false;
+-- bumped by the host's "Play again"; the TV replays the clip whenever it changes
+alter table public.mich_play_lobbies add column if not exists call_replays int not null default 0;
 alter table public.mich_play_answers add column if not exists gave_up boolean not null default false;
 -- Private: the full question (with answer) and the host/seat secrets. RLS on, no policies -> clients can't read.
 create table if not exists public.mich_play_keys (
@@ -79,7 +83,8 @@ end $$;
 create or replace function public.play_now() returns timestamptz language sql stable as $$ select now() $$;
 
 create or replace function public.play_time_limit(p_game text) returns int language sql immutable as $$
-  select case p_game when 'season_trivia' then 20 when 'guess_player' then 60 when 'name_them_all' then 60
+  select case p_game when 'season_trivia' then 20 when 'hear_the_call' then 50 when 'guess_player' then 60
+                     when 'name_them_all' then 60
                      when 'guess_season' then 90
                      when 'best_at_number' then 60 when 'top5' then 60 else 45 end
 $$;
@@ -96,6 +101,9 @@ declare c jsonb; s record;
 begin
   if p_game = 'season_trivia' then
     return jsonb_build_object('question', p->'question', 'kind', p->'kind', 'choices', p->'choices');
+  elsif p_game = 'hear_the_call' then
+    -- call_id is the bleeped clip the TV plays; the clean one is only played at the reveal
+    return jsonb_build_object('question', p->'question', 'choices', p->'choices', 'call_id', p->'call_id');
   elsif p_game = 'guess_player' then
     c := p->'clues';
     -- the order the owner designed: position + his real Michigan years, hometown (map), jersey, draft, other NFL teams
@@ -259,7 +267,10 @@ begin
   select * into l from public.mich_play_lobbies where id = p_lobby for update;
   if l.phase <> 'pick' then raise exception 'not picking right now'; end if;
   if p_game not in ('guess_player', 'guess_stat_line', 'guess_season', 'the_game', 'season_trivia',
-                    'name_them_all', 'best_at_number', 'top5') then raise exception 'unknown game %', p_game; end if;
+                    'name_them_all', 'best_at_number', 'top5', 'hear_the_call') then raise exception 'unknown game %', p_game; end if;
+  if p_game = 'hear_the_call' and not l.calls_ready then
+    raise exception 'Hear the Call needs its clips loaded on the TV first';
+  end if;
   if not (public._play_secret_ok(p_lobby, coalesce(p_host, '00000000-0000-0000-0000-000000000000'))
           or (p_player = l.picker_id and public._play_secret_ok(p_player, p_seat))) then
     raise exception 'not your pick';
@@ -283,6 +294,23 @@ begin
     raise exception 'not your pick';
   end if;
   update public.mich_play_lobbies set pick_preview = p_game where id = p_lobby;
+end $$;
+
+-- The TV (lobby key) says whether this laptop has the Hear the Call clips. Pickers can't choose the game without them.
+create or replace function public.play_set_calls(p_lobby uuid, p_host uuid, p_ready boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public._play_secret_ok(p_lobby, p_host) then raise exception 'not the host'; end if;
+  update public.mich_play_lobbies set calls_ready = p_ready where id = p_lobby and calls_ready is distinct from p_ready;
+end $$;
+
+-- "Play again" on Hear the Call, from the TV or the host's phone (through play_host)
+create or replace function public.play_replay_call(p_lobby uuid, p_host uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public._play_secret_ok(p_lobby, p_host) then raise exception 'not the host'; end if;
+  update public.mich_play_lobbies set call_replays = call_replays + 1
+   where id = p_lobby and phase in ('question', 'reveal') and question->>'game_type' = 'hear_the_call';
 end $$;
 
 -- ── Host (a player on a phone) ──────────────────────────────────────────────────────────────────────
@@ -319,6 +347,7 @@ begin
     when 'pick'      then perform public.play_pick(l.id, p_args->>'game', k);
     when 'advance'   then perform public.play_advance(l.id, k);
     when 'rematch'   then perform public.play_rematch(l.id, k);
+    when 'replay_call' then perform public.play_replay_call(l.id, k);
     when 'pause' then
       update public.mich_play_lobbies set paused_at = now() where id = l.id and paused_at is null;
     when 'resume' then
@@ -385,7 +414,7 @@ begin
     end if;
   else
     -- single answer: scored now, from the server clock. Points shown only at the reveal.
-    if k.game_type = 'season_trivia' then
+    if k.game_type in ('season_trivia', 'hear_the_call') then
       v_ok := p_answer->>'choice' = k.payload->>'answer';
       v_pts := case when v_ok then round(500 + 500 * v_left) else 0 end;
     elsif k.game_type in ('guess_player', 'guess_stat_line') then
@@ -435,7 +464,7 @@ begin
   end if;
   v_elapsed := extract(epoch from (now() - l.phase_started_at));
 
-  if k.game_type = 'season_trivia' then
+  if k.game_type in ('season_trivia', 'hear_the_call') then
     if a.hints >= 1 then raise exception 'Only one hint on this one'; end if;
     v_h := jsonb_build_object('label', '50/50', 'remove',
              (select jsonb_agg(c) from (select c from jsonb_array_elements_text(k.payload->'choices') c
@@ -516,6 +545,8 @@ begin
 
   v_answer := case
     when k.game_type = 'season_trivia' then jsonb_build_object('text', k.payload->>'answer', 'detail', k.payload->>'detail')
+    when k.game_type = 'hear_the_call' then jsonb_build_object('text', k.payload->>'answer', 'detail', k.payload->>'detail',
+      'call_id', k.payload->>'call_id')
     when k.game_type in ('guess_player', 'guess_stat_line') then jsonb_build_object(
       'text', k.payload->>'answer', 'player_id', k.payload->'answer_player_id',
       'detail', case when k.game_type = 'guess_stat_line' then (k.payload->>'answer_season') || ' season' end)
@@ -543,7 +574,7 @@ begin
            'answered', a.player_id is not null and jsonb_array_length(a.picks) > 0,
            'gave_up', coalesce(a.gave_up, false),
            'answer', case when a.picks is null or jsonb_array_length(a.picks) = 0 then null
-                          when k.game_type = 'season_trivia' then a.picks->0->>'choice'
+                          when k.game_type in ('season_trivia', 'hear_the_call') then a.picks->0->>'choice'
                           when k.game_type = 'the_game' then a.picks->0->>'season'
                           when k.game_type in ('guess_player', 'guess_stat_line') then
                                (select q.player from public.mich_q_players q where q.player_id = (a.picks->0->>'player_id')::int)
@@ -611,7 +642,7 @@ do $$ declare f text; begin
     'play_join(text,text)', 'play_heartbeat(uuid,uuid)', 'play_start(uuid,uuid)',
     'play_pick(uuid,text,uuid,uuid,uuid)', 'play_preview(uuid,text,uuid,uuid,uuid)', 'play_submit(uuid,uuid,jsonb,boolean)', 'play_hint(uuid,uuid)',
     'play_close(uuid,uuid)', 'play_advance(uuid,uuid)', 'play_rematch(uuid,uuid)',
-    'play_claim_host(uuid,uuid)', 'play_host(uuid,uuid,text,jsonb)'] loop
+    'play_claim_host(uuid,uuid)', 'play_host(uuid,uuid,text,jsonb)', 'play_set_calls(uuid,uuid,boolean)', 'play_replay_call(uuid,uuid)'] loop
     execute format('grant execute on function public.%s to anon, authenticated', f);
   end loop;
   -- internals are not callable from clients

@@ -505,9 +505,52 @@ returns jsonb language sql stable security definer set search_path = public as $
      order by p.score desc, q.last_year desc limit 5) x
 $fn$;
 
+
+-- ── Hear the Call ────────────────────────────────────────────────────────────────────────────────────
+-- 50 broadcast calls (<=15 s each, giveaway words bleeped). The AUDIO is not in the database or on the site: the
+-- TV loads it from a local folder (see src/features/play/README.md). Rows come from hear_the_call_clips.json.
+create table if not exists public.mich_calls (
+  call_id   text primary key,      -- clip file name without .mp3 ("05")
+  season    int not null,
+  opponent  text not null,         -- as mich_games spells it ("App State")
+  home_away text not null,
+  label     text not null,         -- the answer as shown: "1997 · vs Ohio State"
+  title     text not null,         -- the moment: "Woodson's punt return: 'no flags'"
+  score     text not null          -- "W 20-14"
+);
+alter table public.mich_calls enable row level security;
+drop policy if exists "public read" on public.mich_calls;
+create policy "public read" on public.mich_calls for select using (true);
+
+-- Bowl / title-game name for a Michigan game; CFBD leaves most of these notes blank.
+create or replace function public.mich_game_event(p_season int, p_opp text) returns text
+language sql immutable as $$
+  select e from (values
+    (1986,'Arizona State','Rose Bowl'),(1987,'Alabama','Hall of Fame Bowl'),(1988,'USC','Rose Bowl'),
+    (1989,'USC','Rose Bowl'),(1990,'Ole Miss','Gator Bowl'),(1991,'Washington','Rose Bowl'),(1992,'Washington','Rose Bowl'),
+    (1993,'NC State','Hall of Fame Bowl'),(1994,'Colorado State','Holiday Bowl'),(1995,'Texas A&M','Alamo Bowl'),
+    (1996,'Alabama','Outback Bowl'),(1997,'Washington State','Rose Bowl'),(1998,'Arkansas','Citrus Bowl'),
+    (1999,'Alabama','Orange Bowl'),(2000,'Auburn','Citrus Bowl'),(2001,'Tennessee','Citrus Bowl'),
+    (2002,'Florida','Outback Bowl'),(2003,'USC','Rose Bowl'),(2004,'Texas','Rose Bowl'),(2005,'Nebraska','Alamo Bowl'),
+    (2006,'USC','Rose Bowl'),(2007,'Florida','Capital One Bowl'),(2010,'Mississippi State','Gator Bowl'),
+    (2011,'Virginia Tech','Sugar Bowl'),(2012,'South Carolina','Outback Bowl'),(2013,'Kansas State','Buffalo Wild Wings Bowl'),
+    (2015,'Florida','Citrus Bowl'),(2016,'Florida State','Orange Bowl'),(2017,'South Carolina','Outback Bowl'),
+    (2018,'Florida','Peach Bowl'),(2019,'Alabama','Citrus Bowl'),(2021,'Iowa','Big Ten title game'),
+    (2021,'Georgia','Orange Bowl (playoff)'),(2022,'Purdue','Big Ten title game'),(2022,'TCU','Fiesta Bowl (playoff)'),
+    (2023,'Iowa','Big Ten title game'),(2023,'Alabama','Rose Bowl (playoff)'),(2023,'Washington','National title game'),
+    (2024,'Alabama','ReliaQuest Bowl'),(2025,'Texas','Citrus Bowl')) v(s, o, e)
+  where s = p_season and o = p_opp
+$$;
+
+-- One label format for every game, right answer or decoy (owner's format): "2024 - Michigan vs. Ohio St."
+create or replace function public.mich_game_label(p_season int, p_opp text, p_home_away text) returns text
+language sql immutable as $$
+  select p_season || ' - Michigan vs. ' || regexp_replace(p_opp, '\mState\M', 'St.')
+$$;
+
 -- THE ENTRY POINT. One call = one question, built for the season range, skipping what this user has seen.
 --   p_game: guess_player | guess_season | name_them_all | best_at_number | top5 | guess_stat_line |
---           season_trivia | the_game
+--           season_trivia | the_game | hear_the_call
 --   p_user: any stable id for the player (device id or account id)
 --   p_from/p_to: season range, default 2000-2025; clamped to 1986 (first lineup data) and 2025 (2026 unfinished)
 --   p_difficulty: easy | medium | hard (guess_player and guess_stat_line; null = any)
@@ -560,12 +603,16 @@ begin
     select array_agg(question_id::text) into v_seeds from public.mich_season_trivia where season between v_from and v_to;
   elsif p_game = 'the_game' then
     select array_agg(season::text) into v_seeds from public.mich_the_game where season between v_from and v_to;
+  elsif p_game = 'hear_the_call' then
+    -- the 1985 Iowa call predates every other table; let it in whenever the range starts at the floor
+    select array_agg(call_id) into v_seeds from public.mich_calls
+     where season between case when v_from <= 1986 then 1985 else v_from end and v_to;
   elsif p_game = 'guess_stat_line' then
     select array_agg(c.card_id::text) into v_seeds from public.mich_statline_cards c
       join public.mich_q_players q using (player_id)
      where c.season between v_from and v_to and (p_difficulty is null or q.tier = p_difficulty);
   else
-    raise exception 'unknown game %: expected guess_player, guess_season, name_them_all, best_at_number, top5, guess_stat_line, season_trivia or the_game', p_game;
+    raise exception 'unknown game %: expected guess_player, guess_season, name_them_all, best_at_number, top5, guess_stat_line, season_trivia, the_game or hear_the_call', p_game;
   end if;
 
   -- unseen first, in random order; once all are seen, the one served longest ago comes back first.
@@ -612,6 +659,25 @@ begin
       select jsonb_build_object('question', t.question, 'kind', t.kind, 'answer', t.answer, 'choices', t.choices,
                                 'detail', t.detail, 'answer_season', t.season)
         into v_q from public.mich_season_trivia t where t.question_id = v_seed::int;
+    elsif p_game = 'hear_the_call' then
+      -- three real Michigan games as decoys: the same opponent another year, another game that season, and one
+      -- more nearby; only conference, bowl, ranked or Notre Dame games, so no decoy is an obvious cupcake
+      select jsonb_build_object('question', 'Which game is this call from?', 'call_id', c.call_id, 'answer', c.label,
+               'answer_season', c.season, 'detail', c.title || ' · ' || c.score,
+               'choices', (select jsonb_agg(x.lbl order by random()) from (
+                  select c.label lbl
+                  union all
+                  (select d.lbl from (
+                     select distinct on (lbl) public.mich_game_label(g.season, g.opponent, g.home_away) lbl,
+                            case when g.opponent = c.opponent then 1 when g.season = c.season then 2 else 3 end kind
+                       from public.mich_games g
+                      where g.season between c.season - 8 and c.season + 8 and g.season <= 2025
+                        and public.mich_game_label(g.season, g.opponent, g.home_away) <> c.label
+                        and (g.conference_game or g.season_type = 'postseason' or g.opp_rank is not null
+                             or g.opponent = 'Notre Dame')) d
+                   order by row_number() over (partition by d.kind order by random()), d.kind
+                   limit 3)) x))
+        into v_q from public.mich_calls c where c.call_id = v_seed;
     elsif p_game = 'the_game' then
       -- box score first; hints in the order a game might reveal them, final score last
       select jsonb_build_object('question', 'Which season''s Michigan-Ohio State game was this?',

@@ -1,0 +1,585 @@
+[
+ {
+  "n": "03",
+  "from": 5,
+  "to": 20,
+  "season": 1991,
+  "opp": "Ohio State",
+  "title": "Desmond Howard's punt return and Heisman pose",
+  "score": "W 31-3",
+  "bleep": [
+   "Williams"
+  ]
+ },
+ {
+  "n": "04",
+  "from": 6,
+  "to": 21,
+  "season": 1994,
+  "opp": "Colorado",
+  "title": "The Miracle at Michigan Hail Mary",
+  "score": "L 26-27",
+  "bleep": [
+   "Stewart",
+   "Westbrook"
+  ]
+ },
+ {
+  "n": "05",
+  "from": 27,
+  "to": 42,
+  "season": 1997,
+  "opp": "Ohio State",
+  "title": "Woodson's punt return: 'no flags'",
+  "score": "W 20-14",
+  "bleep": [
+   "Bartholomew"
+  ]
+ },
+ {
+  "n": "06",
+  "from": 34,
+  "to": 49,
+  "season": 1997,
+  "opp": "Michigan State",
+  "title": "Woodson's one-handed interception",
+  "score": "W 23-7",
+  "bleep": [
+   "Schultz"
+  ]
+ },
+ {
+  "n": "07",
+  "from": 783,
+  "to": 798,
+  "season": 1999,
+  "opp": "Alabama",
+  "title": "Orange Bowl: Alabama misses the PAT in overtime",
+  "score": "W 35-34 OT",
+  "bleep": [
+   "Flutner",
+   "Pflugner"
+  ]
+ },
+ {
+  "n": "09",
+  "from": 234,
+  "to": 249,
+  "season": 2004,
+  "opp": "Michigan State",
+  "title": "Triple-overtime comeback, final stop",
+  "score": "W 45-37 3OT",
+  "bleep": [
+   "Stanton"
+  ]
+ },
+ {
+  "n": "10",
+  "from": 80,
+  "to": 94,
+  "season": 2005,
+  "opp": "Penn State",
+  "title": "Henne to Manningham, no time left",
+  "score": "W 27-25",
+  "bleep": []
+ },
+ {
+  "n": "11",
+  "from": 0,
+  "to": 15,
+  "season": 2007,
+  "opp": "Appalachian State",
+  "title": "The blocked field goal",
+  "score": "L 32-34",
+  "bleep": [
+   "Gensel",
+   "God's",
+   "Sill"
+  ]
+ },
+ {
+  "n": "13",
+  "from": 11,
+  "to": 26,
+  "season": 2010,
+  "opp": "Notre Dame",
+  "title": "Denard's 87-yard run",
+  "score": "W 28-24",
+  "bleep": []
+ },
+ {
+  "n": "14",
+  "from": 9,
+  "to": 24,
+  "season": 2011,
+  "opp": "Notre Dame",
+  "title": "Under the Lights: Denard to Roundtree, 2 seconds left",
+  "score": "W 35-31",
+  "bleep": []
+ },
+ {
+  "n": "15",
+  "from": 0,
+  "to": 15,
+  "season": 2015,
+  "opp": "Michigan State",
+  "title": "Trouble with the snap",
+  "score": "L 23-27",
+  "bleep": [
+   "Jalen",
+   "wants",
+   "Jackson",
+   "Watts"
+  ]
+ },
+ {
+  "n": "16",
+  "from": 0,
+  "to": 15,
+  "season": 2016,
+  "opp": "Ohio State",
+  "title": "The spot",
+  "score": "L 27-30 2OT",
+  "bleep": [
+   "Samuel",
+   "Weber",
+   "Barrett"
+  ]
+ },
+ {
+  "n": "17",
+  "from": 12,
+  "to": 27,
+  "season": 2022,
+  "opp": "Illinois",
+  "title": "Jake Moody's game winner",
+  "score": "W 19-17",
+  "bleep": []
+ },
+ {
+  "n": "18",
+  "from": 0,
+  "to": 15,
+  "season": 2022,
+  "opp": "Ohio State",
+  "title": "Donovan Edwards, 75 yards",
+  "score": "W 45-23",
+  "bleep": [
+   "Ransom"
+  ]
+ },
+ {
+  "n": "19",
+  "from": 115,
+  "to": 130,
+  "season": 2023,
+  "opp": "Alabama",
+  "title": "Rose Bowl: the overtime stop",
+  "score": "W 27-20 OT",
+  "bleep": [
+   "Williams",
+   "Melrose",
+   "Milroe"
+  ]
+ },
+ {
+  "n": "20",
+  "from": 62,
+  "to": 76,
+  "season": 2023,
+  "opp": "Washington",
+  "title": "National champions",
+  "score": "W 34-13",
+  "bleep": []
+ },
+ {
+  "n": "21",
+  "from": 4,
+  "to": 19,
+  "season": 1991,
+  "opp": "Notre Dame",
+  "title": "Desmond's fourth-down diving catch",
+  "score": "W 24-14",
+  "bleep": []
+ },
+ {
+  "n": "22",
+  "from": 12,
+  "to": 24,
+  "season": 1994,
+  "opp": "Notre Dame",
+  "title": "Remy Hamilton beats the Irish",
+  "score": "W 26-24",
+  "bleep": [
+   "South",
+   "Bend"
+  ]
+ },
+ {
+  "n": "23",
+  "from": 56,
+  "to": 70,
+  "season": 1995,
+  "opp": "Ohio State",
+  "title": "Biakabutuka's 313 yards",
+  "score": "W 31-23",
+  "bleep": []
+ },
+ {
+  "n": "25",
+  "from": 131,
+  "to": 145,
+  "season": 1999,
+  "opp": "Penn State",
+  "title": "Brady's comeback in Happy Valley",
+  "score": "W 31-27",
+  "bleep": [
+   "Thompson"
+  ]
+ },
+ {
+  "n": "26",
+  "from": 13,
+  "to": 28,
+  "season": 2003,
+  "opp": "Ohio State",
+  "title": "Chris Perry's 30-yard touchdown",
+  "score": "W 35-21",
+  "bleep": []
+ },
+ {
+  "n": "28",
+  "from": 17,
+  "to": 30,
+  "season": 2011,
+  "opp": "Ohio State",
+  "title": "Denard ends the losing streak",
+  "score": "W 40-34",
+  "bleep": [
+   "Roby"
+  ]
+ },
+ {
+  "n": "29",
+  "from": 219,
+  "to": 234,
+  "season": 2011,
+  "opp": "Virginia Tech",
+  "title": "Sugar Bowl overtime winner",
+  "score": "W 23-20 OT",
+  "bleep": []
+ },
+ {
+  "n": "30",
+  "from": 352,
+  "to": 367,
+  "season": 2013,
+  "opp": "Notre Dame",
+  "title": "Gardner to Gallon, the last night game",
+  "score": "W 41-30",
+  "bleep": []
+ },
+ {
+  "n": "32",
+  "from": 486,
+  "to": 501,
+  "season": 2021,
+  "opp": "Iowa",
+  "title": "Big Ten champions",
+  "score": "W 42-3",
+  "bleep": [
+   "42",
+   "3"
+  ]
+ },
+ {
+  "n": "34",
+  "from": 344,
+  "to": 358,
+  "season": 2023,
+  "opp": "Penn State",
+  "title": "30 straight runs in Happy Valley",
+  "score": "W 24-15",
+  "bleep": [
+   "Jerome",
+   "Moore"
+  ]
+ },
+ {
+  "n": "38",
+  "from": 4,
+  "to": 19,
+  "season": 2016,
+  "opp": "Wisconsin",
+  "title": "Jourdan Lewis seals it with an interception",
+  "score": "W 14-7",
+  "bleep": []
+ },
+ {
+  "n": "39",
+  "from": 0,
+  "to": 14,
+  "season": 2006,
+  "opp": "Notre Dame",
+  "title": "Prescott Burgess pick-six in South Bend",
+  "score": "W 47-21",
+  "bleep": [
+   "Quinn"
+  ]
+ },
+ {
+  "n": "41",
+  "from": 136,
+  "to": 150,
+  "season": 2023,
+  "opp": "Iowa",
+  "title": "Big Ten title: Semaj Morgan's punt return",
+  "score": "W 26-0",
+  "bleep": []
+ },
+ {
+  "n": "43",
+  "from": 0,
+  "to": 12,
+  "season": 2024,
+  "opp": "USC",
+  "title": "Kalel Mullings' 53-yard touchdown",
+  "score": "W 27-24",
+  "bleep": []
+ },
+ {
+  "n": "46",
+  "from": 4,
+  "to": 19,
+  "season": 2022,
+  "opp": "Penn State",
+  "title": "Donovan Edwards, 67 yards",
+  "score": "W 41-17",
+  "bleep": []
+ },
+ {
+  "n": "47",
+  "from": 0,
+  "to": 15,
+  "season": 2013,
+  "opp": "Ohio State",
+  "title": "The two-point try is intercepted",
+  "score": "L 41-42",
+  "bleep": [
+   "Powell",
+   "Thomas",
+   "Tybus"
+  ]
+ },
+ {
+  "n": "48",
+  "from": 77,
+  "to": 91,
+  "season": 2016,
+  "opp": "Florida State",
+  "title": "Orange Bowl: Mike McCray pick-six",
+  "score": "L 32-33",
+  "bleep": [
+   "Francois"
+  ]
+ },
+ {
+  "n": "50",
+  "from": 309,
+  "to": 324,
+  "season": 1993,
+  "opp": "Ohio State",
+  "title": "Ty Law's interception in the 28-0 shutout",
+  "score": "W 28-0",
+  "bleep": [
+   "Galloway"
+  ]
+ },
+ {
+  "n": "51",
+  "from": 415,
+  "to": 430,
+  "season": 1996,
+  "opp": "Ohio State",
+  "title": "Taking the lead in Columbus",
+  "score": "W 13-9",
+  "bleep": [
+   "10",
+   "9"
+  ]
+ },
+ {
+  "n": "53",
+  "from": 96,
+  "to": 111,
+  "season": 1988,
+  "opp": "USC",
+  "title": "Rose Bowl: Leroy Hoard touchdown",
+  "score": "W 22-14",
+  "bleep": []
+ },
+ {
+  "n": "55",
+  "from": 0,
+  "to": 15,
+  "season": 2009,
+  "opp": "Notre Dame",
+  "title": "Forcier to Mathews, 11 seconds left",
+  "score": "W 38-34",
+  "bleep": []
+ },
+ {
+  "n": "57",
+  "from": 68,
+  "to": 83,
+  "season": 1985,
+  "opp": "Iowa",
+  "title": "No. 1 vs No. 2: the last-play field goal",
+  "score": "L 10-12",
+  "bleep": [
+   "Houtland",
+   "Houtla",
+   "Blasic"
+  ]
+ },
+ {
+  "n": "58",
+  "from": 4,
+  "to": 19,
+  "season": 2022,
+  "opp": "TCU",
+  "title": "Fiesta Bowl: the pick-six",
+  "score": "L 45-51",
+  "bleep": [
+   "Bud",
+   "Clark"
+  ]
+ },
+ {
+  "n": "59",
+  "from": 340,
+  "to": 354,
+  "season": 2021,
+  "opp": "Ohio State",
+  "title": "Blake Corum breaks loose",
+  "score": "W 42-27",
+  "bleep": [
+   "Hickman"
+  ]
+ },
+ {
+  "n": "60",
+  "from": 353,
+  "to": 368,
+  "season": 2021,
+  "opp": "Penn State",
+  "title": "Erick All's go-ahead touchdown",
+  "score": "W 21-17",
+  "bleep": []
+ },
+ {
+  "n": "61",
+  "from": 0,
+  "to": 10,
+  "season": 2024,
+  "opp": "Ohio State",
+  "title": "Dominic Zvada's go-ahead kick",
+  "score": "W 13-10",
+  "bleep": [
+   "13",
+   "10"
+  ]
+ },
+ {
+  "n": "62",
+  "from": 25,
+  "to": 40,
+  "season": 2022,
+  "opp": "Purdue",
+  "title": "Big Ten title: Donovan Edwards breaks seven tackles",
+  "score": "W 43-22",
+  "bleep": [
+   "pour",
+   "maker"
+  ]
+ },
+ {
+  "n": "63",
+  "from": 242,
+  "to": 256,
+  "season": 2018,
+  "opp": "Penn State",
+  "title": "Brandon Watson pick-six",
+  "score": "W 42-7",
+  "bleep": [
+   "Stevens"
+  ]
+ },
+ {
+  "n": "66",
+  "from": 108,
+  "to": 123,
+  "season": 2005,
+  "opp": "Iowa",
+  "title": "Overtime winner at Kinnick",
+  "score": "W 23-20 OT",
+  "bleep": []
+ },
+ {
+  "n": "68",
+  "from": 1,
+  "to": 16,
+  "season": 2012,
+  "opp": "Northwestern",
+  "title": "Roundtree's tipped catch",
+  "score": "W 38-31 OT",
+  "bleep": []
+ },
+ {
+  "n": "69",
+  "from": 0,
+  "to": 15,
+  "season": 2013,
+  "opp": "Northwestern",
+  "title": "The fire-drill field goal",
+  "score": "W 27-19 3OT",
+  "bleep": []
+ },
+ {
+  "n": "70",
+  "from": 5,
+  "to": 20,
+  "season": 2016,
+  "opp": "Colorado",
+  "title": "Jabrill Peppers' punt return",
+  "score": "W 45-28",
+  "bleep": []
+ },
+ {
+  "n": "71",
+  "from": 10,
+  "to": 25,
+  "season": 1997,
+  "opp": "Iowa",
+  "title": "Sam Sword's interception",
+  "score": "W 28-24",
+  "bleep": [
+   "Sherman",
+   "Steele"
+  ]
+ },
+ {
+  "n": "72",
+  "from": 59,
+  "to": 74,
+  "season": 2023,
+  "opp": "Maryland",
+  "title": "Strip-sack, scoop and score",
+  "score": "W 31-24",
+  "bleep": [
+   "Tunga",
+   "Bailoa",
+   "Tungabailoa"
+  ]
+ }
+]
