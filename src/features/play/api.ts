@@ -84,6 +84,7 @@ export const api = {
     rpc("play_preview", { p_lobby: h.lobbyId, p_game: game, p_host: h.hostKey }),
   previewAsPlayer: (s: SeatSession, game: GameType) =>
     rpc("play_preview", { p_lobby: s.lobbyId, p_game: game, p_player: s.playerId, p_seat: s.seatKey }),
+  end: (h: HostSession) => rpc("play_end", { p_lobby: h.lobbyId, p_host: h.hostKey }),
   replayCall: (h: HostSession) => rpc("play_replay_call", { p_lobby: h.lobbyId, p_host: h.hostKey }),
   advance: (h: HostSession) => rpc("play_advance", { p_lobby: h.lobbyId, p_host: h.hostKey }),
   close: (h: HostSession) => rpc("play_close", { p_lobby: h.lobbyId, p_host: h.hostKey }),

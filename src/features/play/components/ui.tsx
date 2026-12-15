@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import { Home as HomeIcon } from "lucide-react";
 import type { Player } from "../api";
 import { PLAYER_COLORS } from "../games";
 
@@ -77,5 +79,27 @@ export function Leaderboard({ ranked, highlight, max = 8, compact = false, start
         ))}
       </AnimatePresence>
     </div>
+  );
+}
+
+// Back to the /play start page. Leaving doesn't end anything: the saved game can be resumed from there.
+export function HomeButton({ className = "" }: { className?: string }) {
+  return (
+    <a href="/play" className={`play-glass flex items-center gap-2 px-3 py-2 play-label text-xs text-white/80 ${className}`}>
+      <HomeIcon className="h-4 w-4" /> Home
+    </a>
+  );
+}
+
+// Two taps for anything that ends a game: the first arms it for 3 seconds ("Tap again"), the second runs it.
+export function ConfirmButton({ label, confirm = "Tap again", onConfirm, className = "" }:
+  { label: React.ReactNode; confirm?: string; onConfirm: () => void; className?: string }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [armed]);
+  return (
+    <button type="button" className={`${className} ${armed ? "!bg-[#bb0000] !text-white" : ""}`}
+      onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}>
+      {armed ? confirm : label}
+    </button>
   );
 }

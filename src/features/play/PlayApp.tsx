@@ -4,13 +4,13 @@
 //   /play/join       a phone
 // Backend: research/michigan-trivia/play_schema.sql (CFB Supabase project).
 import { useEffect } from "react";
-import { Link, Route, Routes, useSearchParams } from "react-router-dom";
+import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import { Tv, Smartphone } from "lucide-react";
 import "./play.css";
 import HostScreen from "./HostScreen";
 import PhoneScreen from "./PhoneScreen";
 import { Backdrop, Brand } from "./components/ui";
-import { hostSession, seatSession } from "./api";
+import { clearHost, clearSeat, hostSession, seatSession } from "./api";
 
 function useFonts() {
   useEffect(() => {
@@ -31,24 +31,28 @@ function Home() {
   const code = params.get("code");
   if (code) return <PhoneScreen initialCode={code} />;
   const seat = seatSession(), host = hostSession();
+  const nav = useNavigate();
+  // a saved game is offered, never forced: Resume, or New/Join drops the saved session first
   return (
     <div className="play-root">
       <Backdrop /><div className="play-stripes top-0" />
       <div className="relative z-10 min-h-svh flex flex-col items-center justify-center gap-12 px-6">
         <Brand />
         <div className="grid sm:grid-cols-2 gap-5 w-full max-w-3xl">
-          <Link to="/play/host" className="play-glass p-7 flex flex-col items-center gap-3 hover:play-maize-edge transition">
+          <div className="play-glass p-7 flex flex-col items-center gap-3">
             <Tv className="h-12 w-12 text-[color:var(--maize)]" />
             <div className="play-display text-3xl">Host on this screen</div>
             <div className="text-white/60 text-center">Put this on the TV. Everyone joins from their phone.</div>
-            {host && <div className="play-label text-xs text-[color:var(--maize)]">Resume game {host.code}</div>}
-          </Link>
-          <Link to="/play/join" className="play-glass p-7 flex flex-col items-center gap-3 hover:play-maize-edge transition">
+            <button className="play-btn text-xl w-full mt-2" onClick={() => { clearHost(); nav("/play/host"); }}>New game</button>
+            {host && <Link to="/play/host" className="play-btn ghost text-lg w-full text-center">Resume game {host.code}</Link>}
+          </div>
+          <div className="play-glass p-7 flex flex-col items-center gap-3">
             <Smartphone className="h-12 w-12 text-[color:var(--maize)]" />
             <div className="play-display text-3xl">Join a game</div>
             <div className="text-white/60 text-center">Enter the code on the TV.</div>
-            {seat && <div className="play-label text-xs text-[color:var(--maize)]">Rejoin {seat.code} as {seat.nickname}</div>}
-          </Link>
+            <button className="play-btn text-xl w-full mt-2" onClick={() => { clearSeat(); nav("/play/join"); }}>Join with a code</button>
+            {seat && <Link to="/play/join" className="play-btn ghost text-lg w-full text-center">Rejoin {seat.code} as {seat.nickname}</Link>}
+          </div>
         </div>
       </div>
     </div>
