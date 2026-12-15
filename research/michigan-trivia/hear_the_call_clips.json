@@ -581,5 +581,192 @@
    "Bailoa",
    "Tungabailoa"
   ]
+ },
+ {
+  "n": "73",
+  "from": 182.5,
+  "to": 196,
+  "season": 2007,
+  "opp": "Florida",
+  "title": "Henne to Arrington in Lloyd Carr's last game",
+  "score": "W 41-35",
+  "bleep": []
+ },
+ {
+  "n": "74",
+  "from": 226,
+  "to": 236.5,
+  "season": 2008,
+  "opp": "Wisconsin",
+  "title": "Brandon Minor: 'Minor is major'",
+  "score": "W 27-25",
+  "bleep": []
+ },
+ {
+  "n": "75",
+  "from": 0,
+  "to": 13.5,
+  "season": 2009,
+  "opp": "Indiana",
+  "title": "Tate Forcier leaps in",
+  "score": "W 36-33",
+  "bleep": []
+ },
+ {
+  "n": "77",
+  "from": 268.5,
+  "to": 283.5,
+  "season": 2010,
+  "opp": "Illinois",
+  "title": "Sacked to win it in triple overtime",
+  "score": "W 67-65",
+  "bleep": [
+   "schielhaus",
+   "scheelhaase"
+  ]
+ },
+ {
+  "n": "78",
+  "from": 0,
+  "to": 10,
+  "season": 2012,
+  "opp": "Michigan State",
+  "title": "Brendan Gibbons' winning kick",
+  "score": "W 12-10",
+  "bleep": []
+ },
+ {
+  "n": "79",
+  "from": 6,
+  "to": 21,
+  "season": 2015,
+  "opp": "Northwestern",
+  "title": "Jehu Chesson's opening kickoff return",
+  "score": "W 38-0",
+  "bleep": []
+ },
+ {
+  "n": "81",
+  "from": 0,
+  "to": 11.5,
+  "season": 2017,
+  "opp": "Minnesota",
+  "title": "Karan Higdon's long touchdown run",
+  "score": "W 33-10",
+  "bleep": [
+   "flex",
+   "fleck",
+   "p.j."
+  ]
+ },
+ {
+  "n": "82",
+  "from": 108,
+  "to": 123,
+  "season": 2018,
+  "opp": "Wisconsin",
+  "title": "Lavert Hill's pick six",
+  "score": "W 38-13",
+  "bleep": [
+   "hornibrook"
+  ]
+ },
+ {
+  "n": "83",
+  "from": 124,
+  "to": 139,
+  "season": 2018,
+  "opp": "Michigan State",
+  "title": "Patterson to Peoples-Jones, 79 yards",
+  "score": "W 21-7",
+  "bleep": []
+ },
+ {
+  "n": "85",
+  "from": 162,
+  "to": 174,
+  "season": 2019,
+  "opp": "Iowa",
+  "title": "Lavert Hill intercepts it again",
+  "score": "W 10-3",
+  "bleep": [
+   "stanley",
+   "hawkeyes"
+  ]
+ },
+ {
+  "n": "86",
+  "from": 202.5,
+  "to": 213.2,
+  "season": 2020,
+  "opp": "Rutgers",
+  "title": "Intercepted to win it in triple overtime",
+  "score": "W 48-42",
+  "bleep": []
+ },
+ {
+  "n": "88",
+  "from": 245,
+  "to": 258,
+  "season": 2021,
+  "opp": "Nebraska",
+  "title": "Blake Corum puts Michigan back on top",
+  "score": "W 32-29",
+  "bleep": []
+ },
+ {
+  "n": "89",
+  "from": 30,
+  "to": 40,
+  "season": 2022,
+  "opp": "Iowa",
+  "title": "Ronnie Bell on the reverse",
+  "score": "W 27-14",
+  "bleep": []
+ },
+ {
+  "n": "91",
+  "from": 1601,
+  "to": 1616,
+  "season": 2023,
+  "opp": "Ohio State",
+  "title": "Rod Moore's game-sealing interception",
+  "score": "W 30-24",
+  "bleep": [
+   "mccord"
+  ]
+ },
+ {
+  "n": "92",
+  "from": 1221,
+  "to": 1235,
+  "season": 2024,
+  "opp": "Alabama",
+  "title": "Michigan stops the last drive in Tampa",
+  "score": "W 19-13",
+  "bleep": [
+   "rico",
+   "scott"
+  ]
+ },
+ {
+  "n": "93",
+  "from": 1699.5,
+  "to": 1714,
+  "season": 2025,
+  "opp": "Nebraska",
+  "title": "Jordan Marshall to the house",
+  "score": "W 30-27",
+  "bleep": []
+ },
+ {
+  "n": "94",
+  "from": 391,
+  "to": 406,
+  "season": 2025,
+  "opp": "Michigan State",
+  "title": "Jordan Marshall's 56-yard dagger",
+  "score": "W 31-20",
+  "bleep": []
  }
 ]
