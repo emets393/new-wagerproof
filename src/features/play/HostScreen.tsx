@@ -13,7 +13,6 @@ import { Avatar, Backdrop, Brand, Leaderboard, TimerRing } from "./components/ui
 import { QuestionStage, RevealStage, RulesStage } from "./components/tv";
 import GamePicker from "./components/GamePicker";
 import { isMuted, setMuted, sfx, startMusic, stopMusic, unlockAudio } from "./sound";
-import { callCount, storeFolder } from "./callAudio";
 
 const YEARS = Array.from({ length: 2025 - 1986 + 1 }, (_, i) => 1986 + i);
 const REVEAL_SECONDS = 12;
@@ -26,12 +25,6 @@ export default function HostScreen() {
   const [err, setErr] = useState<string | null>(null);
   const [muted, setMute] = useState(isMuted());
   const done = useRef(new Set<string>());
-  // Hear the Call clips stored on this laptop; the server is told so pickers can choose the game
-  const [clips, setClips] = useState(0);
-  useEffect(() => { callCount().then(setClips); }, []);
-  useEffect(() => {
-    if (session && lobby && lobby.calls_ready !== clips > 0) api.setCalls(session, clips > 0).catch(() => undefined);
-  }, [session?.lobbyId, lobby?.calls_ready, clips]);
   // one-shot guards above: each action fires once per phase instance
 
   useEffect(() => { if (missing) { clearHost(); setSession(null); } }, [missing]);
@@ -85,7 +78,7 @@ export default function HostScreen() {
   // picker ran out of time: the TV picks something different from the last game
   useEffect(() => {
     if (!lobby || !session || paused || lobby.phase !== "pick" || msLeft > 0 || !lobby.phase_ends_at) return;
-    const pool = GAMES.filter((g) => g.id !== lobby.game_type && (g.id !== "hear_the_call" || lobby.calls_ready));
+    const pool = GAMES.filter((g) => g.id !== lobby.game_type);
     const g = lobby.pick_preview ?? pool[Math.floor(Math.random() * pool.length)].id;
     run(`autopick:${phaseKey}`, () => api.pickAsHost(session, g));
   }, [msLeft, phaseKey]);
@@ -153,12 +146,11 @@ export default function HostScreen() {
           <motion.div key={lobby.phase === "question" || lobby.phase === "reveal" ? phaseKey : lobby.phase}
             initial={{ opacity: 0, y: 30, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -30, scale: 0.98 }}
             transition={{ duration: 0.35 }} className="w-full flex justify-center">
-            {lobby.phase === "lobby" && <LobbyView lobby={lobby} players={players} host={host} clips={clips} onClips={setClips} />}
+            {lobby.phase === "lobby" && <LobbyView lobby={lobby} players={players} host={host} />}
             {lobby.phase === "pick" && (
               <div className="relative">
                 {/* the TV only mirrors: the host's phone (round 1) or last place's phone does the picking */}
-                <GamePicker size="tv" lastGame={lobby.game_type} selected={lobby.pick_preview}
-                  unavailable={lobby.calls_ready ? [] : ["hear_the_call"]} />
+                <GamePicker size="tv" lastGame={lobby.game_type} selected={lobby.pick_preview} />
               </div>
             )}
             {lobby.phase === "video" && (
@@ -242,7 +234,7 @@ function SeasonRange({ from, to, onChange }: { from: number; to: number; onChang
   );
 }
 
-function LobbyView({ lobby, players, host, clips, onClips }: { lobby: any; players: any[]; host?: any; clips: number; onClips: (n: number) => void }) {
+function LobbyView({ lobby, players, host }: { lobby: any; players: any[]; host?: any }) {
   const url = `${window.location.origin}/play?code=${lobby.code}`;
   return (
     <div className="w-full max-w-[1500px] grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] gap-12 items-center">
@@ -296,32 +288,8 @@ function LobbyView({ lobby, players, host, clips, onClips }: { lobby: any; playe
             <div className="play-display text-3xl">{lobby.season_from}–{lobby.season_to}</div>
           </div>
         </div>
-        <CallsLoader clips={clips} onClips={onClips} />
         <div className="text-white/50 text-sm">10 rounds · 3 questions each · a new game every 2 rounds, picked by whoever is in last.</div>
       </div>
-    </div>
-  );
-}
-
-// Hear the Call audio isn't on the site: pick the "hail-trivia-calls" folder once and this browser keeps it.
-function CallsLoader({ clips, onClips }: { clips: number; onClips: (n: number) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { ref.current?.setAttribute("webkitdirectory", ""); }, []);
-  return (
-    <div className="play-glass px-6 py-3 flex items-center justify-between gap-6">
-      <div>
-        <div className="play-label text-white/55 text-xs">Hear the Call</div>
-        <div className="text-lg">{busy ? "Loading clips…" : clips ? `${clips} calls loaded on this laptop` : "Clips not loaded: the game is off until they are"}</div>
-      </div>
-      <button className="play-glass px-4 py-2 text-sm font-semibold" disabled={busy} onClick={() => ref.current?.click()}>
-        {clips ? "Reload folder" : "Load clips folder"}
-      </button>
-      <input ref={ref} type="file" multiple hidden onChange={async (e) => {
-        if (!e.target.files?.length) return;
-        setBusy(true);
-        try { onClips(await storeFolder(e.target.files)); } finally { setBusy(false); e.target.value = ""; }
-      }} />
     </div>
   );
 }

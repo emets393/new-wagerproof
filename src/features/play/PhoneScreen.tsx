@@ -250,7 +250,7 @@ function PickGame({ seat, lobby, asHost }: { seat: SeatSession; lobby: Lobby; as
         <div className="play-label text-[color:var(--maize)]">{asHost ? "You're the host" : "You're in last. Your call."}</div>
         <div className="play-display text-3xl">{asHost ? "Pick the first game" : "Pick the next game"}</div>
       </div>
-      <GamePicker size="phone" selected={sel} lastGame={lobby.game_type} unavailable={lobby.calls_ready ? [] : ["hear_the_call"]}
+      <GamePicker size="phone" selected={sel} lastGame={lobby.game_type}
         onSelect={(g) => { setSel(g); (asHost ? api.host(seat, "preview", { game: g }) : api.previewAsPlayer(seat, g)).catch(() => undefined); }}
         onStart={() => sel && (asHost ? api.host(seat, "pick", { game: sel }) : api.pickAsPlayer(seat, sel)).catch((e) => setErr(e.message))} />
       {err && <div className="text-[#ff8080] text-center mt-2">{err}</div>}

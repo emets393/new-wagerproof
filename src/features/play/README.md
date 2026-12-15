@@ -34,7 +34,7 @@ and of the settings popup (signed in), both `PlayEntryButton.tsx`.
 | `components/visuals.tsx` | US map pin, formation field, box score, stat card, jersey |
 | `api.ts` / `useLobby.ts` | RPC wrappers, saved sessions, realtime lobby state and server clock |
 | `match.ts` | Typo-tolerant name suggestions for the phone (prefix, substring, or 1–2 typos per word). Players tap a name instead of spelling it |
-| `callAudio.ts` | Hear the Call clip store: the TV laptop's chosen folder, kept in IndexedDB |
+| `callAudio.ts` | Hear the Call clip URLs (`public/play/calls/`) |
 | `sound.ts` | Synthesized SFX and drumline. Drop a licensed recording at `public/play/audio/victors.mp3` and it plays during questions instead |
 
 ## Backend
@@ -58,9 +58,7 @@ pick the game from four choices (single choice, never typed). Scoring and the 50
 50 seconds, so the host's "Play again" (TV button, or the host phone's bar → `play_host('replay_call')` →
 `call_replays`) fits several listens. The reveal plays the clean version (18 s reveal). Answers read
 "2024 - Michigan vs. Ohio St." (`mich_game_label`; no bowl names, State → St.).
-- **The audio is not on the site** (copyrighted broadcasts). The TV's lobby has "Load clips folder": pick the
-  `hail-trivia-calls` folder (`bleeped/NN.mp3` + `clean/NN.mp3`) once and the browser keeps it in IndexedDB.
-  The TV reports it via `play_set_calls`; with no clips the game is greyed out and `play_pick` refuses it.
+- Audio is served from the site: `public/play/calls/{bleeped,clean}/NN.mp3`, where NN = `mich_calls.call_id`.
 - Clip metadata: `research/michigan-trivia/hear_the_call_clips.json` → `load_calls.py` → `mich_calls`. Decoys
   are three real Michigan games labeled the same way (`mich_game_label`): the same opponent another year,
   another game that season, one nearby; only conference, bowl, ranked or Notre Dame games; never the same label
