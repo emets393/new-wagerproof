@@ -618,15 +618,16 @@ begin
   -- unseen first, in random order; once all are seen, the one served longest ago comes back first.
   -- Guess the Player balances eras: the drafted pool leans recent (68 of 124 started 2015+), so plain random
   -- served runs of 2018-2024 players. Each seed's weight is 1/(size of its 5-year bucket), so every era is
-  -- equally likely (weighted random order: random()^bucket_size, descending).
+  -- equally likely (weighted random order: random()^bucket_size, descending, computed as ln(random())*bucket_size).
   for r in
     select s.seed from unnest(coalesce(v_seeds, '{}')) s(seed)
     left join (select h.seed, max(h.served_at) last_at from public.mich_question_history h
                 where h.user_key = p_user and h.game = p_game group by h.seed) h on h.seed = s.seed || v_suffix
     left join lateral (select q.first_year / 5 as era from public.mich_q_players q
-                        where p_game = 'guess_player' and q.player_id = s.seed::int) e on true
+                        where p_game = 'guess_player' and q.player_id::text = s.seed) e on true   -- text compare: Top 5 seeds aren't ints
     order by h.last_at nulls first,
-             power(random(), count(*) over (partition by e.era, (h.last_at is null))) desc
+             -- log form of random()^bucket_size: same order, but random()^2000 underflowed and errored (Stat Line)
+             ln(greatest(random(), 1e-300)) * count(*) over (partition by e.era, (h.last_at is null)) desc
   loop
     v_seed := r.seed;
     if p_game = 'guess_player' then
