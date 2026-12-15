@@ -46,6 +46,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import PlayEntryButton from '@/features/play/PlayEntryButton';
 import { supabase } from '@/integrations/supabase/client';
 
 interface SettingsModalProps {
@@ -457,6 +458,9 @@ export function SettingsModal({ open, onOpenChange }: SettingsModalProps) {
           <div className="px-6 pb-2 pt-12 text-center text-[11px] leading-5 tracking-[0.02em] text-black/25 dark:text-white/25">
             <p>WagerProof Web</p>
             <p>Developed by nerds from Ohio.</p>
+          </div>
+          <div className="flex justify-center px-6 pb-8 pt-2">
+            <PlayEntryButton />
           </div>
         </div>
       </DialogContent>

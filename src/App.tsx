@@ -280,8 +280,19 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// Michigan trivia party game: its own full-screen pages, outside every layout and guard. Lazy, so none of
+// it (maps, QR, game code) loads for regular site visitors. See src/features/play/PlayApp.tsx.
+const PlayApp = lazy(() => import("./features/play/PlayApp"));
+
 function AppRoutes() {
   const location = useLocation();
+  if (location.pathname === "/play" || location.pathname.startsWith("/play/")) {
+    return (
+      <Suspense fallback={<div className="min-h-svh bg-[#00172e]" />}>
+        <PlayApp />
+      </Suspense>
+    );
+  }
   
   // Determine if current route should use authenticated layout
   const isPublicRoute = [
