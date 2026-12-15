@@ -2,7 +2,7 @@
 // question itself is on the TV. Everything it sends is checked and scored on the server.
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Lightbulb, Check, X, Lock, Search, Flag, Pause, Play, SkipForward, Crown } from "lucide-react";
+import { Lightbulb, Check, X, Lock, Search, Flag, Pause, Play, SkipForward, Crown, RotateCcw } from "lucide-react";
 import { api, clearSeat, normalize, playerOptions, seatSession, type GameType, type Lobby, type PlayerOption, type SeatSession } from "./api";
 import { useCountdown, useLobby, useServerClock } from "./useLobby";
 import { matchScore } from "./match";
@@ -184,6 +184,7 @@ function HostBar({ seat, lobby }: { seat: SeatSession; lobby: Lobby }) {
   const [err, setErr] = useState("");
   const act = (a: string) => api.host(seat, a).catch((e) => setErr(e.message));
   const canSkip = lobby.phase === "video" || lobby.phase === "reveal";
+  const canReplay = lobby.question?.game_type === "hear_the_call" && (lobby.phase === "question" || lobby.phase === "reveal");
   return (
     <div className="sticky bottom-3 mt-4 z-20">
       <div className="play-glass flex items-center gap-2 p-2">
@@ -191,6 +192,11 @@ function HostBar({ seat, lobby }: { seat: SeatSession; lobby: Lobby }) {
         <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("pause")}>
           <Pause className="h-5 w-5" /> Pause
         </button>
+        {canReplay && (
+          <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("replay_call")}>
+            <RotateCcw className="h-5 w-5" /> Play again
+          </button>
+        )}
         {canSkip && (
           <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("advance")}>
             <SkipForward className="h-5 w-5" /> {lobby.phase === "video" ? "Skip video" : "Next"}
@@ -244,7 +250,7 @@ function PickGame({ seat, lobby, asHost }: { seat: SeatSession; lobby: Lobby; as
         <div className="play-label text-[color:var(--maize)]">{asHost ? "You're the host" : "You're in last. Your call."}</div>
         <div className="play-display text-3xl">{asHost ? "Pick the first game" : "Pick the next game"}</div>
       </div>
-      <GamePicker size="phone" selected={sel} lastGame={lobby.game_type}
+      <GamePicker size="phone" selected={sel} lastGame={lobby.game_type} unavailable={lobby.calls_ready ? [] : ["hear_the_call"]}
         onSelect={(g) => { setSel(g); (asHost ? api.host(seat, "preview", { game: g }) : api.previewAsPlayer(seat, g)).catch(() => undefined); }}
         onStart={() => sel && (asHost ? api.host(seat, "pick", { game: sel }) : api.pickAsPlayer(seat, sel)).catch((e) => setErr(e.message))} />
       {err && <div className="text-[#ff8080] text-center mt-2">{err}</div>}
@@ -365,7 +371,7 @@ function Answer({ seat, lobby, offset, mine }: { seat: SeatSession; lobby: Lobby
         </Center>
       ) : over ? (
         <Center><div className="play-display text-4xl">Time!</div></Center>
-      ) : g === "season_trivia" ? (
+      ) : g === "season_trivia" || g === "hear_the_call" ? (
         <div className="grid grid-cols-1 gap-3 flex-1">
           {(q.choices || []).map((c: string, i: number) => (
             <button key={c} disabled={removed.includes(c)} onClick={() => submit({ choice: c })}

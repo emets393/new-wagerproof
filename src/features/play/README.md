@@ -29,11 +29,12 @@ and of the settings popup (signed in), both `PlayEntryButton.tsx`.
 | `PlayApp.tsx` | Routes: `/play` (choose), `/play/host` (TV), `/play/join` and `/play?code=` (phone) |
 | `HostScreen.tsx` | The TV. Drives the game: closes questions at the deadline, plays videos, auto-advances reveals. Renders on a fixed 1600×900 canvas scaled to the window |
 | `PhoneScreen.tsx` | Join form, game picker (for last place), answer inputs, per-question result |
-| `components/GamePicker.tsx` | The coach in the middle with the 8 games around him; he points at the selected one (poses in `public/play/coach/`, `up-left` is the mirrored `up-right`). Tap, then Start. The TV mirrors a phone picker live via `play_preview` |
+| `components/GamePicker.tsx` | The coach in the middle with the 9 games around him; he points at the selected one. Tiles are hand-placed (`SLOTS`), and the pose is the nearest of his 8 (`public/play/coach/`, `up-left` is the mirrored `up-right`) to the real angle from his shoulder to the tile, so moving a tile re-aims him. The two tiles under his feet share `down`. Tap, then Start. The TV mirrors a phone picker live via `play_preview` |
 | `components/tv.tsx` | Per-game TV question and reveal stages |
 | `components/visuals.tsx` | US map pin, formation field, box score, stat card, jersey |
 | `api.ts` / `useLobby.ts` | RPC wrappers, saved sessions, realtime lobby state and server clock |
 | `match.ts` | Typo-tolerant name suggestions for the phone (prefix, substring, or 1–2 typos per word). Players tap a name instead of spelling it |
+| `callAudio.ts` | Hear the Call clip store: the TV laptop's chosen folder, kept in IndexedDB |
 | `sound.ts` | Synthesized SFX and drumline. Drop a licensed recording at `public/play/audio/victors.mp3` and it plays during questions instead |
 
 ## Backend
@@ -50,6 +51,20 @@ with his first letter (−100). The TV shows how many players have named each st
 Circles show the drafting team's logo (ESPN CDN; old names use the franchise's current logo). Transfers, drafted
 out of another school, say so under their circle ("via UCLA"; `via` comes from `mich_player_clues.clue4_note`),
 the same fact Guess the Player's draft clue shows. Hints only point at drafted starters.
+
+## Hear the Call (`hear_the_call`)
+A famous Michigan broadcast call (≤15 s, giveaway names, teams and years bleeped) plays on the TV once; players
+pick the game from four choices (single choice, never typed). Scoring and the 50/50 hint are Season Trivia's;
+50 seconds, so the host's "Play again" (TV button, or the host phone's bar → `play_host('replay_call')` →
+`call_replays`) fits several listens. The reveal plays the clean version (18 s reveal). Answers read
+"2024 - Michigan vs. Ohio St." (`mich_game_label`; no bowl names, State → St.).
+- **The audio is not on the site** (copyrighted broadcasts). The TV's lobby has "Load clips folder": pick the
+  `hail-trivia-calls` folder (`bleeped/NN.mp3` + `clean/NN.mp3`) once and the browser keeps it in IndexedDB.
+  The TV reports it via `play_set_calls`; with no clips the game is greyed out and `play_pick` refuses it.
+- Clip metadata: `research/michigan-trivia/hear_the_call_clips.json` → `load_calls.py` → `mich_calls`. Decoys
+  are three real Michigan games labeled the same way (`mich_game_label`): the same opponent another year,
+  another game that season, one nearby; only conference, bowl, ranked or Notre Dame games; never the same label
+  as the answer.
 
 ## Phone layout rule
 The phone is a controller; the TV carries the question. The keyboard covers the bottom half of a phone, so on

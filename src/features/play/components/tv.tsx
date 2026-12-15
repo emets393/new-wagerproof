@@ -1,6 +1,10 @@
 // TV (host) stages for each game: the question while the clock runs, then the reveal.
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { RotateCcw } from "lucide-react";
 import type { AnswerRow, Lobby, Player } from "../api";
+import { callUrl, type CallKind } from "../callAudio";
+import { isMuted } from "../sound";
 import { PLAYER_COLORS, nflTeam } from "../games";
 import { BoxScore, Formation, Jersey, StatCard, UsMap } from "./visuals";
 import { Avatar } from "./ui";
@@ -15,6 +19,62 @@ function QuestionTitle({ text, sub }: { text: string; sub?: string }) {
       <div className="play-display text-4xl md:text-6xl leading-tight drop-shadow-[0_6px_0_rgba(0,0,0,0.35)]">{text}</div>
       {sub && <div className="play-label text-[color:var(--maize)] text-sm mt-3">{sub}</div>}
     </motion.div>
+  );
+}
+
+// Hear the Call: plays one clip from this laptop's stored folder (callAudio.ts), `plays` times with a short gap,
+// over an equalizer that moves only while sound is actually coming out.
+function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay }:
+  { id: string; kind: CallKind; plays?: number; paused: boolean; replay?: number; onReplay?: () => void }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const count = useRef(0);
+  useEffect(() => {
+    count.current = 0;
+    callUrl(kind, id).then((u) => (u ? setUrl(u) : setMissing(true))).catch(() => setMissing(true));
+  }, [id, kind]);
+  useEffect(() => {
+    const a = ref.current;
+    if (!a || !url) return;
+    if (paused) { a.pause(); return; }
+    a.muted = isMuted();
+    a.play().catch(() => undefined);
+  }, [url, paused]);
+  // host pressed "Play again" (TV button or host phone): start over from the top
+  const firstReplay = useRef(replay);
+  useEffect(() => {
+    const a = ref.current;
+    if (!a || replay === firstReplay.current) return;
+    a.currentTime = 0;
+    a.muted = isMuted();
+    a.play().catch(() => undefined);
+  }, [replay]);
+  return (
+    <div className="flex flex-col items-center gap-3">
+      {url && <audio ref={ref} src={url} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          count.current += 1;
+          if (count.current < plays) setTimeout(() => ref.current?.play().catch(() => undefined), 1500);
+        }} />}
+      <div className="flex items-end gap-2 h-[120px]">
+        {Array.from({ length: 24 }, (_, i) => (
+          <motion.div key={i} className="w-3 rounded-full bg-[color:var(--maize)]"
+            animate={{ height: playing ? [16, 40 + ((i * 37) % 80), 16 + ((i * 13) % 30), 90 - ((i * 23) % 60), 16] : 10 }}
+            transition={playing ? { duration: 0.9 + (i % 5) * 0.12, repeat: Infinity, ease: "easeInOut" } : { duration: 0.3 }} />
+        ))}
+      </div>
+      <div className="play-label text-white/60 text-sm">
+        {missing ? "This clip isn't loaded on this laptop" : playing ? (kind === "clean" ? "The full call" : "Listen…") : count.current >= plays ? "That's the call" : "Get ready…"}
+      </div>
+      {onReplay && url && (
+        <button className="play-glass px-5 py-2 play-label text-sm flex items-center gap-2" onClick={onReplay}>
+          <RotateCcw className="h-4 w-4" /> Play again
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -59,7 +119,7 @@ function foundCounts(answers: AnswerRow[]) {
   return m;
 }
 
-export function QuestionStage({ lobby, elapsed, players, answers }: { lobby: Lobby; elapsed: number; players: Player[]; answers: AnswerRow[] }) {
+export function QuestionStage({ lobby, elapsed, players, answers, onReplay }: { lobby: Lobby; elapsed: number; players: Player[]; answers: AnswerRow[]; onReplay?: () => void }) {
   const q = lobby.question || {};
   const g = q.game_type;
   const range = `${lobby.season_from}–${lobby.season_to}`;
@@ -75,6 +135,25 @@ export function QuestionStage({ lobby, elapsed, players, answers }: { lobby: Lob
               className={`play-choice-${i} rounded-3xl px-8 py-7 flex items-center gap-5 shadow-2xl`}>
               <span className="text-4xl opacity-80">{SHAPES[i]}</span>
               <span className="play-display text-4xl md:text-5xl">{c}</span>
+            </motion.div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (g === "hear_the_call") {
+    return (
+      <div className="flex flex-col gap-8 w-full max-w-6xl items-center">
+        <QuestionTitle text={q.question} />
+        <CallPlayer id={q.call_id} kind="bleeped" paused={!!lobby.paused_at} replay={lobby.call_replays} onReplay={onReplay} />
+        <div className="grid grid-cols-2 gap-5 w-full">
+          {(q.choices || []).map((c: string, i: number) => (
+            <motion.div key={c} initial={{ opacity: 0, scale: 0.8, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ delay: 0.15 + i * 0.08, type: "spring", stiffness: 260, damping: 20 }}
+              className={`play-choice-${i} rounded-3xl px-7 py-6 flex items-center gap-5 shadow-2xl`}>
+              <span className="text-4xl opacity-80">{SHAPES[i]}</span>
+              <span className="play-display text-3xl md:text-4xl leading-tight">{c}</span>
             </motion.div>
           ))}
         </div>
@@ -199,7 +278,7 @@ export function QuestionStage({ lobby, elapsed, players, answers }: { lobby: Lob
   );
 }
 
-export function RevealStage({ lobby, players }: { lobby: Lobby; players: Player[] }) {
+export function RevealStage({ lobby, players, onReplay }: { lobby: Lobby; players: Player[]; onReplay?: () => void }) {
   const r = lobby.reveal || {}, q = lobby.question || {}, g = r.game_type, a = r.answer || {};
   const results: any[] = r.results || [];
   const strip = (
@@ -220,11 +299,13 @@ export function RevealStage({ lobby, players }: { lobby: Lobby; players: Player[
   );
 
   let main: JSX.Element;
-  if (g === "season_trivia") {
+  if (g === "season_trivia" || g === "hear_the_call") {
     const counts = (q.choices || []).map((c: string) => results.filter((x) => x.answer === c).length);
+    const call = g === "hear_the_call";
     main = (
       <div className="w-full max-w-6xl flex flex-col gap-8">
-        <div className="play-display text-4xl text-center">{q.question}</div>
+        {call ? <CallPlayer id={a.call_id} kind="clean" paused={!!lobby.paused_at} replay={lobby.call_replays} onReplay={onReplay} />
+              : <div className="play-display text-4xl text-center">{q.question}</div>}
         <div className="grid grid-cols-2 gap-5">
           {(q.choices || []).map((c: string, i: number) => {
             const right = c === a.text;
@@ -232,7 +313,7 @@ export function RevealStage({ lobby, players }: { lobby: Lobby; players: Player[
               <motion.div key={c} animate={{ opacity: right ? 1 : 0.28, scale: right ? 1.04 : 0.97 }}
                 className={`play-choice-${i} rounded-3xl px-8 py-7 flex items-center gap-5 ${right ? "play-maize-edge" : ""}`}>
                 <span className="text-4xl opacity-80">{SHAPES[i]}</span>
-                <span className="play-display text-5xl flex-1">{c}</span>
+                <span className={`play-display flex-1 ${call ? "text-3xl leading-tight" : "text-5xl"}`}>{c}</span>
                 <span className="play-display text-3xl opacity-80">{counts[i]}</span>
                 {right && <span className="text-5xl">✓</span>}
               </motion.div>

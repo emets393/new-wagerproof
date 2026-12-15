@@ -1,36 +1,51 @@
-// The game picker: the coach in the middle, the eight games around him, and he points at whichever one is
+// The game picker: the coach in the middle, the nine games around him, and he points at whichever one is
 // selected. Tap a game to select it, then Start. The same component runs on the TV (big, and read-only while a
 // phone is picking) and on the picker's phone (compact).
 import { motion } from "motion/react";
 import type { GameType } from "../api";
 import { GAMES } from "../games";
 
-// Clockwise from 12 o'clock, matching GAMES order. Each direction has a pose in public/play/coach/.
-const DIRS = ["up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left"] as const;
-const POSES = DIRS.map((d) => `/play/coach/${d}.webp`);
+// The 8 poses in public/play/coach/, by the screen angle the arm points at (clockwise from straight up)
+const POSES = [["up", 0], ["up-right", 45], ["right", 90], ["down-right", 135], ["down", 180],
+  ["down-left", 225], ["left", 270], ["up-left", 315]] as const;
 const IDLE = "up";
+
+// Tile centres, clockwise from 12 o'clock in GAMES order: top row of 3, two down each side, two under his feet.
+// Placed by hand (not on an ellipse) so each tile lands where one of his 8 poses actually points; with 9 games
+// the two bottom tiles share "down".
+const SLOTS = {
+  tv:    { W: 1400, H: 790, cy: 330, coachH: 460, tileW: 290, tileH: 112,
+           xy: [[700, 56], [1140, 56], [1240, 300], [1170, 560], [855, 734], [545, 734], [230, 560], [160, 300], [260, 56]] },
+  phone: { W: 340, H: 418, cy: 200, coachH: 196, tileW: 104, tileH: 50,
+           xy: [[170, 25], [288, 25], [288, 175], [288, 290], [230, 393], [110, 393], [52, 290], [52, 175], [52, 25]] },
+};
 
 type Props = {
   selected: GameType | null;
   onSelect?: (g: GameType) => void;      // omit = read-only (the TV watching a phone pick)
   onStart?: () => void;
   lastGame?: GameType | null;
+  unavailable?: GameType[];              // shown greyed out (Hear the Call when the TV has no clips)
   size: "tv" | "phone";
 };
 
-export default function GamePicker({ selected, onSelect, onStart, lastGame, size }: Props) {
+export default function GamePicker({ selected, onSelect, onStart, lastGame, unavailable = [], size }: Props) {
   const tv = size === "tv";
-  // the stage: W x H, coach centred on (cx, cy), tiles on an ellipse around his chest
-  // the down tile sits under his feet, so the ellipse is taller below than above
   // phone: sized so picker + Start fit a 375x667 screen with no scrolling; tiles are title-only (the blurb of the
   // selected game shows in the Start bar instead)
-  const W = tv ? 1400 : 340, H = tv ? 790 : 418;
-  const cx = W / 2, cy = tv ? 330 : 200;
-  const rx = tv ? 560 : 118, ryUp = tv ? 270 : 170, ryDown = tv ? 380 : 186;
-  const coachH = tv ? 460 : 196;
-  const tileW = tv ? 290 : 104, tileH = tv ? 112 : 50;
+  const { W, H, cy, coachH, tileW, tileH, xy } = SLOTS[size];
+  const cx = W / 2;
   const sel = selected ? GAMES.findIndex((g) => g.id === selected) : -1;
-  const pose = sel >= 0 ? POSES[sel] : `/play/coach/${IDLE}.webp`;
+  // he points from the shoulder, a little above the stage centre: nearest pose to the real angle to the tile
+  let pose: string = IDLE;
+  if (sel >= 0) {
+    const [tx, ty] = xy[sel];
+    const deg = (Math.atan2(tx - cx, (cy - coachH * 0.05) - ty) * 180 / Math.PI + 360) % 360;
+    pose = POSES.reduce((b, p) => {
+      const d = (x: number) => Math.min(Math.abs(deg - x), 360 - Math.abs(deg - x));
+      return d(p[1]) < d(b[1]) ? p : b;
+    })[0];
+  }
 
   return (
     <div className="relative flex flex-col items-center">
@@ -38,21 +53,20 @@ export default function GamePicker({ selected, onSelect, onStart, lastGame, size
         {/* coach: all poses stacked and preloaded, the selected one shown, so switching never flickers */}
         <div className="absolute" style={{ left: cx - coachH * 0.474, top: cy - coachH * 0.3, width: coachH * 0.948, height: coachH }}>
           <div className="absolute inset-x-[15%] bottom-[-4%] h-[10%] rounded-[50%] bg-black/45 blur-md" />
-          {POSES.concat(`/play/coach/${IDLE}.webp`).map((src, i) => (
-            <img key={i} src={src} alt="" draggable={false}
+          {POSES.map(([name]) => (
+            <img key={name} src={`/play/coach/${name}.webp`} alt="" draggable={false}
               className="absolute inset-0 h-full w-full object-contain transition-opacity duration-150 select-none"
-              style={{ opacity: src === pose && (i < 8 || sel < 0) ? 1 : 0 }} />
+              style={{ opacity: name === pose ? 1 : 0 }} />
           ))}
         </div>
         {GAMES.map((g, i) => {
-          const a = (i * Math.PI) / 4;
-          const x = cx + rx * Math.sin(a);
-          const y = cy - (Math.cos(a) >= 0 ? ryUp : ryDown) * Math.cos(a);
+          const [x, y] = xy[i];
           const on = i === sel;
+          const off = unavailable.includes(g.id);
           return (
-            <motion.button key={g.id} type="button" disabled={!onSelect}
+            <motion.button key={g.id} type="button" disabled={!onSelect || off}
               onClick={() => onSelect?.(g.id)}
-              initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: on ? 1.08 : 1 }}
+              initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: off ? 0.35 : 1, scale: on ? 1.08 : 1 }}
               transition={{ delay: i * 0.04, type: "spring", stiffness: 300, damping: 20 }}
               className={`absolute rounded-2xl text-left ${on ? "play-maize-edge" : ""} ${onSelect ? "cursor-pointer" : "cursor-default"}`}
               style={{
@@ -63,7 +77,7 @@ export default function GamePicker({ selected, onSelect, onStart, lastGame, size
                 color: on ? "#00274c" : "#fff",
               }}>
               <div className={`play-display leading-[1.05] ${tv ? "text-[1.9rem]" : "text-[0.95rem]"} ${on ? "" : "text-[color:var(--maize)]"}`}>{g.title}</div>
-              {tv && <div className={`text-base mt-1 ${on ? "text-[#00274c]/80" : "text-white/65"}`}>{g.blurb}</div>}
+              {tv && <div className={`text-base mt-1 ${on ? "text-[#00274c]/80" : "text-white/65"}`}>{off ? "Load the clips on the TV to play" : g.blurb}</div>}
               {g.id === lastGame && (
                 <span className={`absolute -top-2 right-2 rounded-full bg-black/70 px-2 play-label text-white/70 ${tv ? "text-[11px] py-0.5" : "text-[7px]"}`}>last game</span>
               )}

@@ -32,6 +32,11 @@ export const GAMES: GameInfo[] = [
   { id: "top5", title: "Top 5", blurb: "Fill the record board", how: "No. 1 is worth the most.",
     rules: ["A Michigan record board is on the TV with the numbers showing and the names hidden.", "Name the players on it. 60 seconds."],
     scoring: ["No. 1 = 400, No. 2 = 300, No. 3 = 250, No. 4 = 200, No. 5 = 150.", "Wrong names cost nothing.", "Hint: the best one you're missing (−200)."] },
+  { id: "hear_the_call", title: "Hear the Call", blurb: "Name the game from the broadcast", how: "Listen, then pick the game.",
+    rules: ["A famous Michigan broadcast call plays on the TV, up to 15 seconds. Names, teams and years that give it away are bleeped.",
+            "Pick the game from four choices on your phone. The host can tap Play again to hear it as many times as you need. 50 seconds.",
+            "The reveal plays the call again with nothing bleeped."],
+    scoring: ["Right answer: 500 to 1,000 points. The faster you answer, the more you get.", "Hint: removes two wrong answers (−200)."] },
 ];
 export const gameMeta = (g: string | null | undefined) => GAMES.find((x) => x.id === g) ?? GAMES[0];
 
