@@ -19,6 +19,7 @@ import { useRandomNotifications } from "@/hooks/useRandomNotifications";
 import { SEO } from "@/components/landing/SEO";
 import { StructuredData } from "@/components/landing/StructuredData";
 import FloatingThemeToggle from "@/components/FloatingThemeToggle";
+import PlayEntryButton from "@/features/play/PlayEntryButton";
 
 import UserWinsSection from "@/components/landing/UserWinsSection";
 import { useQuery } from "@tanstack/react-query";
@@ -157,6 +158,9 @@ const NewLanding = () => {
         {/* <BetSlipGraderCTA /> */}
         <FAQ questions={faqQuestions} />
         {/* <Pricing /> */}
+      </div>
+      <div className="flex justify-center pb-10 pt-4">
+        <PlayEntryButton />
       </div>
       <Footer />
       <FloatingThemeToggle />
