@@ -344,6 +344,7 @@ begin
     when 'pick'      then perform public.play_pick(l.id, p_args->>'game', k);
     when 'advance'   then perform public.play_advance(l.id, k);
     when 'rematch'   then perform public.play_rematch(l.id, k);
+    when 'end'       then perform public.play_end(l.id, k);
     when 'replay_call' then perform public.play_replay_call(l.id, k);
     when 'pause' then
       update public.mich_play_lobbies set paused_at = now() where id = l.id and paused_at is null;
@@ -623,6 +624,15 @@ begin
 end $$;
 
 -- Host: start over with the same players (scores back to 0).
+-- "End game": straight to the final standings, from any phase (TV or the host phone through play_host)
+create or replace function public.play_end(p_lobby uuid, p_host uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public._play_secret_ok(p_lobby, p_host) then raise exception 'not the host'; end if;
+  update public.mich_play_lobbies set phase = 'finished', paused_at = null, phase_started_at = now(), phase_ends_at = null
+   where id = p_lobby and phase <> 'finished';
+end $$;
+
 create or replace function public.play_rematch(p_lobby uuid, p_host uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -639,7 +649,7 @@ do $$ declare f text; begin
     'play_join(text,text)', 'play_heartbeat(uuid,uuid)', 'play_start(uuid,uuid)',
     'play_pick(uuid,text,uuid,uuid,uuid)', 'play_preview(uuid,text,uuid,uuid,uuid)', 'play_submit(uuid,uuid,jsonb,boolean)', 'play_hint(uuid,uuid)',
     'play_close(uuid,uuid)', 'play_advance(uuid,uuid)', 'play_rematch(uuid,uuid)',
-    'play_claim_host(uuid,uuid)', 'play_host(uuid,uuid,text,jsonb)', 'play_set_calls(uuid,uuid,boolean)', 'play_replay_call(uuid,uuid)'] loop
+    'play_claim_host(uuid,uuid)', 'play_host(uuid,uuid,text,jsonb)', 'play_set_calls(uuid,uuid,boolean)', 'play_replay_call(uuid,uuid)', 'play_end(uuid,uuid)'] loop
     execute format('grant execute on function public.%s to anon, authenticated', f);
   end loop;
   -- internals are not callable from clients

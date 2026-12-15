@@ -7,7 +7,7 @@ import { api, clearSeat, normalize, playerOptions, seatSession, type GameType, t
 import { useCountdown, useLobby, useServerClock } from "./useLobby";
 import { matchScore } from "./match";
 import { GAMES, gameMeta } from "./games";
-import { Avatar, Backdrop, Brand } from "./components/ui";
+import { Avatar, Backdrop, Brand, ConfirmButton, HomeButton } from "./components/ui";
 import GamePicker from "./components/GamePicker";
 import { Lineup } from "./components/tv";
 
@@ -54,9 +54,12 @@ export default function PhoneScreen({ initialCode = "" }: { initialCode?: string
               <div className="play-label text-[10px] text-white/55">{rank ? `#${rank} · ` : ""}{(me?.score ?? 0).toLocaleString()} pts</div>
             </div>
           </div>
-          <div className="text-right">
-            <div className="play-label text-[10px] text-[color:var(--maize)]">{lobby.round ? `Round ${lobby.round} of 10` : "Lobby"}</div>
-            <div className="play-display text-lg leading-none">{lobby.code}</div>
+          <div className="flex items-center gap-2">
+            <div className="text-right">
+              <div className="play-label text-[10px] text-[color:var(--maize)]">{lobby.round ? `Round ${lobby.round} of 10` : "Lobby"}</div>
+              <div className="play-display text-lg leading-none">{lobby.code}</div>
+            </div>
+            <HomeButton className="!px-2.5" />
           </div>
         </div>
         <AnimatePresence mode="wait">
@@ -111,6 +114,7 @@ export default function PhoneScreen({ initialCode = "" }: { initialCode?: string
                 <div className="play-display text-3xl mt-2">{(me?.score ?? 0).toLocaleString()} points</div>
                 <div className="text-white/65 mt-4">{rank === 1 ? "Champions of the West." : "Those who stay will be champions. Rematch?"}</div>
                 {isHost && <button className="play-btn text-2xl mt-8 w-full" onClick={() => api.host(seat, "rematch")}>Rematch</button>}
+                <button className="play-btn ghost text-xl mt-3 w-full" onClick={() => { clearSeat(); window.location.href = "/play"; }}>Leave game</button>
               </Center>
             )}
           </motion.div>
@@ -197,6 +201,8 @@ function HostBar({ seat, lobby }: { seat: SeatSession; lobby: Lobby }) {
             <RotateCcw className="h-5 w-5" /> Play again
           </button>
         )}
+        <ConfirmButton label="End game" confirm="Tap again" onConfirm={() => act("end")}
+          className="play-btn ghost flex-1 !py-2.5 text-base" />
         {canSkip && (
           <button className="play-btn ghost flex-1 !py-2.5 flex items-center justify-center gap-2 text-base" onClick={() => act("advance")}>
             <SkipForward className="h-5 w-5" /> {lobby.phase === "video" ? "Skip video" : "Next"}

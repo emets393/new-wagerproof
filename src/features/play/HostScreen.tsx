@@ -9,7 +9,7 @@ import { Volume2, VolumeX, SkipForward } from "lucide-react";
 import { api, clearHost, hostSession, type GameType, type HostSession } from "./api";
 import { useCountdown, useElapsed, useLobby, useServerClock } from "./useLobby";
 import { GAMES, VIDEOS, gameMeta } from "./games";
-import { Avatar, Backdrop, Brand, Leaderboard, TimerRing } from "./components/ui";
+import { Avatar, Backdrop, Brand, Leaderboard, TimerRing, ConfirmButton, HomeButton } from "./components/ui";
 import { QuestionStage, RevealStage, RulesStage } from "./components/tv";
 import GamePicker from "./components/GamePicker";
 import { isMuted, setMuted, sfx, startMusic, stopMusic, unlockAudio } from "./sound";
@@ -102,7 +102,13 @@ export default function HostScreen() {
   const host = players.find((p) => p.id === lobby.host_player_id);
   const topBar = (
     <div className="relative z-10 flex h-[100px] items-center justify-between px-10 pt-3">
-      <Brand size="sm" />
+      <div className="flex items-center gap-3">
+        <Brand size="sm" />
+        <HomeButton />
+        {/* ends it for everyone (phones see the final standings) and frees this TV for a new game */}
+        <ConfirmButton label="End game" confirm="Tap again to end" className="play-glass px-3 py-2 play-label text-xs text-white/80"
+          onConfirm={async () => { await api.end(session).catch(() => undefined); clearHost(); setSession(null); }} />
+      </div>
       {lobby.phase === "pick" && (
         <div className="text-center">
           <div className="play-label text-[color:var(--maize)] text-xs">Round {lobby.round} · new game</div>
@@ -200,6 +206,7 @@ function Setup({ onCreated }: { onCreated: (s: HostSession) => void }) {
     <div className="play-root">
       <Backdrop /><div className="play-stripes top-0" />
       <div className="relative z-10 min-h-svh flex flex-col items-center justify-center gap-10 px-6">
+        <HomeButton className="absolute left-6 top-6" />
         <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}><Brand /></motion.div>
         <div className="play-glass p-8 w-full max-w-xl flex flex-col gap-6">
           <div className="play-display text-3xl text-center">Show the game on this screen</div>

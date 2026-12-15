@@ -23,6 +23,13 @@ and of the settings popup (signed in), both `PlayEntryButton.tsx`.
 - Phones are controllers only: timer, answer input, **Hint** (−200 points, private to that phone), **Give up**.
   The question itself is on the TV.
 
+## Leaving, ending, starting over
+- **Home** (TV top bar, TV setup screen, phone header) goes to `/play` and ends nothing.
+- **End game** (TV top bar, host phone bar; two taps) calls `play_end`: the lobby jumps to `finished`, phones
+  show final standings with **Leave game**, and the TV drops its saved session and shows the setup screen.
+- The `/play` start page never auto-resumes: **New game** / **Join with a code** clear the saved session first;
+  **Resume** / **Rejoin** buttons appear only when one is saved.
+
 ## Files
 | File | What it is |
 |---|---|
