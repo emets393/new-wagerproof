@@ -268,9 +268,6 @@ begin
   if l.phase <> 'pick' then raise exception 'not picking right now'; end if;
   if p_game not in ('guess_player', 'guess_stat_line', 'guess_season', 'the_game', 'season_trivia',
                     'name_them_all', 'best_at_number', 'top5', 'hear_the_call') then raise exception 'unknown game %', p_game; end if;
-  if p_game = 'hear_the_call' and not l.calls_ready then
-    raise exception 'Hear the Call needs its clips loaded on the TV first';
-  end if;
   if not (public._play_secret_ok(p_lobby, coalesce(p_host, '00000000-0000-0000-0000-000000000000'))
           or (p_player = l.picker_id and public._play_secret_ok(p_player, p_seat))) then
     raise exception 'not your pick';

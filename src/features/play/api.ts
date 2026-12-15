@@ -12,7 +12,6 @@ export interface Lobby {
   id: string; code: string; phase: Phase; round: number; q_index: number;
   season_from: number; season_to: number;
   game_type: GameType | null; picker_id: string | null; video: number | null; pick_preview: GameType | null; host_player_id: string | null; paused_at: string | null;
-  calls_ready: boolean;
   call_replays: number;   // host's "Play again" count; the TV replays the clip when it changes   // this TV has the Hear the Call clips loaded (callAudio.ts)
   phase_started_at: string; phase_ends_at: string | null;
   question: any; reveal: any;
@@ -85,8 +84,6 @@ export const api = {
     rpc("play_preview", { p_lobby: h.lobbyId, p_game: game, p_host: h.hostKey }),
   previewAsPlayer: (s: SeatSession, game: GameType) =>
     rpc("play_preview", { p_lobby: s.lobbyId, p_game: game, p_player: s.playerId, p_seat: s.seatKey }),
-  setCalls: (h: HostSession, ready: boolean) =>
-    rpc("play_set_calls", { p_lobby: h.lobbyId, p_host: h.hostKey, p_ready: ready }),
   replayCall: (h: HostSession) => rpc("play_replay_call", { p_lobby: h.lobbyId, p_host: h.hostKey }),
   advance: (h: HostSession) => rpc("play_advance", { p_lobby: h.lobbyId, p_host: h.hostKey }),
   close: (h: HostSession) => rpc("play_close", { p_lobby: h.lobbyId, p_host: h.hostKey }),

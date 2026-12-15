@@ -22,19 +22,16 @@ function QuestionTitle({ text, sub }: { text: string; sub?: string }) {
   );
 }
 
-// Hear the Call: plays one clip from this laptop's stored folder (callAudio.ts), `plays` times with a short gap,
+// Hear the Call: plays one clip (served from public/play/calls, see callAudio.ts), `plays` times with a short gap,
 // over an equalizer that moves only while sound is actually coming out.
 function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay }:
   { id: string; kind: CallKind; plays?: number; paused: boolean; replay?: number; onReplay?: () => void }) {
   const ref = useRef<HTMLAudioElement>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  const url = callUrl(kind, id);
   const [missing, setMissing] = useState(false);
   const [playing, setPlaying] = useState(false);
   const count = useRef(0);
-  useEffect(() => {
-    count.current = 0;
-    callUrl(kind, id).then((u) => (u ? setUrl(u) : setMissing(true))).catch(() => setMissing(true));
-  }, [id, kind]);
+  useEffect(() => { count.current = 0; setMissing(false); }, [id, kind]);
   useEffect(() => {
     const a = ref.current;
     if (!a || !url) return;
@@ -53,7 +50,7 @@ function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay }:
   }, [replay]);
   return (
     <div className="flex flex-col items-center gap-3">
-      {url && <audio ref={ref} src={url} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+      {url && <audio ref={ref} src={url} preload="auto" onError={() => setMissing(true)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onEnded={() => {
           setPlaying(false);
           count.current += 1;
@@ -67,7 +64,7 @@ function CallPlayer({ id, kind, plays = 1, paused, replay = 0, onReplay }:
         ))}
       </div>
       <div className="play-label text-white/60 text-sm">
-        {missing ? "This clip isn't loaded on this laptop" : playing ? (kind === "clean" ? "The full call" : "Listen…") : count.current >= plays ? "That's the call" : "Get ready…"}
+        {missing ? "Couldn't load this clip" : playing ? (kind === "clean" ? "The full call" : "Listen…") : count.current >= plays ? "That's the call" : "Get ready…"}
       </div>
       {onReplay && url && (
         <button className="play-glass px-5 py-2 play-label text-sm flex items-center gap-2" onClick={onReplay}>
