@@ -51,6 +51,8 @@ alter table public.mich_play_lobbies add column if not exists paused_at timestam
 alter table public.mich_play_lobbies add column if not exists calls_ready boolean not null default false;
 -- bumped by the host's "Play again"; the TV replays the clip whenever it changes
 alter table public.mich_play_lobbies add column if not exists call_replays int not null default 0;
+-- players this phone has already been hinted, so every press of Hint points at someone new
+alter table public.mich_play_answers add column if not exists hinted int[] not null default '{}';
 alter table public.mich_play_answers add column if not exists gave_up boolean not null default false;
 -- Private: the full question (with answer) and the host/seat secrets. RLS on, no policies -> clients can't read.
 create table if not exists public.mich_play_keys (
@@ -445,7 +447,7 @@ end $$;
 create or replace function public.play_hint(p_player uuid, p_seat uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare pl public.mich_play_players; l public.mich_play_lobbies; k public.mich_play_keys; a public.mich_play_answers;
-        v_hints jsonb; v_shown int; v_elapsed numeric; v_h jsonb; r record;
+        v_hints jsonb; v_shown int; v_elapsed numeric; v_h jsonb; r record; v_pid int;
 begin
   if not public._play_secret_ok(p_player, p_seat) then raise exception 'not your seat'; end if;
   select * into pl from public.mich_play_players where id = p_player;
@@ -472,35 +474,47 @@ begin
     v_hints := case when k.game_type = 'guess_player' then l.question->'clues' else l.question->'hints' end;
     v_shown := case when k.game_type = 'guess_player' then 1 + floor(v_elapsed / 12) else floor(v_elapsed / 15) end;
     v_h := v_hints -> (v_shown + a.hints)::int;
+    -- out of clues: one last hint, his first name
+    if v_h is null and k.game_type = 'guess_player' and not (a.hinted @> array[(k.payload->>'answer_player_id')::int]) then
+      v_h := jsonb_build_object('label', 'First name', 'value', split_part(k.payload->>'answer', ' ', 1));
+      v_pid := (k.payload->>'answer_player_id')::int;
+    end if;
   elsif k.game_type = 'guess_stat_line' then
     v_hints := jsonb_build_array(jsonb_build_object('label', 'Jersey', 'value', '#' || (k.payload->>'hint_jersey')),
-                                 jsonb_build_object('label', 'First letter', 'value', left(k.payload->>'answer', 1)));
+                                 jsonb_build_object('label', 'First name', 'value', split_part(k.payload->>'answer', ' ', 1)));
     v_h := v_hints -> a.hints;
   elsif k.game_type = 'guess_season' then
-    -- a DRAFTED starter this phone hasn't named yet (owner call 2026-12-14): his circle lights up, with the first letter (-100)
+    -- a DRAFTED starter this phone hasn't named or been hinted yet (owner call 2026-12-14): his circle lights up,
+    -- with his first name (-100)
     select jsonb_build_object('label', initcap(sp->>'side') || ' · ' || (sp->>'role'),
-                              'value', format('Starts with "%s"', left(sp->>'player', 1)), 'spot', i - 1)
-      into v_h
+                              'value', format('First name: %s', split_part(sp->>'player', ' ', 1)), 'spot', i - 1),
+           (sp->>'player_id')::int
+      into v_h, v_pid
       from jsonb_array_elements(k.payload->'spots') with ordinality t(sp, i)
      where sp->>'player_id' is not null and coalesce((sp->>'drafted')::boolean, false)   -- hints are drafted starters only
        and not a.picks @> jsonb_build_array(jsonb_build_object('player_id', (sp->>'player_id')::int))
+       and not a.hinted @> array[(sp->>'player_id')::int]
      order by random() limit 1;
   else
-    -- list games: the best-ranked answer this player hasn't found yet
-    select q.player, q.position, q.first_year, q.last_year, rr.rank into r
+    -- list games: the best-ranked answer this player hasn't found AND hasn't been hinted, so each press is a new
+    -- player (it used to repeat No. 1 until you found him)
+    select rr.player_id, q.player, q.position, q.first_year, q.last_year, rr.rank into r
       from public._play_right_ids(k.game_type, k.payload) rr
       join public.mich_q_players q on q.player_id = rr.player_id
      where not a.picks @> jsonb_build_array(jsonb_build_object('player_id', rr.player_id))
+       and not a.hinted @> array[rr.player_id]
      order by rr.rank, random() limit 1;
     if r.player is not null then
+      v_pid := r.player_id;
       v_h := jsonb_build_object('label', case when k.game_type = 'name_them_all' then 'Someone you missed'
                                               else 'No. ' || r.rank end,
-                                'value', format('%s · %s–%s · starts with "%s"', r.position, r.first_year, r.last_year,
-                                                left(r.player, 1)));
+                                'value', format('First name: %s · %s · %s–%s', split_part(r.player, ' ', 1), r.position,
+                                                r.first_year, r.last_year));
     end if;
   end if;
   if v_h is null then raise exception 'No more hints'; end if;
-  update public.mich_play_answers set hints = hints + 1
+  update public.mich_play_answers set hints = hints + 1,
+         hinted = case when v_pid is null then hinted else array_append(hinted, v_pid) end
    where lobby_id = l.id and round = l.round and q_index = l.q_index and player_id = p_player;
   return v_h || jsonb_build_object('hints_used', a.hints + 1);
 end $$;

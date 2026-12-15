@@ -54,7 +54,7 @@ see `research/michigan-trivia/README.md`.
 Despite the id, players no longer guess the season: the season is shown, with its starting offense and defense
 (circles colored by drafting NFL team), and players name starters. Each right name returns its circle index(es)
 (`spots`) and gets a check; wrong names are free. 100 per starter; the hint pulses an unnamed starter's circle
-with his first letter (−100). The TV shows how many players have named each starter.
+with his first name (−100). The TV shows how many players have named each starter.
 Circles show the drafting team's logo (ESPN CDN; old names use the franchise's current logo). Transfers, drafted
 out of another school, say so under their circle ("via UCLA"; `via` comes from `mich_player_clues.clue4_note`),
 the same fact Guess the Player's draft clue shows. Hints only point at drafted starters.
@@ -70,6 +70,12 @@ pick the game from four choices (single choice, never typed). Scoring and the 50
   are three real Michigan games labeled the same way (`mich_game_label`): the same opponent another year,
   another game that season, one nearby; only conference, bowl, ranked or Notre Dame games; never the same label
   as the answer.
+
+## Hints
+Every hint on a multi-answer game points at a different player: `mich_play_answers.hinted` remembers who this
+phone has been hinted, and players it already named are skipped. Hints give the first name (list games add
+position and years; Name That Lineup lights up the circle). Stat Line: jersey, then first name. Guess the Player:
+the next clue early, then the first name once the clues run out.
 
 ## Phone layout rule
 The phone is a controller; the TV carries the question. The keyboard covers the bottom half of a phone, so on
