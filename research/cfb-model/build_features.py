@@ -61,10 +61,30 @@ def load_games():
     frames = []
     for y in YEARS:
         g = pd.read_parquet(os.path.join(DATA, f"games_{y}.parquet"))
+        # ⛔ BOWLS ARRIVE AS postseason WEEK 1 AND MUST BE RE-KEYED, OR THEY LAND ON THE OPENER.
+        # CFBD numbers every bowl (and every CFP round) seasonType=postseason, week=1. This
+        # function used to drop seasonType != "regular" outright, so the postseason simply did
+        # not exist in model_games.parquet and no bowl board could ever be built -- the other
+        # half of the blank-board bug fixed in resolve_cfb_week.py (bowl season 2026).
+        # The re-key follows the RESOLVER, not a second copy of the max-week arithmetic: whatever
+        # slate week CFB_WEEK asks for above the last regular week IS the bowl week, so the two
+        # can never disagree and silently produce an empty slate.
+        _post = g["seasonType"] == "postseason"
+        if TARGET_SEASON == y and TARGET_WEEK and _post.any():
+            _reg_max = int(g.loc[~_post, "week"].max())
+            if TARGET_WEEK > _reg_max:
+                g.loc[_post, "week"] = TARGET_WEEK
+                print(f"[games] {y}: postseason re-keyed to week {TARGET_WEEK} "
+                      f"(last regular week {_reg_max}; ratings join at asof={TARGET_WEEK - 1})")
         played = g["homePoints"].notna() & g["awayPoints"].notna()
         # keep completed games always; for the display target (season, week) also keep the UNPLAYED slate
         keep_rows = played | ((y == TARGET_SEASON) & (g["week"] == TARGET_WEEK))
-        g = g[(g["seasonType"] == "regular")
+        # Postseason rows enter ONLY as the explicit display target. The opponent-adjusted model,
+        # every spot backtest and every published hit rate over this frame are regular-season-only
+        # by construction (LOCKED_MODELS.md); folding ~400 historical bowls into the TRAINING
+        # history would move all of them at once. A bowl slate is a serve-time board, not data.
+        _target_post = _post & (y == TARGET_SEASON) & (g["week"] == TARGET_WEEK)
+        g = g[((g["seasonType"] == "regular") | _target_post)
               & (g["homeClassification"] == "fbs")
               & (g["awayClassification"] == "fbs")
               & keep_rows].copy()
@@ -186,7 +206,9 @@ def build_team_games(g):
 
 def main():
     g = load_games()
-    print(f"FBS-vs-FBS regular games: {len(g)}")
+    _npost = int((g["seasonType"] == "postseason").sum())
+    print(f"FBS-vs-FBS games: {len(g)}"
+          + (f" (incl. {_npost} postseason on the target slate)" if _npost else " (regular season only)"))
 
     tg = build_team_games(g)
 
