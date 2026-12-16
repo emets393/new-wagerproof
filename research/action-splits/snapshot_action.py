@@ -242,7 +242,22 @@ def fetch(league, cfg, season, today):
     """Everything currently on the board for one league."""
     rows, skipped, soonest, games = {}, 0, None, 0
     if cfg["mode"] == "week":
-        payloads = [(get(league, season, None), None)]       # week=None -> current week
+        # ⛔ ASK FOR BOTH SEASON TYPES. seasonType is a FILTER: "reg" returns only
+        # regular-season games, so when the regular season ends the football board comes
+        # back empty and this capture quietly stops -- no error, no empty-board warning
+        # that looks different from an off-day. Measured 2026-12-16:
+        #     ncaaf seasonType=reg  -> 1 game   (Army-Navy, 12-12)
+        #     ncaaf seasonType=post -> 40 games (12-15 -> 01-03), splits on 120/120 rows
+        # which is exactly why action_public_splits held ONE stale CFB game from 12-06 and
+        # the public-betting board showed no CFB percentages for ten days. NFL is the same
+        # shape and the same trap in January: nfl seasonType=post is 0 games today only
+        # because the bracket is not seeded, and it fills with the wildcard round.
+        # Safe to union: rows key on (game_id, market) using Action Network's OWN game id,
+        # so the two payloads cannot double-count. game_type ("reg"/"post") carries the
+        # distinction, which matters because AN labels BOWLS week 15 -- the same week
+        # number it gives the last regular week.
+        payloads = [(get(league, season, None, st), None)   # week=None -> current week
+                    for st in ("reg", "post")]
     else:
         payloads = [(get_date(league, today + dt.timedelta(days=n)),
                      today + dt.timedelta(days=n)) for n in (0, 1)]

@@ -66,8 +66,12 @@ COLS = ["sport", "season", "week", "market", "away", "home", "raw_nums",
         "tickets", "away_move", "home_move", "money_minus_bets_away"]
 
 
-def get(league, season, week):
-    q = {"period": "game", "seasonType": "reg", "season": season,
+def get(league, season, week, season_type="reg"):
+    """One scoreboard payload. ⛔ `seasonType` is a FILTER, not a hint: "reg" returns ONLY
+    regular-season games, so a football board goes empty the moment the regular season ends.
+    Callers that want the postseason must ask for it ("post") -- see snapshot_action.fetch.
+    Default stays "reg" so the research fetcher's week-by-week behavior is unchanged."""
+    q = {"period": "game", "seasonType": season_type, "season": season,
          "bookIds": ",".join(str(b) for b in BOOK_IDS)}
     if week is not None:
         q["week"] = week
