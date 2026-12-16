@@ -78,10 +78,11 @@ def _patch_final(table, gid, sh, sa, hdr, tries=3):
                      f"after {tries} tries: {last}")
 
 
-def _report_and_write(label, table, dg, m, keycols, hdr):
+def _report_and_write(label, table, dg, m, keycols, hdr, keydesc=None):
     matched = m[m["_merge"] == "both"]
     unmatched = m[m["_merge"] != "both"]
-    print(f"[{label}] matched {len(matched)}/{len(dg)} by (season,week,{','.join(keycols)})")
+    _kd = keydesc or f"season,week,{','.join(keycols)}"
+    print(f"[{label}] matched {len(matched)}/{len(dg)} by ({_kd})")
     if len(unmatched):
         print(f"[{label}] UNMATCHED (source has no completed row / abbr mismatch):")
         print(unmatched[["season", "week"] + keycols].to_string(index=False))
@@ -122,13 +123,31 @@ def fill_nfl(hdr):
 
 
 def fill_cfb(hdr):
-    cg = fetch_table("cfb_games", select="season,week,home_team,away_team,home_points,away_points")
-    cg = cg[cg["home_points"].notna()].rename(columns={"home_points": "sh", "away_points": "sa"})
+    # ⛔ JOIN ON THE CFBD GAME ID, NOT (season, week, teams). cfb_games carries CFBD's OWN week
+    # numbering, in which every bowl and CFP round is seasonType=postseason WEEK 1, while
+    # cfb_slate_games keys the postseason ABOVE the regular weeks (2026 bowls -> week 16; see
+    # resolve_cfb_week._slate_week). A week-keyed join therefore matches ZERO bowls -- the board
+    # publishes and then never receives a final score, so nothing in the postseason ever grades
+    # and signal_performance silently stops counting bowl results. api_id IS the slate's game_id
+    # (same CFBD id): unique, never null, and it matched all 775 2026 slate rows with no week
+    # disagreement, so this is also strictly tighter than the team-name join it replaces.
+    cg = fetch_table("cfb_games",
+                     select="api_id,season,week,home_team,away_team,home_points,away_points")
+    cg = cg[cg["home_points"].notna()].rename(
+        columns={"home_points": "sh", "away_points": "sa", "api_id": "game_id"})
     dg = fetch_table("cfb_slate_games",
                      select="game_id,season,week,home_team,away_team,final_home,final_away")
-    m = dg.merge(cg[["season", "week", "home_team", "away_team", "sh", "sa"]],
-                 on=["season", "week", "home_team", "away_team"], how="left", indicator=True)
-    _report_and_write("CFB", "cfb_slate_games", dg, m, ["home_team", "away_team"], hdr)
+    if not len(dg):
+        print("[CFB] no slate rows -> nothing to fill")
+        return
+    # cfb game_id is bigint but arrives as float64 through PostgREST JSON; align both sides
+    # or the merge silently matches nothing (same fix as fill_h1.py).
+    dg["game_id"] = dg["game_id"].astype("int64")
+    if len(cg):
+        cg["game_id"] = cg["game_id"].astype("int64")
+    m = dg.merge(cg[["game_id", "sh", "sa"]], on="game_id", how="left", indicator=True)
+    _report_and_write("CFB", "cfb_slate_games", dg, m, ["home_team", "away_team"], hdr,
+                      keydesc="game_id = cfb_games.api_id")
 
 
 def main():
