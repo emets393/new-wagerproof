@@ -29,6 +29,15 @@ live 2026 data (mirrors the NFL shadow-then-flip in doc 14).
   Smoke-tested: `cfb_forecast.py --season 2025 --week 7` retrains + writes all CSVs, exit 0.
 - **Unattended-week resolver:** `resolve_cfb_week.py` (from CFBD `/calendar`) → `run_cfb_week.sh` auto-resolves
   the current week when no args/env given (explicit `./run_cfb_week.sh 2026 1` or `CFB_SEASON/CFB_WEEK` still win).
+- **Bowl season = slate week `last_regular_week + 1` (2026: week 16).** CFBD keys every bowl and CFP round as
+  `seasonType=postseason, week=1`, which collides with the regular-season opener. `resolve_cfb_week._slate_week`
+  maps the postseason above the regular weeks and `build_features.load_games` re-keys the games to match, admitting
+  them **only** as the explicit `CFB_WEEK` target — the training history stays regular-season-only. +1 and not an
+  arbitrary offset because `build_ratings.py` emits `asof_week 1..max_regular_week` and features join at
+  `asof = week - 1`, so week 16 is the only number that lands a bowl on the final regular-season ratings.
+  Returning the raw `1` is what blanked the board for bowl season 2026 (fixed 2026-12-16): every
+  `cfb-slate-refresh` run from 12-12 08:00Z rebuilt regular-season **week 1** (all final, so `cfb_slate_feed`
+  hid it and the app showed no CFB at all) and overwrote the real week-1 board with December inputs.
 - **Frozen 2026 models present:** `out/cfb_models_2026.pkl` + `cfb_confirm_2026.pkl`; `--season 2026` loads them.
 - **`build_features/build_ratings` auto-advance** (`_seasons_in_cache`, not hardcoded) — 2026 auto-included once
   `games_2026.parquet` exists (it does).
