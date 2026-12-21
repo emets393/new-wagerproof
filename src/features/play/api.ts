@@ -6,7 +6,7 @@ import { collegeFootballSupabase as sb } from "@/integrations/supabase/college-f
 export type Phase = "lobby" | "pick" | "video" | "rules" | "question" | "reveal" | "finished";
 export type GameType =
   | "season_trivia" | "guess_player" | "guess_stat_line" | "guess_season"
-  | "the_game" | "name_them_all" | "best_at_number" | "top5" | "hear_the_call";
+  | "the_game" | "name_them_all" | "best_at_number" | "top5" | "hear_the_call" | "photo_puzzle";
 
 export interface Lobby {
   id: string; code: string; phase: Phase; round: number; q_index: number;

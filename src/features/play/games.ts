@@ -1,4 +1,4 @@
-// Display metadata for the eight game types and the NFL team colors used on the formation board.
+// Display metadata for the nine game types in the picker and the NFL team colors used on the formation board.
 import type { GameType } from "./api";
 
 // rules/scoring are shown on the how-to-play screen before the first round of each game type. They must match
@@ -8,10 +8,12 @@ export const GAMES: GameInfo[] = [
   { id: "season_trivia", title: "Season Trivia", blurb: "Records, bowls, coaches", how: "Four choices. Faster = more points.",
     rules: ["A question about one Michigan season is on the TV.", "Tap one of the four answers on your phone. 20 seconds."],
     scoring: ["Right answer: 500 to 1,000 points. The faster you answer, the more you get.", "Hint: removes two wrong answers (−200)."] },
-  { id: "guess_player", title: "Guess the Player", blurb: "A new clue every 12 seconds", how: "Lock in early for the big points.",
-    rules: ["Clues about one Michigan player appear on the TV, a new one every 12 seconds: position and years, hometown, jersey, NFL draft, other NFL teams.",
-            "Type his name on your phone and tap him from the list. 60 seconds. One guess."],
-    scoring: ["Right: 400 to 1,000 points. The earlier you lock in, the more you get.", "Hint: shows you the next clue early; after the last clue, his first name (−200)."] },
+  // Photo Puzzle took Guess the Player's slot (owner call 2026-12-21: nobody was getting those). guess_player
+  // still works on the server but is no longer offered.
+  { id: "photo_puzzle", title: "Photo Puzzle", blurb: "The picture fills in piece by piece", how: "Name him before it's finished.",
+    rules: ["An in-game photo of a Michigan player is on the TV, cut into 20 pieces. A new piece goes in every 2 seconds.",
+            "Type his name on your phone and tap him from the list. 45 seconds. One guess."],
+    scoring: ["Right: 400 to 1,000 points. The fewer pieces in when you lock, the more you get.", "Hints: his position and years, then his first name (−200 each)."] },
   { id: "guess_stat_line", title: "Stat Line", blurb: "One season's numbers", how: "Whose season was it?",
     rules: ["One player's season is on the TV: his stats, starts and honors.", "Quarterbacks, kickers and punters show a 5-year window instead of the exact year.",
             "Type his name and tap him from the list. 45 seconds. One guess."],
