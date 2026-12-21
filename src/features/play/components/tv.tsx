@@ -8,6 +8,7 @@ import { isMuted } from "../sound";
 import { PLAYER_COLORS, nflTeam } from "../games";
 import { BoxScore, Formation, Jersey, StatCard, UsMap } from "./visuals";
 import { Avatar } from "./ui";
+import { PHOTO_COLS, PHOTO_ROWS, PIECE_EVERY, PhotoPuzzle, piecesShown } from "./PhotoPuzzle";
 
 const SHAPES = ["◆", "●", "▲", "■"];
 export const CLUE_EVERY = 12;   // guess_player: matches play_hint in play_schema.sql
@@ -155,6 +156,16 @@ export function QuestionStage({ lobby, elapsed, players, answers, onReplay }: { 
             </motion.div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (g === "photo_puzzle") {
+    const shown = piecesShown(elapsed), total = PHOTO_COLS * PHOTO_ROWS;
+    return (
+      <div className="flex flex-col items-center gap-5 w-full">
+        <QuestionTitle text="Who is he?" sub={shown < total ? `${shown} of ${total} pieces · next in ${Math.ceil(shown * PIECE_EVERY - elapsed)}s` : "All pieces in"} />
+        <PhotoPuzzle key={q.photo_id} id={q.photo_id} shown={shown} maxH={620} />
       </div>
     );
   }
@@ -319,6 +330,17 @@ export function RevealStage({ lobby, players, onReplay }: { lobby: Lobby; player
           })}
         </div>
         {a.detail && <div className="text-center play-label text-[color:var(--maize)]">{a.detail}</div>}
+      </div>
+    );
+  } else if (g === "photo_puzzle") {
+    main = (
+      <div className="flex items-center gap-12">
+        <PhotoPuzzle key={a.photo_id} id={a.photo_id} shown={PHOTO_COLS * PHOTO_ROWS} maxH={520} />
+        <div className="flex flex-col gap-3 max-w-[560px]">
+          <div className="play-label text-[color:var(--maize)]">The answer</div>
+          <div className="play-display play-slam leading-[0.95] play-shimmer text-[5.5rem]">{a.text}</div>
+          {a.detail && <div className="play-display text-4xl text-white/80">{a.detail}</div>}
+        </div>
       </div>
     );
   } else if (g === "guess_season") {

@@ -522,6 +522,19 @@ alter table public.mich_calls enable row level security;
 drop policy if exists "public read" on public.mich_calls;
 create policy "public read" on public.mich_calls for select using (true);
 
+-- Photo Puzzle: in-game (not headshot) photos of notable players, files in public/play/photos/<photo_id>.jpg.
+-- Loaded from photo_puzzle_photos.json by load_photos.py.
+create table if not exists public.mich_photos (
+  photo_id  text primary key,      -- file name without .jpg ("woodson-1")
+  player_id int not null,          -- mich_q_players / mich_players id
+  season    int,                   -- season the photo is from, when known
+  credit    text,                  -- photographer / source line
+  source    text                   -- page the photo came from
+);
+alter table public.mich_photos enable row level security;
+drop policy if exists "public read" on public.mich_photos;
+create policy "public read" on public.mich_photos for select using (true);
+
 -- Bowl / title-game name for a Michigan game; CFBD leaves most of these notes blank.
 create or replace function public.mich_game_event(p_season int, p_opp text) returns text
 language sql immutable as $$
@@ -550,7 +563,7 @@ $$;
 
 -- THE ENTRY POINT. One call = one question, built for the season range, skipping what this user has seen.
 --   p_game: guess_player | guess_season | name_them_all | best_at_number | top5 | guess_stat_line |
---           season_trivia | the_game | hear_the_call
+--           season_trivia | the_game | hear_the_call | photo_puzzle
 --   p_user: any stable id for the player (device id or account id)
 --   p_from/p_to: season range, default 2000-2025; clamped to 1986 (first lineup data) and 2025 (2026 unfinished)
 --   p_difficulty: easy | medium | hard (guess_player and guess_stat_line; null = any)
@@ -603,6 +616,11 @@ begin
     select array_agg(question_id::text) into v_seeds from public.mich_season_trivia where season between v_from and v_to;
   elsif p_game = 'the_game' then
     select array_agg(season::text) into v_seeds from public.mich_the_game where season between v_from and v_to;
+  elsif p_game = 'photo_puzzle' then
+    -- a player is in play when any of his Michigan years falls in the range (photos are of notable players only)
+    select array_agg(distinct ph.player_id::text) into v_seeds from public.mich_photos ph
+      join public.mich_q_players q using (player_id)
+     where q.first_year <= v_to and q.last_year >= v_from;
   elsif p_game = 'hear_the_call' then
     -- the 1985 Iowa call predates every other table; let it in whenever the range starts at the floor
     select array_agg(call_id) into v_seeds from public.mich_calls
@@ -612,7 +630,7 @@ begin
       join public.mich_q_players q using (player_id)
      where c.season between v_from and v_to and (p_difficulty is null or q.tier = p_difficulty);
   else
-    raise exception 'unknown game %: expected guess_player, guess_season, name_them_all, best_at_number, top5, guess_stat_line, season_trivia, the_game or hear_the_call', p_game;
+    raise exception 'unknown game %: expected guess_player, guess_season, name_them_all, best_at_number, top5, guess_stat_line, season_trivia, the_game, hear_the_call or photo_puzzle', p_game;
   end if;
 
   -- unseen first, in random order; once all are seen, the one served longest ago comes back first.
@@ -624,7 +642,7 @@ begin
     left join (select h.seed, max(h.served_at) last_at from public.mich_question_history h
                 where h.user_key = p_user and h.game = p_game group by h.seed) h on h.seed = s.seed || v_suffix
     left join lateral (select q.first_year / 5 as era from public.mich_q_players q
-                        where p_game = 'guess_player' and q.player_id::text = s.seed) e on true   -- text compare: Top 5 seeds aren't ints
+                        where p_game in ('guess_player', 'photo_puzzle') and q.player_id::text = s.seed) e on true   -- text compare: Top 5 seeds aren't ints
     order by h.last_at nulls first,
              -- log form of random()^bucket_size: same order, but random()^2000 underflowed and errored (Stat Line)
              ln(greatest(random(), 1e-300)) * count(*) over (partition by e.era, (h.last_at is null)) desc
@@ -660,6 +678,14 @@ begin
       select jsonb_build_object('question', t.question, 'kind', t.kind, 'answer', t.answer, 'choices', t.choices,
                                 'detail', t.detail, 'answer_season', t.season)
         into v_q from public.mich_season_trivia t where t.question_id = v_seed::int;
+    elsif p_game = 'photo_puzzle' then
+      -- one of his photos at random; position and years ride along for the first hint
+      select jsonb_build_object('question', 'Who is this Michigan player?', 'answer_player_id', q.player_id,
+               'answer', q.player, 'tier', q.tier, 'position', q.position,
+               'years', case when q.first_year = q.last_year then q.first_year::text else q.first_year || '–' || q.last_year end,
+               'photo_id', (select ph.photo_id from public.mich_photos ph where ph.player_id = q.player_id
+                             order by random() limit 1))
+        into v_q from public.mich_q_players q where q.player_id = v_seed::int;
     elsif p_game = 'hear_the_call' then
       -- three real Michigan games as decoys: the same opponent another year, another game that season, and one
       -- more nearby; only conference, bowl, ranked or Notre Dame games, so no decoy is an obvious cupcake

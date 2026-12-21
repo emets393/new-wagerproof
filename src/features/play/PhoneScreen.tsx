@@ -280,7 +280,7 @@ export function useKeyboardOpen() {
   return open;
 }
 
-const TYPING: Record<string, boolean> = { guess_player: true, guess_stat_line: true, name_them_all: true, best_at_number: true, top5: true, guess_season: true };
+const TYPING: Record<string, boolean> = { guess_player: true, photo_puzzle: true, guess_stat_line: true, name_them_all: true, best_at_number: true, top5: true, guess_season: true };
 
 // Phone layout rule: the keyboard covers the bottom half of the screen, so everything a player needs WHILE typing
 // (timer, hints, the box, the suggestions, right/wrong feedback) sits at the top. Hint and give-up sit above the box

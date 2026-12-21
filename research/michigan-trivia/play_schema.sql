@@ -86,6 +86,7 @@ create or replace function public.play_now() returns timestamptz language sql st
 
 create or replace function public.play_time_limit(p_game text) returns int language sql immutable as $$
   select case p_game when 'season_trivia' then 20 when 'hear_the_call' then 50 when 'guess_player' then 60
+                     when 'photo_puzzle' then 45
                      when 'name_them_all' then 60
                      when 'guess_season' then 90
                      when 'best_at_number' then 60 when 'top5' then 60 else 45 end
@@ -106,6 +107,9 @@ begin
   elsif p_game = 'hear_the_call' then
     -- call_id is the bleeped clip the TV plays; the clean one is only played at the reveal
     return jsonb_build_object('question', p->'question', 'choices', p->'choices', 'call_id', p->'call_id');
+  elsif p_game = 'photo_puzzle' then
+    -- the TV uncovers the pieces on its own clock (PHOTO_PIECES in tv.tsx); the photo itself is not a secret
+    return jsonb_build_object('question', p->'question', 'photo_id', p->'photo_id');
   elsif p_game = 'guess_player' then
     c := p->'clues';
     -- the order the owner designed: position + his real Michigan years, hometown (map), jersey, draft, other NFL teams
@@ -153,7 +157,7 @@ end $$;
 -- Every player id that is a right answer, with the board rank it fills (lists) or 1 (single answer).
 create or replace function public._play_right_ids(p_game text, p jsonb) returns table(player_id int, rank int)
 language sql immutable as $$
-  select (p->>'answer_player_id')::int, 1 where p_game in ('guess_player', 'guess_stat_line')
+  select (p->>'answer_player_id')::int, 1 where p_game in ('guess_player', 'guess_stat_line', 'photo_puzzle')
   union all
   select (a->>'player_id')::int, 1 from jsonb_array_elements(case when p_game = 'name_them_all' then p->'answers' else '[]' end) a
   union
@@ -269,7 +273,7 @@ begin
   select * into l from public.mich_play_lobbies where id = p_lobby for update;
   if l.phase <> 'pick' then raise exception 'not picking right now'; end if;
   if p_game not in ('guess_player', 'guess_stat_line', 'guess_season', 'the_game', 'season_trivia',
-                    'name_them_all', 'best_at_number', 'top5', 'hear_the_call') then raise exception 'unknown game %', p_game; end if;
+                    'name_them_all', 'best_at_number', 'top5', 'hear_the_call', 'photo_puzzle') then raise exception 'unknown game %', p_game; end if;
   if not (public._play_secret_ok(p_lobby, coalesce(p_host, '00000000-0000-0000-0000-000000000000'))
           or (p_player = l.picker_id and public._play_secret_ok(p_player, p_seat))) then
     raise exception 'not your pick';
@@ -417,7 +421,7 @@ begin
     if k.game_type in ('season_trivia', 'hear_the_call') then
       v_ok := p_answer->>'choice' = k.payload->>'answer';
       v_pts := case when v_ok then round(500 + 500 * v_left) else 0 end;
-    elsif k.game_type in ('guess_player', 'guess_stat_line') then
+    elsif k.game_type in ('guess_player', 'guess_stat_line', 'photo_puzzle') then
       v_ok := (p_answer->>'player_id')::int = (k.payload->>'answer_player_id')::int;
       v_pts := case when v_ok then round(400 + 600 * v_left) else 0 end;
     else  -- guess_season, the_game: a year. Exact 1000, off by one 600, by two 300, scaled by speed
@@ -479,6 +483,11 @@ begin
       v_h := jsonb_build_object('label', 'First name', 'value', split_part(k.payload->>'answer', ' ', 1));
       v_pid := (k.payload->>'answer_player_id')::int;
     end if;
+  elsif k.game_type = 'photo_puzzle' then
+    v_hints := jsonb_build_array(jsonb_build_object('label', 'Position · years', 'value',
+                                   (k.payload->>'position') || ' · ' || (k.payload->>'years')),
+                                 jsonb_build_object('label', 'First name', 'value', split_part(k.payload->>'answer', ' ', 1)));
+    v_h := v_hints -> a.hints;
   elsif k.game_type = 'guess_stat_line' then
     v_hints := jsonb_build_array(jsonb_build_object('label', 'Jersey', 'value', '#' || (k.payload->>'hint_jersey')),
                                  jsonb_build_object('label', 'First name', 'value', split_part(k.payload->>'answer', ' ', 1)));
@@ -559,6 +568,9 @@ begin
     when k.game_type = 'season_trivia' then jsonb_build_object('text', k.payload->>'answer', 'detail', k.payload->>'detail')
     when k.game_type = 'hear_the_call' then jsonb_build_object('text', k.payload->>'answer', 'detail', k.payload->>'detail',
       'call_id', k.payload->>'call_id')
+    when k.game_type = 'photo_puzzle' then jsonb_build_object('text', k.payload->>'answer',
+      'player_id', k.payload->'answer_player_id', 'photo_id', k.payload->>'photo_id',
+      'detail', (k.payload->>'position') || ' · ' || (k.payload->>'years'))
     when k.game_type in ('guess_player', 'guess_stat_line') then jsonb_build_object(
       'text', k.payload->>'answer', 'player_id', k.payload->'answer_player_id',
       'detail', case when k.game_type = 'guess_stat_line' then (k.payload->>'answer_season') || ' season' end)
@@ -588,7 +600,7 @@ begin
            'answer', case when a.picks is null or jsonb_array_length(a.picks) = 0 then null
                           when k.game_type in ('season_trivia', 'hear_the_call') then a.picks->0->>'choice'
                           when k.game_type = 'the_game' then a.picks->0->>'season'
-                          when k.game_type in ('guess_player', 'guess_stat_line') then
+                          when k.game_type in ('guess_player', 'guess_stat_line', 'photo_puzzle') then
                                (select q.player from public.mich_q_players q where q.player_id = (a.picks->0->>'player_id')::int)
                           else a.correct || ' found' end,
            'score', p.score) order by coalesce(a.points, 0) desc, p.score desc)

@@ -42,6 +42,7 @@ and of the settings popup (signed in), both `PlayEntryButton.tsx`.
 | `api.ts` / `useLobby.ts` | RPC wrappers, saved sessions, realtime lobby state and server clock |
 | `match.ts` | Typo-tolerant name suggestions for the phone (prefix, substring, or 1–2 typos per word). Players tap a name instead of spelling it |
 | `callAudio.ts` | Hear the Call clip URLs (`public/play/calls/`) |
+| `components/PhotoPuzzle.tsx` | Photo Puzzle board: the photo cut 5×4, pieces dropping in on the TV's clock |
 | `sound.ts` | Synthesized SFX and drumline. Drop a licensed recording at `public/play/audio/victors.mp3` and it plays during questions instead |
 
 ## Backend
@@ -57,7 +58,7 @@ Despite the id, players no longer guess the season: the season is shown, with it
 with his first name (−100). The TV shows how many players have named each starter.
 Circles show the drafting team's logo (ESPN CDN; old names use the franchise's current logo). Transfers, drafted
 out of another school, say so under their circle ("via UCLA"; `via` comes from `mich_player_clues.clue4_note`),
-the same fact Guess the Player's draft clue shows. Hints only point at drafted starters.
+the same fact the old Guess the Player draft clue showed. Hints only point at drafted starters.
 
 ## Hear the Call (`hear_the_call`)
 A famous Michigan broadcast call (≤15 s, giveaway names, teams and years bleeped) plays on the TV once; players
@@ -71,11 +72,24 @@ pick the game from four choices (single choice, never typed). Scoring and the 50
   another game that season, one nearby; only conference, bowl, ranked or Notre Dame games; never the same label
   as the answer.
 
+## Photo Puzzle (`photo_puzzle`)
+Replaced Guess the Player in the picker (owner call 2026-12-21: nobody was getting those; `guess_player` still
+works on the server but isn't offered). An in-game photo of one notable player (never a headshot) is cut into
+20 pieces (5×4) on the TV; one is in at the start and another drops in every 2 s, so all are in by 38 s of 45.
+The order is seeded from the photo id (a refreshed TV rebuilds the same board) and saves the middle, where the
+face and number usually are, for late. Players type the name; scoring is Guess the Player's (400–1,000 by
+time left). Hints: position and years, then first name (−200 each). The reveal shows the whole photo.
+- Photos are served from the site: `public/play/photos/<photo_id>.jpg` (≤1400 px).
+- Pool: players who were drafted or are in the easy tier, not still playing. Photos come from each player's
+  Wikimedia Commons category, checked by eye: game action, Michigan uniform, the player clearly the subject.
+- List: `research/michigan-trivia/photo_puzzle_photos.json` (photo, player, season, credit, source page) →
+  `load_photos.py` → `mich_photos`. A player is in play when any of his Michigan years falls in the range.
+
 ## Hints
 Every hint on a multi-answer game points at a different player: `mich_play_answers.hinted` remembers who this
 phone has been hinted, and players it already named are skipped. Hints give the first name (list games add
-position and years; Name That Lineup lights up the circle). Stat Line: jersey, then first name. Guess the Player:
-the next clue early, then the first name once the clues run out.
+position and years; Name That Lineup lights up the circle). Stat Line: jersey, then first name. Photo Puzzle:
+position and years, then first name.
 
 ## Phone layout rule
 The phone is a controller; the TV carries the question. The keyboard covers the bottom half of a phone, so on
