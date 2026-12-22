@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.wagerproof.app.features.agents.rememberOfficeFaces
 import com.wagerproof.core.design.pixeloffice.PixelOffice
 import com.wagerproof.core.design.pixeloffice.PixelOfficeAgentSpec
 import com.wagerproof.core.models.AgentWithPerformance
@@ -33,6 +34,7 @@ fun AgentsOfficeHero(
     val specs = agents.take(8).map { it.toOfficeSpec() }
 
     PixelOffice(
+        drawAgent = rememberOfficeFaces(),
         agents = specs,
         isActive = isActive,
         // Explicit 864:800 clip mirrors the iOS SKView frame; PixelOffice also

@@ -31,16 +31,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
@@ -81,6 +82,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,19 +92,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wagerproof.app.di.appGraph
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.core.design.backgrounds.PixelWaveBackground
-import com.wagerproof.core.design.backgrounds.PixelWaveIntensity
-import com.wagerproof.core.design.components.liquidGlassBackground
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.services.runCatchingCancellable
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 // =====================================================================
 // AgentPickFocusView — tap-to-focus + "print-then-swipe" presentation of
@@ -114,13 +115,6 @@ import java.io.File
 //
 // FIDELITY-WAIVER #203: iOS CoreMotion (device attitude) → Android
 // SensorManager TYPE_ACCELEROMETER for the ticket parallax lean.
-// FIDELITY-WAIVER #215: iOS layers `.ultraThinMaterial` under the 74% black
-// scrim on the plain (non-print) backdrop. A real backdrop blur needs the
-// content BEHIND the overlay to publish a Haze source (LocalHazeState), which
-// the agent detail screens don't — adding one is outside this view's ownership,
-// so the flat scrim stands.
-// =====================================================================
-
 private const val CARD_MAX_TILT_DEG = 8f
 private const val MAX_DOTS = 8
 
@@ -140,6 +134,7 @@ private const val SHARE_RESULT_ACTION = "com.wagerproof.app.action.PLAY_SHARE_RE
 fun AgentPickFocusView(
     items: List<AgentBetItem>,
     accent: Color,
+    agent: Agent?,
     startIndex: Int = 0,
     printIntro: Boolean = false,
     onAudit: (AgentPick) -> Unit,
@@ -168,8 +163,9 @@ fun AgentPickFocusView(
 
     var appeared by remember { mutableStateOf(false) }
     var printed by remember { mutableStateOf(!printIntro) }
+    var skipIntro by remember { mutableStateOf(false) }
     var printProgress by remember { mutableFloatStateOf(if (printIntro) 0f else 1f) }
-    var waveOpacity by remember { mutableFloatStateOf(0f) }
+    var introOpacity by remember { mutableFloatStateOf(0f) }
     var live by remember { mutableStateOf(false) }
     var shareRequest by remember { mutableStateOf<ShareRequest?>(null) }
     var shareToken by remember { mutableIntStateOf(0) }
@@ -213,7 +209,7 @@ fun AgentPickFocusView(
 
     val appearedAlpha by animateFloatAsState(if (appeared) 1f else 0f, tween(250, easing = EaseOut), label = "focusAppeared")
     // Tap-to-focus expands the card in from 0.9 while the rest fades; the print
-    // intro opens on the wave + feed instead, so it starts at full size.
+    // intro opens on the agent and feed, so it starts at full size.
     val focusScale by animateFloatAsState(
         targetValue = if (printIntro || appeared) 1f else 0.9f,
         animationSpec = tween(250, easing = EaseOut),
@@ -224,21 +220,22 @@ fun AgentPickFocusView(
     // actually picked — see rememberShareResultSender.
     val shareResultSender = rememberShareResultSender { reviewPrompts.recordContentShared() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(skipIntro, reduceMotion) {
         appeared = true
         if (!printIntro) {
             if (!reduceMotion) live = true
             return@LaunchedEffect
         }
-        if (reduceMotion) {
+        if (reduceMotion || skipIntro || printed) {
             printProgress = 1f
             printed = true
+            live = !reduceMotion
             return@LaunchedEffect
         }
-        // Generation complete: high-intensity wave washes in, holds, recedes.
-        waveOpacity = 1f
-        delay(850)
-        waveOpacity = 0f
+        // Keep the celebration interruptible, including while the ticket is feeding in.
+        introOpacity = 1f
+        delay(3500)
+        introOpacity = 0f
         // Receipt-printer feed: 12 chunks, one per 140ms.
         val chunks = 12
         for (i in 1..chunks) {
@@ -279,16 +276,8 @@ fun AgentPickFocusView(
         }
 
         // Backdrop.
-        if (printIntro) {
-            Box(Modifier.fillMaxSize().background(Color.Black).clickable { close() }) {
-                // Inert ambient field (visual only — no ripple gesture).
-                PixelWaveBackground(modifier = Modifier.fillMaxSize(), accentColor = accent, reduceMotion = reduceMotion)
-            }
-        } else {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.74f)).clickable { close() })
-        }
+        Box(Modifier.fillMaxSize().background(AppColors.appSurface).clickable { close() })
 
-        // Header + printer region.
         Column(
             Modifier
                 .fillMaxSize()
@@ -296,11 +285,12 @@ fun AgentPickFocusView(
                     scaleX = focusScale
                     scaleY = focusScale
                 }
-                .padding(horizontal = 10.dp),
+                .navigationBarsPadding().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Header(index, items.size, accent, Modifier.padding(top = 8.dp).graphicsLayer { alpha = if (printed) 1f else 0f })
+            Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars).height(56.dp))
+            Header(index, items.size, accent, Modifier.graphicsLayer { alpha = if (printed) 1f else 0f })
             PrinterRegion(
                 items = items,
                 accent = accent,
@@ -315,41 +305,41 @@ fun AgentPickFocusView(
             )
         }
 
-        // High-intensity wave cover (transition into the print UI).
-        if (printIntro) {
-            val waveAlpha by animateFloatAsState(waveOpacity, label = "waveCover")
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = waveAlpha }) {
-                PixelWaveBackground(modifier = Modifier.fillMaxSize(), accentColor = accent, intensity = PixelWaveIntensity.High, reduceMotion = reduceMotion)
+        // Agent celebration while moving into the print UI.
+        if (printIntro && !printed && !reduceMotion) {
+            val introAlpha by animateFloatAsState(introOpacity, label = "agentReveal")
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = introAlpha }, contentAlignment = Alignment.Center) {
+                AgentMascot(
+                    agent?.spriteIndex ?: 0, agent?.avatarColor ?: "#3B82F6", 108.dp,
+                    identity = agent?.id.orEmpty(), done = true, floating = true,
+                )
             }
         }
 
-        // Top bar (back + share + delete) — top-most.
         Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            GlassCircleButton("chevron.left", contentDescription = "Close") { close() }
-            Spacer(Modifier.weight(1f))
-            if (current != null) {
-                Box(Modifier.graphicsLayer { alpha = if (printed) 1f else 0f }) {
-                    GlassCircleButton("square.and.arrow.up", contentDescription = "Share this play") {
-                        shareRequest = ShareRequest(current, shareToken++)
-                    }
+            DetailCircleButton("chevron.left", contentDescription = "Close") { close() }
+            if (agent != null && printed) {
+                AgentMascot(agent.spriteIndex, agent.avatarColor, 29.dp, identity = agent.id, paused = !agent.isActive)
+            }
+            Text(
+                agent?.name.orEmpty(), modifier = Modifier.weight(1f), color = AppColors.appTextPrimary,
+                fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (printIntro && !printed && !reduceMotion) {
+                androidx.compose.material3.TextButton(onClick = { skipIntro = true }) {
+                    Text("Show picks", color = AppColors.appTextPrimary, fontWeight = FontWeight.Medium)
                 }
-                // The list can shrink under the pager (a delete elsewhere), so the
-                // owner-only button is gated on the index still resolving.
+            }
+            if (current != null && printed) {
+                DetailCircleButton("square.and.arrow.up", contentDescription = "Share this play") {
+                    shareRequest = ShareRequest(current, shareToken++)
+                }
                 if (onDelete != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.graphicsLayer { alpha = if (printed) 1f else 0f }) {
-                        GlassCircleButton(
-                            icon = "trash",
-                            contentDescription = "Delete this play",
-                            tint = AppColors.appLoss,
-                        ) { onDelete(current) }
-                    }
+                    DetailCircleButton("trash", "Delete this play", tint = AppColors.appLoss) { onDelete(current) }
                 }
             }
         }
@@ -533,7 +523,7 @@ private fun Header(index: Int, count: Int, accent: Color, modifier: Modifier = M
             Text(
                 "Play",
                 color = AppColors.appTextSecondary, fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp,
+                fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
             )
             Spacer(Modifier.width(4.dp))
             // iOS uses .contentTransition(.numericText()); a directional roll on
@@ -551,13 +541,13 @@ private fun Header(index: Int, count: Int, accent: Color, modifier: Modifier = M
                 Text(
                     "$number",
                     color = AppColors.appTextSecondary, fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp, style = numerals,
+                    fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, style = numerals,
                 )
             }
             Text(
                 "/$count",
                 color = AppColors.appTextSecondary, fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp, style = numerals,
+                fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, style = numerals,
             )
         }
         if (count in 2..MAX_DOTS) {
@@ -674,7 +664,7 @@ private fun SlotBar() {
 }
 
 @Composable
-private fun GlassCircleButton(
+private fun DetailCircleButton(
     icon: String,
     contentDescription: String,
     tint: Color = Color.White,
@@ -683,12 +673,12 @@ private fun GlassCircleButton(
     Box(
         Modifier
             .size(42.dp)
-            .liquidGlassBackground(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .clip(CircleShape)
+            .background(AppColors.appSurfaceMuted)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(agentSymbol(icon), contentDescription, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(agentSymbol(icon), contentDescription, tint = tint, modifier = Modifier.size(19.dp))
     }
 }
 

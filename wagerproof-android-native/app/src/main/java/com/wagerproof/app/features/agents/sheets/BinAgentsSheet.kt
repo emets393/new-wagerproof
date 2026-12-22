@@ -1,10 +1,10 @@
 package com.wagerproof.app.features.agents.sheets
 
+import com.wagerproof.app.features.agents.AgentMascot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -254,17 +252,10 @@ private fun AgentCard(agent: BinAgent, isExpanded: Boolean, onToggle: () -> Unit
 
 @Composable
 private fun Avatar(agent: BinAgent) {
-    Box(
-        modifier = Modifier
-            .size(42.dp)
-            .background(
-                Brush.linearGradient(AgentColorPalette.avatarGradient(agent.avatarColor)),
-                CircleShape,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(agent.avatarEmoji, fontSize = 20.sp)
-    }
+    val sprite = agent.spriteIndex?.takeIf { it in 0..7 }
+        ?: com.wagerproof.app.features.agents.LocalAgentForms.current[agent.id]?.spriteIndex
+        ?: com.wagerproof.core.models.AgentSpriteIndex.forSeed(agent.id)
+    AgentMascot(sprite, agent.avatarColor, 42.dp, static = true)
 }
 
 private fun pickCountLabel(agent: BinAgent): String {

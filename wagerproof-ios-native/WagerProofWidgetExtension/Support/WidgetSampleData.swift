@@ -76,11 +76,12 @@ enum WidgetSampleData {
             picks: [
                 AgentPickForWidget(id: "p1", sport: "nfl", matchup: "Ravens @ Chiefs", pickSelection: "Ravens -3.5", odds: "-110"),
                 AgentPickForWidget(id: "p2", sport: "nba", matchup: "Lakers @ Celtics", pickSelection: "Over 224.5", odds: "-105"),
-            ]
+            ],
+            spriteIndex: 4, form: [0, 1, 0, 1, 1, 2, 4, 5]
         ),
         TopAgentWidgetData(
             agentId: "sample-a2", agentName: "Line Hunter", agentEmoji: "🧠",
-            agentColor: "#3b82f6", isFavorite: false, netUnits: 6.1,
+            agentColor: "gradient:#3b82f6,#06b6d4", isFavorite: false, netUnits: 6.1,
             winRate: 0.57, currentStreak: 2, record: "24-18",
             picks: [
                 AgentPickForWidget(id: "p3", sport: "cfb", matchup: "Alabama @ Georgia", pickSelection: "Georgia -7", odds: "-115"),

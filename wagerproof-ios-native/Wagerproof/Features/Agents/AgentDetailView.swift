@@ -7,28 +7,6 @@ import WagerproofStores
 import UIKit
 #endif
 
-/// Owner agent detail screen. Ports `app/(drawer)/(tabs)/agents/[id]/index.tsx`.
-///
-/// Styled to match the shared sport detail theme (`MLBGameBottomSheet`): a
-/// `CollapsingWidgetScroll` with a collapsing agent aura hero (`AgentGlassHero`)
-/// over a stack of Liquid-Glass `WidgetCollapsingSection` cards that pin →
-/// collapse under their header → fade out → hand off to the next. A single
-/// continuous scroll (no segmented tabs) mirrors the RN source and the rest of
-/// the app's detail surfaces.
-///
-/// Sections (top → bottom). Performance + Recent Activity are deliberately NOT
-/// glass cards — they render inline under a plain `AgentSectionHeader` (Search
-/// style) so the chart and the timeline read as the page's highlights, not boxed-in content:
-///   - Picks (inline — the headline section: the `AgentGenerationCard` that
-///     morphs from the idle "research" tile into the live polling run, or today's
-///     pick cards once generated)
-///   - Performance (inline — Apple Charts, Pro-gated)
-///   - Recent Activity (inline — `AgentTimeline`, self-hides when empty)
-///   - Pick History (manila folder — opens the full rolodex sheet)
-///   - How did we do? (Honeydew report card — pick-quality feedback)
-///
-/// Settings is a toolbar push (gear); the audit modal is a `.sheet`. Chat is no
-/// longer surfaced here (the RN detail page has none).
 struct AgentDetailView: View {
     @Environment(AchievementsStore.self) private var achievements
     let agentId: String
@@ -48,9 +26,7 @@ struct AgentDetailView: View {
     /// Informational toast after a successful run that wrote nothing displayable
     /// for today or this football week (picks can exist on a later kickoff).
     @State private var emptySlateToast: String? = nil
-    /// Full-screen pick focus/print presentation. `focusStartIndex` non-nil = the
-    /// overlay is up; `focusPrintIntro` plays the printer feed + fan-out (used to
-    /// reveal freshly generated picks).
+    /// Only newly generated or unread tickets open with the mascot reveal.
     @State private var focusStartIndex: Int? = nil
     @State private var focusPrintIntro: Bool = false
     @State private var lastGenerationResultItems: [AgentBetItem] = []
@@ -64,16 +40,6 @@ struct AgentDetailView: View {
     @State private var focusSource: FocusSource = .daily
     /// Swipe-to-trash confirmation target — non-nil presents the destructive dialog.
     @State private var pendingDeleteItem: AgentBetItem? = nil
-    /// Easter egg: tapping the hero avatar ripples the pixelwave background.
-    @State private var rippleEmitter = GlyphRippleEmitter()
-
-    /// Gap below each top-level section (Picks / Performance / Recent Activity /
-    /// Pick History). Wider than `WidgetCard.gap` (12pt, shared by the other
-    /// collapsing-widget pages) — this page's sections read as page highlights
-    /// rather than a stack of cards, so they need more breathing room between
-    /// them than the standard card-to-card gap.
-    private let sectionGap: CGFloat = 28
-
     init(agentId: String, initialAgent: AgentWithPerformance? = nil) {
         self.agentId = agentId
         self.initialAgent = initialAgent
@@ -90,24 +56,49 @@ struct AgentDetailView: View {
 
     @ViewBuilder
     private var tierContent: some View {
-        CollapsingWidgetScroll(heroMaxHeight: 196, heroMinHeight: 60) { _ in
-            AgentPixelWaveBackground(
-                avatarColor: agent?.avatarColor ?? "#6366f1",
-                rippleEmitter: rippleEmitter
-            )
-        } hero: { progress in
-            heroView(progress: progress)
-        } content: {
-            picksSection
-            performanceSection
-            recentActivitySection
-            pickHistorySlot
-            feedbackCard
+        Group {
+            if let agent {
+                AgentProfilePage(store: store, agent: agent, performance: store.snapshot?.performance ?? initialAgent?.performance,
+                                 canSeePicks: canSeePicks, generating: isAnyGenerating,
+                                 displayedPicks: store.activeBetItems, owner: isOwnAgent, onHistory: { showHistorySheet = true }) {
+                    if isOwnAgent {
+                        AgentProfileActions {
+                            AgentProfileAction(title: "Autopilot", icon: agent.autoGenerate ? "bolt.fill" : "bolt.slash", status: agent.autoGenerate) {
+                                showAutoPilotSheet = true
+                            }
+                            .accessibilityValue(agent.autoGenerate ? "On" : "Off")
+                            if !store.activeBetItems.isEmpty {
+                                AgentProfileAction(title: "Regenerate · \(store.regenerationsRemaining())", icon: "arrow.clockwise") {
+                                    showRegenSheet = true
+                                }
+                                .disabled(isAnyGenerating)
+                                .opacity(isAnyGenerating ? 0.5 : 1)
+                                .accessibilityValue("\(store.regenerationsRemaining()) runs left")
+                            }
+                        }
+                    }
+                } picks: {
+                    if !isAnyGenerating && !store.activeBetItems.isEmpty {
+                        AgentProfilePicks(items: store.activeBetItems, accent: agentTint) { index in
+                            focusPrintIntro = false
+                            focusSource = .daily
+                            focusStartIndex = index
+                        }
+                    } else if isOwnAgent {
+                        generationCard
+                    } else {
+                        ContentUnavailableView("No picks yet", systemImage: "calendar")
+                    }
+                } feedback: { if canSeePicks { feedbackCard } }
+                .transformEnvironment(\.rosterMotionEnabled) { $0 = $0 && focusStartIndex == nil }
+            } else if case .failed = store.snapshotLoadState {
+                ContentUnavailableView {
+                    Label("Couldn’t load agent", systemImage: "exclamationmark.circle")
+                } actions: {
+                    Button("Try again") { Task { await refresh() } }
+                }
+            } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
-        // Commit the page to the always-dark pixelwave aesthetic of the auth
-        // gate so the glass cards + text read correctly over the near-black
-        // animated field (the opaque pixelwave base covers the full bleed, so no
-        // separate appSurface base is needed).
         .preferredColorScheme(.dark)
         .overlay(alignment: .top) {
             if let emptySlateToast {
@@ -116,12 +107,7 @@ struct AgentDetailView: View {
                     .zIndex(1)
             }
         }
-        // Transparent nav bar so the agent aura glows continuously to the top
-        // behind the back button (the collapsing hero is opaque and masks the
-        // content scrolling under it). Mirrors the MLB sheet.
-        .toolbarBackground(.hidden, for: .navigationBar)
-        // Hide the app tab bar on the detail page so the collapsing aura hero
-        // reads as a full-screen surface (pushed from the Agents tab).
+        .toolbarBackground(Color.appSurface, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         // Once the tab bar is hidden, extend the detail surface through its
         // former bottom inset. The scroll shell already carries trailing
@@ -132,8 +118,6 @@ struct AgentDetailView: View {
         // overlay's own chevron, which just dismisses the focused view. Otherwise
         // there'd be two competing back buttons.
         .toolbar(focusStartIndex == nil ? .visible : .hidden, for: .navigationBar)
-        // No nav-bar title — the collapsing hero header already shows the agent
-        // name, so a toolbar title would just duplicate it.
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -141,7 +125,7 @@ struct AgentDetailView: View {
                 NavigationLink {
                     AgentSettingsView(agentId: agentId, initialAgent: store.snapshot?.agent)
                 } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "gearshape").accessibilityLabel("Agent settings")
                 }
                 // White, not the brand-green accent the toolbar tints controls with.
                 .tint(.white)
@@ -155,6 +139,9 @@ struct AgentDetailView: View {
         // Guarded so the initial load stays owned by the .task below. Also
         // resumes an in-flight generation run surfaced by the fresh snapshot.
         .onAppear {
+            #if DEBUG
+            if AgentProfilePreview.enabled { return }
+            #endif
             guard !proAccess.isTierRestricted(.pro) else { return }
             ReviewPromptCoordinator.shared.recordAgentDetailViewed(agentID: agentId)
             guard store.snapshot != nil else { return }
@@ -164,6 +151,17 @@ struct AgentDetailView: View {
             }
         }
         .task(id: historyReloadKey) {
+            #if DEBUG
+            if AgentProfilePreview.enabled {
+                AgentProfilePreview.populate(store, publicProfile: false)
+                if AgentProfilePreview.scene == "reveal" {
+                    lastGenerationResultItems = store.activeBetItems
+                    focusPrintIntro = true
+                    focusStartIndex = 0
+                }
+                return
+            }
+            #endif
             guard !proAccess.isTierRestricted(.pro) else { return }
             if store.snapshot == nil {
                 await store.refreshSnapshot()
@@ -177,7 +175,7 @@ struct AgentDetailView: View {
             // back up: shows the generating card + polls the SAME run instead
             // of leaving an idle screen that invites a racing re-trigger.
             await store.resumeActiveGenerationIfNeeded()
-            // Unseen picks (autopilot / finished-while-away) → printer cinematic.
+            // Unseen picks (autopilot / finished-while-away) → agent celebration.
             maybeAutoplayUnreadPicks()
         }
         .sheet(isPresented: $showHistorySheet) {
@@ -192,7 +190,8 @@ struct AgentDetailView: View {
                 remaining: store.regenerationsRemaining(),
                 maxDaily: 3,
                 accent: agentTint,
-                canRegenerate: canRegenerate && !isWeeklyGenerating,
+                lockedTitle: generationLabel,
+                canRegenerate: canRegenerate && !isAnyGenerating,
                 onRequest: {
                     showRegenSheet = false
                     Task { await runGeneration() }
@@ -211,9 +210,22 @@ struct AgentDetailView: View {
                 initialTimezone: agent?.autoGenerateTimezone ?? "America/New_York",
                 notificationsEnabled: settings.notificationPermission.isEnabled,
                 recentRuns: recentRuns,
-                onSetAuto: { value in await store.setAutoGenerate(value) },
-                onSaveTime: { time, tz in await store.setAutoGenerateTime(time, timezone: tz) },
+                onSetAuto: { value in
+                    #if DEBUG
+                    if AgentProfilePreview.enabled { return true }
+                    #endif
+                    return await store.setAutoGenerate(value)
+                },
+                onSaveTime: { time, tz in
+                    #if DEBUG
+                    if AgentProfilePreview.enabled { return true }
+                    #endif
+                    return await store.setAutoGenerateTime(time, timezone: tz)
+                },
                 onEnableNotifications: {
+                    #if DEBUG
+                    if AgentProfilePreview.enabled { return }
+                    #endif
                     // App-level push permission (there's no per-agent flag). Enabling
                     // it is what lets autopilot's "picks are ready" alert reach the user.
                     let uid: UUID? = {
@@ -229,6 +241,7 @@ struct AgentDetailView: View {
                 AgentPickFocusView(
                     items: focusItems,
                     accent: agentTint,
+                    spriteIndex: agent?.spriteIndex ?? 0,
                     startIndex: start,
                     printIntro: focusPrintIntro,
                     onAudit: { pick in auditStore.present(pick: pick) },
@@ -241,14 +254,17 @@ struct AgentDetailView: View {
                         AgentPickPayloadAuditSheet(pick: pick, payload: auditStore.payload)
                     }
                 }
-                .confirmationDialog(
+                .alert(
                     deleteDialogTitle,
                     isPresented: deleteDialogBinding,
-                    titleVisibility: .visible,
                     presenting: pendingDeleteItem
                 ) { item in
                     Button("Delete", role: .destructive) {
                         pendingDeleteItem = nil
+                        finishFocusPresentation()
+                        #if DEBUG
+                        if AgentProfilePreview.enabled { return }
+                        #endif
                         Task {
                             let ok = await store.deleteBetItem(item)
                             if !ok, let err = store.lastDeleteError { errorMessage = err }
@@ -272,100 +288,6 @@ struct AgentDetailView: View {
         }
     }
 
-    // MARK: - Hero
-
-    @ViewBuilder
-    private func heroView(progress: CGFloat) -> some View {
-        if let agent = agent {
-            AgentGlassHero(
-                agent: agent,
-                performance: store.snapshot?.performance ?? initialAgent?.performance,
-                lockedNetUnits: !canSeePicks,
-                progress: progress,
-                isGenerating: store.isGenerating,
-                onAvatarTap: rippleAvatar
-            )
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-        } else {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-                .padding(.top, 40)
-        }
-    }
-
-    // MARK: - Picks section (container-less)
-
-    /// The headline first section. States, none boxed in a glass card:
-    ///   • idle/generating → the `AgentGenerationCard` (one card that morphs the
-    ///     research tile → live polling run in place),
-    ///   • has picks  → a plain `AgentSectionHeader` + the pick cards + a small
-    ///     regenerate / autopilot footer,
-    ///   • locked / loading → the locked rail / skeleton.
-    @ViewBuilder
-    private var picksSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // `checklist` (thin line glyph) matches the Performance
-            // (`chart.line.uptrend.xyaxis`) and Recent Activity (`clock`) header
-            // icons — the old `doc.text.image` was a heavier filled symbol that
-            // read darker/busier and broke the shared section-header family.
-            AgentSectionHeader(title: "Today's Picks", systemImage: "checklist") {
-                // AutoPilot status pill sits opposite the title. Shows on/off at a
-                // glance and opens the settings sheet (schedule + notifications).
-                // Owner only — autopilot configures the owner's own daily runs.
-                if isOwnAgent {
-                    AutoPilotControlButton(
-                        isOn: agent?.autoGenerate ?? false,
-                        accent: agentTint
-                    ) { showAutoPilotSheet = true }
-                }
-            }
-
-            if !canSeePicks {
-                AgentLockedPicksRail(accent: agentTint)
-                    .padding(.horizontal, -WidgetCard.hInset)
-            } else if case .loading = store.snapshotLoadState, store.todaysPicks.isEmpty {
-                AgentTodaysPicksRailSkeleton()
-                    .padding(.horizontal, -WidgetCard.hInset)
-            } else {
-                // Live rail ↔ generation-card swap. The idle rail (has picks) and
-                // the generation card (no picks OR generating) crossfade IN PLACE
-                // in one top-anchored slot under the fixed section header — no hard
-                // component swap / page flash. A ZStack (not if/else in the VStack)
-                // so the two states overlap during the dissolve instead of stacking
-                // vertically and ballooning the section height.
-                ZStack(alignment: .top) {
-                    if showsPicksRail {
-                        picksRail.transition(.opacity)
-                    } else {
-                        generationCard.transition(.opacity)
-                    }
-                }
-                // Scoped to THIS slot only (never the outer VStack — that would drag
-                // the rail's ScrollView internals into the transaction). The store
-                // flips `isGenerating` async inside generatePicks(), off the tap, so
-                // `withAnimation` at the tap site can't catch it; an ancestor
-                // `.animation(value:)` is the only hook. Keyed on `showsPicksRail`
-                // (not `isGenerating`) so only rail↔card crossings animate here —
-                // the in-card idle→polling morph stays owned by AgentGenerationCard.
-                .animation(.easeInOut(duration: 0.3), value: showsPicksRail)
-            }
-        }
-        .padding(.horizontal, WidgetCard.hInset)
-        .padding(.bottom, sectionGap)
-    }
-
-    /// The single boundary the picks crossfade keys on: the idle rail shows only
-    /// when bet items exist and NO run (daily or weekly) is in flight; otherwise
-    /// the generation card owns the slot (idle-no-picks tile → live polling run).
-    /// Week-long tickets now live in this same rail — there is no separate section.
-    private var showsPicksRail: Bool {
-        !store.activeBetItems.isEmpty && !isAnyGenerating
-    }
-
-    /// A run is in flight — either pass of the combined "Generate Today's Picks"
-    /// flow (daily then weekly), or a resumed run. `isRunningGeneration` bridges
-    /// the sub-second gap between the two passes where `store.isGenerating` dips.
     private var isAnyGenerating: Bool {
         store.isGenerating || isRunningGeneration
     }
@@ -374,43 +296,6 @@ struct AgentDetailView: View {
         store.isGenerating && store.generatingWindow == .week
     }
 
-    /// Has-picks state: the horizontal rail (date circle + mini tickets), edge-
-    /// bleeding past the section's `hInset` so cards scroll under the screen edge,
-    /// plus the small regenerate / autopilot footer.
-    private var picksRail: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            AgentTodaysPicksRail(
-                items: store.activeBetItems,
-                accent: agentTint,
-                onTapPick: { pick in
-                    // Tap → large card into focus (print/page presentation). Audit is
-                    // reachable from the focused card's "View data audit" button.
-                    if let idx = store.activeBetItems.firstIndex(where: { $0.id == AgentBetItem.pick(pick).id }) {
-                        focusPrintIntro = false
-                        focusSource = .daily
-                        focusStartIndex = idx
-                    }
-                },
-                onTapParlay: { parlay in
-                    // Parlays (daily AND week-long) ride the same focus pager as picks.
-                    if let idx = store.activeBetItems.firstIndex(where: { $0.id == AgentBetItem.parlay(parlay).id }) {
-                        focusPrintIntro = false
-                        focusSource = .daily
-                        focusStartIndex = idx
-                    }
-                }
-            )
-            .padding(.horizontal, -WidgetCard.hInset)
-            generateFooter
-        }
-    }
-
-    /// Idle / generating state: one persistent card for BOTH the idle "control
-    /// room" tile and the live run — it morphs research → polling in place (avatar
-    /// shrinks to the corner, glyph speeds up + oranges, verbs track the current
-    /// tool, tool skeletons stack) driven by `isGenerating`. A no-picks run
-    /// surfaces its green console conclusion at the top of the card. Swiping the
-    /// pill kicks off the real run.
     private var generationCard: some View {
         AgentGenerationCard(
             spriteIndex: agent?.spriteIndex ?? 0,
@@ -420,23 +305,11 @@ struct AgentDetailView: View {
             canGenerate: canRegenerate,
             lockedLabel: generationLabel,
             conclusion: noPicksConclusion,
+            remaining: store.regenerationsRemaining(),
+            includesWeekly: canGenerateWeekly,
+            weekly: isWeeklyGenerating,
             onGenerate: { Task { await runGeneration() } }
         )
-    }
-
-    /// Small footer under an existing pick list: a Regenerate chip showing the
-    /// runs left (opens the regenerate sheet). AutoPilot moved up to the "Today's
-    /// Picks" header, opposite the title. See AgentGenerationControlSheets.swift.
-    private var generateFooter: some View {
-        HStack(spacing: 10) {
-            Spacer(minLength: 0)
-            RegenerateControlButton(
-                remaining: store.regenerationsRemaining(),
-                accent: agentTint,
-                enabled: canRegenerate
-            ) { showRegenSheet = true }
-        }
-        .padding(.top, 2)
     }
 
     /// The agent's recent runs, derived from its picks (grouped by slate date) +
@@ -455,33 +328,13 @@ struct AgentDetailView: View {
         )
     }
 
-    // MARK: - Pick History folder
-
-    /// Replaces the old Pick History list: the agent's recent pick tickets poke
-    /// out of a manila folder embossed "PICK HISTORY". Tapping the folder opens
-    /// the full rolodex + result/sport/sort filter sheet (`PickHistorySheet`).
-    /// Ported from the Orbital Focus Mission Log — see AgentPickTicket.swift and
-    /// PickHistoryFolder.swift.
-    @ViewBuilder
-    private var pickHistorySlot: some View {
-        AgentPickFolderCard(
-            recentItems: canSeePicks ? store.fullBetHistory : [],
-            totalCount: store.fullBetHistory.count,
-            loading: canSeePicks && isHistoryLoading && store.fullBetHistory.isEmpty,
-            locked: !canSeePicks,
-            agentColor: agentTint,
-            onTap: { showHistorySheet = true }
-        )
-        .padding(.horizontal, WidgetCard.hInset)
-        .padding(.bottom, sectionGap)
-    }
-
-    /// Honeydew `ReportRecipeIssueCard` port — same coral option card and
-    /// Report → Submit → Thanks alerts. Writes to `agent_pick_feedback`.
     @ViewBuilder
     private var feedbackCard: some View {
         if let agent {
             AgentPickFeedbackCard { description in
+                #if DEBUG
+                if AgentProfilePreview.enabled { return }
+                #endif
                 guard let userId = currentUserId else { throw AgentPickFeedbackError.notSignedIn }
                 let items = store.activeBetItems.isEmpty
                     ? Array(store.fullBetHistory.prefix(20))
@@ -493,93 +346,7 @@ struct AgentDetailView: View {
                     userDescription: description
                 )
             }
-            .padding(.horizontal, WidgetCard.hInset)
-            .padding(.bottom, sectionGap)
-        }
-    }
 
-    private var isHistoryLoading: Bool {
-        if case .loading = store.historyLoadState { return true }
-        if case .loading = store.performanceLoadState { return true }
-        return false
-    }
-
-    // MARK: - Performance section
-
-    /// Performance lives inline in the scroll — no Liquid-Glass container — so the
-    /// cumulative-units chart reads as the highlight of the page. Just a plain
-    /// section header (Search style) over the chart component (which keeps its own
-    /// elevated card). The header sits flush at the section's `WidgetCard.hInset`,
-    /// lined up with Today's Picks / Recent Activity / Pick History above and below.
-    @ViewBuilder
-    private var performanceSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            AgentSectionHeader(title: "Performance", systemImage: "chart.line.uptrend.xyaxis")
-
-            if !canSeePicks {
-                VStack(spacing: 8) {
-                    Image(systemName: "lock.fill").font(.system(size: 26))
-                        .foregroundStyle(Color.appTextSecondary)
-                    Text("Upgrade to view pick charts")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.appTextSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 28)
-            } else if isPerformanceSettling {
-                // Idle AND first-load both show the chart-shaped skeleton — never
-                // the empty-state card or a bare spinner — so the section doesn't
-                // flash empty → spinner → chart as performance picks stream in.
-                // (The top-level `.task(id:)` is the sole loader; no `.task` here.)
-                AgentPerformanceChartSkeleton()
-                    .transition(.opacity)
-            } else {
-                // `showsTitle: false` — the section header above already names it.
-                AgentPerformanceCharts(
-                    items: store.performancePicks.map(AgentBetItem.pick)
-                        + store.performanceParlays.map(AgentBetItem.parlay),
-                    preferredSports: store.snapshot?.agent?.preferredSports ?? [],
-                    agentColor: agent.map { AgentColorPalette.primary(for: $0.avatarColor) } ?? Color(hex: 0x00E676),
-                    showsTitle: false
-                )
-                .transition(.opacity)
-            }
-        }
-        .padding(.horizontal, WidgetCard.hInset)
-        .padding(.bottom, sectionGap)
-        // Crossfade skeleton → chart so the handoff reads as one smooth reveal.
-        .animation(.easeOut(duration: 0.25), value: isPerformanceSettling)
-    }
-
-    /// True while performance picks are doing their FIRST load (idle or loading
-    /// with nothing cached). Distinct from "loaded but empty", which hands off to
-    /// the chart's own graded-picks empty state rather than the skeleton.
-    private var isPerformanceSettling: Bool {
-        guard store.performancePicks.isEmpty && store.performanceParlays.isEmpty else { return false }
-        switch store.performanceLoadState {
-        case .idle, .loading: return true
-        case .loaded, .failed: return false
-        }
-    }
-
-    // MARK: - Recent Activity section
-
-    /// The activity timeline, standing on its own directly under Performance.
-    /// `AgentTimeline` renders its own section header and self-hides (EmptyView)
-    /// when there are no events, so this whole section disappears for brand-new
-    /// agents.
-    @ViewBuilder
-    private var recentActivitySection: some View {
-        if let agent = agent {
-            AgentTimeline(
-                agent: agent,
-                performance: store.snapshot?.performance,
-                todaysPicks: store.todaysPicks,
-                todaysParlays: store.todaysParlays,
-                todaysRun: store.todaysGenerationRun
-            )
-            .padding(.horizontal, WidgetCard.hInset)
-            .padding(.bottom, sectionGap)
         }
     }
 
@@ -596,16 +363,10 @@ struct AgentDetailView: View {
 
     // MARK: - Actions
 
-    /// Easter egg: a tap on the hero avatar fires a glyph ripple from the disc's
-    /// global center through the pixelwave background, plus a light haptic.
-    private func rippleAvatar(at globalCenter: CGPoint) {
-        #if canImport(UIKit)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        #endif
-        rippleEmitter.emit(at: globalCenter)
-    }
-
     private func refresh() async {
+        #if DEBUG
+        if AgentProfilePreview.enabled { return }
+        #endif
         await store.refreshSnapshot()
         if canSeePicks {
             async let history: Void = store.loadHistory(isOwner: isOwnAgent)
@@ -625,13 +386,16 @@ struct AgentDetailView: View {
         )
     }
 
-    /// Only the fresh printer reveal counts as completed value. Tapping an old
+    /// Only the fresh pick reveal counts as completed value. Tapping an old
     /// ticket later opens the same focus UI with `focusPrintIntro == false` and
     /// must not inflate review eligibility.
     private func finishFocusPresentation() {
         let viewedFreshGeneration = focusPrintIntro && !focusItems.isEmpty
         focusStartIndex = nil
         focusPrintIntro = false
+        #if DEBUG
+        if AgentProfilePreview.enabled { return }
+        #endif
         if viewedFreshGeneration {
             ReviewPromptCoordinator.shared.recordGeneratedPicksViewed()
             Task { await achievements.refresh() }
@@ -639,17 +403,31 @@ struct AgentDetailView: View {
     }
 
     private func runGeneration() async {
+        #if DEBUG
+        if AgentProfilePreview.enabled {
+            isRunningGeneration = true
+            try? await Task.sleep(for: .seconds(1))
+            AgentProfilePreview.populate(store, publicProfile: false, generated: true)
+            isRunningGeneration = false
+            lastGenerationResultItems = store.activeBetItems
+            focusPrintIntro = true
+            focusStartIndex = 0
+            return
+        }
+        #endif
         // Hold the generation card up across BOTH passes (daily then weekly), so
         // the rail can't flash the daily picks in the gap where store.isGenerating
         // dips between the two runs.
         isRunningGeneration = true
         defer { isRunningGeneration = false }
+        let priorIDs = Set(store.activeBetItems.map(\.id))
         let succeeded = await store.generatePicks()
         if succeeded {
             let weeklySucceeded = await maybeAutoBuildWeeklyParlay()
-            let fresh = store.activeBetItems
+            // Prior weekly parlays may remain active even when the
+            // daily run finds no picks. Never announce them as new.
+            let fresh = store.activeBetItems.filter { !priorIDs.contains($0.id) }
             if !fresh.isEmpty {
-                // Reveal the fresh picks + parlays (daily and week-long) with the printer feed.
                 lastGenerationResultItems = fresh
                 focusPrintIntro = true
                 focusSource = .daily
@@ -686,7 +464,7 @@ struct AgentDetailView: View {
 
     /// If this agent produced picks the device hasn't seen yet (autopilot ran, or
     /// a manual run finished while the user was elsewhere), open straight into
-    /// the printer cinematic — the same reveal a live generation gets.
+    /// the agent celebration — the same reveal a live generation gets.
     private func maybeAutoplayUnreadPicks() {
         guard canSeePicks, focusStartIndex == nil, !isAnyGenerating else { return }
         let items = store.activeBetItems
@@ -706,6 +484,9 @@ struct AgentDetailView: View {
     /// (newest active bet item + the agent's lastGeneratedAt, whichever is later)
     /// so the agents-list unread dot clears.
     private func markPicksSeen() {
+        #if DEBUG
+        if AgentProfilePreview.enabled { return }
+        #endif
         let newestItem = store.activeBetItems.map(\.createdAt).max()
         let candidates = [newestItem, agent?.lastGeneratedAt].compactMap { $0 }
         AgentPicksSeenStore.markSeen(agentId: agentId, upTo: candidates.max())
@@ -714,7 +495,7 @@ struct AgentDetailView: View {
     // MARK: - Derived
 
     private var agent: Agent? { store.snapshot?.agent ?? initialAgent?.agent }
-    /// Agent brand tint for the pick tickets + folder (matches the perf chart).
+    /// Brand tint for the focused play and history filters.
     private var agentTint: Color {
         agent.map { AgentColorPalette.primary(for: $0.avatarColor) } ?? Color(hex: 0x00E676)
     }
@@ -779,7 +560,7 @@ struct AgentDetailView: View {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
     }
 
-    private static let emptySlateToastText = "No picks to display for today or this week."
+    private static let emptySlateToastText = "No new picks for today or this week."
 
     /// Glass pill under the nav bar — same pattern as the historical-analysis chat toast.
     private func presentEmptySlateToast() {

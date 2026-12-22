@@ -58,7 +58,7 @@ struct AgentTimeline: View {
             ))
         }
 
-        if let lastGen = agent.lastGeneratedAt {
+        if todaysRun == nil, let lastGen = agent.lastGeneratedAt {
             out.append(TimelineEvent(
                 id: "last-gen",
                 timestamp: lastGen,
@@ -80,30 +80,20 @@ struct AgentTimeline: View {
             ))
         }
 
-        return out
+        out.append(TimelineEvent(id: "created", timestamp: agent.createdAt, title: "Agent created",
+                                 detail: agent.preferredSports.map(\.label).joined(separator: " · "),
+                                 iconName: "plus", tint: .appTextSecondary))
+        return out.sorted { $0.timestamp > $1.timestamp }
     }
 
     var body: some View {
-        if events.isEmpty {
-            EmptyView()
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                // Shared section header (see AgentSectionHeader, Search style) —
-                // sits flush at the section's outer inset, lined up with the
-                // Performance header and the timeline rows below it.
-                AgentSectionHeader(title: "Recent Activity", systemImage: "clock")
-
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(events.enumerated()), id: \.element.id) { idx, event in
-                        TimelineRow(
-                            event: event,
-                            isFirst: idx == 0,
-                            isLast: idx == events.count - 1
-                        )
-                    }
-                }
+        let rows = events
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, event in
+                TimelineRow(event: event, isFirst: idx == 0, isLast: idx == rows.count - 1)
             }
         }
+        .padding(.top, 10)
     }
 
     private struct TimelineEvent: Identifiable {

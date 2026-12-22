@@ -2,8 +2,9 @@ package com.wagerproof.app.features.onboarding
 
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import com.wagerproof.app.features.agents.AgentStage
+import com.wagerproof.app.features.agents.AgentDestination
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,8 +21,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.onboarding.cinematic.OnboardingGenerationCinematic
@@ -32,7 +35,6 @@ import com.wagerproof.app.features.onboarding.pages.OnboardingAcquisitionPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingAgentHQPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingAgentLeaderboardPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingAgentPitchIntroPage
-import com.wagerproof.app.features.onboarding.pages.OnboardingAgentPitchProofPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingBettingPitfallsPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingBettorTypePage
 import com.wagerproof.app.features.onboarding.pages.OnboardingBuilderArchetypePage
@@ -49,9 +51,8 @@ import com.wagerproof.app.features.onboarding.pages.OnboardingResearchReclaimPag
 import com.wagerproof.app.features.onboarding.pages.OnboardingResearchTimePage
 import com.wagerproof.app.features.onboarding.pages.OnboardingStakesPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingTermsPage
-import com.wagerproof.core.design.backgrounds.GlyphRippleEmitter
-import com.wagerproof.core.design.backgrounds.LocalGlyphRippleEmitter
-import com.wagerproof.core.design.backgrounds.PixelWaveBackground
+import com.wagerproof.app.features.agents.AgentColorPalette
+import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.components.LocalHazeState
 import com.wagerproof.core.design.components.liquidGlassSource
 import com.wagerproof.core.models.AgentArchetype
@@ -62,14 +63,26 @@ import com.wagerproof.core.stores.OnboardingStore
 import kotlinx.coroutines.delay
 import dev.chrisbanes.haze.HazeState
 
-/**
- * Complete native port of the current iOS onboarding: one persistent reactive
- * pixel field, 21 button/swipe-driven carousel pages, then generation, reveal,
- * and the time-summary fist-bump payoff. Android deliberately omits iOS ATT.
- */
+/** Shared by agent onboarding and the in-app builder. The mascot owns the motion. */
+@Composable
+internal fun AgentSetupBackground(tint: Color) {
+    Box(Modifier.fillMaxSize().drawWithCache {
+        val glow = Brush.radialGradient(
+            colors = listOf(tint.copy(alpha = 0.06f), tint.copy(alpha = 0f)),
+            center = Offset(size.width / 2, size.height * 0.28f),
+            radius = size.minDimension * 0.76f,
+        )
+        onDrawBehind {
+            drawRect(AppColors.appSurface)
+            drawRect(glow)
+        }
+    })
+}
+
 @Composable
 fun OnboardingScreen(modifier: Modifier = Modifier) {
     val onboarding = appGraph().onboarding
+    val agents = appGraph().agents
 
     // System back mirrors the chrome chevron. iOS has no hardware back, so this
     // is Android-only: without it, back finishes the Activity and silently
@@ -92,8 +105,9 @@ fun OnboardingScreen(modifier: Modifier = Modifier) {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         }.getOrDefault(false)
     }
-    val creation = remember { AgentCreationStore() }
-    val rippleEmitter = remember { GlyphRippleEmitter() }
+    val creation = remember(onboarding) {
+        AgentCreationStore().apply { draft = onboarding.agentDraft.toBuilderDraft() }
+    }
     val hazeState = remember { HazeState() }
     var genesis by remember { mutableStateOf<OnboardingGenesisModel?>(null) }
     var didSeedBuilder by remember { mutableStateOf(false) }
@@ -108,7 +122,7 @@ fun OnboardingScreen(modifier: Modifier = Modifier) {
     }
 
     // Seed once before the pitch/builder section, matching iOS: stable random
-    // character and NFL as a non-empty starting point.
+    // shape and NFL as a non-empty starting point.
     LaunchedEffect(onboarding.currentStep) {
         if (!didSeedBuilder && onboarding.currentStep >= OnboardingStore.Step.AGENT_VALUE_INTRO) {
             didSeedBuilder = true
@@ -141,23 +155,22 @@ fun OnboardingScreen(modifier: Modifier = Modifier) {
         val needsGenesis = onboarding.currentStep == OnboardingStore.Step.GENERATION ||
             onboarding.currentStep == OnboardingStore.Step.REVEAL
         if (needsGenesis && genesis == null) {
-            genesis = OnboardingGenesisModel(onboarding, creation, rippleEmitter)
+            genesis = OnboardingGenesisModel(onboarding, creation, agents)
             if (onboarding.currentStep == OnboardingStore.Step.GENERATION) genesis?.start()
         }
     }
 
     androidx.compose.runtime.CompositionLocalProvider(
-        LocalGlyphRippleEmitter provides rippleEmitter,
         LocalOnboardingReduceMotion provides reduceMotion,
         LocalHazeState provides hazeState,
     ) {
         Box(modifier.fillMaxSize().liquidGlassSource(hazeState)) {
-            PixelWaveBackground(
-                accentColor = accent,
-                rippleEmitter = rippleEmitter,
-                reduceMotion = reduceMotion,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val glow = if (onboarding.currentStep == OnboardingStore.Step.AGENT_HQ) {
+                Color(0xFF15BC79)
+            } else {
+                AgentColorPalette.primary(creation.draft.avatarColor)
+            }
+            AgentSetupBackground(glow)
 
             val phase = when (onboarding.currentStep) {
                 OnboardingStore.Step.GENERATION -> OnboardingPhase.Generation
@@ -165,19 +178,23 @@ fun OnboardingScreen(modifier: Modifier = Modifier) {
                 OnboardingStore.Step.TIME_SUMMARY -> OnboardingPhase.TimeSummary
                 else -> OnboardingPhase.Carousel
             }
-            AnimatedContent(
-                targetState = phase,
-                transitionSpec = {
-                    val duration = if (reduceMotion) 1 else 450
-                    fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
-                },
-                label = "onboardingPhase",
-            ) { activePhase ->
-                when (activePhase) {
-                    OnboardingPhase.Carousel -> OnboardingCarouselContainer(onboarding, creation, accent)
-                    OnboardingPhase.Generation -> OnboardingGenerationCinematic(genesis, accent)
-                    OnboardingPhase.Reveal -> OnboardingRevealView(genesis, accent)
-                    OnboardingPhase.TimeSummary -> OnboardingTimeSummaryView(accent)
+            AgentStage(reduceMotion) {
+                AnimatedContent(
+                    targetState = phase,
+                    transitionSpec = {
+                        val duration = if (reduceMotion) 1 else 450
+                        fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
+                    },
+                    label = "onboardingPhase",
+                ) { activePhase ->
+                    AgentDestination(activePhase == phase) {
+                        when (activePhase) {
+                            OnboardingPhase.Carousel -> OnboardingCarouselContainer(onboarding, creation)
+                            OnboardingPhase.Generation -> OnboardingGenerationCinematic(genesis, accent)
+                            OnboardingPhase.Reveal -> OnboardingRevealView(genesis, accent)
+                            OnboardingPhase.TimeSummary -> OnboardingTimeSummaryView(accent)
+                        }
+                    }
                 }
             }
         }
@@ -187,10 +204,9 @@ fun OnboardingScreen(modifier: Modifier = Modifier) {
 private enum class OnboardingPhase { Carousel, Generation, Reveal, TimeSummary }
 
 @Composable
-private fun OnboardingCarouselContainer(
+internal fun OnboardingCarouselContainer(
     store: OnboardingStore,
     creation: AgentCreationStore,
-    accent: Color,
 ) {
     val reduceMotion = LocalOnboardingReduceMotion.current
     val step = store.currentStep
@@ -208,7 +224,7 @@ private fun OnboardingCarouselContainer(
         isCTAEnabled = spec.isCTAEnabled(store) && !store.isTransitioning,
         isCTALoading = store.isTransitioning,
         canGoBack = step > OnboardingStore.Step.TERMS,
-        ctaTint = accent,
+        ctaTint = Color.White,
         onContinue = { spec.onContinue(store) },
         onBack = store::back,
     ) {
@@ -225,36 +241,52 @@ private fun OnboardingCarouselContainer(
             },
             label = "onboardingCarousel",
         ) { page ->
-            when (page) {
-                OnboardingStore.Step.TERMS -> OnboardingTermsPage()
-                OnboardingStore.Step.BETTOR_TYPE -> OnboardingBettorTypePage()
-                OnboardingStore.Step.BETTING_PITFALLS -> OnboardingBettingPitfallsPage()
-                OnboardingStore.Step.ACQUISITION_SOURCE -> OnboardingAcquisitionPage()
-                OnboardingStore.Step.PRIMARY_GOAL -> OnboardingPrimaryGoalPage()
-                OnboardingStore.Step.RESEARCH_TIME -> OnboardingResearchTimePage()
-                OnboardingStore.Step.WEEKLY_STAKES -> OnboardingStakesPage()
-                OnboardingStore.Step.RESEARCH_COST -> OnboardingResearchCostPage()
-                OnboardingStore.Step.RESEARCH_RECLAIM -> OnboardingResearchReclaimPage()
-                OnboardingStore.Step.AGENT_HQ -> OnboardingAgentHQPage()
-                OnboardingStore.Step.AGENT_VALUE_INTRO -> OnboardingAgentPitchIntroPage()
-                OnboardingStore.Step.AGENT_VALUE_PROOF -> OnboardingAgentPitchProofPage()
-                OnboardingStore.Step.AGENT_LEADERBOARD -> OnboardingAgentLeaderboardPage()
-                OnboardingStore.Step.ACHIEVEMENTS -> com.wagerproof.app.features.achievements.OnboardingAchievementsPage()
-                OnboardingStore.Step.BUILDER_SPORTS -> OnboardingBuilderSportsPage(creation)
-                OnboardingStore.Step.BUILDER_ARCHETYPE -> OnboardingBuilderArchetypePage(creation)
-                OnboardingStore.Step.BUILDER_MINDSET -> OnboardingBuilderMindsetPage(creation)
-                OnboardingStore.Step.BUILDER_BET_STYLE -> OnboardingBuilderBetStylePage(creation)
-                OnboardingStore.Step.BUILDER_DATA_TRUST -> OnboardingBuilderDataTrustPage(creation)
-                OnboardingStore.Step.BUILDER_SPORT_RULES -> OnboardingBuilderSportRulesPage(creation)
-                OnboardingStore.Step.BUILDER_INSIGHTS -> OnboardingBuilderInsightsPage(creation)
-                OnboardingStore.Step.BUILDER_IDENTITY -> OnboardingBuilderIdentityPage(creation)
-                OnboardingStore.Step.GENERATION,
-                OnboardingStore.Step.REVEAL,
-                OnboardingStore.Step.TIME_SUMMARY -> Unit
+            AgentDestination(page == step) {
+                when (page) {
+                    OnboardingStore.Step.TERMS -> OnboardingTermsPage()
+                    OnboardingStore.Step.BETTOR_TYPE -> OnboardingBettorTypePage()
+                    OnboardingStore.Step.BETTING_PITFALLS -> OnboardingBettingPitfallsPage()
+                    OnboardingStore.Step.ACQUISITION_SOURCE -> OnboardingAcquisitionPage()
+                    OnboardingStore.Step.PRIMARY_GOAL -> OnboardingPrimaryGoalPage()
+                    OnboardingStore.Step.RESEARCH_TIME -> OnboardingResearchTimePage()
+                    OnboardingStore.Step.WEEKLY_STAKES -> OnboardingStakesPage()
+                    OnboardingStore.Step.RESEARCH_COST -> OnboardingResearchCostPage()
+                    OnboardingStore.Step.RESEARCH_RECLAIM -> OnboardingResearchReclaimPage()
+                    OnboardingStore.Step.AGENT_HQ -> OnboardingAgentHQPage()
+                    OnboardingStore.Step.AGENT_VALUE_INTRO -> OnboardingAgentPitchIntroPage()
+                    OnboardingStore.Step.AGENT_LEADERBOARD -> OnboardingAgentLeaderboardPage()
+                    OnboardingStore.Step.BUILDER_SPORTS -> OnboardingBuilderSportsPage(creation)
+                    OnboardingStore.Step.BUILDER_ARCHETYPE -> OnboardingBuilderArchetypePage(creation)
+                    OnboardingStore.Step.BUILDER_MINDSET -> OnboardingBuilderMindsetPage(creation)
+                    OnboardingStore.Step.BUILDER_BET_STYLE -> OnboardingBuilderBetStylePage(creation)
+                    OnboardingStore.Step.BUILDER_DATA_TRUST -> OnboardingBuilderDataTrustPage(creation)
+                    OnboardingStore.Step.BUILDER_SPORT_RULES -> OnboardingBuilderSportRulesPage(creation)
+                    OnboardingStore.Step.BUILDER_INSIGHTS -> OnboardingBuilderInsightsPage(creation)
+                    OnboardingStore.Step.BUILDER_IDENTITY -> OnboardingBuilderIdentityPage(creation)
+                    OnboardingStore.Step.GENERATION,
+                    OnboardingStore.Step.REVEAL,
+                    OnboardingStore.Step.TIME_SUMMARY -> Unit
+                }
             }
         }
     }
 }
+
+// Seed the local builder from an in-progress onboarding session before projecting
+// changes back to it. A remounted page must not replace a chosen shape or color.
+internal fun OnboardingStore.AgentDraft.toBuilderDraft() = AgentCreationStore.Draft(
+    preferredSports = preferredSports.mapNotNull { league -> AgentSport.entries.find { it.raw == league.raw } },
+    archetype = AgentArchetype.entries.find { it.raw == archetype },
+    name = name,
+    avatarEmoji = avatarEmoji,
+    avatarColor = avatarColor,
+    spriteIndex = spriteIndex?.takeIf { it in 0..7 },
+    personalityParams = personalityParams,
+    customInsights = customInsights,
+    autoGenerate = autoGenerate,
+    autoGenerateTime = autoGenerateTime,
+    autoGenerateTimezone = autoGenerateTimezone,
+)
 
 private fun projectDraft(creation: AgentCreationStore, onboarding: OnboardingStore) {
     val draft = creation.draft

@@ -84,6 +84,7 @@ data class BinAgent(
     @SerialName("pending_picks")
     @Serializable(with = AgentPickLossyListSerializer::class)
     val pendingPicks: List<AgentPick> = emptyList(),
+    @SerialName("sprite_index") val spriteIndex: Int? = null,
 ) {
     val id: String get() = avatarId
 

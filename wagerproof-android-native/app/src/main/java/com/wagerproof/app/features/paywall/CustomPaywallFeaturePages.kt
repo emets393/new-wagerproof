@@ -9,9 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,7 +61,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -87,9 +83,11 @@ import com.wagerproof.app.features.outliers.OutliersTrendCard
 import com.wagerproof.app.features.outliers.OutliersTrendCardMode
 import com.wagerproof.app.features.settings.AIConnectorBanner
 import com.wagerproof.core.design.icons.AppIcon
+import com.wagerproof.app.features.agents.rememberOfficeFaces
 import com.wagerproof.core.design.pixeloffice.PixelOffice
 import com.wagerproof.core.design.pixeloffice.PixelOfficeAgentSpec
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMotionProvider
+import com.wagerproof.app.features.onboarding.pages.SampleLeaderboardRow
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.AppTypography
 import com.wagerproof.core.models.AgentParlay
@@ -131,6 +129,7 @@ internal fun PaywallValueCarousel(
     accent: Color,
     agentName: String,
     spriteIndex: Int,
+    avatarColor: String = "#6366f1",
     researchBucketRaw: String?,
     stakesBucketRaw: String?,
     compact: Boolean,
@@ -199,6 +198,7 @@ internal fun PaywallValueCarousel(
                     AgentHQHero(
                         agentName = resolvedAgentName,
                         spriteIndex = spriteIndex,
+                        avatarColor = avatarColor,
                         isActive = settledPage == 3,
                         modifier = heroModifier,
                     )
@@ -206,7 +206,7 @@ internal fun PaywallValueCarousel(
 
                 4 -> FeaturePage(
                     title = "Copy from the leaderboard",
-                    blurb = "See the strategies that are working and tail the trends.",
+                    blurb = "See the strategies that are working and tail the trends. Sample data shown.",
                     compact = compact,
                 ) { heroModifier ->
                     LeaderboardHero(
@@ -919,17 +919,18 @@ private fun SocialTile(cornerRadius: Dp, modifier: Modifier = Modifier, content:
 private fun AgentHQHero(
     agentName: String,
     spriteIndex: Int,
+    avatarColor: String = "#6366f1",
     isActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val agents = remember(agentName, spriteIndex) {
+    val agents = remember(agentName, spriteIndex, avatarColor) {
         listOf(
-            PixelOfficeAgentSpec(agentName, "", null, max(0, spriteIndex) % 8, "working", "WORKING", true),
-            PixelOfficeAgentSpec("Line Hawk", "", null, 1, "thinking", "THINKING", true),
-            PixelOfficeAgentSpec("Totals Lab", "", null, 4, "working", "WORKING", true),
-            PixelOfficeAgentSpec("Fade Finder", "", null, 6, "done", "PICKS READY", true),
-            PixelOfficeAgentSpec("Model Maven", "", null, 3, "thinking", "THINKING", true),
-            PixelOfficeAgentSpec("Value Hunter", "", null, 7, "working", "WORKING", true),
+            PixelOfficeAgentSpec(agentName, "", avatarColor, max(0, spriteIndex) % 8, "working", "WORKING", true),
+            PixelOfficeAgentSpec("Line Hawk", "", "#3b82f6", 1, "thinking", "THINKING", true),
+            PixelOfficeAgentSpec("Totals Lab", "", "#8b5cf6", 4, "working", "WORKING", true),
+            PixelOfficeAgentSpec("Fade Finder", "", "#f97316", 6, "done", "PICKS READY", true),
+            PixelOfficeAgentSpec("Model Maven", "", "#22c55e", 3, "thinking", "THINKING", true),
+            PixelOfficeAgentSpec("Value Hunter", "", "#ec4899", 7, "working", "WORKING", true),
         )
     }
 
@@ -944,32 +945,17 @@ private fun AgentHQHero(
             // Labels only — the scene, sprites, and pills keep their size. Long
             // agent names were crowding the name plates at this slide's scale.
             PixelOffice(
+                drawAgent = rememberOfficeFaces(),
                 agents = agents,
                 isActive = isActive,
                 modifier = Modifier.fillMaxSize(),
                 labelTextScale = PAGE_SHRINK,
-            )
-
-            // PixelOffice always draws floor/time control chips bottom-right; iOS
-            // hides them here via `showsControls: false` and core:design has no
-            // such flag. Swallow taps over that corner instead — a tap-only
-            // absorber doesn't consume drags, so pager swiping still works.
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .size(width = 190.dp, height = 44.dp)
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            waitForUpOrCancellation()?.consume()
-                        }
-                    },
+                showControls = false,
             )
 
             Row(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.BottomStart)
                     .padding(12.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.42f))
@@ -990,25 +976,6 @@ private fun AgentHQHero(
 }
 
 // MARK: - Page 4: leaderboard
-
-private data class Leader(
-    val id: Int,
-    val sprite: Int,
-    val name: String,
-    val sport: String,
-    val record: String,
-    val units: String,
-    val winRate: String,
-    val streak: Int,
-)
-
-private val Leaders = listOf(
-    Leader(1, 2, "Sharp Signal", "NFL", "53–18", "+28.7u", "74.6%", 12),
-    Leader(2, 6, "Fade Finder", "NBA", "46–19", "+23.1u", "70.8%", 10),
-    Leader(3, 4, "Totals Lab", "MLB", "52–24", "+19.6u", "68.4%", 8),
-    Leader(4, 1, "Line Hawk", "CFB", "48–24", "+16.2u", "66.7%", 6),
-    Leader(5, 7, "Value Hunter", "NCAAB", "44–23", "+13.9u", "65.7%", 5),
-)
 
 @Composable
 private fun LeaderboardHero(
@@ -1049,50 +1016,52 @@ private fun LeaderboardHero(
         }
     }
 
-    BoxWithConstraints(modifier) {
-        val tight = compact || maxWidth < 370.dp
-        val shape = RoundedCornerShape(24.dp)
-        // Single source of truth: the card's inset also feeds the ticket rail's
-        // fit math below. If the two drift apart the rail overhangs the card and
-        // the outer tickets get clipped by the card's own `clip(shape)`.
-        val cardPadding = if (tight) 9.dp else 12.dp
-        // Hoisted here: `maxWidth` belongs to this BoxWithConstraints scope and
-        // is shadowed inside the nested Box where the rail is composed.
-        val cardInteriorWidth = maxWidth - cardPadding * 2
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape)
-                .background(Color(0xFF121513), shape)
-                .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-                .padding(cardPadding),
-            verticalArrangement = Arrangement.spacedBy(if (tight) 5.dp else 8.dp),
-        ) {
-            LeaderboardHeaderRow(selectingTopAgent, showingTopAgentPicks, accent, tight)
-            LeaderRow(Leaders[0], rank = 1, tight = tight, accent = accent, highlighted = selectingTopAgent)
+    AgentMotionProvider(enabled = isActive && !reduceMotion) {
+        BoxWithConstraints(modifier) {
+            val tight = compact || maxWidth < 370.dp
+            val shape = RoundedCornerShape(24.dp)
+            // Single source of truth: the card's inset also feeds the ticket rail's
+            // fit math below. If the two drift apart the rail overhangs the card and
+            // the outer tickets get clipped by the card's own `clip(shape)`.
+            val cardPadding = if (tight) 9.dp else 12.dp
+            // Hoisted here: `maxWidth` belongs to this BoxWithConstraints scope and
+            // is shadowed inside the nested Box where the rail is composed.
+            val cardInteriorWidth = maxWidth - cardPadding * 2
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .background(Color(0xFF121513), shape)
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+                    .padding(cardPadding),
+                verticalArrangement = Arrangement.spacedBy(if (tight) 5.dp else 8.dp),
+            ) {
+                LeaderboardHeaderRow(selectingTopAgent, showingTopAgentPicks, accent, tight)
+                SampleLeaderboardRow(index = 0, compact = true, highlighted = selectingTopAgent)
 
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                val runnersUpAlpha by animateFloatAsState(
-                    if (selectingTopAgent) 0f else 1f,
-                    tween(280),
-                    label = "runners-up",
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = runnersUpAlpha },
-                    verticalArrangement = Arrangement.spacedBy(if (tight) 5.dp else 8.dp),
-                ) {
-                    Leaders.drop(1).forEachIndexed { index, leader ->
-                        LeaderRow(leader, rank = index + 2, tight = tight, accent = accent, highlighted = false)
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    val runnersUpAlpha by animateFloatAsState(
+                        if (selectingTopAgent) 0f else 1f,
+                        tween(280),
+                        label = "runners-up",
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = runnersUpAlpha },
+                        verticalArrangement = Arrangement.spacedBy(if (tight) 5.dp else 8.dp),
+                    ) {
+                        for (index in 1..4) {
+                            SampleLeaderboardRow(index, compact = true)
+                        }
                     }
+                    MiniTicketRail(
+                        accent = accent,
+                        tight = tight,
+                        visible = showingTopAgentPicks,
+                        stamped = winStampsVisible,
+                        availableWidth = cardInteriorWidth,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
                 }
-                MiniTicketRail(
-                    accent = accent,
-                    tight = tight,
-                    visible = showingTopAgentPicks,
-                    stamped = winStampsVisible,
-                    availableWidth = cardInteriorWidth,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
             }
         }
     }
@@ -1149,122 +1118,6 @@ private fun LeaderboardHeaderRow(
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             )
             Spacer(Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun LeaderRow(
-    leader: Leader,
-    rank: Int,
-    tight: Boolean,
-    accent: Color,
-    highlighted: Boolean,
-) {
-    val isTop = rank == 1
-    val rankColor = when (rank) {
-        1 -> Color(0xFFFFD54A)
-        2 -> Color(0xFFC7C7C7)
-        else -> Color(0xFFCD8A4B)
-    }
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (isTop) accent.copy(alpha = 0.10f) else AppColors.appBorder.copy(alpha = 0.24f), shape)
-            .border(
-                width = if (isTop && highlighted) 2.dp else 1.dp,
-                color = if (isTop) {
-                    accent.copy(alpha = if (highlighted) 0.95f else 0.55f)
-                } else {
-                    AppColors.appBorder.copy(alpha = 0.42f)
-                },
-                shape = shape,
-            )
-            .padding(horizontal = if (tight) 6.dp else 9.dp, vertical = if (tight) 5.dp else 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (tight) 5.dp else 9.dp),
-    ) {
-        Icon(
-            imageVector = when (rank) {
-                1 -> AppIcon.TROPHY_FILL.imageVector
-                2 -> AppIcon.MEDAL_FILL.imageVector
-                else -> AppIcon.MEDAL.imageVector
-            },
-            contentDescription = null,
-            tint = rankColor,
-            modifier = Modifier.size(if (tight) 13.dp else 17.dp),
-        )
-        PixelSpriteAvatar(
-            spriteIndex = leader.sprite,
-            animated = false,
-            modifier = Modifier.size(width = if (tight) 23.dp else 30.dp, height = if (tight) 30.dp else 39.dp),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = leader.name,
-                fontSize = if (tight) 10.5.sp else 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = leader.sport,
-                style = AppTypography.monoCaption.copy(fontSize = if (tight) 7.5.sp else 9.sp),
-                fontWeight = FontWeight.Black,
-                color = AppColors.appTextMuted,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = leader.record,
-                style = AppTypography.monoCaption.copy(fontSize = if (tight) 9.sp else 11.sp),
-                fontWeight = FontWeight.Bold,
-                color = AppColors.appTextPrimary,
-                maxLines = 1,
-            )
-            Text(
-                text = leader.units,
-                style = AppTypography.monoCaption.copy(fontSize = if (tight) 8.sp else 10.sp),
-                fontWeight = FontWeight.Bold,
-                color = AppColors.appPrimary,
-                maxLines = 1,
-            )
-        }
-        Text(
-            text = leader.winRate,
-            style = AppTypography.monoCaption.copy(fontSize = if (tight) 8.sp else 10.sp),
-            fontWeight = FontWeight.Black,
-            color = if (isTop) Color.Black else AppColors.appPrimary,
-            maxLines = 1,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(if (isTop) accent else accent.copy(alpha = 0.12f))
-                .padding(horizontal = if (tight) 5.dp else 7.dp, vertical = 4.dp),
-        )
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(if (isTop) AppColors.appAccentAmber else AppColors.appAccentAmber.copy(alpha = 0.12f))
-                .padding(horizontal = if (tight) 4.dp else 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                imageVector = AppIcon.FLAME_FILL.imageVector,
-                contentDescription = null,
-                tint = if (isTop) Color.Black else AppColors.appAccentAmber,
-                modifier = Modifier.size(if (tight) 8.dp else 10.dp),
-            )
-            Text(
-                text = "W${leader.streak}",
-                style = AppTypography.monoCaption.copy(fontSize = if (tight) 7.5.sp else 9.5.sp),
-                fontWeight = FontWeight.Black,
-                color = if (isTop) Color.Black else AppColors.appAccentAmber,
-                maxLines = 1,
-            )
         }
     }
 }

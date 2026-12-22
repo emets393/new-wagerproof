@@ -33,7 +33,6 @@ struct AgentPickTicket: View {
     /// the app (where the paywall makes the ask).
     var teaserBlur: Bool = false
 
-    // Shared with the rolodex physics in PickHistorySheet — keep in sync.
     static let height: CGFloat = 250
     static let notchY: CGFloat = 150
 
@@ -52,15 +51,10 @@ struct AgentPickTicket: View {
             // even-odd rule fills them, which would otherwise read as bumps
             // sticking off the edges.
             PickTicketShape(notchY: Self.notchY)
-                .fill(LinearGradient(colors: [Color(hex: 0x141927), Color(hex: 0x0D101A)],
+                .fill(LinearGradient(colors: [Color(hex: 0x1D1D20), Color(hex: 0x151516)],
                                      startPoint: .top, endPoint: .bottom),
                       style: FillStyle(eoFill: true))
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                // Hairline rim instead of a heavy cast shadow: in the folder peek
-                // + rolodex these tickets stack ~10pt apart, so a strong black
-                // drop shadow compounds into dark blobs behind the front ticket.
-                // A faint top-lit stroke separates the stacked slivers cleanly and
-                // a soft ambient shadow keeps depth without pooling.
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .strokeBorder(.white.opacity(0.07), lineWidth: 1)
@@ -68,9 +62,9 @@ struct AgentPickTicket: View {
                 .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
         }
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(pick.matchup), \(pick.pickSelection), \(status.text)")
-        .accessibilityHint("Tap to expand the pick")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(teaserBlur ? "\(pick.matchup), locked pick" : "\(pick.matchup), \(pick.pickSelection), \(status.text)")
+        .accessibilityHint(teaserBlur ? "" : "Tap to expand the pick")
     }
 
     private var topSection: some View {
@@ -177,217 +171,118 @@ struct AgentPickTicket: View {
         .foregroundStyle(accent)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Capsule().fill(Color(hex: 0x0D101A).opacity(0.85)))
+        .background(Capsule().fill(Color(hex: 0x151516).opacity(0.85)))
         .overlay(Capsule().strokeBorder(accent.opacity(0.5), lineWidth: 1))
     }
 }
 
 // MARK: - Expanded pass (tap a ticket)
 
-/// The full pick "pass" shown when a ticket is tapped open in the history sheet.
-/// Ports Orbital Focus's ExpandedMissionTicket: bigger route header, a satellite
-/// ghosted into the cardstock, and a detail grid. `onAudit` surfaces the raw
-/// data-trace audit (parity with the old tap-to-audit history rows).
-struct ExpandedAgentPickTicket: View {
-    let pick: AgentPick
-    var accent: Color = .appPrimary
+/// Both single picks and parlays use this layout on screen and in shared images.
+/// The audit action is only supplied to the interactive ticket.
+struct AgentPlayTicket<Content: View>: View {
+    let title: String
+    let subtitle: String
+    let status: PickTicketStatus
+    let odds: String
+    let stake: Double
+    let confidence: Int
+    let reasoning: String
+    let factors: [String]?
+    let showsBranding: Bool
     var onAudit: (() -> Void)? = nil
-    /// When true, renders the WagerProof logo + wordmark at the bottom (for the
-    /// shareable focus card) and trims the long folder "tail" padding.
-    var showsBranding: Bool = false
+    @ViewBuilder let content: Content
 
-    private static let notchY: CGFloat = 200
-    private var status: PickTicketStatus { pick.ticketStatus }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 0) {
-            topSection
-                .frame(height: Self.notchY)
-            detailGrid
-        }
-        .background {
-            PickTicketShape(notchY: Self.notchY)
-                .fill(LinearGradient(colors: [Color(hex: 0x151A28), Color(hex: 0x0D101A)],
-                                     startPoint: .top, endPoint: .bottom),
-                      style: FillStyle(eoFill: true))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.6), radius: 18, y: -10)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var topSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(PickTicketFormat.gameDate(pick.gameDate))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.appTextPrimary.opacity(0.9))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.08), in: Capsule())
-
-            Spacer(minLength: 10)
-
-            PickRouteLineRow(pick: pick, codeSize: 42)
-
-            HStack(alignment: .firstTextBaseline) {
-                Text(pick.awayHomeNames?.away ?? pick.matchup)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Text(pick.betType.capitalized)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Text(pick.awayHomeNames?.home ?? "")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-            }
-            .padding(.top, 6)
-
-            Spacer(minLength: 12)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 20)
-        // The sport glyph, ghosted into the cardstock like the reference's
-        // dotted world map.
-        .background(alignment: .topTrailing) {
-            Image(systemName: pick.sport.sfSymbol)
-                .font(.system(size: 110, weight: .regular))
-                .foregroundStyle(Color.white)
-                .opacity(0.05)
-                .padding(.top, 14)
-                .padding(.trailing, 6)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .bottom) {
-            PickDashLine()
-                .stroke(Color.white.opacity(0.16),
-                        style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
-                .frame(height: 1)
-                .padding(.horizontal, 18)
-        }
-    }
-
-    private var detailGrid: some View {
         VStack(spacing: 18) {
-            detailRow(
-                left: ("Market", PickTicketFormat.market(pick), Color.appTextPrimary),
-                right: ("Units", PickTicketFormat.units(pick.units), accent))
-            detailRow(
-                left: ("Odds", pick.odds?.nonEmpty ?? "—", Color.appTextPrimary),
-                right: ("Confidence", "\(pick.confidence)/5", accent))
-            detailRow(
-                left: ("Game Date", PickTicketFormat.gameDate(pick.gameDate), Color.appTextPrimary),
-                right: ("Result", status.text, status.color))
-
-            // The pick itself — labeled "Selection" so it doesn't collide with
-            // the Market (bet type) row above.
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Selection")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(pick.pickSelection)
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(subtitle).foregroundStyle(Color.appTextSecondary)
+                    Spacer()
+                    Text(status.text).foregroundStyle(status.color).fontWeight(.semibold)
+                }.font(.caption)
+                Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !pick.reasoningText.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("SUMMARY")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(Color.appTextSecondary)
-                    Text(pick.reasoningText)
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.appTextSecondary)
+            PickDashLine()
+                .stroke(.white.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
+                .frame(height: 1)
+            content
+            let statsLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 4))
+            statsLayout {
+                metric("Odds", odds)
+                metric("Stake", PickTicketFormat.units(stake))
+                metric("Confidence", "\(confidence)/5")
+            }
+            if !reasoning.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Summary").font(.subheadline.weight(.semibold))
+                    Text(reasoning).font(.subheadline).foregroundStyle(Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            if let factors = pick.keyFactors, !factors.isEmpty {
+            if let factors, !factors.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("KEY FACTORS")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(Color.appTextSecondary)
+                    Text("Key factors").font(.subheadline.weight(.semibold))
                     ForEach(Array(factors.enumerated()), id: \.offset) { _, factor in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(accent).frame(width: 5, height: 5)
-                                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 4 }
-                            Text(factor)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Color.appTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("•")
+                            Text(factor).fixedSize(horizontal: false, vertical: true)
                         }
+                        .font(.subheadline).foregroundStyle(Color.appTextSecondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-
             if let onAudit {
                 Button(action: onAudit) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "terminal")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("View data audit")
-                            .font(.system(size: 13, weight: .heavy))
-                    }
-                    .foregroundStyle(accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(accent.opacity(0.12))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(accent.opacity(0.35), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
+                    Label("View data audit", systemImage: "doc.text.magnifyingglass")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(.white.opacity(0.075), in: Capsule())
+                }.buttonStyle(.plain)
             }
-
-            if showsBranding {
-                WagerproofTicketFooter()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 10)
-            }
+            if showsBranding { WagerproofTicketFooter() }
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        // Branded (focus/share) cards end just below the logo; unbranded (folder)
-        // cards keep the long tail that rides down into the folder pocket.
-        .padding(.bottom, showsBranding ? 22 : 110)
+        .padding(20)
+        .background {
+            PickTicketShape(notchY: 96).fill(Color(hex: 0x1A1A1C), style: FillStyle(eoFill: true))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .accessibilityElement(children: .contain)
     }
 
-    private func detailRow(left: (String, String, Color), right: (String, String, Color)) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(left.0)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(left.1)
-                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(left.2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(right.0)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(right.1)
-                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(right.2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+    private func metric(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value).font(.headline.monospacedDigit())
+            Text(label).font(.caption).foregroundStyle(Color.appTextSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ExpandedAgentPickTicket: View {
+    let pick: AgentPick
+    var onAudit: (() -> Void)? = nil
+    var showsBranding = false
+
+    var body: some View {
+        AgentPlayTicket(title: pick.pickSelection,
+                        subtitle: "\(pick.sport.label) · \(PickTicketFormat.market(pick)) · \(PickTicketFormat.gameDate(pick.gameDate))",
+                        status: pick.ticketStatus, odds: pick.odds?.nonEmpty ?? "—", stake: pick.units,
+                        confidence: pick.confidence, reasoning: pick.reasoningText,
+                        factors: pick.keyFactors, showsBranding: showsBranding, onAudit: onAudit) {
+            VStack(spacing: 8) {
+                PickRouteLineRow(pick: pick, codeSize: 34)
+                Text(pick.matchup).font(.caption).foregroundStyle(Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                if let result = pick.actualResult, !result.isEmpty {
+                    Text(result).font(.subheadline.weight(.medium))
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ struct CustomPaywallView: View {
     let accent: Color
     let agentName: String
     let spriteIndex: Int
+    let avatarColor: String
     let researchBucketRaw: String?
     let stakesBucketRaw: String?
     let onPurchaseFinalized: (StoreTransaction?, CustomerInfo) -> Void
@@ -525,6 +526,7 @@ struct CustomPaywallView: View {
                         accent: accent,
                         agentName: agentName,
                         spriteIndex: spriteIndex,
+                        avatarColor: avatarColor,
                         researchBucketRaw: researchBucketRaw,
                         stakesBucketRaw: stakesBucketRaw,
                         compactHeight: true
@@ -544,6 +546,7 @@ struct CustomPaywallView: View {
                     accent: accent,
                     agentName: agentName,
                     spriteIndex: spriteIndex,
+                    avatarColor: avatarColor,
                     researchBucketRaw: researchBucketRaw,
                     stakesBucketRaw: stakesBucketRaw,
                     compactHeight: true
@@ -561,6 +564,7 @@ struct CustomPaywallView: View {
                     accent: accent,
                     agentName: agentName,
                     spriteIndex: spriteIndex,
+                    avatarColor: avatarColor,
                     researchBucketRaw: researchBucketRaw,
                     stakesBucketRaw: stakesBucketRaw,
                     compactHeight: compactHeight
@@ -588,6 +592,7 @@ struct CustomPaywallView: View {
                     accent: accent,
                     agentName: agentName,
                     spriteIndex: spriteIndex,
+                    avatarColor: avatarColor,
                     researchBucketRaw: researchBucketRaw,
                     stakesBucketRaw: stakesBucketRaw,
                     compactHeight: false

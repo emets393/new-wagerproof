@@ -28,8 +28,9 @@ struct AgentSettingsView: View {
     @State private var store: AgentDetailStore
     @State private var loadedAgent: Agent? = nil
     @State private var name: String = ""
+    @FocusState private var nameFocused: Bool
     @State private var emoji: String = "🤖"
-    /// Pixel-office character pick (0…7). Replaces the old emoji picker; the
+    /// Shape index (0…7). The
     /// emoji value is still round-tripped untouched for the web/RN surfaces.
     @State private var spriteIndex: Int = 0
     @State private var color: String = "#3B82F6"
@@ -45,11 +46,6 @@ struct AgentSettingsView: View {
     @State private var deleteConfirm: Bool = false
     @State private var errorMessage: String? = nil
     @State private var showTimePicker: Bool = false
-
-    private static let colorOptions = [
-        "#3b82f6", "#8b5cf6", "#06b6d4", "#10b981", "#f59e0b",
-        "#ef4444", "#ec4899", "#6366f1", "#14b8a6", "#f97316"
-    ]
 
     // Label sets mirror the creation wizard (Step3 / Step4) exactly.
     private let riskLabels = ["Very Safe", "Conservative", "Balanced", "Aggressive", "High Risk"]
@@ -104,6 +100,8 @@ struct AgentSettingsView: View {
             customInsightsSections
             accountSections
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.appSurface)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -128,6 +126,9 @@ struct AgentSettingsView: View {
             if let agent = initialAgent {
                 hydrate(from: agent)
             }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-uiScreenshotMode") { return }
+            #endif
             await store.refreshSnapshot()
             if let agent = store.snapshot?.agent {
                 hydrate(from: agent)
@@ -189,73 +190,18 @@ struct AgentSettingsView: View {
 
     private var identitySection: some View {
         Section {
+            AgentAppearancePreview(index: spriteIndex, color: color, listening: nameFocused,
+                                   saving: saving, reactToChanges: hasChanges)
+
             TextField("Agent name", text: $name)
+                .focused($nameFocused)
                 .onChange(of: name) { _, _ in hasChanges = true }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Character").font(.system(size: 13, weight: .semibold))
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        // The 8 pixel-office people (avatar_0…avatar_7) replace
-                        // the old emoji grid — this is the same character that
-                        // sits at the agent's desk and fronts its cards.
-                        ForEach(0..<8, id: \.self) { idx in
-                            let isSelected = spriteIndex == idx
-                            Button {
-                                spriteIndex = idx
-                                hasChanges = true
-                            } label: {
-                                PixelSpriteAvatar(spriteIndex: idx, animated: isSelected)
-                                    .frame(width: 42, height: 56)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 6)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(isSelected ? Color(hex: 0x00E676).opacity(0.18) : Color.appBorder.opacity(0.3))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(isSelected ? Color(hex: 0x00E676) : .clear, lineWidth: 2)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Character \(idx + 1)")
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Color").font(.system(size: 13, weight: .semibold))
-                let cols = [GridItem(.adaptive(minimum: 44), spacing: 8)]
-                LazyVGrid(columns: cols, spacing: 8) {
-                    ForEach(Self.colorOptions, id: \.self) { c in
-                        let isSelected = color.lowercased() == c.lowercased()
-                        Button {
-                            color = c
-                            hasChanges = true
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(Color(hexString: c) ?? .blue)
-                                    .frame(width: 40, height: 40)
-                                if isSelected {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                            }
-                            .overlay(
-                                Circle().strokeBorder(.white, lineWidth: isSelected ? 3 : 0)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
+            AgentAppearancePicker(
+                index: Binding(get: { spriteIndex }, set: { spriteIndex = $0; hasChanges = true }),
+                color: Binding(get: { color }, set: { color = $0; hasChanges = true })
+            )
+            .padding(.vertical, 6)
         } header: {
             Text("Identity")
         }
@@ -751,6 +697,9 @@ struct AgentSettingsView: View {
     }
 
     private func save() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiScreenshotMode") { return }
+        #endif
         saving = true
         defer { saving = false }
         // Build the payload that mirrors the RN update_agent call.

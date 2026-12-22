@@ -48,6 +48,7 @@ struct BinAgentsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .modifier(AgentAppearances(ids: preloaded == nil ? agents.map(\.id) : []))
         .task { await load() }
     }
 
@@ -101,7 +102,7 @@ struct BinAgentsSheet: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    avatar(agent, accent: accent)
+                    InlineAgentMascot(id: agent.id, size: 42, color: accent)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(agent.name)
                             .font(.system(size: 15, weight: .heavy))
@@ -150,18 +151,6 @@ struct BinAgentsSheet: View {
         }
         .padding(14)
         .background(Color.appSurfaceElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private func avatar(_ agent: BinAgent, accent: Color) -> some View {
-        ZStack {
-            Circle()
-                .fill(LinearGradient(
-                    colors: AgentColorPalette.avatarGradient(for: agent.avatarColor),
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-            Text(agent.avatarEmoji)
-                .font(.system(size: 20))
-        }
-        .frame(width: 42, height: 42)
     }
 
     private func pickCountLabel(_ agent: BinAgent) -> String {

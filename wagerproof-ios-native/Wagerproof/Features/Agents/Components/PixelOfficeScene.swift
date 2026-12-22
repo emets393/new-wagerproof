@@ -61,6 +61,18 @@ final class PixelOfficeScene: SKScene {
 
     private var lastUpdateTime: TimeInterval = 0
     private var particleTimer: CGFloat = 0
+    private var poseTime: TimeInterval = 0
+    private var reducedMotion = false
+
+    func setPlayback(paused: Bool, reduced: Bool) {
+        isPaused = paused || reduced
+        guard reducedMotion != reduced else { return }
+        reducedMotion = reduced
+        for agent in agents {
+            agent.applyPose(at: poseTime, reduced: reduced)
+        }
+        if reduced { relaxLabels(dt: 1) }
+    }
 
     // MARK: - Init
 
@@ -171,7 +183,6 @@ final class PixelOfficeScene: SKScene {
 
         for (idx, spec) in capped.enumerated() {
             let node = PixelOfficeAgentNode(
-                agentIndex: idx,
                 avatarIdx: spec.spriteIndex,
                 displayName: spec.displayName,
                 emoji: spec.emoji,
@@ -187,16 +198,16 @@ final class PixelOfficeScene: SKScene {
             node.facing = "down"
             node.arrived = true
             node.isActive = spec.isActive
-            node.animKey = "front_idle"
             // Seed the pill with the derived state/label so the color reads
             // correctly during the brief pre-route window.
             node.setState(spec.state, label: spec.stateLabel)
-            node.applyTextureFrame()
+            node.applyPose(at: poseTime, reduced: reducedMotion)
             node.syncSceneNode()
             addChild(node)
             agents.append(node)
         }
 
+        if reducedMotion { relaxLabels(dt: 1) }
         guard !agents.isEmpty else {
             refreshLaptopOccupancy()
             return
@@ -337,9 +348,13 @@ final class PixelOfficeScene: SKScene {
 
     /// Per-agent movement + animation step. Ports the `updateAgents` body from
     /// PixelOffice.tsx (line 955): tile-based smooth movement along the A* path,
-    /// a final exact-approach segment, facing/anim-key derivation, and fps-gated
-    /// frame cycling.
+    /// a final exact-approach segment and direction changes.
     private func stepAgents(dt: CGFloat) {
+        // Keep pathfinding at scene speed. Sample the small projected
+        // shapes at 15 fps using the same clamped clock, including on resume.
+        let previousTick = Int(poseTime * 15)
+        poseTime += TimeInterval(dt)
+        let drawPose = previousTick != Int(poseTime * 15)
         for a in agents {
             if !a.arrived && !a.path.isEmpty {
                 let segDist = hypot(a.toX - a.fromX, a.toY - a.fromY)
@@ -398,37 +413,7 @@ final class PixelOfficeScene: SKScene {
                 }
             }
 
-            // ── Animation key ──
-            let dir = PixelOfficePoints.dirImage(a.facing)
-            if !a.arrived {
-                a.animKey = "\(dir)_walk"
-                a.bubbleEmoji = ""
-            } else if a.state == "done" {
-                a.animKey = "front_done_dance"
-            } else if a.state == "error" {
-                a.animKey = "front_alert_jump"
-            } else if (a.state == "working" || a.state == "thinking"),
-                      !a.claimedPointKey.isEmpty,
-                      let pt = PixelOfficePoints.byKey[a.claimedPointKey],
-                      pt.activity == "working" || pt.activity == "thinking" {
-                let ptDir = PixelOfficePoints.dirImage(pt.facing)
-                a.animKey = a.state == "working" ? "\(ptDir)_sit_work" : "\(ptDir)_sit_idle"
-            } else {
-                a.animKey = "\(dir)_idle"
-            }
-
-            // ── Frame cycling (idle sit/stand ticks slower) ──
-            let fps = (a.arrived && a.state == "idle") ? PixelOfficeGeo.idleAnimFps : PixelOfficeGeo.animFps
-            a.animTimer += TimeInterval(dt)
-            let interval = 1.0 / fps
-            if a.animTimer >= interval {
-                a.animTimer -= interval
-                if let anim = PixelAnim(rawValue: a.animKey) {
-                    a.frameIdx = (a.frameIdx + 1) % anim.frameIndices.count
-                }
-            }
-
-            a.applyTextureFrame()
+            if drawPose { a.applyPose(at: poseTime, reduced: reducedMotion) }
             a.syncSceneNode()
         }
     }
@@ -620,8 +605,7 @@ struct PixelOfficeAgentSpec {
     let displayName: String
     let emoji: String
     let accentColorHex: String?
-    /// Stable 0…7 character index (see `AgentSpriteIndex`) so the office desk
-    /// character matches the agent's avatar tile on its card.
+    /// Saved shape or stable fallback, matching the roster.
     let spriteIndex: Int
     let state: String      // working | thinking | done | idle | error
     let stateLabel: String // pill text (OFF / PICKS READY / WORKING / …)
@@ -637,7 +621,8 @@ extension PixelOfficeAgentSpec {
         if !row.agent.isActive {
             state = "idle"; label = "OFF"
         } else if let lastGen = row.agent.lastGeneratedAt,
-                  let date = ISO8601DateFormatter().date(from: lastGen),
+                  let date = (try? Date(lastGen, strategy: .iso8601)) ??
+                    (try? Date(lastGen, strategy: .iso8601.time(includingFractionalSeconds: true))),
                   Calendar.current.isDateInToday(date) {
             state = "done"; label = "PICKS READY"
         } else {

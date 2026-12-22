@@ -63,7 +63,6 @@ fun AgentConsensusStrip(consensus: GameAgentConsensus, modifier: Modifier = Modi
     val chips = visible.map { avatar ->
         AgentAvatarChip(
             id = avatar.avatarId,
-            // Agents are pixel people everywhere; `color` is only the halo tint.
             spriteIndex = avatar.resolvedSpriteIndex,
             color = avatar.color?.takeIf { it.isNotBlank() } ?: FALLBACK_AVATAR_COLOR,
         )

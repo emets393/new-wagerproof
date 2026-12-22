@@ -38,13 +38,8 @@ struct Step6ReviewView: View {
             // Preview / summary Section — avatar + name + archetype + sports.
             Section {
                 HStack(alignment: .center, spacing: 16) {
-                    ZStack {
-                        avatarGradient
-                            .frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        PixelSpriteAvatar(spriteIndex: AgentSpriteIndex.forSeed(store.draft.name))
-                            .padding(4)
-                    }
+                    AgentMascot(index: store.draft.spriteIndex ?? 0,
+                                color: AgentColorPalette.primary(for: store.draft.avatarColor), size: 64)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(store.draft.name.isEmpty ? "Agent Name" : store.draft.name)
                             .font(.system(size: 24, weight: .heavy))
@@ -269,28 +264,6 @@ struct Step6ReviewView: View {
     }
 
     // MARK: - Helpers
-
-    private var avatarGradient: some View {
-        gradientView(for: store.draft.avatarColor)
-    }
-
-    @ViewBuilder
-    private func gradientView(for raw: String) -> some View {
-        if raw.hasPrefix("gradient:") {
-            let stripped = String(raw.dropFirst("gradient:".count))
-            let parts = stripped.split(separator: ",")
-            let colors: [Color] = parts.compactMap { Color(hexString: String($0)) }
-            if colors.count >= 2 {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            } else if let first = colors.first {
-                first
-            } else {
-                Color(hex: 0x6366F1)
-            }
-        } else {
-            Color(hexString: raw) ?? Color(hex: 0x6366F1)
-        }
-    }
 
     private var hasCustomInsights: Bool {
         let i = store.draft.customInsights

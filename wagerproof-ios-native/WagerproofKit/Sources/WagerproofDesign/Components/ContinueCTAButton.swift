@@ -1,5 +1,11 @@
 import SwiftUI
 
+public extension EnvironmentValues {
+    /// Opt into a flat CTA on screens with a quiet background. Other flows
+    /// retain the original glass, highlight and shadows.
+    @Entry var solidContinueButton: Bool = false
+}
+
 /// Onboarding CTA pill — port of Honeydew's `ContinueCTAButton` with the
 /// brand color swapped to WagerProof green (`Color.appPrimary` = #00E676).
 /// Same shape, animations, specular highlight, and rim stroke as Honeydew.
@@ -59,45 +65,70 @@ public struct ContinueCTAButton: View {
     /// Flips true on first onAppear so the SwiftUI animator interpolates
     /// from the initial offset/opacity to resting.
     @State private var hasAppeared = false
+    @Environment(\.solidContinueButton) private var solid
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public var body: some View {
+    private var control: some View {
         Button(action: { if isEnabled && !isLoading { action() } }) {
-            label_
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                // Make the entire capsule tappable. Without this, SwiftUI
-                // hit-tests only the Text's glyph rect — tapping the
-                // colored area on either side of "Continue" does nothing.
-                .contentShape(Capsule())
-                // Liquid Glass surface with a translucent green tint so the
-                // underlying onboarding gradient refracts through the pill
-                // rather than being painted over. `interactive: true` enables
-                // iOS 26 touch-response refraction so the pill physically
-                // reacts to taps. Spec highlight and rim stroke remain as
-                // overlays so the button still reads as a shaped CTA on iOS
-                // 17 fallbacks (ultraThinMaterial + tint).
-                .liquidGlassBackground(
-                    in: Capsule(),
-                    tint: tint.opacity(surfaceOpacity),
-                    interactive: true
-                )
-                .overlay(
-                    // Specular highlight — white gradient fading top → mid.
-                    // No stroked rim: the Liquid Glass material provides its
-                    // own edge treatment.
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.0)],
-                            startPoint: .top,
-                            endPoint: .center
-                        ))
-                        .allowsHitTesting(false)
-                )
-                .shadow(color: tint.opacity(0.30), radius: 8, x: 0, y: 4)
-                .shadow(color: Color.black.opacity(0.08), radius: 2, x: 0, y: 1)
+            if solid {
+                label_
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(tint, in: Capsule())
+                    .contentShape(Capsule())
+            } else {
+                label_
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    // Make the entire capsule tappable. Without this, SwiftUI
+                    // hit-tests only the Text's glyph rect — tapping the
+                    // colored area on either side of "Continue" does nothing.
+                    .contentShape(Capsule())
+                    // Liquid Glass surface with a translucent green tint so the
+                    // underlying onboarding gradient refracts through the pill
+                    // rather than being painted over. `interactive: true` enables
+                    // iOS 26 touch-response refraction so the pill physically
+                    // reacts to taps. Spec highlight and rim stroke remain as
+                    // overlays so the button still reads as a shaped CTA on iOS
+                    // 17 fallbacks (ultraThinMaterial + tint).
+                    .liquidGlassBackground(
+                        in: Capsule(),
+                        tint: tint.opacity(surfaceOpacity),
+                        interactive: true
+                    )
+                    .overlay(
+                        // Specular highlight — white gradient fading top → mid.
+                        // No stroked rim: the Liquid Glass material provides its
+                        // own edge treatment.
+                        Capsule()
+                            .fill(LinearGradient(
+                                colors: [Color.white.opacity(0.22), Color.white.opacity(0.0)],
+                                startPoint: .top,
+                                endPoint: .center
+                            ))
+                            .allowsHitTesting(false)
+                    )
+                    .shadow(color: tint.opacity(0.30), radius: 8, x: 0, y: 4)
+                    .shadow(color: Color.black.opacity(0.08), radius: 2, x: 0, y: 1)
+            }
         }
-        .buttonStyle(.plain)
+    }
+
+    // PlainButtonStyle dims a disabled label and background independently.
+    // For a solid pill, dim the whole control once so the label stays legible.
+    private struct SolidStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.opacity(configuration.isPressed ? 0.82 : 1)
+        }
+    }
+
+    public var body: some View {
+        Group {
+            if solid {
+                control.buttonStyle(SolidStyle()).compositingGroup()
+            } else {
+                control.buttonStyle(.plain)
+            }
+        }
         // Multiply the entrance opacity by the enabled-state dim so the
         // value smoothly animates when enabled flips (e.g. user picks a
         // goal on page 6 → button brightens from 0.5 → 1.0).
@@ -105,6 +136,7 @@ public struct ContinueCTAButton: View {
         .offset(y: hasAppeared ? 0 : 18)
         .animation(.easeInOut(duration: 0.2), value: isEnabled)
         .allowsHitTesting(isEnabled && !isLoading)
+        .disabled(solid && (!isEnabled || isLoading))
         .onAppear {
             // Delay lets the page-swap transition land before the CTA
             // rises — matches OnboardingLiquidGlassButton's entrance

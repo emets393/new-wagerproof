@@ -92,6 +92,28 @@ final class WidgetDataPayloadTests: XCTestCase {
         XCTAssertTrue(agent.form.isEmpty)
     }
 
+    func testWidgetPreservesSavedShapeGradientAndTiedWeek() throws {
+        let json = #"""
+        {"agentId":"a","agentName":"Test","spriteIndex":0,"agentColor":"gradient:#345678,#ABCDEF",
+         "weeklyForm":[0,1,1,0,0,-1,-1,0]}
+        """#
+        let agent = try JSONDecoder().decode(TopAgentWidgetData.self, from: Data(json.utf8))
+        XCTAssertEqual(agent.spriteIndex, 0)
+        XCTAssertEqual(agent.agentColor, "gradient:#345678,#ABCDEF")
+        XCTAssertEqual(agent.form, [0, 1, 1, 0, 0, -1, -1, 0])
+        let encoded = try JSONEncoder().encode(agent)
+        XCTAssertEqual(try JSONDecoder().decode(TopAgentWidgetData.self, from: encoded), agent)
+    }
+
+    func testInvalidShapeAndLegacyPerPickFormAreIgnored() throws {
+        let json = #"""
+        {"agentId":"a","agentName":"Test","spriteIndex":8,"form":[0,1,1,0,0,-1,-1,0]}
+        """#
+        let agent = try JSONDecoder().decode(TopAgentWidgetData.self, from: Data(json.utf8))
+        XCTAssertEqual(agent.spriteIndex, AgentSpriteIndex.forSeed("a"))
+        XCTAssertTrue(agent.form.isEmpty)
+    }
+
     func testTrendOutlierKindRoundTrips() throws {
         let original = OutlierAlertForWidget(
             id: "trend-1",

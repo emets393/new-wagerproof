@@ -2,7 +2,6 @@ package com.wagerproof.app.features.agents.sheets
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,91 +48,8 @@ import com.wagerproof.app.features.agents.creation.inputs.TimePickerModal
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentGenerationRunSummary
 import com.wagerproof.core.models.AgentPick
-import kotlinx.coroutines.launch
 import java.time.LocalDate
-
-// =====================================================================
-// Native port of iOS `AgentGenerationControlSheets.swift`.
-//
-// Generation control surfaces for the agent detail page's picks footer:
-//   • RegenerateControlButton → RegenerateBottomSheet — daily quota + the
-//     swipe-to-request-picks slider.
-//   • AutoPilotControlButton  → AutoPilotBottomSheet  — the autopilot on/off
-//     toggle + preferred-time setting + recent-runs list.
-//
-// The buttons are dumb (state + tap-out); the host owns store calls + presents
-// the sheets.
-// =====================================================================
-
-private val AGENT_ON_GREEN = Color(0xFF00E676)
-
-// MARK: - Footer control buttons
-
-/** Footer chip that opens the regenerate sheet. Shows runs left today at a glance. */
-@Composable
-fun RegenerateControlButton(
-    remaining: Int,
-    accent: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .clickable(enabled = true, onClick = onClick)
-            .background(accent.copy(alpha = if (enabled) 0.35f else 0.15f), CircleShape)
-            .border(1.dp, accent.copy(alpha = if (enabled) 0.55f else 0.25f), CircleShape)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            agentSymbol(if (enabled) "arrow.clockwise" else "lock.fill"),
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(12.dp),
-        )
-        Text("Regenerate", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
-        Text(
-            "$remaining left",
-            color = if (remaining > 0) AppColors.appTextPrimary else AppColors.appTextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier
-                .background(accent.copy(alpha = if (remaining > 0) 0.28f else 0.14f), CircleShape)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-    }
-}
-
-/** Footer chip that opens the autopilot sheet. A status dot signals on/off. */
-@Composable
-fun AutoPilotControlButton(
-    isOn: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-) {
-    val statusColor = if (isOn) AGENT_ON_GREEN else AppColors.appTextSecondary
-    Row(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .background(accent.copy(alpha = if (isOn) 0.4f else 0.22f), CircleShape)
-            .border(1.dp, accent.copy(alpha = if (isOn) 0.6f else 0.25f), CircleShape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        val fg = if (isOn) AppColors.appTextPrimary else AppColors.appTextSecondary
-        Icon(
-            agentSymbol("bolt.badge.automatic"),
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(11.dp),
-        )
-        Text("AutoPilot", color = fg, fontSize = 11.sp, fontWeight = FontWeight.Black)
-        Box(modifier = Modifier.size(6.dp).background(statusColor, CircleShape))
-    }
-}
+import kotlinx.coroutines.launch
 
 // MARK: - Regenerate sheet
 
@@ -156,7 +71,7 @@ fun RegenerateBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0B1011),
+        containerColor = AppColors.appSurface,
     ) {
         SheetTitleBar(title = "Regenerate", onDismiss = onDismiss)
 
@@ -177,7 +92,7 @@ fun RegenerateBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0B1011))
+                .background(AppColors.appSurface)
                 .padding(horizontal = 20.dp)
                 .padding(top = 8.dp, bottom = 20.dp),
         ) {
@@ -204,8 +119,8 @@ private fun RegenHeader(accent: Color) {
             Icon(agentSymbol("arrow.clockwise"), contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-            Text("Regenerate today's picks", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
-            Text("Re-run the agent against the current slate.", color = AppColors.appTextSecondary, fontSize = 12.sp)
+            Text("New picks for today", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Re-run the agent against the current slate.", color = AppColors.appTextSecondary, fontSize = 14.sp)
         }
     }
 }
@@ -216,19 +131,17 @@ private fun QuotaCard(remaining: Int, maxDaily: Int, accent: Color) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(accent.copy(alpha = 0.07f), RoundedCornerShape(16.dp))
-            .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("RUNS LEFT TODAY", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            Text("Runs left today", color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             Text(
                 "$remaining/$maxDaily",
                 color = if (remaining > 0) accent else AppColors.appLoss,
                 fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
             )
         }
@@ -250,14 +163,12 @@ private fun LogicCard(maxDaily: Int, accent: Color) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(16.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("HOW IT WORKS", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Text("How it works", color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         LogicBullet("gauge.with.dots.needle.67percent", "Each agent gets $maxDaily generations per day.", accent)
-        LogicBullet("sparkles", "A run re-analyzes today's games from scratch and adds fresh tickets to the rail — earlier tickets stay until you delete them.", accent)
+        LogicBullet("sparkles", "Each run reviews today’s games again. Earlier picks stay in your list until you delete them.", accent)
         LogicBullet("bolt.badge.automatic", "Autopilot runs count toward the same $maxDaily-per-day limit.", accent)
         LogicBullet("clock.arrow.circlepath", "The quota resets at midnight in your local time.", accent)
     }
@@ -342,9 +253,9 @@ fun AutoPilotBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0B1011),
+        containerColor = AppColors.appSurface,
     ) {
-        SheetTitleBar(title = "AutoPilot", onDismiss = onDismiss)
+        SheetTitleBar(title = "Autopilot", onDismiss = onDismiss)
 
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -425,8 +336,8 @@ private fun AutoHeader(agentName: String, accent: Color) {
             Icon(agentSymbol("bolt.badge.automatic"), contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-            Text("AutoPilot", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Black)
-            Text("Let $agentName generate picks for you daily.", color = AppColors.appTextSecondary, fontSize = 12.sp)
+            Text("Autopilot", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Let $agentName generate picks for you daily.", color = AppColors.appTextSecondary, fontSize = 14.sp)
         }
     }
 }
@@ -442,9 +353,7 @@ private fun ToggleCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(16.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -453,7 +362,7 @@ private fun ToggleCard(
                 Text(
                     if (autoOn) "On — runs automatically each day" else "Off — you generate manually",
                     color = AppColors.appTextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 14.sp,
                 )
             }
             Switch(
@@ -484,16 +393,14 @@ private fun ScheduleCard(displayTime: String, zoneAbbr: String, accent: Color, o
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(16.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(agentSymbol("clock"), contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Preferred time", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text("Runs shortly after this each day.", color = AppColors.appTextSecondary, fontSize = 12.sp)
+            Text("Runs shortly after this each day.", color = AppColors.appTextSecondary, fontSize = 14.sp)
         }
         Text(
             "$displayTime $zoneAbbr",
@@ -517,9 +424,7 @@ private fun NotificationsCard(enabled: Boolean, busy: Boolean, accent: Color, on
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.04f), RoundedCornerShape(16.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -534,16 +439,16 @@ private fun NotificationsCard(enabled: Boolean, busy: Boolean, accent: Color, on
             Text(
                 if (enabled) "You'll get an alert when new picks are ready." else "Get notified when autopilot posts new picks.",
                 color = AppColors.appTextSecondary,
-                fontSize = 12.sp,
+                fontSize = 14.sp,
             )
         }
         if (enabled) {
-            Text("On", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Black)
+            Text("On", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         } else if (busy) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
         } else {
             TextButton(onClick = onEnable) {
-                Text("Turn on", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                Text("Turn on", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -553,13 +458,13 @@ private fun NotificationsCard(enabled: Boolean, busy: Boolean, accent: Color, on
 private fun RunsSection(recentRuns: List<AgentRunSummaryRow>, remaining: Int, maxDaily: Int, accent: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("RECENT RUNS", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            Text("Recent runs", color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             Text(
                 "$remaining/$maxDaily left today",
                 color = AppColors.appTextSecondary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace,
             )
         }
@@ -581,9 +486,7 @@ private fun RunRow(run: AgentRunSummaryRow, accent: Color) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.035f), RoundedCornerShape(14.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
-            .padding(12.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -619,7 +522,7 @@ private fun RunRow(run: AgentRunSummaryRow, accent: Color) {
                 "${run.pickCount} pick${if (run.pickCount == 1) "" else "s"}",
                 color = AppColors.appTextPrimary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.background(accent.copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
             )
         } else {
@@ -627,7 +530,7 @@ private fun RunRow(run: AgentRunSummaryRow, accent: Color) {
                 "Passed",
                 color = AppColors.appTextSecondary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.background(Color.White.copy(alpha = 0.08f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }

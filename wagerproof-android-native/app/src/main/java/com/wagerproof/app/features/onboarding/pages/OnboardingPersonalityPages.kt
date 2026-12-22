@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
@@ -30,29 +28,19 @@ import com.wagerproof.app.features.agents.creation.inputs.OddsInput
 import com.wagerproof.app.features.agents.creation.inputs.OddsInputType
 import com.wagerproof.app.features.agents.creation.inputs.SliderInput
 import com.wagerproof.app.features.agents.creation.inputs.ToggleInput
-import com.wagerproof.app.features.onboarding.OnboardingPageScaffold
 import com.wagerproof.app.features.onboarding.components.onboardingIcon
 import com.wagerproof.app.features.onboarding.pageEntrance
-import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentCustomInsights
 import com.wagerproof.core.models.AgentPersonalityParams
 import com.wagerproof.core.models.AgentSport
 import com.wagerproof.core.stores.AgentCreationStore
 
 @Composable
-private fun PersonalityExplainer(icon: String, text: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(onboardingIcon(icon), null, tint = AppColors.appPrimary, modifier = Modifier.size(16.dp))
-        Text(text, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
 private fun PresetNote(store: AgentCreationStore) {
     store.draft.archetype?.let {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(onboardingIcon("wand.and.stars"), null, tint = AppColors.appPrimary, modifier = Modifier.size(13.dp))
-            Text("Pre-tuned by ${it.displayName}", color = AppColors.appPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Icon(onboardingIcon("wand.and.stars"), null, tint = Color.White, modifier = Modifier.size(13.dp))
+            Text("Pre-tuned by ${it.displayName}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -62,14 +50,14 @@ private fun KnobDivider() = HorizontalDivider(color = Color.White.copy(alpha = 0
 
 @Composable
 private fun KnobHeader(title: String, modifier: Modifier = Modifier) {
-    Text(title, color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, modifier = modifier.fillMaxWidth().padding(top = 18.dp))
+    Text(title, color = Color.White.copy(alpha = 0.62f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, modifier = modifier.fillMaxWidth().padding(top = 18.dp))
 }
 
 @Composable
 private fun KnobList(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>) {
     Column(modifier.fillMaxWidth()) {
         rows.forEachIndexed { index, row ->
-            Box(Modifier.fillMaxWidth().padding(vertical = 14.dp)) { row() }
+            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { row() }
             if (index < rows.lastIndex) KnobDivider()
         }
     }
@@ -86,9 +74,11 @@ private fun AgentCreationStore.updateInsights(transform: (AgentCustomInsights) -
 @Composable
 fun OnboardingBuilderMindsetPage(creation: AgentCreationStore, modifier: Modifier = Modifier) {
     val p = creation.draft.personalityParams
-    OnboardingPageScaffold(title = "Set its instincts", modifier = modifier) {
+    AgentSetupPage(
+        title = "Set its instincts", subtitle = "Balance risk, underdogs, and confidence.",
+        draft = creation.draft, modifier = modifier,
+    ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            PersonalityExplainer("brain.head.profile", "Its temperament — a high-risk dog hunter reads a whole different board than a chalk grinder.", Modifier.pageEntrance(2))
             Box(Modifier.padding(top = 10.dp).pageEntrance(3)) { PresetNote(creation) }
             KnobList(Modifier.padding(top = 8.dp).pageEntrance(4), listOf(
                 { SliderInput(p.riskTolerance, { creation.updateParams { old -> old.copy(riskTolerance = it) } }, "Risk Tolerance", listOf("Very Safe", "Conservative", "Balanced", "Aggressive", "High Risk")) },
@@ -106,9 +96,11 @@ fun OnboardingBuilderBetStylePage(creation: AgentCreationStore, modifier: Modifi
     val hasNFL = AgentSport.NFL in creation.draft.preferredSports
     val marketOptions = listOf("spread" to "Spread", "moneyline" to "Moneyline", "total" to "Total", "team_total" to "Team Total") + if (hasNFL) listOf("prop" to "Player Props") else emptyList()
     val effectiveMarkets = (p.allowedMarkets?.takeIf { it.isNotEmpty() } ?: marketOptions.map { it.first }).toSet()
-    OnboardingPageScaffold(title = "Choose its playbook", modifier = modifier) {
+    AgentSetupPage(
+        title = "Choose its playbook", subtitle = "Pick bet types, markets, and daily limits.",
+        draft = creation.draft, modifier = modifier,
+    ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            PersonalityExplainer("list.clipboard", "What lands on your rail — the markets it plays, how often it fires, straights or parlays.", Modifier.pageEntrance(2))
             KnobList(Modifier.padding(top = 8.dp).pageEntrance(3), listOf(
                 {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -137,7 +129,7 @@ fun OnboardingBuilderBetStylePage(creation: AgentCreationStore, modifier: Modifi
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                Icon(onboardingIcon(if (checked) "checkmark.circle.fill" else "circle"), null, tint = if (checked) AppColors.appPrimary else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(20.dp))
+                                Icon(onboardingIcon(if (checked) "checkmark.circle.fill" else "circle"), null, tint = if (checked) Color.White else Color.White.copy(alpha = 0.35f), modifier = Modifier.size(20.dp))
                             }
                         }
                         if (hasNFL && "prop" in effectiveMarkets) {
@@ -163,9 +155,9 @@ private fun SegmentedControl(options: List<Pair<String, String>>, selected: Stri
             Text(
                 label,
                 color = if (selected == value) Color.Black else Color.White.copy(alpha = 0.65f),
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).background(if (selected == value) Color.White else Color.Transparent, RoundedCornerShape(7.dp)).clickable { onSelect(value) }.padding(vertical = 8.dp),
+                modifier = Modifier.weight(1f).background(if (selected == value) Color.White else Color.Transparent, RoundedCornerShape(7.dp)).clickable { onSelect(value) }.padding(vertical = 12.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
@@ -176,9 +168,11 @@ private fun SegmentedControl(options: List<Pair<String, String>>, selected: Stri
 fun OnboardingBuilderDataTrustPage(creation: AgentCreationStore, modifier: Modifier = Modifier) {
     val p = creation.draft.personalityParams
     val trustLabels = listOf("Ignore", "Low Trust", "Moderate", "High Trust", "Full Trust")
-    OnboardingPageScaffold(title = "Pick its data diet", modifier = modifier) {
+    AgentSetupPage(
+        title = "Choose its signals", subtitle = "Set how much each source influences a pick.",
+        draft = creation.draft, modifier = modifier,
+    ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            PersonalityExplainer("cylinder.split.1x2", "Whose voice wins when our model, Polymarket, and the Vegas price disagree.", Modifier.pageEntrance(2))
             KnobList(Modifier.padding(top = 8.dp).pageEntrance(3), listOf(
                 { SliderInput(p.trustModel, { creation.updateParams { old -> old.copy(trustModel = it) } }, "Trust WagerProof Model", trustLabels) },
                 { SliderInput(p.trustPolymarket, { creation.updateParams { old -> old.copy(trustPolymarket = it) } }, "Trust Polymarket", trustLabels) },
@@ -202,9 +196,11 @@ fun OnboardingBuilderSportRulesPage(creation: AgentCreationStore, modifier: Modi
     val hasNBA = AgentSport.NBA in sports
     val hasNCAAB = AgentSport.NCAAB in sports
     val trust = listOf("Ignore", "Low Trust", "Moderate", "High Trust", "Full Trust")
-    OnboardingPageScaffold(title = "Teach it your sports", modifier = modifier) {
+    AgentSetupPage(
+        title = "Set sport rules", subtitle = "Weigh the factors that matter in each league.",
+        draft = creation.draft, modifier = modifier,
+    ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            PersonalityExplainer("figure.run", "Edges that only fire where they're real — weather in football, back-to-backs in hoops.", Modifier.pageEntrance(2))
             if (hasFootball) {
                 KnobHeader("Football")
                 val rows = mutableListOf<@Composable () -> Unit>(
@@ -261,9 +257,11 @@ private val insightFields = listOf(
 
 @Composable
 fun OnboardingBuilderInsightsPage(creation: AgentCreationStore, modifier: Modifier = Modifier) {
-    OnboardingPageScaffold(title = "Tell it your rules", modifier = modifier) {
+    AgentSetupPage(
+        title = "Tell it your rules", subtitle = "Add any preferences your agent should follow.",
+        draft = creation.draft, modifier = modifier,
+    ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
-            PersonalityExplainer("text.quote", "Optional. Anything here goes straight into its research brief as standing orders.", Modifier.pageEntrance(2))
             Column(Modifier.padding(top = 8.dp).pageEntrance(3)) {
                 insightFields.forEachIndexed { index, field ->
                     InsightRow(creation, field)
@@ -279,7 +277,7 @@ private fun InsightRow(creation: AgentCreationStore, field: InsightField) {
     val value = field.value(creation.draft.customInsights).orEmpty()
     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(onboardingIcon(field.icon), null, tint = AppColors.appPrimary, modifier = Modifier.size(16.dp))
+            Icon(onboardingIcon(field.icon), null, tint = Color.White, modifier = Modifier.size(16.dp))
             Text(field.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text("${value.length}/${field.max}", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp)
         }
@@ -289,7 +287,7 @@ private fun InsightRow(creation: AgentCreationStore, field: InsightField) {
                 value = value,
                 onValueChange = { next -> creation.updateInsights { old -> field.update(old, next.take(field.max).ifEmpty { null }) } },
                 textStyle = TextStyle(Color.White, fontSize = 14.sp, lineHeight = 19.sp),
-                cursorBrush = SolidColor(AppColors.appPrimary),
+                cursorBrush = SolidColor(Color.White),
                 minLines = 3,
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),

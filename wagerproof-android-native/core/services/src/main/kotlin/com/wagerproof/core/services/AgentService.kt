@@ -28,9 +28,9 @@ import kotlinx.serialization.json.jsonObject
 object AgentService {
 
     // List projection excludes personality_params + custom_insights JSONB so
-    // the grid query stays small. Byte-for-byte with RN AGENT_LIST_COLUMNS.
+    // the roster query stays small. Include the owner-selected character.
     private const val LIST_COLUMNS =
-        "id, user_id, name, avatar_emoji, avatar_color, preferred_sports, archetype, " +
+        "id, user_id, name, avatar_emoji, avatar_color, sprite_index, preferred_sports, archetype, " +
             "is_public, is_active, created_at, updated_at, auto_generate, auto_generate_time, " +
             "auto_generate_timezone, is_widget_favorite, last_generated_at, last_auto_generated_at, " +
             "owner_last_active_at, daily_generation_count, last_generation_date"

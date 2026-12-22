@@ -37,7 +37,7 @@ import kotlinx.serialization.json.put
 
 /**
  * Port of iOS `OnboardingStore.swift`. Owns the onboarding wizard's entire
- * state: local-first completion flag, 24-step pointer, survey answers, and the
+ * state: local-first completion flag, current step, survey answers, and the
  * embedded agent-builder draft.
  *
  * Mutations are cache-first with a fire-and-forget background sync to `profiles`
@@ -55,9 +55,8 @@ class OnboardingStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /**
-     * 25-step ordered flow. Achievement discovery uses new raw ID 25 while
-     * preserving every existing ID. Navigation and carousel progress use enum
-     * declaration order; the legacy 24-step analytics funnel excludes this page.
+     * Declaration order drives navigation. Raw IDs remain stable so a retired
+     * screen never becomes a different event in historical analytics.
      *
      * [RESEARCH_TIME] → [WEEKLY_STAKES] → [RESEARCH_COST] → [RESEARCH_RECLAIM] is
      * the personalized value arc (self-reported daily checking + weekly bet
@@ -88,11 +87,9 @@ class OnboardingStore {
         RESEARCH_RECLAIM(9),
         AGENT_HQ(10),
         AGENT_VALUE_INTRO(11),
-        AGENT_VALUE_PROOF(12),
 
         /** Animated mock leaderboard: hot streaks at a glance, "just tail the best". */
         AGENT_LEADERBOARD(13),
-        ACHIEVEMENTS(25),
         BUILDER_SPORTS(14),
         BUILDER_ARCHETYPE(15),
         BUILDER_MINDSET(16),
@@ -119,10 +116,7 @@ class OnboardingStore {
         /** Progress-bar fraction. null for cinematic steps (no chrome there). */
         val progress: Double? get() = if (isCinematic) null else (ordinal + 1).toDouble() / carouselPageCount
 
-        /**
-         * Mixpanel `step_name` matching web/iOS (e.g. `agentHQ`, not `agentHq`).
-         * Android's 24-step enum IS the shared funnel — no ATT priming, no paywall.
-         */
+        /** Preserve the historical Mixpanel event names across platforms. */
         val analyticsName: String
             get() = if (this == AGENT_HQ) {
                 "agentHQ"
@@ -133,9 +127,14 @@ class OnboardingStore {
             }
 
         companion object {
-            const val carouselPageCount: Int = 22
+            val carouselPageCount: Int get() = GENERATION.ordinal
 
-            fun fromRaw(raw: Int): Step? = entries.firstOrNull { it.raw == raw }
+            // Resume a legacy link at the next surviving page in its original flow.
+            fun fromRaw(raw: Int): Step? = when (raw) {
+                12 -> AGENT_LEADERBOARD
+                25 -> BUILDER_SPORTS
+                else -> entries.firstOrNull { it.raw == raw }
+            }
         }
     }
 
@@ -378,16 +377,17 @@ class OnboardingStore {
     }
 
     private fun trackStepCompletedIfNeeded(step: Step) {
-        if (step == Step.ACHIEVEMENTS || step.raw <= highestCompletedStep) return
+        if (step.raw <= highestCompletedStep) return
         highestCompletedStep = step.raw
-        val totalSteps = 24
+        val totalSteps = Step.entries.size
         AnalyticsService.track(
             "Onboarding Step Completed",
             mapOf(
                 "step_number" to step.raw,
                 "step_name" to step.analyticsName,
+                "step_position" to (step.ordinal + 1),
                 "total_steps" to totalSteps,
-                "progress_percentage" to ((step.raw.toDouble() / totalSteps) * 100).roundToInt(),
+                "progress_percentage" to ((step.ordinal + 1) * 100.0 / totalSteps).roundToInt(),
             ),
         )
     }
@@ -413,7 +413,7 @@ class OnboardingStore {
         Step.RESEARCH_COST -> hasSeenCostReveal
         Step.RESEARCH_RECLAIM -> hasSeenReclaimReveal
         Step.BETTING_PITFALLS, Step.AGENT_HQ, Step.AGENT_VALUE_INTRO,
-        Step.AGENT_VALUE_PROOF, Step.AGENT_LEADERBOARD, Step.ACHIEVEMENTS,
+        Step.AGENT_LEADERBOARD,
         Step.BUILDER_MINDSET, Step.BUILDER_BET_STYLE, Step.BUILDER_DATA_TRUST,
         Step.BUILDER_SPORT_RULES, Step.BUILDER_INSIGHTS,
         Step.GENERATION, Step.REVEAL, Step.TIME_SUMMARY -> true

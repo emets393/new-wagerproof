@@ -19,8 +19,7 @@ import WagerproofModels
 /// - `PixelOfficeSceneRepresentable` — UIViewRepresentable bridging an `SKView`.
 /// - `PixelOfficeScene` — SKScene that owns background/foreground/laptops/agents.
 /// - `PixelOfficeAgentNode` — SKSpriteNode subclass per agent.
-/// - `PixelOfficeAssets` — typed enums for frame indices, geometry constants,
-///    state colors, desk/laptop coords.
+/// - `PixelOfficeAssets` — geometry constants, state colors and desk/laptop coords.
 ///
 /// **FIDELITY-WAIVER #082 (resolved)**: The scene now ports the full RN
 /// simulation — A* pathfinding over the office collision grid, point claiming,
@@ -36,8 +35,7 @@ struct PixelOffice: View {
     /// Pass `nil` to render a 4-agent fallback for previews / empty-state.
     let agents: [AgentWithPerformance]?
 
-    /// When true the SKScene is paused — used by the AgentsView so we don't
-    /// burn CPU rendering when the tab is off-screen.
+    /// Pause the scene while its tab or preview page is off-screen.
     var isActive: Bool = true
 
     /// Optional presentation-only roster. This keeps product previews such as
@@ -63,6 +61,7 @@ struct PixelOffice: View {
 
     /// Toggled when the scene phase moves off `.active` so the scene pauses.
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var scene: PixelOfficeScene?
     /// TabView may construct retained children before they are selected. Delay
@@ -87,6 +86,7 @@ struct PixelOffice: View {
                     floorKey: currentFloorKey,
                     agentSpecs: agentSpecs,
                     isPaused: !isActive || scenePhase != .active,
+                    reduceMotion: reduceMotion,
                     onSceneCreated: { newScene in
                         scene = newScene
                     }
@@ -265,6 +265,7 @@ struct PixelOfficeSceneRepresentable: UIViewRepresentable {
     let floorKey: String
     let agentSpecs: [PixelOfficeAgentSpec]
     let isPaused: Bool
+    let reduceMotion: Bool
     let onSceneCreated: (PixelOfficeScene) -> Void
 
     func makeUIView(context: Context) -> SKView {
@@ -284,8 +285,8 @@ struct PixelOfficeSceneRepresentable: UIViewRepresentable {
         // Apply initial agent list synchronously so the scene paints
         // populated on first frame instead of empty-then-flash.
         view.presentScene(scene)
+        scene.setPlayback(paused: isPaused, reduced: reduceMotion)
         scene.updateAgents(agentSpecs)
-        scene.isPaused = isPaused
         context.coordinator.scene = scene
         onSceneCreated(scene)
         return view
@@ -295,7 +296,7 @@ struct PixelOfficeSceneRepresentable: UIViewRepresentable {
         // SwiftUI calls updateUIView whenever the parent's body recomputes.
         // We rely on the parent's `.onChange` for floor + agents pushes, so
         // this method only needs to reflect the pause flag.
-        context.coordinator.scene?.isPaused = isPaused
+        context.coordinator.scene?.setPlayback(paused: isPaused, reduced: reduceMotion)
     }
 
     func makeCoordinator() -> Coordinator {

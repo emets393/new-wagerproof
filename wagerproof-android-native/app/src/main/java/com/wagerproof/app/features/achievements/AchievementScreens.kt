@@ -190,11 +190,11 @@ fun OnboardingAchievementsPage() {
     var selected by remember { mutableStateOf("streak-25") }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Track skill with achievements!", color = AppColors.appTextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text("Collect achievements", color = AppColors.appTextPrimary, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         AchievementMedal(selected, overlaySurface = true, active = lifecycle.isAtLeast(Lifecycle.State.RESUMED), modifier = Modifier.fillMaxWidth().height(280.dp))
         Text(AchievementCatalog.definitions.first { it.id == selected }.title, color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        Text("Swipe to spin. Tap a medal below to explore.", color = AppColors.appTextSecondary, fontSize = 12.sp)
-        Text("Explore all 35 achievements", color = AppColors.appTextSecondary)
+        Text("Swipe to rotate. Tap a medal to explore.", color = AppColors.appTextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
+        Text("Explore all ${AchievementCatalog.definitions.size} achievements", color = AppColors.appTextSecondary, fontSize = 13.sp)
         val ordered = remember { listOf(AchievementCatalog.definitions.first { it.id == "streak-25" }) + AchievementCatalog.definitions.filter { it.id != "streak-25" } }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(ordered, key = { it.id }) { medal ->
             AchievementThumbnail(medal.id, modifier = Modifier.size(70.dp).border(if (selected == medal.id) 2.dp else 0.dp, MedalGreen, RoundedCornerShape(14.dp)).clickable { selected = medal.id })

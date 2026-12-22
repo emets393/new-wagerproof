@@ -1,11 +1,3 @@
-// OnboardingBettorTypePage.swift
-//
-// Page 4: bettor type. Selection is the flow's first THEME moment — each
-// card carries its own accent (casual green / serious blue / professional
-// purple), and picking one retunes the whole surface live: the pixel
-// background's glyph tint, the CTA pill, and the next page's content all
-// follow `OnboardingTheme.accent(for:)` before the user ever hits Continue.
-
 import SwiftUI
 import WagerproofDesign
 import WagerproofStores
@@ -22,7 +14,7 @@ struct OnboardingBettorTypePage: View {
 
     private let options: [Option] = [
         .init(id: .casual, title: "Casual",
-              detail: "I bet for fun and want quick, trustworthy reads",
+              detail: "I bet for fun and like a quick read.",
               icon: "face.smiling"),
         .init(id: .serious, title: "Serious",
               detail: "I research lines and trends before I play",
@@ -35,9 +27,9 @@ struct OnboardingBettorTypePage: View {
     var body: some View {
         OnboardingPageScaffold(
             title: "What kind of bettor are you?",
-            subtitle: "We tune your experience around this."
+            subtitle: "Choose the one that sounds most like you."
         ) {
-            VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                     OnboardingOptionCard(
                         title: option.title,

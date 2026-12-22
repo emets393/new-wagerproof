@@ -17,7 +17,7 @@ struct OnboardingAcquisitionPage: View {
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 12)]
 
     var body: some View {
-        OnboardingPageScaffold(title: "Where did you hear about us?") {
+        OnboardingPageScaffold(title: "How did you find us?") {
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(Array(sources.enumerated()), id: \.element) { index, source in
                     OnboardingChip(

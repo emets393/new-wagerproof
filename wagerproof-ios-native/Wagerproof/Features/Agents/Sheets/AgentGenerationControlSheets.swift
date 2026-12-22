@@ -2,91 +2,11 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 
-// =====================================================================
-// Generation control surfaces for the agent detail page.
-//
-// Two glass status chips + the bottom sheets they open:
-//   • RegenerateControlButton → RegenerateBottomSheet — explains the daily
-//     regeneration quota and hosts the swipe-to-request-picks slider. Lives in
-//     the picks footer (below the rail).
-//   • AutoPilotControlButton  → AutoPilotBottomSheet  — the autopilot on/off
-//     toggle + preferred-time setting + notifications control + a list of the
-//     agent's recent runs. Lives opposite the "Today's Picks" section header.
-//
-// The buttons are dumb (state + tap-out); AgentDetailView owns the store calls
-// and presents the sheets. See AgentDetailView.picksSection / generateFooter.
-// =====================================================================
+// AgentProfileAction opens these sheets. AgentDetailView owns generation,
+// entitlement checks, scheduling, and system notification permissions.
 
-// MARK: - Footer control buttons
+// MARK: - Regenerate
 
-/// Footer chip that opens the regenerate sheet. Shows the runs left today so the
-/// user knows the quota at a glance ("Regenerate · 2 left").
-struct RegenerateControlButton: View {
-    var remaining: Int
-    var accent: Color
-    var enabled: Bool
-    /// Optional title override; default = daily regenerate.
-    var title: String = "Regenerate"
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: enabled ? "arrow.clockwise" : "lock.fill")
-                    .font(.system(size: 12, weight: .bold))
-                Text(title)
-                    .font(.system(size: 12, weight: .heavy))
-                Text("\(remaining) left")
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(remaining > 0 ? Color.appTextPrimary : Color.appTextSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(accent.opacity(remaining > 0 ? 0.28 : 0.14)))
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .liquidGlassBackground(in: Capsule(), tint: accent.opacity(enabled ? 0.35 : 0.15))
-            .overlay(Capsule().strokeBorder(accent.opacity(enabled ? 0.55 : 0.25), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Footer chip that opens the autopilot sheet. A small status dot signals on/off
-/// so the state reads without opening the sheet.
-struct AutoPilotControlButton: View {
-    var isOn: Bool
-    var accent: Color
-    var action: () -> Void
-
-    private var statusColor: Color { isOn ? Color(hex: 0x00E676) : Color.appTextSecondary }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "bolt.badge.automatic")
-                    .font(.system(size: 11, weight: .bold))
-                Text("AutoPilot")
-                    .font(.system(size: 11, weight: .heavy))
-                Circle().fill(statusColor).frame(width: 6, height: 6)
-            }
-            .foregroundStyle(isOn ? Color.appTextPrimary : Color.appTextSecondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .liquidGlassBackground(in: Capsule(), tint: accent.opacity(isOn ? 0.4 : 0.22))
-            .overlay(Capsule().strokeBorder(accent.opacity(isOn ? 0.6 : 0.25), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Regenerate sheet
-
-/// Explains the daily regeneration quota + logic, then hosts the swipe pill that
-/// actually requests a fresh run. Presented from the picks footer.
-/// One "how it works" bullet in the regenerate sheet's logic card.
 struct RegenSheetBullet: Identifiable {
     let id = UUID()
     let icon: String
@@ -99,13 +19,11 @@ struct RegenerateBottomSheet: View {
     let remaining: Int
     let maxDaily: Int
     var accent: Color
-    // Copy overrides let this surface support alternate generation contexts;
-    // the defaults reproduce the daily sheet byte-for-byte.
     var navTitle: String = "Regenerate"
     var headerIcon: String = "arrow.clockwise"
     var headerTitle: String = "Regenerate today's picks"
-    var headerSubtitle: String = "Re-run the agent against the current slate."
-    var quotaLabel: String = "RUNS LEFT TODAY"
+    var headerSubtitle: String = "Check today’s games again with the latest lines."
+    var quotaLabel: String = "Runs left today"
     var swipeTitle: String = "Swipe to request picks"
     var lockedTitle: String = "Daily limit reached"
     /// nil = the daily "how it works" bullets.
@@ -118,7 +36,7 @@ struct RegenerateBottomSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     header
                     quotaCard
                     logicCard
@@ -135,9 +53,9 @@ struct RegenerateBottomSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 12)
-                .background(.ultraThinMaterial)
+                .background(Color.appSurface)
             }
-            .background(Color(hex: 0x0B1011).ignoresSafeArea())
+            .background(Color.appSurface.ignoresSafeArea())
             .navigationTitle(navTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -147,110 +65,84 @@ struct RegenerateBottomSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground(Color(hex: 0x0B1011))
+        .presentationBackground(Color.appSurface)
         .preferredColorScheme(.dark)
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(accent.opacity(0.18)).frame(width: 44, height: 44)
-                Image(systemName: headerIcon)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(accent)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(headerTitle)
-                    .font(.system(size: 17, weight: .heavy))
-                    .foregroundStyle(Color.appTextPrimary)
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: headerIcon)
+                .font(.title3.weight(.medium))
+                .frame(width: 46, height: 46)
+                .background(.white.opacity(0.07), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(headerTitle).font(.title3.weight(.semibold))
                 Text(headerSubtitle)
-                    .font(.system(size: 12))
+                    .font(.subheadline)
                     .foregroundStyle(Color.appTextSecondary)
             }
-            Spacer(minLength: 0)
         }
+        .foregroundStyle(Color.appTextPrimary)
     }
 
-    /// Runs-left pip row — one filled pip per remaining run, hollow for spent.
     private var quotaCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(quotaLabel)
-                    .font(.system(size: 11, weight: .heavy))
-                    .tracking(1)
                     .foregroundStyle(Color.appTextSecondary)
                 Spacer()
-                Text("\(remaining)/\(maxDaily)")
-                    .font(.system(size: 15, weight: .black, design: .rounded))
+                Text("\(remaining) of \(maxDaily)")
+                    .fontWeight(.semibold)
                     .monospacedDigit()
-                    .foregroundStyle(remaining > 0 ? accent : Color.appLoss)
+                    .foregroundStyle(Color.appTextPrimary)
             }
-            HStack(spacing: 8) {
+            .font(.subheadline)
+            HStack(spacing: 7) {
                 ForEach(0..<maxDaily, id: \.self) { i in
                     Capsule()
-                        .fill(i < remaining ? accent : Color.white.opacity(0.10))
-                        .frame(height: 8)
+                        .fill(i < remaining ? Color.appTextPrimary : Color.appTextPrimary.opacity(0.12))
+                        .frame(height: 6)
                 }
             }
+            .accessibilityHidden(true)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(accent.opacity(0.07))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(accent.opacity(0.18), lineWidth: 1)
-        )
+        .padding(18)
+        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .combine)
     }
 
     private var defaultBullets: [RegenSheetBullet] {
         [
             RegenSheetBullet(icon: "gauge.with.dots.needle.67percent",
-                             text: "Each agent gets \(maxDaily) generations per day."),
-            RegenSheetBullet(icon: "sparkles",
-                             text: "A run re-analyzes today's games from scratch and adds fresh tickets to the rail — earlier tickets stay until you delete them."),
-            RegenSheetBullet(icon: "bolt.badge.automatic",
-                             text: "Autopilot runs count toward the same \(maxDaily)-per-day limit."),
-            RegenSheetBullet(icon: "clock.arrow.circlepath",
-                             text: "The quota resets at midnight in your local time."),
+                             text: "Each agent has \(maxDaily) runs per day."),
+            RegenSheetBullet(icon: "square.stack",
+                             text: "New picks appear alongside earlier tickets. You can delete tickets at any time."),
+            RegenSheetBullet(icon: "bolt",
+                             text: "Autopilot uses the same daily allowance."),
+            RegenSheetBullet(icon: "clock",
+                             text: "Your allowance resets at local midnight.")
         ]
     }
 
     private var logicCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("HOW IT WORKS")
-                .font(.system(size: 11, weight: .heavy))
-                .tracking(1)
+        VStack(alignment: .leading, spacing: 16) {
+            Text("How it works")
+                .font(.headline)
+                .foregroundStyle(Color.appTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(bullets ?? defaultBullets) { bullet in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Image(systemName: bullet.icon)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                    Text(bullet.text).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.subheadline)
                 .foregroundStyle(Color.appTextSecondary)
-            ForEach(bullets ?? defaultBullets) { b in
-                bullet(b.icon, b.text)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private func bullet(_ icon: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(accent)
-                .frame(width: 20)
-            Text(text)
-                .font(.system(size: 13))
-                .foregroundStyle(Color.appTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
     }
 }
 
@@ -261,6 +153,8 @@ struct RegenerateBottomSheet: View {
 /// the host wires to `AgentDetailStore`.
 struct AutoPilotBottomSheet: View {
     @Environment(\.dismiss) private var dismiss
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let agentName: String
     var accent: Color
@@ -320,17 +214,25 @@ struct AutoPilotBottomSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     header
-                    toggleCard
-                    if autoOn { scheduleCard }
-                    notificationsCard
+                    VStack(alignment: .leading, spacing: 0) {
+                        toggleCard
+                        if autoOn {
+                            Divider()
+                            scheduleCard
+                        }
+                        Divider()
+                        notificationsCard
+                    }
+                    .padding(.horizontal, 16)
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
                     runsSection
                 }
                 .padding(20)
             }
-            .background(Color(hex: 0x0B1011).ignoresSafeArea())
-            .navigationTitle("AutoPilot")
+            .background(Color.appSurface.ignoresSafeArea())
+            .navigationTitle("Autopilot")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -341,8 +243,7 @@ struct AutoPilotBottomSheet: View {
                 TimePickerModal(isPresented: $showTimePicker, time: $time, timezone: $timezone)
             }
             // Persist the schedule whenever the picker commits new values.
-            .onChange(of: time) { _, _ in persistTime() }
-            .onChange(of: timezone) { _, _ in persistTime() }
+            .onChange(of: [time, timezone]) { _, _ in persistTime() }
             .alert("Couldn't update", isPresented: Binding(
                 get: { errorText != nil }, set: { if !$0 { errorText = nil } }
             ), presenting: errorText) { _ in
@@ -350,130 +251,83 @@ struct AutoPilotBottomSheet: View {
             } message: { Text($0) }
         }
         .presentationDetents([.large])
-        .presentationBackground(Color(hex: 0x0B1011))
+        .presentationBackground(Color.appSurface)
         .preferredColorScheme(.dark)
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(accent.opacity(0.18)).frame(width: 44, height: 44)
-                Image(systemName: "bolt.badge.automatic")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(accent)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("AutoPilot")
-                    .font(.system(size: 17, weight: .heavy))
-                    .foregroundStyle(Color.appTextPrimary)
-                Text("Let \(agentName) generate picks for you daily.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(agentName)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Color.appTextPrimary)
+            Text("Schedule a daily run and get notified when picks are ready.")
+                .font(.subheadline)
+                .foregroundStyle(Color.appTextSecondary)
         }
     }
 
     private var toggleCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(
-                get: { autoOn },
-                set: { setAuto($0) }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Auto-generate picks")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                    Text(autoOn ? "On — runs automatically each day" : "Off — you generate manually")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.appTextSecondary)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(get: { autoOn }, set: { setAuto($0) })) {
+                Label("Generate daily", systemImage: "bolt")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color.appTextPrimary)
             }
-            .tint(accent)
+            .tint(Color.appPrimary)
             .disabled(busy || !canUseAutopilot)
 
             if !canUseAutopilot {
-                Text("Upgrade to Pro to enable autopilot.")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0xF59E0B))
-                    .padding(.top, 4)
+                Label("Upgrade to Pro to enable autopilot.", systemImage: "lock")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.appTextSecondary)
             }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
+        .padding(.vertical, 15)
+    }
+
+    private var rowLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
     }
 
     private var scheduleCard: some View {
         Button {
             showTimePicker = true
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "clock")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Preferred time")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                    Text("Runs shortly after this each day.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.appTextSecondary)
+            rowLayout {
+                Label("Preferred time", systemImage: "clock")
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color.appTextPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    Text("\(displayTime) \(AgentTimezoneOption.abbr(for: timezone))")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.medium))
+                        .accessibilityHidden(true)
                 }
-                Spacer(minLength: 8)
-                Text("\(displayTime) \(AgentTimezoneOption.abbr(for: timezone))")
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(accent)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color.appTextSecondary)
+                .foregroundStyle(Color.appTextSecondary)
             }
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.white.opacity(0.04))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
+            .padding(.vertical, 16)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint("Autopilot runs shortly after this time each day.")
     }
 
-    /// App-level push permission surfaced inside autopilot — when off, one tap
-    /// requests it so the daily "picks are ready" alert can actually arrive. This
-    /// is the same device permission as Settings (there's no per-agent flag).
     private var notificationsCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: notificationsEnabled ? "bell.badge.fill" : "bell.slash")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(notificationsEnabled ? accent : Color.appTextSecondary)
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Notifications")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
-                Text(notificationsEnabled
-                     ? "You'll get an alert when new picks are ready."
-                     : "Get notified when autopilot posts new picks.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
+        rowLayout {
+            Label("Notifications", systemImage: notificationsEnabled ? "bell" : "bell.slash")
+                .font(.body.weight(.medium))
+                .foregroundStyle(Color.appTextPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if notificationsEnabled {
                 Text("On")
-                    .font(.system(size: 14, weight: .heavy))
-                    .foregroundStyle(accent)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.appTextSecondary)
+                    .accessibilityLabel("Notifications on")
             } else {
                 Button {
                     notifBusy = true
@@ -482,49 +336,47 @@ struct AutoPilotBottomSheet: View {
                         notifBusy = false
                     }
                 } label: {
-                    if notifBusy {
-                        ProgressView().tint(accent)
-                    } else {
-                        Text("Turn on")
-                            .font(.system(size: 14, weight: .heavy))
-                            .foregroundStyle(accent)
+                    Group {
+                        if notifBusy {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Turn on")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.appTextPrimary)
+                        }
                     }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(.white.opacity(0.1), in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(notifBusy)
+                .accessibilityLabel("Turn on notifications")
+                .accessibilityHint("Get an alert when new picks are ready.")
             }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.white.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
+        .padding(.vertical, notificationsEnabled ? 16 : 8)
     }
 
     private var runsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("RECENT RUNS")
-                    .font(.system(size: 11, weight: .heavy))
-                    .tracking(1)
-                    .foregroundStyle(Color.appTextSecondary)
-                Spacer()
-                Text("\(remaining)/\(maxDaily) left today")
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
+        VStack(alignment: .leading, spacing: 8) {
+            rowLayout {
+                Text("Recent runs")
+                    .font(.headline)
+                    .foregroundStyle(Color.appTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(remaining) of \(maxDaily) left today")
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(Color.appTextSecondary)
             }
-
             if recentRuns.isEmpty {
-                Text("No runs yet. Generate picks or turn on autopilot to see the agent's run history here.")
-                    .font(.system(size: 13))
+                Text("Your first run will appear here when you generate picks or turn on autopilot.")
+                    .font(.subheadline)
                     .foregroundStyle(Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 8)
             } else {
                 ForEach(recentRuns) { run in
@@ -535,53 +387,31 @@ struct AutoPilotBottomSheet: View {
     }
 
     private func runRow(_ run: AgentRunSummaryRow) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(accent.opacity(0.14))
-                Image(systemName: run.pickCount > 0 ? "doc.text.image" : "moon.zzz")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(run.pickCount > 0 ? accent : Color.appTextSecondary)
-            }
-            .frame(width: 38, height: 38)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(run.displayDate + (run.isToday ? " · Today" : ""))
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
-                Text(run.subtitle)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            if run.pickCount > 0 {
-                Text("\(run.pickCount) pick\(run.pickCount == 1 ? "" : "s")")
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(accent.opacity(0.2)))
-            } else {
-                Text("Passed")
-                    .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
+        HStack(spacing: 14) {
+            Image(systemName: run.pickCount > 0 ? "doc.text" : "moon")
+                .font(.body)
+                .foregroundStyle(Color.appTextSecondary)
+                .frame(width: 40, height: 40)
+                .background(.white.opacity(0.055), in: Circle())
+                .accessibilityHidden(true)
+            rowLayout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(run.displayDate + (run.isToday ? " · Today" : ""))
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.appTextPrimary)
+                    Text(run.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(run.pickCount > 0 ? "\(run.pickCount) pick\(run.pickCount == 1 ? "" : "s")" : "Passed")
+                    .font(.subheadline)
+                    .foregroundStyle(run.pickCount > 0 ? Color.appTextPrimary : Color.appTextSecondary)
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
-        )
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Actions

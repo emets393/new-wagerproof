@@ -41,15 +41,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.agents.components.AgentRowCard
+import com.wagerproof.app.features.agents.AgentFormScope
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentMotionProvider
+import com.wagerproof.app.features.agents.RosterAgent
 import com.wagerproof.app.features.cfb.CFBGameCard
 import com.wagerproof.app.features.components.QuickFilterField
 import com.wagerproof.app.features.gamecards.GameCardShimmer
@@ -411,46 +412,59 @@ private fun SearchBody(
 ) {
     val isActiveSearch = store.query.isNotBlank() || store.debouncedQuery.isNotBlank()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        when {
-            isActiveSearch -> activeSearch(
-                store = store,
-                games = games,
-                props = props,
-                trendsLoading = trendsLoading,
-                onOpenGame = onOpenGame,
-                onOpenAgent = onOpenAgent,
-                onOpenMlbProp = onOpenMlbProp,
-                onOpenNflProp = onOpenNflProp,
-                onOpenTrend = onOpenTrend,
-            )
-            store.browseScope != null -> {
-                exploreRail(store, onBrowse)
-                browseResults(
-                    store = store,
-                    props = props,
-                    ownAgentsState = ownAgentsState,
-                    trendsLoading = trendsLoading,
-                    onExitBrowse = onExitBrowse,
-                    onOpenAgent = onOpenAgent,
-                    onOpenMlbProp = onOpenMlbProp,
-                    onOpenNflProp = onOpenNflProp,
-                    onOpenTrend = onOpenTrend,
-                )
+    val agents = when {
+        isActiveSearch && showsScope(store, SearchStore.SearchScope.Agents) -> store.agentResults
+        !isActiveSearch && store.browseScope == SearchStore.SearchScope.Agents -> store.browseAgentResults
+        else -> emptyList()
+    }
+    val graph = appGraph()
+    val user = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
+    val ids = agents.mapTo(linkedSetOf()) { it.agentId }
+    val publicIds = agents.filter { it.isPublic }.mapTo(linkedSetOf()) { it.agentId }
+    AgentMotionProvider(enabled = ids.isNotEmpty() && graph.mainTab.selected == MainTabStore.Tab.Search) {
+        AgentFormScope(user, java.time.LocalDate.now(), graph.agents.lastRefreshedAt, ids, publicIds) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                when {
+                    isActiveSearch -> activeSearch(
+                        store = store,
+                        games = games,
+                        props = props,
+                        trendsLoading = trendsLoading,
+                        onOpenGame = onOpenGame,
+                        onOpenAgent = onOpenAgent,
+                        onOpenMlbProp = onOpenMlbProp,
+                        onOpenNflProp = onOpenNflProp,
+                        onOpenTrend = onOpenTrend,
+                    )
+                    store.browseScope != null -> {
+                        exploreRail(store, onBrowse)
+                        browseResults(
+                            store = store,
+                            props = props,
+                            ownAgentsState = ownAgentsState,
+                            trendsLoading = trendsLoading,
+                            onExitBrowse = onExitBrowse,
+                            onOpenAgent = onOpenAgent,
+                            onOpenMlbProp = onOpenMlbProp,
+                            onOpenNflProp = onOpenNflProp,
+                            onOpenTrend = onOpenTrend,
+                        )
+                    }
+                    else -> launchpad(
+                        store = store,
+                        parlayGod = parlayGod,
+                        parlayAccess = parlayAccess,
+                        onBrowse = onBrowse,
+                        onSelectTab = onSelectTab,
+                        onSelectParlay = onSelectParlay,
+                        onRequestParlayPro = onRequestParlayPro,
+                    )
+                }
             }
-            else -> launchpad(
-                store = store,
-                parlayGod = parlayGod,
-                parlayAccess = parlayAccess,
-                onBrowse = onBrowse,
-                onSelectTab = onSelectTab,
-                onSelectParlay = onSelectParlay,
-                onRequestParlayPro = onRequestParlayPro,
-            )
         }
     }
 }
@@ -567,10 +581,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.exploreRail(
                     onTap = { onBrowse(SearchStore.SearchScope.Agents) },
                     modifier = Modifier.width(158.dp),
                 ) {
-                    StackedStatCardsGraphic(
-                        items = listOf("100%" to "10/10", "+12.4u" to "Last 30", "73%" to "ATS picks", "58-31" to "Season"),
-                        startDelay = 400,
-                    )
+                    Row(
+                        Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy((-6).dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AgentMascot(1, "#3b82f6", 48.dp, static = true)
+                        AgentMascot(4, "#22c55e", 58.dp, static = true)
+                        AgentMascot(7, "#f97316", 48.dp, static = true)
+                    }
                 }
             }
             item(key = "explore-outliers") {
@@ -642,8 +661,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.activeSearch(
             SectionHeader("Agents", AppIcon.BRAIN_HEAD_PROFILE.imageVector, store.agentResults.size)
         }
         items(store.agentResults, key = { it.id }) { result ->
-            AgentRowCard(
-                agent = result.model,
+            RosterAgent(
+                row = result.model,
+                unread = false,
                 onTap = { onOpenAgent(result) },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
@@ -702,8 +722,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.browseResults(
             }
             when {
                 results.isNotEmpty() -> items(results, key = { it.id }) { result ->
-                    AgentRowCard(
-                        agent = result.model,
+                    RosterAgent(
+                        row = result.model,
+                        unread = false,
                         onTap = { onOpenAgent(result) },
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )

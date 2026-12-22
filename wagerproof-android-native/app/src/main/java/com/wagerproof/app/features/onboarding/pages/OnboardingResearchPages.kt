@@ -8,15 +8,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,26 +32,27 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
+import com.wagerproof.app.features.agents.AgentAction
+import com.wagerproof.app.features.agents.PageAgent
+import com.wagerproof.app.features.agents.AgentMotionProvider
 import com.wagerproof.app.features.onboarding.LocalOnboardingPageIsActive
 import com.wagerproof.app.features.onboarding.LocalOnboardingReduceMotion
 import com.wagerproof.app.features.onboarding.OnboardingChip
 import com.wagerproof.app.features.onboarding.OnboardingPageScaffold
-import com.wagerproof.app.features.onboarding.OnboardingTheme
 import com.wagerproof.app.features.onboarding.ResearchTimeBucket
 import com.wagerproof.app.features.onboarding.ResearchTimeEstimates
 import com.wagerproof.app.features.onboarding.StakesBucket
 import com.wagerproof.app.features.onboarding.StakesEstimates
 import com.wagerproof.app.features.onboarding.pageEntrance
 import com.wagerproof.app.features.onboarding.parseEmphasisRuns
-import com.wagerproof.core.design.components.liquidGlassBackground
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -60,7 +60,6 @@ import kotlin.math.roundToInt
 @Composable
 fun OnboardingResearchTimePage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
     val selected = store.survey.researchTimeBucket?.let { raw ->
         ResearchTimeBucket.entries.firstOrNull { it.raw == raw }
     }
@@ -73,7 +72,6 @@ fun OnboardingResearchTimePage(modifier: Modifier = Modifier) {
         BucketGrid(
             options = ResearchTimeBucket.entries.map { it.raw to it.optionLabel },
             selectedRaw = selected?.raw,
-            accent = accent,
             onSelect = store::setResearchTimeBucket,
         )
         AnimatedVisibility(
@@ -85,8 +83,7 @@ fun OnboardingResearchTimePage(modifier: Modifier = Modifier) {
                 BucketReply(
                     echo = it.echoLine,
                     reply = it.replyLine,
-                    accent = accent,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                 )
             }
         }
@@ -97,7 +94,6 @@ fun OnboardingResearchTimePage(modifier: Modifier = Modifier) {
 @Composable
 fun OnboardingStakesPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
     val selected = store.survey.weeklyStakesBucket?.let { raw ->
         StakesBucket.entries.firstOrNull { it.raw == raw }
     }
@@ -110,7 +106,6 @@ fun OnboardingStakesPage(modifier: Modifier = Modifier) {
         BucketGrid(
             options = StakesBucket.entries.map { it.raw to it.optionLabel },
             selectedRaw = selected?.raw,
-            accent = accent,
             onSelect = store::setWeeklyStakesBucket,
         )
         AnimatedVisibility(
@@ -122,8 +117,7 @@ fun OnboardingStakesPage(modifier: Modifier = Modifier) {
                 BucketReply(
                     echo = it.echoLine,
                     reply = it.replyLine,
-                    accent = accent,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                 )
             }
         }
@@ -134,7 +128,6 @@ fun OnboardingStakesPage(modifier: Modifier = Modifier) {
 private fun BucketGrid(
     options: List<Pair<String, String>>,
     selectedRaw: String?,
-    accent: Color,
     onSelect: (String) -> Unit,
 ) {
     Column(
@@ -147,11 +140,9 @@ private fun BucketGrid(
                     OnboardingChip(
                         label = label,
                         isSelected = selectedRaw == raw,
-                        accent = accent,
                         modifier = Modifier.weight(1f).pageEntrance(2 + rowIndex),
                     ) { onSelect(raw) }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -161,29 +152,51 @@ private fun BucketGrid(
 private fun BucketReply(
     echo: String,
     reply: String,
-    accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            echo,
-            color = Color.White.copy(alpha = 0.5f),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+    Column(
+        modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(echo, color = Color.White.copy(alpha = 0.62f), fontSize = 14.sp, textAlign = TextAlign.Center)
         Text(
             reply,
             color = Color.White,
-            fontSize = 17.sp,
-            lineHeight = 23.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlassBackground(RoundedCornerShape(16.dp), accent.copy(alpha = 0.18f))
-                .border(1.2.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
-                .padding(16.dp),
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
         )
+    }
+}
+
+private const val ResearchAgentTint = "#9BAAFF"
+internal val ResearchAccent = Color(0xFF9BAAFF)
+
+@Composable
+internal fun ResearchAgent(shape: Int, action: AgentAction, size: Dp, modifier: Modifier = Modifier) {
+    AgentMotionProvider(enabled = LocalOnboardingPageIsActive.current && !LocalOnboardingReduceMotion.current) {
+        Column(modifier.padding(vertical = size * 0.14f), horizontalAlignment = Alignment.CenterHorizontally) {
+            PageAgent(shape, ResearchAgentTint, size, identity = "research", floating = true, action = action)
+        }
+    }
+}
+
+@Composable
+private fun ResearchReveal(
+    modifier: Modifier,
+    shape: Int,
+    action: AgentAction,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        ResearchAgent(shape, action, 94.dp)
+        content()
     }
 }
 
@@ -193,7 +206,6 @@ fun OnboardingResearchCostPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
     val active = LocalOnboardingPageIsActive.current
     val reduceMotion = LocalOnboardingReduceMotion.current
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
     val estimates = ResearchTimeEstimates(store.survey.researchTimeBucket)
     val stakes = StakesEstimates(store.survey.weeklyStakesBucket)
     // Only the active carousel page is mounted. If the user backs up after
@@ -229,100 +241,86 @@ fun OnboardingResearchCostPage(modifier: Modifier = Modifier) {
         store.setCostRevealSeen()
     }
 
-    Column(
-        modifier.fillMaxSize().padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            AnimatedVisibility(showDays, enter = revealEnter(), exit = fadeOut()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This year, you'll spend", color = Color.White.copy(alpha = 0.75f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    ResearchRollingNumber(
-                        target = estimates.daysThisYear,
-                        suffix = " days",
-                        numberSize = 44,
-                        suffixSize = 26,
-                        color = Color.White,
-                        landingHaptic = true,
-                        animate = !alreadySeen,
-                    )
-                    ResearchRollingNumber(
-                        target = stakes.yearlyAction,
-                        prefix = "and risk $",
-                        suffix = "",
-                        groupsDigits = true,
-                        numberSize = 27,
-                        suffixSize = 27,
-                        color = Color.White,
-                        animate = !alreadySeen,
-                        lineHeight = riskProjectionLineHeight(27),
-                        modifier = Modifier.padding(vertical = RiskProjectionVerticalPadding),
-                    )
-                    Text("checking scores, odds, and apps", color = Color.White.copy(alpha = 0.7f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            AnimatedVisibility(showMeaning, enter = revealEnter(), exit = fadeOut()) {
-                Text(
-                    "Across your life, you'll spend",
+    ResearchReveal(modifier, shape = 1, action = if (showYears) AgentAction.ShockedLookDown else AgentAction.Reading) {
+        AnimatedVisibility(showDays, enter = revealEnter(), exit = fadeOut()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("This year, you'll spend", color = Color.White.copy(alpha = 0.75f), fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                ResearchRollingNumber(
+                    target = estimates.daysThisYear,
+                    suffix = " days",
+                    numberSize = 44,
+                    suffixSize = 26,
                     color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
+                    landingHaptic = true,
+                    animate = !alreadySeen,
+                )
+                ResearchRollingNumber(
+                    target = stakes.yearlyAction,
+                    prefix = "and risk $",
+                    suffix = "",
+                    groupsDigits = true,
+                    numberSize = 24,
+                    suffixSize = 24,
+                    color = Color.White,
+                    animate = !alreadySeen,
+                    lineHeight = riskProjectionLineHeight(24),
+                    modifier = Modifier.padding(vertical = RiskProjectionVerticalPadding),
+                )
+                Text("checking scores, odds, and apps", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            }
+        }
+        AnimatedVisibility(showMeaning, enter = revealEnter(), exit = fadeOut()) {
+            Text(
+                "Across your life, you'll spend",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        }
+        AnimatedVisibility(showYears, enter = fadeIn(tween(420)) + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ResearchRollingNumber(
+                    target = estimates.yearsOfLife,
+                    suffix = " ${ResearchTimeEstimates.yearsWord(estimates.yearsOfLife)}",
+                    numberSize = 58,
+                    suffixSize = 28,
+                    color = ResearchAccent,
+                    landingHaptic = true,
+                    animate = !alreadySeen,
+                )
+                ResearchRollingNumber(
+                    target = stakes.lifetimeAction,
+                    prefix = "and risk $",
+                    suffix = "",
+                    groupsDigits = true,
+                    numberSize = 28,
+                    suffixSize = 28,
+                    color = ResearchAccent,
+                    animate = !alreadySeen,
+                    lineHeight = riskProjectionLineHeight(28),
+                    modifier = Modifier.padding(vertical = RiskProjectionVerticalPadding),
                 )
             }
-            AnimatedVisibility(showYears, enter = fadeIn(tween(420)) + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ResearchRollingNumber(
-                        target = estimates.yearsOfLife,
-                        suffix = " ${ResearchTimeEstimates.yearsWord(estimates.yearsOfLife)}",
-                        numberSize = 58,
-                        suffixSize = 30,
-                        color = accent,
-                        landingHaptic = true,
-                        animate = !alreadySeen,
-                    )
-                    ResearchRollingNumber(
-                        target = stakes.lifetimeAction,
-                        prefix = "and risk $",
-                        suffix = "",
-                        groupsDigits = true,
-                        numberSize = 30,
-                        suffixSize = 30,
-                        color = accent,
-                        animate = !alreadySeen,
-                        lineHeight = riskProjectionLineHeight(30),
-                        modifier = Modifier.padding(vertical = RiskProjectionVerticalPadding),
-                    )
-                }
-            }
-            AnimatedVisibility(showClose, enter = revealEnter(), exit = fadeOut()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    EmphasisText(
-                        "on the board. **Yep — you read that right.**",
-                        fontSize = 18,
-                        color = Color.White.copy(alpha = 0.85f),
-                    )
-                    Text(
-                        "Total wagered — money in play, not winnings or losses. Time at about 16 waking hours a day.",
-                        color = Color.White.copy(alpha = 0.45f),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+        }
+        AnimatedVisibility(showClose, enter = revealEnter(), exit = fadeOut()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EmphasisText(
+                    "on the board. **Yep — you read that right.**",
+                    fontSize = 17,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
             }
         }
     }
 }
 
-/** Page 9 — conservative time reclaim, with the disclosure always beside it. */
+/** Page 9 — conservative time reclaim. */
 @Composable
 fun OnboardingResearchReclaimPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
     val active = LocalOnboardingPageIsActive.current
     val reduceMotion = LocalOnboardingReduceMotion.current
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
     val estimates = ResearchTimeEstimates(store.survey.researchTimeBucket)
     val stakes = StakesEstimates(store.survey.weeklyStakesBucket)
     val alreadySeen = store.hasSeenReclaimReveal
@@ -350,58 +348,44 @@ fun OnboardingResearchReclaimPage(modifier: Modifier = Modifier) {
         store.setReclaimRevealSeen()
     }
 
-    Column(
-        modifier.fillMaxSize().padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            AnimatedVisibility(showLead, enter = revealEnter(), exit = fadeOut()) {
+    ResearchReveal(modifier, shape = 2, action = if (showNumber) AgentAction.ShockedLookDown else AgentAction.Working) {
+        AnimatedVisibility(showLead, enter = revealEnter(), exit = fadeOut()) {
+            Text(
+                "The good news: WagerProof researches for you.",
+                color = Color.White,
+                fontSize = 22.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        }
+        AnimatedVisibility(showNumber, enter = fadeIn(tween(420)) + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ResearchRollingNumber(
+                    target = estimates.reclaimYears,
+                    suffix = "+ ${ResearchTimeEstimates.yearsWord(estimates.reclaimYears)}",
+                    numberSize = 58,
+                    suffixSize = 28,
+                    color = ResearchAccent,
+                    landingHaptic = true,
+                    animate = !alreadySeen,
+                )
                 Text(
-                    "The good news: WagerProof researches for you.",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.Bold,
+                    "of your life back — about ${estimates.reclaimHoursPerWeek} hours a week you'll never scan again.",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                 )
             }
-            AnimatedVisibility(showNumber, enter = fadeIn(tween(420)) + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ResearchRollingNumber(
-                        target = estimates.reclaimYears,
-                        suffix = "+ ${ResearchTimeEstimates.yearsWord(estimates.reclaimYears)}",
-                        numberSize = 58,
-                        suffixSize = 30,
-                        color = accent,
-                        landingHaptic = true,
-                        animate = !alreadySeen,
-                    )
-                    Text(
-                        "of your life back — about ${estimates.reclaimHoursPerWeek} hours a week you'll never scan again.",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 17.sp,
-                        lineHeight = 23.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        "Estimates from your answers. Time projected across a betting lifetime at about 16 waking hours a day; dollars are money wagered, not winnings or losses. WagerProof does not promise profits or outcomes.",
-                        color = Color.White.copy(alpha = 0.45f),
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
-            AnimatedVisibility(showClose, enter = revealEnter(), exit = fadeOut()) {
-                EmphasisText(
-                    "Protect your **${stakes.yearlyActionDisplay}** and spend more time enjoying the games.",
-                    fontSize = 18,
-                    color = Color.White.copy(alpha = 0.85f),
-                )
-            }
+        }
+        AnimatedVisibility(showClose, enter = revealEnter(), exit = fadeOut()) {
+            EmphasisText(
+                "Protect your **${stakes.yearlyActionDisplay}** and spend more time enjoying the games.",
+                fontSize = 17,
+                color = Color.White.copy(alpha = 0.85f),
+            )
         }
     }
 }
@@ -437,16 +421,15 @@ private fun ResearchRollingNumber(
     val shownString = if (groupsDigits) StakesEstimates.money(shown).removePrefix("$") else shown.toString()
     Text(
         text = buildAnnotatedString {
-            withStyle(SpanStyle(fontSize = numberSize.sp, fontWeight = FontWeight.Black)) {
+            withStyle(SpanStyle(fontSize = numberSize.sp, fontWeight = if (groupsDigits) FontWeight.SemiBold else FontWeight.Bold)) {
                 append(prefix)
                 append(shownString)
             }
-            withStyle(SpanStyle(fontSize = suffixSize.sp, fontWeight = FontWeight.ExtraBold)) {
+            withStyle(SpanStyle(fontSize = suffixSize.sp, fontWeight = FontWeight.SemiBold)) {
                 append(suffix)
             }
         },
         color = color,
-        fontFamily = FontFamily.Monospace,
         lineHeight = lineHeight,
         textAlign = TextAlign.Center,
         modifier = modifier.semantics {
@@ -468,7 +451,7 @@ private fun EmphasisText(markdown: String, fontSize: Int, color: Color) {
     Text(
         buildAnnotatedString {
             parseEmphasisRuns(markdown).forEach { (run, bold) ->
-                withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Black else FontWeight.SemiBold)) {
+                withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium)) {
                     append(run)
                 }
             }

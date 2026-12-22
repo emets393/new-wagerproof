@@ -79,6 +79,20 @@ public final class AgentDetailStore {
     // MARK: - View-driven filter (history)
     public var pickFilter: PickFilter = .all
 
+    #if DEBUG
+    public func debugSetPreview(snapshot: AgentDetailSnapshot, history: [AgentPick], working: Bool) {
+        self.snapshot = snapshot
+        snapshotLoadState = .loaded
+        pickHistory = history
+        performancePicks = history + snapshot.todaysPicks
+        historyLoadState = .loaded
+        performanceLoadState = .loaded
+        isGenerating = working
+        let sample = #"{"id":"fixture","status":"EXECUTING","metadata":{"currentTool":"Comparing lines","currentToolDetail":"NBA","turn":6,"maxTurns":12,"toolCalls":9,"picksAccepted":2}}"#
+        liveRunState = working ? try? JSONDecoder().decode(TriggerV3RunStatus.self, from: Data(sample.utf8)) : nil
+    }
+    #endif
+
     public init(agentId: String) {
         self.agentId = agentId
     }

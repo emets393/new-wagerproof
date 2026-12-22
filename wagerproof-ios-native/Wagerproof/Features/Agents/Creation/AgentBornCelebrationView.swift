@@ -2,46 +2,25 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 
-/// "Agent Created" celebration shown after the create-agent network call
-/// succeeds. Ports `components/agents/creation/AgentBornCreationCelebration.tsx`.
-///
-/// RN uses three Lotties (WaveLines, FullscreenGreen, confetti). We approximate
-/// with a brand-color flash + symbol bounce. The agent card matches the RN
-/// summary card (avatar + name + sport badges + autopilot pill).
-///
-/// FIDELITY-WAIVER #081: Lottie confetti + reveal animations replaced with a
-/// brand-color flash + SwiftUI `.symbolEffect(.bounce)`. The wave/confetti
-/// motion polish is dropped; the layout, copy, and timing stay.
+/// Creation confirmation in the step-by-step wizard. The agent's
+/// reaction is decorative and never blocks opening the new profile.
 struct AgentBornCelebrationView: View {
     let agent: Agent
     let onContinue: () -> Void
 
-    @State private var revealComplete: Bool = false
-    @State private var contentOpacity: Double = 0
-    @State private var sparkleTrigger: Int = 0
+    @State private var celebrate = false
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-
-            LinearGradient(
-                colors: [Color(hex: 0x00E676).opacity(0.18), Color.black.opacity(0)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-
-            if !revealComplete {
-                Color(hex: 0x00E676).ignoresSafeArea()
-                    .transition(.opacity)
-            }
+            AgentSetupBackground(tint: AgentColorPalette.primary(for: agent.avatarColor))
 
             VStack(spacing: 24) {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 20))
                         .foregroundStyle(Color(hex: 0x00E676))
-                        .symbolEffect(.bounce, value: sparkleTrigger)
                     Text("Agent Created")
                         .font(.system(size: 30, weight: .heavy))
                         .foregroundStyle(.white)
@@ -64,37 +43,27 @@ struct AgentBornCelebrationView: View {
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color(hex: 0x00E676))
+                                .fill(Color.white)
                         )
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 24)
-                .disabled(!revealComplete)
             }
             .frame(maxWidth: 420)
-            .opacity(contentOpacity)
         }
-        .task {
-            // 1.4s green flood reveal, then dissolve and fade content in.
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            withAnimation(.easeInOut(duration: 0.5)) { revealComplete = true }
-            withAnimation(.easeInOut(duration: 0.65).delay(0.1)) { contentOpacity = 1 }
-            sparkleTrigger += 1
+        .onAppear {
+            guard !appeared else { return }
+            appeared = true
+            celebrate = !reduceMotion
         }
     }
 
     private var agentCard: some View {
         let primary = AgentColorPalette.primary(for: agent.avatarColor)
         return HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: AgentColorPalette.avatarGradient(for: agent.avatarColor),
-                        startPoint: .topLeading, endPoint: .bottomTrailing))
-                PixelSpriteAvatar(spriteIndex: agent.spriteIndex)
-                    .padding(4)
-            }
-            .frame(width: 58, height: 58)
+            AgentMascot(index: agent.spriteIndex, color: primary, size: 58, mode: .featured,
+                        identity: agent.id, activity: celebrate ? .done : (agent.isActive ? .idle : .waiting))
+                .modifier(AgentReaction(playing: $celebrate))
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(agent.name.isEmpty ? "Your Agent" : agent.name)

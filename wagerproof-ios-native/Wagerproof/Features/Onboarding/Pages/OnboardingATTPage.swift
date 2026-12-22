@@ -14,17 +14,11 @@ struct OnboardingATTPage: View {
     }
 
     var body: some View {
-        OnboardingPageScaffold(title: "One quick thing") {
-            (Text("Please tap ")
-                + Text("Allow").foregroundColor(Color.appPrimary).bold()
-                + Text(" so that we can prevent you from seeing advertising in the future and also find more users that would like to use the app."))
-                .font(.system(size: 16))
-                .foregroundStyle(Color.white.opacity(0.7))
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
-                .padding(.horizontal, 24)
-                .pageEntrance(index: 1)
-
+        OnboardingPageScaffold(
+            title: "Your privacy choices",
+            subtitle: "You decide whether WagerProof can track your activity for advertising.",
+            showFace: false
+        ) {
             Button {
                 Task { if isActive { await tracking.request() } }
             } label: {
@@ -35,12 +29,14 @@ struct OnboardingATTPage: View {
             .accessibilityLabel("Tracking permission preview")
             .accessibilityHint("Opens the iOS permission request, where you can allow or decline tracking.")
             .padding(.horizontal, 24)
-            .padding(.top, 40)
+            .padding(.top, 8)
             .pageEntrance(index: 2)
 
-            Text("Tap the preview or Continue to open the iOS permission request.")
+            Text(tracking.status == .notDetermined
+                 ? "Tap the preview or Continue to choose in iOS."
+                 : "You can change your choice in iOS Settings.")
                 .font(.system(size: 14))
-                .foregroundStyle(Color.white.opacity(0.5))
+                .foregroundStyle(Color.white.opacity(0.68))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
                 .padding(.top, 12)
@@ -78,10 +74,7 @@ struct OnboardingATTPage: View {
             .padding(.bottom, 16)
         }
         .frame(maxWidth: 320, alignment: .leading)
-        .liquidGlassBackground(
-            in: RoundedRectangle(cornerRadius: 34, style: .continuous),
-            tint: Color.black.opacity(0.15)
-        )
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 32))
         .contentShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
         .environment(\.colorScheme, .dark)
     }

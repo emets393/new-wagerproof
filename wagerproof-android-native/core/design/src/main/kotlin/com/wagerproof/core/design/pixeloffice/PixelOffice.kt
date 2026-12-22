@@ -2,6 +2,9 @@ package com.wagerproof.core.design.pixeloffice
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.wagerproof.core.design.agents.drawStaticAgentMascot
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +89,8 @@ fun PixelOffice(
      * value because long agent names crowd the 116-wide name box there.
      */
     labelTextScale: Float = 1f,
+    showControls: Boolean = true,
+    drawAgent: (DrawScope.(PixelOfficeAgent, Long) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
@@ -168,13 +173,13 @@ fun PixelOffice(
                 tick // frame-loop invalidation
                 val mapScale = size.width / PixelOfficeGeo.MAP_WIDTH
                 scale(mapScale, mapScale, pivot = Offset.Zero) {
-                    drawOffice(context, sim, floorKey, textMeasurer, textCache, labelTextScale)
+                    drawOffice(context, sim, floorKey, textMeasurer, textCache, labelTextScale, drawAgent)
                 }
             }
         }
 
-        // Floor/time control chips (bottom-right), order matching RN/iOS.
-        Row(
+        // The paywall slide is a preview. Only show controls where they work.
+        if (showControls) Row(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(8.dp),
@@ -220,6 +225,7 @@ private fun DrawScope.drawOffice(
     textMeasurer: TextMeasurer,
     textCache: MutableMap<String, TextLayoutResult>,
     labelTextScale: Float,
+    drawAgent: (DrawScope.(PixelOfficeAgent, Long) -> Unit)?,
 ) {
     val mapSize = IntSize(PixelOfficeGeo.MAP_WIDTH.toInt(), PixelOfficeGeo.MAP_HEIGHT.toInt())
 
@@ -261,19 +267,15 @@ private fun DrawScope.drawOffice(
     // ── Agents ── depth-sorted by mapY so lower-on-screen draws in front.
     val sorted = sim.agents.sortedBy { it.mapY }
     for (a in sorted) {
-        val sheet = PixelOfficeSpriteSheets.avatarSheet(context, a.avatarIdx) ?: continue
-        val anim = PixelAnim.fromKey(a.animKey) ?: PixelAnim.FRONT_IDLE
-        val frame = anim.frameIndices[a.frameIdx % anim.frameIndices.size]
-        // Foot anchor: sprite center = (mapX, mapY − 24) → top-left (x−24, y−56).
-        translate(a.mapX - PixelOfficeGeo.FRAME_WIDTH / 2, a.mapY - 24f - PixelOfficeGeo.FRAME_HEIGHT / 2) {
-            drawImage(
-                image = sheet,
-                srcOffset = PixelOfficeSpriteSheets.frameSrcOffset(frame),
-                srcSize = PixelOfficeSpriteSheets.frameSrcSize,
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(PixelOfficeGeo.FRAME_WIDTH.toInt(), PixelOfficeGeo.FRAME_HEIGHT.toInt()),
-                filterQuality = FilterQuality.None,
-            )
+        // Keep the simulation’s pathfinding, seat anchors, depth and animation frames.
+        val stepping = !a.arrived && a.frameIdx % 2 != 0
+        val x = a.mapX - 26f
+        val y = a.mapY - 54f - if (stepping) 3f else 0f
+        inset(x, y, size.width - x - 52f, size.height - y - 52f) {
+            rotate(if (stepping) 8f else 0f) {
+                if (drawAgent == null) drawStaticAgentMascot(a.avatarIdx, a.accentColor)
+                else drawAgent(a, (sim.elapsed * 1000).toLong())
+            }
         }
     }
 
@@ -321,11 +323,13 @@ private fun DrawScope.drawOffice(
     }
 
     for (a in sim.agents) {
-        val centerX = a.mapX + a.nameTagOffset.x
+        val centerX = (a.mapX + a.nameTagOffset.x).coerceIn(70f, PixelOfficeGeo.MAP_WIDTH - 70f)
         val spriteCenterY = a.mapY - 24f + a.nameTagOffset.y
+        // At the top wall there is only room below the agent for the two labels.
+        val direction = if (spriteCenterY < 105f) 1f else -1f
 
         // State pill 84×21 r5 at 82 above the sprite center.
-        val pillCenter = Offset(centerX, spriteCenterY - 82f)
+        val pillCenter = Offset(centerX, spriteCenterY + direction * 82f)
         drawRoundRect(
             color = PixelOfficeStateColor.forState(a.state),
             topLeft = Offset(pillCenter.x - 42f, pillCenter.y - 10.5f),
@@ -336,7 +340,7 @@ private fun DrawScope.drawOffice(
         drawCentered(measure(a.stateLabel, 13f * labelTextScale, FontWeight.Black), pillCenter, Color.White)
 
         // Name box 116×22 r4 at 56 above, accent-stroked.
-        val nameCenter = Offset(centerX, spriteCenterY - 56f)
+        val nameCenter = Offset(centerX, spriteCenterY + direction * 56f)
         drawRoundRect(
             color = Color(0xFF0A0C12).copy(alpha = 0.85f),
             topLeft = Offset(nameCenter.x - 58f, nameCenter.y - 11f),
@@ -354,7 +358,7 @@ private fun DrawScope.drawOffice(
 
         // Speech bubble (dormant unless a named activity assigns an emoji).
         if (a.arrived && a.bubbleEmoji.isNotEmpty()) {
-            val bubbleCenter = Offset(a.mapX, a.mapY - 24f - 108f)
+            val bubbleCenter = Offset(a.mapX, spriteCenterY + direction * 108f)
             drawCircle(Color.White.copy(alpha = 0.92f), radius = 15f, center = bubbleCenter)
             drawCircle(
                 Color.Black.copy(alpha = 0.15f),
@@ -440,7 +444,7 @@ private val FALLBACK_SPECS: List<PixelOfficeAgentSpec> = run {
         PixelOfficeAgentSpec(
             displayName = name,
             emoji = "",
-            accentColorHex = null,
+            accentColorHex = listOf("#3b82f6", "#f97316", "#22c55e", "#ec4899")[idx],
             spriteIndex = idx % 8,
             state = st,
             stateLabel = PixelOfficeStateColor.label(st),

@@ -1,51 +1,14 @@
-// OnboardingPersonalityPages.swift
-//
-// Pages 13–17: the per-section agent personality walk. EVERY user goes
-// through these — a preset pre-fills the dials, custom starts balanced —
-// because each page explains how its section shapes the agent's behavior,
-// and adjusting the dials is what makes the generation cinematic feel like
-// watching YOUR analyst boot up, not a template.
-//
-// Styled like the app's Settings page: flat rows, hairline dividers, no
-// glass card containers. Each page is a one-line explainer that replaces the
-// old subtitle, then straight into the knobs. The knobs themselves are the
-// SAME shared inputs the standalone wizard uses (SliderInput / ToggleInput /
-// OddsInput bound to the shared AgentCreationStore draft), so everything set
-// here is exactly what `create_agent` receives — only the framing is flatter.
-
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
-// MARK: - Shared framing (settings-page aesthetic)
-
-/// One-line explainer at the top of each section page — a small accent glyph +
-/// terse sentence, NO container. Replaces the page subtitle and leads straight
-/// into the knobs.
-private struct PersonalityExplainer: View {
-    let icon: String
-    let text: String
-    var accent: Color = .appPrimary
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(accent)
-            Text(text)
-                .font(.system(size: 14))
-                .foregroundStyle(Color.white.opacity(0.6))
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+// The same controls also appear in Settings. Only the builder opts into
+// the neutral palette, leaving Settings' independent styling intact.
+extension EnvironmentValues {
+    @Entry var agentSetupControls = false
 }
 
-/// Flat knob list in the settings-page style: each control is a plain row with
-/// a hairline divider between — no card, no glass, no box. Rows are type-erased
-/// so a page can assemble a mixed/conditional set inline.
 private struct KnobList: View {
     let rows: [AnyView]
 
@@ -57,49 +20,22 @@ private struct KnobList: View {
                 rows[i]
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 14)
-                if i < rows.count - 1 { KnobDivider() }
+                if i < rows.count - 1 { Divider() }
             }
         }
     }
 }
 
-/// Hairline row separator tuned for the dark pixelwave backdrop.
-private struct KnobDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.08))
-            .frame(height: 0.5)
-    }
-}
-
-/// Muted, airy section header (settings-page style).
 private struct KnobSectionHeader: View {
     let title: String
+
     var body: some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .tracking(0.4)
-            .foregroundStyle(Color.white.opacity(0.4))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 18)
-    }
-}
-
-/// "Pre-tuned by <preset>" note shown when the user picked an archetype.
-private struct PresetNote: View {
-    let archetype: AgentArchetype?
-
-    var body: some View {
-        if let archetype {
-            HStack(spacing: 6) {
-                Image(systemName: "wand.and.stars")
-                    .font(.system(size: 11, weight: .bold))
-                Text("Pre-tuned by \(archetype.displayName)")
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .foregroundStyle(Color.appPrimary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+            .padding(.top, 12)
     }
 }
 
@@ -114,17 +50,14 @@ struct OnboardingBuilderMindsetPage: View {
     private let confidenceLabels = ["Any Edge", "Low Bar", "Moderate", "High Bar", "Very Picky"]
 
     var body: some View {
-        OnboardingPageScaffold(title: "Set its instincts") {
+        AgentSetupPage(creation: creation, title: "Set its instincts",
+                       subtitle: "Balance risk, underdogs, and confidence.") {
             VStack(alignment: .leading, spacing: 0) {
-                PersonalityExplainer(
-                    icon: "brain.head.profile",
-                    text: "Its temperament — a high-risk dog hunter reads a whole different board than a chalk grinder."
-                )
-                .pageEntrance(index: 2)
-
-                PresetNote(archetype: creation.draft.archetype)
-                    .padding(.top, 10)
-                    .pageEntrance(index: 3)
+                if let preset = creation.draft.archetype {
+                    Text("Based on \(preset.displayName)")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
 
                 KnobList([
                     AnyView(SliderInput(value: $creation.draft.personalityParams.riskTolerance,
@@ -136,11 +69,7 @@ struct OnboardingBuilderMindsetPage: View {
                     AnyView(SliderInput(value: $creation.draft.personalityParams.confidenceThreshold,
                                         label: "Confidence Threshold", labels: confidenceLabels)),
                 ])
-                .padding(.top, 8)
-                .pageEntrance(index: 4)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 4)
         }
     }
 }
@@ -189,20 +118,9 @@ struct OnboardingBuilderBetStylePage: View {
     }
 
     var body: some View {
-        OnboardingPageScaffold(title: "Choose its playbook") {
-            VStack(alignment: .leading, spacing: 0) {
-                PersonalityExplainer(
-                    icon: "list.clipboard",
-                    text: "What lands on your rail — the markets it plays, how often it fires, straights or parlays."
-                )
-                .pageEntrance(index: 2)
-
-                KnobList(betStyleRows)
-                    .padding(.top, 8)
-                    .pageEntrance(index: 3)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 4)
+        AgentSetupPage(creation: creation, title: "Choose its playbook",
+                       subtitle: "Pick bet types, markets, and daily limits.") {
+            KnobList(betStyleRows)
         }
     }
 
@@ -242,21 +160,22 @@ struct OnboardingBuilderBetStylePage: View {
                 } label: {
                     HStack {
                         Text(market.label)
-                            .font(.system(size: 15))
-                            .foregroundStyle(.white)
+                            .font(.body)
+                            .foregroundStyle(.primary)
                         Spacer()
                         Image(systemName: effectiveMarkets.contains(market.value) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(effectiveMarkets.contains(market.value) ? Color(hex: 0x00E676) : Color.white.opacity(0.35))
+                            .foregroundStyle(effectiveMarkets.contains(market.value) ? Color.primary : Color.secondary.opacity(0.45))
                     }
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.vertical, 5)
+                .accessibilityAddTraits(effectiveMarkets.contains(market.value) ? .isSelected : [])
             }
             if hasNFL && effectiveMarkets.contains("prop") {
                 Text("Player Props Emphasis")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
                     .padding(.top, 4)
                 Picker("Props Emphasis", selection: propsEmphasisBind) {
                     ForEach(propsEmphasisOptions, id: \.value) { entry in
@@ -270,8 +189,8 @@ struct OnboardingBuilderBetStylePage: View {
 
     private func rowTitle(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(.body.weight(.medium))
+            .foregroundStyle(.primary)
     }
 }
 
@@ -283,14 +202,9 @@ struct OnboardingBuilderDataTrustPage: View {
     private let trustLabels = ["Ignore", "Low Trust", "Moderate", "High Trust", "Full Trust"]
 
     var body: some View {
-        OnboardingPageScaffold(title: "Pick its data diet") {
+        AgentSetupPage(creation: creation, title: "Choose its signals",
+                       subtitle: "Set how much each source influences a pick.") {
             VStack(alignment: .leading, spacing: 0) {
-                PersonalityExplainer(
-                    icon: "cylinder.split.1x2",
-                    text: "Whose voice wins when our model, Polymarket, and the Vegas price disagree."
-                )
-                .pageEntrance(index: 2)
-
                 KnobList([
                     AnyView(SliderInput(value: $creation.draft.personalityParams.trustModel,
                                         label: "Trust WagerProof Model", labels: trustLabels)),
@@ -300,22 +214,15 @@ struct OnboardingBuilderDataTrustPage: View {
                                         label: "Polymarket Divergence Flag",
                                         description: "Flag hard Vegas/Polymarket splits")),
                 ])
-                .padding(.top, 8)
-                .pageEntrance(index: 3)
 
                 KnobSectionHeader(title: "Price limits")
-                    .pageEntrance(index: 4)
-
                 KnobList([
                     AnyView(OddsInput(value: $creation.draft.personalityParams.maxFavoriteOdds,
                                       label: "Max Favorite Odds", type: .favorite)),
                     AnyView(OddsInput(value: $creation.draft.personalityParams.minUnderdogOdds,
                                       label: "Min Underdog Odds", type: .underdog)),
                 ])
-                .pageEntrance(index: 5)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 4)
         }
     }
 }
@@ -338,42 +245,27 @@ struct OnboardingBuilderSportRulesPage: View {
     private var hasNCAAB: Bool { sports.contains(.ncaab) }
 
     var body: some View {
-        OnboardingPageScaffold(title: "Teach it your sports") {
+        AgentSetupPage(creation: creation, title: "Set sport rules",
+                       subtitle: "Weigh the factors that matter in each league.") {
             VStack(alignment: .leading, spacing: 0) {
-                PersonalityExplainer(
-                    icon: "figure.run",
-                    text: "Edges that only fire where they're real — weather in football, back-to-backs in hoops."
-                )
-                .pageEntrance(index: 2)
-
                 if hasFootball {
                     KnobSectionHeader(title: "Football")
-                        .pageEntrance(index: 3)
                     KnobList(footballRows)
-                        .pageEntrance(index: 4)
                 }
 
                 if hasBasketball {
                     KnobSectionHeader(title: "Basketball")
-                        .pageEntrance(index: 5)
                     KnobList(basketballRows)
-                        .pageEntrance(index: 6)
                 }
 
                 if hasNBA {
                     KnobSectionHeader(title: "NBA trends")
-                        .pageEntrance(index: 7)
                     KnobList(nbaRows)
-                        .pageEntrance(index: 8)
                 }
 
                 KnobSectionHeader(title: "Situational")
-                    .pageEntrance(index: 9)
                 KnobList(situationalRows)
-                    .pageEntrance(index: 10)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 4)
         }
     }
 
@@ -494,28 +386,16 @@ struct OnboardingBuilderInsightsPage: View {
     ]
 
     var body: some View {
-        OnboardingPageScaffold(title: "Tell it your rules") {
-            VStack(alignment: .leading, spacing: 0) {
-                PersonalityExplainer(
-                    icon: "text.quote",
-                    text: "Optional. Anything here goes straight into its research brief as standing orders."
-                )
-                .pageEntrance(index: 2)
-
-                VStack(spacing: 0) {
-                    ForEach(Array(fields.enumerated()), id: \.element.title) { index, field in
-                        insightRow(field)
-                            .padding(.vertical, 16)
-                        if index < fields.count - 1 { KnobDivider() }
-                    }
+        AgentSetupPage(creation: creation, title: "Tell it your rules",
+                       subtitle: "Add any preferences your agent should follow.", listening: focusedField != nil) {
+            VStack(spacing: 0) {
+                ForEach(Array(fields.enumerated()), id: \.element.title) { index, field in
+                    insightRow(field)
+                        .padding(.vertical, 16)
+                    if index < fields.count - 1 { Divider() }
                 }
-                .padding(.top, 8)
-                .pageEntrance(index: 3)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 4)
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private func insightRow(_ field: FieldConfig) -> some View {
@@ -530,37 +410,38 @@ struct OnboardingBuilderInsightsPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: field.icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.appPrimary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Text(field.title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
                 Spacer()
                 Text("\(binding.wrappedValue.count)/\(field.maxLength)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.4))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
 
             TextField(
                 "",
                 text: binding,
-                prompt: Text(field.placeholder).foregroundColor(Color.white.opacity(0.35)),
+                prompt: Text(field.placeholder),
                 axis: .vertical
             )
+            .accessibilityLabel(field.title)
             .lineLimit(3...6)
             .focused($focusedField, equals: field.title)
-            .font(.system(size: 14))
-            .foregroundStyle(.white)
+            .font(.subheadline)
+            .foregroundStyle(.primary)
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.black.opacity(0.25))
+                    .fill(Color.primary.opacity(0.055))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(
-                        focusedField == field.title ? Color.appPrimary : Color.white.opacity(0.12),
+                        focusedField == field.title ? Color.primary : .clear,
                         lineWidth: 1
                     )
             )

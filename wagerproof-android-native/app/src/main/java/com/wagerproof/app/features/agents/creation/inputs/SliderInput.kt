@@ -15,6 +15,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.core.design.tokens.AppColors
 import kotlin.math.roundToInt
+
+/** The setup carousel uses white controls. Existing agent settings keep their own colors. */
+internal val LocalSetupControlAccent = staticCompositionLocalOf<Color?> { null }
 
 /**
  * Discrete 5-step slider used across Step 3 / 4. Port of iOS `SliderInput`.
@@ -46,6 +50,7 @@ fun SliderInput(
     modifier: Modifier = Modifier,
     description: String? = null,
 ) {
+    val accent = LocalSetupControlAccent.current ?: AppColors.appPrimary
     val haptics = LocalHapticFeedback.current
     val clamped = value.coerceIn(1, 5)
     val currentLabel = labels.getOrElse(clamped - 1) { "" }
@@ -70,7 +75,7 @@ fun SliderInput(
             Spacer(Modifier.width(12.dp))
             Text(
                 text = currentLabel,
-                color = AppColors.appPrimary,
+                color = accent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -93,8 +98,8 @@ fun SliderInput(
             valueRange = 1f..5f,
             steps = 3,
             colors = SliderDefaults.colors(
-                thumbColor = AppColors.appPrimary,
-                activeTrackColor = AppColors.appPrimary,
+                thumbColor = accent,
+                activeTrackColor = accent,
                 inactiveTrackColor = AppColors.appBorder,
                 activeTickColor = Color.Transparent,
                 inactiveTickColor = Color.Transparent,
@@ -109,7 +114,7 @@ fun SliderInput(
                 val active = (idx + 1) == clamped
                 Text(
                     text = stepLabel,
-                    color = if (active) AppColors.appPrimary else AppColors.appTextSecondary,
+                    color = if (active) accent else AppColors.appTextSecondary,
                     fontSize = 10.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center,

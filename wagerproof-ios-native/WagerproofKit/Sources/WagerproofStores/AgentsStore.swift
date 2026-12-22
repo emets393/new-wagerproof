@@ -78,6 +78,7 @@ public final class AgentsStore {
         if userId == self.userId { return }
         self.userId = userId
         self.agents = []
+        self.lastRefreshedAt = nil
         self.topPicks = []
         self.loadState = .idle
         self.topPicksLoadState = .idle
@@ -94,6 +95,7 @@ public final class AgentsStore {
         loadState = .loading
         do {
             let fetched = try await AgentService.fetchUserAgents(userId: userId)
+            guard self.userId == userId else { return }
             // Sort best-first by net_units; agents without performance sink
             // to the bottom (-inf treatment matches RN's sortedAgents memo).
             self.agents = fetched.sorted { a, b in
@@ -104,6 +106,7 @@ public final class AgentsStore {
             self.loadState = .loaded
             self.lastRefreshedAt = Date()
         } catch {
+            guard self.userId == userId else { return }
             self.loadState = .failed(Self.message(from: error))
         }
     }

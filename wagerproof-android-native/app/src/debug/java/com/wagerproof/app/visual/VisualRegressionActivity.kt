@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import com.wagerproof.app.features.agents.AgentCreateScreen
 import com.wagerproof.app.features.agents.AgentDetailScreen
 import com.wagerproof.app.features.agents.AgentSettingsScreen
 import com.wagerproof.app.features.agents.AgentsScreen
+import com.wagerproof.app.features.agents.LocalAgentForms
 import com.wagerproof.app.features.auth.AuthGateScreen
 import com.wagerproof.app.features.cfb.CFBGameDetailPage
 import com.wagerproof.app.features.chat.WagerBotChatScreen
@@ -47,6 +49,7 @@ import com.wagerproof.app.ui.theme.WagerproofTheme
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.stores.GamesStore
 import com.wagerproof.core.stores.LoadState
+import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.MLBBettingTrendsStore
 import com.wagerproof.core.stores.MLBBucketAccuracyStore
 import com.wagerproof.core.stores.MLBF5SplitsStore
@@ -99,7 +102,9 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
                 VisualSurface.Auth -> AuthGateScreen()
                 VisualSurface.Games -> GamesScreen()
                 VisualSurface.Props -> PropsScreen()
-                VisualSurface.Agents -> AgentsScreen()
+                VisualSurface.Agents -> CompositionLocalProvider(LocalAgentForms provides VisualFixtures.forms) {
+                    AgentsScreen(Modifier.safeDrawingPadding())
+                }
                 VisualSurface.Outliers -> OutliersScreen()
                 VisualSurface.Search -> SearchScreen()
                 VisualSurface.NflGame -> NFLGameDetailPage(VisualFixtures.nfl, detailTopInset, detailBottomInset)
@@ -119,7 +124,26 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
                 )
                 VisualSurface.MlbProp -> PlayerPropDetailScreen(PropsFixtures.sampleSelection, onBack = {})
                 VisualSurface.NflProp -> NflPropDetailScreen(VisualFixtures.nflPropSelection, onBack = {})
-                VisualSurface.AgentOwner -> AgentDetailScreen("visual-owner-agent", isPublic = false)
+                VisualSurface.Onboarding -> OnboardingPreview(scenario.slug)
+                VisualSurface.AgentMotion -> AgentMotionBoard(scenario.slug.substringAfterLast('-').toIntOrNull())
+                VisualSurface.AgentOwner -> {
+                    AgentDetailScreen("visual-owner-agent", isPublic = false)
+                    if (scenario.slug == "agent-first-picks") {
+                        // No generation endpoint is called. The existing fixture blocks submissions.
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            kotlinx.coroutines.delay(2600)
+                            seedAgentDetail(graph, public = false, working = true, empty = false, firstRun = true)
+                            kotlinx.coroutines.delay(4500)
+                            seedAgentDetail(graph, public = false, working = false, empty = false, firstRun = true)
+                        }
+                    }
+                    if (scenario.slug == "agent-owner-reveal") {
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            kotlinx.coroutines.delay(3500)
+                            seedAgentDetail(graph, public = false, working = false, empty = false)
+                        }
+                    }
+                }
                 VisualSurface.AgentPublic -> AgentDetailScreen("visual-public-agent", isPublic = true)
                 VisualSurface.AgentCreate -> AgentCreateScreen()
                 VisualSurface.AgentSettings -> AgentSettingsScreen("visual-owner-agent")
@@ -149,6 +173,23 @@ private object VisualFixtureSeeder {
                 sport = GamesStore.Sport.mlb,
                 state = scenario.loadState,
             )
+            VisualSurface.Agents -> {
+                graph.mainTab.selected = MainTabStore.Tab.Agents
+                graph.agentsLeaderboard.debugSet(VisualFixtures.leaderboard)
+                graph.topAgentPicks.debugSet(VisualFixtures.topPicks)
+                graph.agents.debugSet(
+                    agents = if (scenario.state == VisualState.Loaded) VisualFixtures.agents else emptyList(),
+                    state = scenario.loadState,
+                )
+            }
+            VisualSurface.AgentPublic, VisualSurface.AgentOwner, VisualSurface.AgentSettings -> {
+                graph.mainTab.selected = MainTabStore.Tab.Agents
+                seedAgentDetail(
+                    graph, public = scenario.surface == VisualSurface.AgentPublic,
+                    working = scenario.state == VisualState.Loading, empty = scenario.state == VisualState.Empty,
+                    firstRun = scenario.slug == "agent-first-picks",
+                )
+            }
             VisualSurface.Props -> {
                 graph.props.selectedSport = com.wagerproof.core.stores.PropsStore.Sport.NFL
                 if (scenario.state != VisualState.Loading) {
@@ -162,6 +203,11 @@ private object VisualFixtureSeeder {
                     sport = GamesStore.Sport.nba,
                     state = scenario.loadState,
                 )
+                if (scenario.slug == "agent-search") {
+                    graph.agents.debugSet(VisualFixtures.agents)
+                    graph.search.debugSetPublicAgents(VisualFixtures.leaderboard)
+                    graph.search.browseScope = com.wagerproof.core.stores.SearchStore.SearchScope.Agents
+                }
                 graph.search.debugSetRecent(if (scenario.state == VisualState.Loaded) listOf("Lakers", "Josh Allen") else emptyList())
             }
             else -> Unit

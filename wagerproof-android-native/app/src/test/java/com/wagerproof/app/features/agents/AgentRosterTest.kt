@@ -1,0 +1,100 @@
+package com.wagerproof.app.features.agents
+
+import com.wagerproof.core.models.Agent
+import com.wagerproof.core.models.AgentPerformance
+import com.wagerproof.core.models.AgentSport
+import com.wagerproof.core.models.AgentWithPerformance
+import com.wagerproof.core.services.AgentDay
+import com.wagerproof.core.stores.FollowedAgentsStore
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AgentRosterTest {
+    private val owned = listOf("Hawk", "Edge", "Scout", "Maven", "Hunter").mapIndexed { i, name ->
+        AgentWithPerformance(
+            Agent(
+                id = "id$i", userId = "owner", name = name, createdAt = "",
+                preferredSports = listOf(AgentSport.entries[i]),
+            ),
+        )
+    }
+    private val following = listOf(
+        FollowedAgentsStore.FollowedAgent(
+            avatarId = "followed", name = "Hawk Eye", avatarEmoji = "", avatarColor = "#abc123",
+            isFavorite = false, preferredSports = listOf(AgentSport.NBA),
+        ),
+    )
+
+    @Test
+    fun featuredPreservesSortedOrderWithoutDuplicatingRows() {
+        for (count in 0..owned.size) {
+            val sorted = owned.reversed().take(count)
+            val roster = agentRoster(sorted, following, listOnly = false, search = null)
+            assertEquals(minOf(3, count), roster.featured.size)
+            assertEquals(sorted, roster.featured + roster.rows)
+            assertEquals(following, roster.following)
+        }
+    }
+
+    @Test
+    fun listOnlyAndOpenSearchKeepAllRowsAvailableForSwiping() {
+        val list = agentRoster(owned, following, listOnly = true, search = null)
+        val search = agentRoster(owned, following, listOnly = false, search = " ")
+        assertEquals(list, search)
+        assertTrue(list.featured.isEmpty())
+        assertEquals(owned, list.rows)
+    }
+
+    @Test
+    fun nameAndSportSearchCoverOwnedAndFollowedAgents() {
+        val byName = agentRoster(owned, following, listOnly = false, search = " HAWK ")
+        assertEquals(listOf(owned[0]), byName.rows)
+        assertEquals(following, byName.following)
+        val bySport = agentRoster(owned, following, listOnly = false, search = "nba")
+        assertEquals(listOf(owned[2]), bySport.rows)
+        assertEquals(following, bySport.following)
+        assertTrue(agentRoster(emptyList(), following, listOnly = false, search = "NFL").following.isEmpty())
+    }
+
+    @Test
+    fun statsExcludePushesFromWinRateAndExplainAbsentDecisions() {
+        val row = owned.first()
+        assertEquals("No record yet", row.rosterSummary())
+        assertEquals("Picks available", row.copy(agent = row.agent.copy(lastGeneratedAt = "2026-06-07T12:00:00Z")).rosterSummary())
+        val pending = AgentPerformance(row.id, totalPicks = 4, pending = 4)
+        assertEquals("No decisions yet", row.copy(performance = pending).rosterSummary())
+        val graded = pending.copy(wins = 2, losses = 1, pushes = 1, pending = 0)
+        assertEquals("2-1-1 · 67%", row.copy(performance = graded).rosterSummary())
+        assertEquals("Paused", row.copy(agent = row.agent.copy(isActive = false), performance = graded).rosterSummary())
+    }
+
+    @Test
+    fun summaryReflectsTheSelectedRankingMetric() {
+        val row = owned.first().copy(performance = AgentPerformance(
+            "id0", totalPicks = 40, wins = 24, losses = 16, netUnits = 4.25, currentStreak = -2,
+        ))
+        assertEquals("24-16 · +4.25u", row.rosterSummary(AgentSortOption.Units))
+        assertEquals("24-16 · L2", row.rosterSummary(AgentSortOption.Streak))
+        assertEquals("24-16 · 60%", row.rosterSummary(AgentSortOption.Newest))
+    }
+
+    @Test
+    fun sparklineNeedsDecisionsAndOffsetsWinsAgainstLossesInOrder() {
+        assertTrue(agentCloses(List(7) { AgentDay() }).isEmpty())
+        val week = listOf(AgentDay(1, 1), AgentDay(2), AgentDay(0, 3), AgentDay(), AgentDay(2), AgentDay(), AgentDay(1))
+        assertEquals(listOf(0, 0, 2, -1, -1, 1, 1, 2), agentCloses(week))
+        assertEquals(listOf(0, 0), agentCloses(listOf(AgentDay(1, 1))))
+    }
+
+    @Test
+    fun lastActivityRespectsLocalMidnightAndMissingDates() {
+        val zone = ZoneId.of("America/Chicago")
+        val today = LocalDate.of(2026, 10, 6)
+        assertEquals("Yesterday", activityLabel("2026-10-06T01:00:00.123+00:00", zone, today))
+        assertNull(activityLabel("unknown", zone, today))
+    }
+}

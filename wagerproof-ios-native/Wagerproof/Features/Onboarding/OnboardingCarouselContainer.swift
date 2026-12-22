@@ -4,7 +4,7 @@ import WagerproofModels
 import WagerproofStores
 import WagerproofServices
 
-/// Hosts carousel steps 1...18 in ONE `OnboardingPageShell` wrapping a
+/// Hosts the 20 carousel pages in one `OnboardingPageShell` wrapping a
 /// custom directional-slide pager. The chrome (progress bar, Liquid Glass
 /// back chevron, Continue CTA) stays fixed while pages slide beneath it —
 /// the pre-redesign flow gave every step its own shell, which made the
@@ -24,8 +24,7 @@ struct OnboardingCarouselContainer: View {
     /// `OnboardingView` so it outlives this container when the carousel
     /// fades out for the generation phase.
     let creationStore: AgentCreationStore
-    /// Live accent (bettor type / archetype) — tints the CTA pill in sync
-    /// with the pixel background.
+    /// Accent for the setup theme.
     let accent: Color
 
     /// Slot the container starts on — `store.currentStep` at creation time,
@@ -55,27 +54,21 @@ struct OnboardingCarouselContainer: View {
             progress: store.currentStep.progress,
             continueTitle: spec.ctaTitle,
             isCTAEnabled: spec.isCTAEnabled(store) && !store.isTransitioning,
-            isCTALoading: store.isTransitioning || TrackingAuthorizationService.shared.isRequesting,
-            canGoBack: store.currentStep > .terms && !TrackingAuthorizationService.shared.isRequesting,
+            canGoBack: store.currentStep > .terms,
             // Custom chrome, NOT the NavigationStack variant: the nav
             // stack's hosting layer paints an opaque system background that
-            // hides the root pixelwave. The custom band is transparent and
+            // hides the shared background. The custom band is transparent and
             // renders the progress bar + glass chevron as one toolbar strip.
             useNativeChrome: false,
             ctaTint: accent,
-            // Continue always reads as a bright white Liquid Glass pill with
-            // black label for contrast — only the progress bar fill (still
-            // `ctaTint` above) recolors with the bettor-type/archetype accent.
             ctaButtonColor: .white,
             ctaButtonForeground: .black,
             ctaButtonSurfaceOpacity: 0.92,
-            background: { Color.clear },   // the root pixelwave shows through
+            background: { Color.clear },
             content: { pager },
             onContinue: { spec.onContinue(store) },
             onBack: { store.back() }
         )
-        // Value-scoped: only accent changes animate here (CTA tint glide in
-        // step with the background's AnimatedAccentPixelWave).
         .animation(reduceMotion ? nil : .appSlow, value: accent)
         .onAppear { seedBuilderIfNeeded() }
         .onChange(of: store.currentStep) { old, step in
@@ -107,6 +100,7 @@ struct OnboardingCarouselContainer: View {
     private var pager: some View {
         ZStack {
             pageContent(for: selection)
+                .environment(\.agentPageID, OnboardingStep.carouselSteps[selection].rawValue)
                 .id(selection)
                 .transition(
                     reduceMotion
@@ -118,10 +112,6 @@ struct OnboardingCarouselContainer: View {
                 )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Deliberately NOT clipped: page ScrollViews must draw under the
-        // transparent toolbar band and the floating CTA (both are safe-area
-        // insets), so scrolled content stays visible through the chrome.
-        // Horizontal slide travel is clipped by the screen edges anyway.
         .animation(
             reduceMotion ? .linear(duration: 0.15) : .appCarousel,
             value: selection
@@ -143,10 +133,7 @@ struct OnboardingCarouselContainer: View {
         case .researchReclaim:   OnboardingResearchReclaimPage()
         case .agentHQ:           OnboardingAgentHQPage()
         case .agentValueIntro:   OnboardingAgentPitchIntroPage()
-        case .agentValueProof:   OnboardingAgentPitchProofPage()
         case .agentLeaderboard:  OnboardingLeaderboardPage()
-        case .achievements:      OnboardingAchievementsPage()
-        case .attPriming:        OnboardingATTPage()
         case .builderSports:     OnboardingBuilderSportsPage(creation: creationStore)
         case .builderArchetype:  OnboardingBuilderArchetypePage(creation: creationStore)
         case .builderMindset:    OnboardingBuilderMindsetPage(creation: creationStore)
@@ -167,8 +154,20 @@ struct OnboardingCarouselContainer: View {
     private func seedBuilderIfNeeded() {
         guard !didSeedBuilder, store.currentStep >= .agentValueIntro else { return }
         didSeedBuilder = true
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "uiScreenshotMode") == "onboardingPage" {
+            let draft = store.agentDraft
+            creationStore.draft.spriteIndex = draft.spriteIndex ?? 2
+            creationStore.draft.avatarColor = draft.avatarColor
+            if store.currentStep == .builderIdentity {
+                creationStore.draft.name = draft.name
+                creationStore.draft.preferredSports = draft.preferredSports.compactMap { AgentSport(rawValue: $0.rawValue) }
+                return
+            }
+        }
+        #endif
 
-        // Pick the pixel character ONCE — the identity preview must not
+        // Seed the shape once — the identity preview must not
         // reshuffle per keystroke (the legacy look derived it from a name
         // hash). The user can change it with the picker on the identity page.
         if creationStore.draft.spriteIndex == nil {

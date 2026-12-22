@@ -4,9 +4,7 @@ import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
-/// Sort orders for the My Agents list, surfaced by the liquid-glass sort pill
-/// above it.
-private enum AgentSortOption: String, CaseIterable {
+enum AgentSortOption: String, CaseIterable {
     case winRate, units, streak, name, newest
 
     var label: String {
@@ -54,8 +52,6 @@ private final class AgentsPresentationCache {
     }
 }
 
-/// Inner-tab sections of the Agents hub, surfaced by the pinned segmented
-/// `Picker` below the "Agents" title. Mirrors the RN `AgentsHubScreen` tabs.
 private enum AgentsTab: String, CaseIterable {
     case myAgents, leaderboard, topPicks
 
@@ -68,44 +64,8 @@ private enum AgentsTab: String, CaseIterable {
     }
 }
 
-/// Agents tab landing view. Ports the RN `AgentsHubScreen` at
-/// `app/(drawer)/(tabs)/agents/index.tsx`.
-///
-/// Layout (mirrors the RN inner-tab variant — RN's flat hub is split here into
-/// an iOS-idiomatic `Picker(.segmented)`):
-///   - `NavigationStack` rooted in the tab cell
-///   - Title row "Wager**Proof** Agents" (matches `headerTop` brand pill)
-///   - Large collapsing "Agents" title (matches Games/Props/Outliers)
-///   - Inner-tab picker — My Agents / Leaderboard / Top Picks — with a
-///     contextual filter menu on its right (see `tabPicker` / `filterMenu`).
-///     It is NOT a toolbar bar (a frosted inset there covers the large title):
-///     My Agents renders it as a pinned `List` section header; the other two
-///     ride a surface-styled `.safeAreaInset`. The branch switch lives in
-///     `tabbedContent`.
-///   - Branch body:
-///       * `.myAgents`  → pixel-office hero row + single-column `List` of
-///         `AgentRowCard`, empty state, or skeleton
-///       * `.leaderboard` → `AgentLeaderboardView` (rows route to public detail)
-///       * `.topPicks` → `TopAgentPicksFeed` (RPC `get_top_agent_picks_feed_v2`;
-///         rows/picks route to public detail)
-///   - Create-agent "+" in the top bar (or lock glyph when the limit is hit)
-///   - Long-press on an AgentRowCard → confirmation dialog (Settings / Autopilot
-///     toggle / Delete) — matches RN `ActionSheetIOS.showActionSheetWithOptions`.
-///
-/// **PixelOffice ("Agent HQ")**: The pixel-office SKScene (`PixelOffice`, ported
-/// as SpriteKit) is the hero — the FIRST row of the My Agents list (see
-/// `officeRow`), so it scrolls away naturally with the content. The "Agent HQ —
-/// Live" status pill and the agency-wide stats rollup (`AgencyStatsPill`) ride in
-/// its corners. PixelOffice runs the full walk/pathfind/state-churn simulation
-/// (FIDELITY-WAIVER #082 resolved).
-///
-/// **Integration history**:
-/// - B14 wired `.createAgent` → real `AgentCreationView` wizard.
-/// - B15 wired `.agentDetail` → real `AgentDetailView` and
-///   `.publicAgentDetail` → real `PublicAgentDetailView` (via
-///   `AgentsRouterB15` factory). Resolved waiver #072.
-/// - B16 wired the Top Picks branch to `TopAgentPicksFeedContainer` (with
-///   filter modes + favorites + search). Resolved waiver #070.
+/// The roster, public leaderboard, and top picks share a compact tab bar.
+/// Owned and followed agents keep their distinct routes and permissions.
 struct AgentsView: View {
     @Environment(AchievementsStore.self) private var achievements
     @Environment(AuthStore.self) private var auth
@@ -117,26 +77,32 @@ struct AgentsView: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(RevenueCatStore.self) private var revenueCat
     @Environment(AdminModeStore.self) private var adminMode
-    // B2 — app-wide follow list (see `WagerproofApp`). Powers the "Following"
-    // rail in the My Agents list; the SAME instance is written to by
-    // `PublicAgentDetailView`'s Follow toggle, so a follow/unfollow there is
-    // reflected here the next time this list reloads/reappears.
+    // Shared with PublicAgentDetailView so its Follow toggle updates the roster.
     @Environment(FollowedAgentsStore.self) private var followedAgentsStore
     @State private var store: AgentsStore
     /// Owns the public leaderboard fetch. It needs no user binding (the
     /// leaderboard is public), so we just hand it to `AgentLeaderboardView`,
     /// which kicks off the first refresh via its own `.task`.
-    @State private var leaderboardStore = LeaderboardStore()
+    @State private var leaderboardStore: LeaderboardStore
     /// Top Picks feed store + favorites, lifted here (instead of being owned by
     /// `TopAgentPicksFeedContainer`) so the bar's contextual filter menu can
     /// drive `filterMode` — the feed renders with `showsFilters: false`.
-    @State private var topPicksStore = TopAgentPicksFeedStore()
+    @State private var topPicksStore: TopAgentPicksFeedStore
     @State private var topPicksFavorites = FavoriteAgentsStore()
     @State private var presentationCache = AgentsPresentationCache()
+    @State private var arrivals = AgentArrivals()
     /// Active inner tab (My Agents / Leaderboard / Top Picks).
     @State private var selectedTab: AgentsTab = .myAgents
     @State private var pendingDeleteId: String?
-    @State private var pendingLongPressAgent: AgentWithPerformance?
+    @State private var leaderboardLimit = 30
+    @State private var managedAgent: AgentWithPerformance?
+    @State private var searching = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @State private var showingOffice = false
+    @AppStorage("agents-list-only") private var listOnly = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var navPath = NavigationPath()
     @State private var showFollowingSheet = false
     @State private var copySourceAgent: Agent?
@@ -151,8 +117,7 @@ struct AgentsView: View {
     /// Bumped on appear (incl. pop-back from a detail page) so the unread-picks
     /// dots re-read the device-local seen ledger and clear after viewing.
     @State private var unreadRefreshToken = 0
-    /// Mirrors the office's persisted day/night toggle so the relocated
-    /// "Agent HQ — Live" pill reads the same Live/Night status.
+    /// Mirror the office's day/night toggle in its status pill.
     @AppStorage("pixel-office-time-mode") private var officeTimeMode: String = "auto"
     /// Locally-pinned agent ids (comma-joined UUIDs) — pinned agents sort to the
     /// top of the list regardless of the chosen sort. Local-only preference.
@@ -161,8 +126,7 @@ struct AgentsView: View {
     @State private var activeCapAlert = false
 
     init() {
-        _store = State(initialValue: AgentsStore())
-        _selectedTab = State(initialValue: Self.initialTab)
+        self.init(store: AgentsStore())
     }
 
     /// DEBUG-only forced inner tab (`-agentsTab myAgents|leaderboard|topPicks`),
@@ -182,8 +146,10 @@ struct AgentsView: View {
         return .myAgents
     }
 
-    init(store: AgentsStore) {
+    init(store: AgentsStore, leaderboard: LeaderboardStore? = nil, topPicks: TopAgentPicksFeedStore? = nil) {
         _store = State(initialValue: store)
+        _leaderboardStore = State(initialValue: leaderboard ?? LeaderboardStore())
+        _topPicksStore = State(initialValue: topPicks ?? TopAgentPicksFeedStore())
         _selectedTab = State(initialValue: Self.initialTab)
     }
 
@@ -198,188 +164,298 @@ struct AgentsView: View {
 
     var body: some View {
         TieredAccessGate(minimum: .pro, title: "Your AI Agents") { tierContent }
+            .onChange(of: currentUserId) { _, _ in resetAccountState() }
+    }
+
+    // Scope list pausing to the roster. A pushed profile or builder has
+    // its own visible agent and must keep animating while the list is hidden.
+    private var rosterVisible: Bool {
+        tabStore.selected == .agents && navPath.isEmpty && !showFollowingSheet
+            && !showCreateAgent && copySourceAgent == nil
     }
 
     @ViewBuilder
     private var tierContent: some View {
-        @Bindable var binding = store
         NavigationStack(path: $navPath) {
-            // The My Agents branch uses a custom collapsing hero: the pixel
-            // office shrinks into the top-right corner as the user scrolls,
-            // the agency stats slide into the freed space, and the agent list
-            // scrolls underneath (see `collapsingPopulatedBody`). Large title
-            // mode gives the tab a prominent "Agents" heading that matches the
-            // other main tabs (Games / Props / Outliers). The pinned segmented
-            // picker (see `.safeAreaInset` below) switches between the three
-            // inner sections.
-            tabbedContent
+            VStack(spacing: 0) {
+                tabPicker
+                if searching && selectedTab == .myAgents {
+                    searchField
+                }
+                tabbedContent
+                    .environment(\.rosterMotionEnabled, rosterVisible)
+            }
             .background(Color.appSurface.ignoresSafeArea())
-                .navigationTitle("Agents")
-                // Large collapsing title (matches Games/Props/Outliers): the
-                // big "Agents" header shrinks into the bar as you scroll. The
-                // inner-tab picker is NOT a toolbar / safe-area bar — a frosted
-                // `.bar` inset sits over the large title and hides it. Each
-                // branch instead renders the picker as a pinned section header
-                // INSIDE its scroll content (the GamesView pattern), so it sits
-                // below the title and the title stays visible.
-                .navigationBarTitleDisplayMode(.large)
-                // Per-tab `.searchable()` removed — search lives in the
-                // dedicated `Tab(role: .search)` slot now.
-                .toolbar {
-                    // Top-leading WagerProof wordmark (shared across main tabs);
-                    // passive brand mark — Settings now lives on the trailing gear.
-                    WagerProofLeadingToolbarItem(isActive: tabStore.selected == .agents)
-                    // Trailing group (left → right): create-agent (+), then the
-                    // Settings gear pinned rightmost. The "+" replaces the old
-                    // floating action button so all chrome lives in the top bar;
-                    // it locks when the agent limit is hit (mirrors the old FAB's
-                    // lock chip). WagerBot launcher hidden app-wide — see
-                    // MainTabToolbar.swift's WagerBotToolbarButton.
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        createAgentToolbarButton
-                        SettingsToolbarButton(tabStore: tabStore)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SettingsToolbarButton(tabStore: tabStore)
+                }
+                if selectedTab == .myAgents {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            setSearch(!searching)
+                        } label: {
+                            Image(systemName: searching ? "xmark" : "magnifyingglass")
+                        }
+                        .tint(Color.appTextPrimary)
+                        .accessibilityLabel(searching ? "Close search" : "Search agents")
+                    }
+                    if #available(iOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     }
                 }
-                .navigationDestination(for: AgentsRoute.self) { route in
-                    routeDestination(route)
+                ToolbarItem(placement: .topBarTrailing) {
+                    createAgentToolbarButton
                 }
-                // Settings pushes onto this stack (tapping the trailing gear) instead
-                // of covering the screen as a modal — see MainTabToolbar.swift.
-                .wagerProofSettingsDestination(tabStore: tabStore, tab: .agents, auth: auth, settingsStore: settingsStore, revenueCat: revenueCat, adminMode: adminMode, proAccess: proAccess)
-                .wagerProofChatDestination(tabStore: tabStore, tab: .agents)
-                .onChange(of: store.agentsVersion) { _, _ in Task { await achievements.refresh() } }
-                .task {
-                    // Bind the active user and trigger the first refresh.
-                    store.bind(userId: currentUserId)
-                    if case .idle = store.loadState {
-                        await store.refresh()
-                    }
-                    followedAgentsStore.bind(userId: currentUserId)
-                    if case .idle = followedAgentsStore.loadState {
-                        await followedAgentsStore.refresh()
-                    }
+            }
+            .onChange(of: selectedTab) { _, _ in setSearch(false) }
+            .navigationDestination(for: AgentsRoute.self) { route in
+                routeDestination(route)
+                    .environment(\.rosterMotionEnabled, tabStore.selected == .agents)
+            }
+            // Settings pushes onto this stack (tapping the trailing gear) instead
+            // of covering the screen as a modal — see MainTabToolbar.swift.
+            .wagerProofSettingsDestination(tabStore: tabStore, tab: .agents, auth: auth, settingsStore: settingsStore, revenueCat: revenueCat, adminMode: adminMode, proAccess: proAccess)
+            .wagerProofChatDestination(tabStore: tabStore, tab: .agents)
+            .onChange(of: store.agentsVersion) { _, _ in Task { await achievements.refresh() } }
+            // Consume a Search-originated deep link into an agent's detail.
+            // `initial: true` covers the cold-mount case (the user tapped a
+            // search result before ever visiting this tab, so the route was
+            // set before this view existed); the nil guard makes the extra
+            // fires on inner-tab switches harmless.
+            .onChange(of: tabStore.pendingAgentRoute, initial: true) {
+                consumePendingAgentRoute()
+            }
+            .confirmationDialog(
+                managedAgent?.agent.name ?? "Agent",
+                isPresented: Binding(
+                    get: { managedAgent != nil },
+                    set: { if !$0 { managedAgent = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: managedAgent
+            ) { entry in
+                leadingActions(for: entry)
+                Button(entry.agent.autoGenerate ? "Turn Autopilot Off" : "Turn Autopilot On") {
+                    Task { await store.setAutoGenerate(agentId: entry.id, autoGenerate: !entry.agent.autoGenerate) }
                 }
-                .onChange(of: currentUserId) { _, newId in
-                    store.bind(userId: newId)
-                    Task { await store.refresh() }
-                    followedAgentsStore.bind(userId: newId)
-                    Task { await followedAgentsStore.refresh() }
+                deleteAction(for: entry)
+                Button("Cancel", role: .cancel) {}
+            }
+            // Swipe / long-press "Delete" → confirm before removing.
+            .alert("Delete agent?", isPresented: deleteAlertBinding, presenting: pendingDeleteName) { _ in
+                Button("Delete", role: .destructive) {
+                    if let id = pendingDeleteId { performDelete(id) }
                 }
-                // Consume a Search-originated deep link into an agent's detail.
-                // `initial: true` covers the cold-mount case (the user tapped a
-                // search result before ever visiting this tab, so the route was
-                // set before this view existed); the nil guard makes the extra
-                // fires on inner-tab switches harmless.
-                .onChange(of: tabStore.pendingAgentRoute, initial: true) {
-                    consumePendingAgentRoute()
-                }
-                .refreshable {
-                    await refreshActive()
-                }
-                .confirmationDialog(
-                    pendingLongPressAgent?.agent.name ?? "Agent",
-                    isPresented: longPressSheetBinding,
-                    titleVisibility: .visible
-                ) {
-                    if let agent = pendingLongPressAgent {
-                        longPressActions(for: agent)
-                    }
-                }
-                // Swipe / long-press "Delete" → confirm before removing.
-                .alert("Delete agent?", isPresented: deleteAlertBinding, presenting: pendingDeleteName) { _ in
-                    Button("Delete", role: .destructive) {
-                        if let id = pendingDeleteId { performDelete(id) }
-                    }
-                    Button("Cancel", role: .cancel) { pendingDeleteId = nil }
-                } message: { name in
-                    Text("“\(name)” and its picks will be permanently removed. This can't be undone.")
-                }
-                .sheet(isPresented: $showFollowingSheet) {
-                    followingListSheet
-                }
-                .fullScreenCover(
-                    isPresented: $showCreateAgent,
-                    onDismiss: finishCreateAgentFlow
-                ) {
-                    AgentBuilderView(onCreated: { created in
+                Button("Cancel", role: .cancel) { pendingDeleteId = nil }
+            } message: { name in
+                Text("“\(name)” and its picks will be permanently removed. This can't be undone.")
+            }
+            .sheet(isPresented: $showFollowingSheet) {
+                followingListSheet
+            }
+            .fullScreenCover(
+                isPresented: $showCreateAgent,
+                onDismiss: finishCreateAgentFlow
+            ) {
+                AgentBuilderView(onCreated: { [viewer = currentUserId] created in
+                    guard !isDemo, viewer == currentUserId else { return }
+                    ReviewPromptCoordinator.shared.recordAgentCreated(
+                        agentID: created.id,
+                        totalAgentCount: store.agents.count + 1
+                    )
+                    createdAgentForNavigation = created
+                    showCreateAgent = false
+                })
+                .toolbar(.hidden, for: .tabBar)
+            }
+            .fullScreenCover(item: $copySourceAgent) { source in
+                AgentBuilderView(
+                    initialDraft: .copying(fromPublicAgent: source),
+                    copySourceAgent: source,
+                    startAtStartingPoint: true,
+                    onCreated: { [viewer = currentUserId] created in
+                        guard !isDemo, viewer == currentUserId else { return }
                         ReviewPromptCoordinator.shared.recordAgentCreated(
                             agentID: created.id,
                             totalAgentCount: store.agents.count + 1
                         )
-                        createdAgentForNavigation = created
-                        showCreateAgent = false
-                    })
-                    .toolbar(.hidden, for: .tabBar)
-                }
-                .fullScreenCover(item: $copySourceAgent) { source in
-                    AgentBuilderView(
-                        initialDraft: .copying(fromPublicAgent: source),
-                        copySourceAgent: source,
-                        startAtStartingPoint: true,
-                        onCreated: { created in
-                            ReviewPromptCoordinator.shared.recordAgentCreated(
-                                agentID: created.id,
-                                totalAgentCount: store.agents.count + 1
-                            )
-                            copySourceAgent = nil
-                            Task { await store.refresh() }
-                            navPath.append(AgentsRoute.agentDetail(agentId: created.id))
-                        }
-                    )
-                }
-                .alert(
-                    "Couldn't complete action",
-                    isPresented: Binding(
-                        get: { followingActionError != nil },
-                        set: { if !$0 { followingActionError = nil } }
-                    )
-                ) {
-                    Button("OK", role: .cancel) { followingActionError = nil }
-                } message: {
-                    Text(followingActionError ?? "")
-                }
-                // 8-active cap reached when trying to activate another agent.
-                .alert("Active limit reached", isPresented: $activeCapAlert) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text("You can have up to \(AgentEntitlementsStore.maxConcurrentActiveAgents) agents active at once. Pause one to activate another.")
-                }
+                        copySourceAgent = nil
+                        Task { await store.refresh() }
+                        navPath.append(AgentsRoute.agentDetail(agentId: created.id))
+                    }
+                )
+            }
+            .alert(
+                "Couldn't complete action",
+                isPresented: Binding(
+                    get: { followingActionError != nil },
+                    set: { if !$0 { followingActionError = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) { followingActionError = nil }
+            } message: {
+                Text(followingActionError ?? "")
+            }
+            // 8-active cap reached when trying to activate another agent.
+            .alert("Active limit reached", isPresented: $activeCapAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("You can have up to \(AgentEntitlementsStore.maxConcurrentActiveAgents) agents active at once. Pause one to activate another.")
+            }
         }
-        // Push the facade entitlements store into the env so the leaderboard
-        // child can read it via @Environment(AgentEntitlementsStore.self).
         .environment(entitlements)
+        .environment(\.agentArrivals, arrivals)
+        .modifier(rosterTrends)
+        .task(id: currentUserId) {
+            guard !isDemo else { return }
+            store.bind(userId: currentUserId)
+            followedAgentsStore.bind(userId: currentUserId)
+            await refreshRoster(initial: true)
+        }
+        .onChange(of: navPath.count) { _, count in
+            guard count == 0 else { return }
+            // Edit, generate and public Copy all use separate detail stores.
+            unreadRefreshToken &+= 1
+            Task { await refreshRoster() }
+        }
+    }
+
+    private var isDemo: Bool {
+        #if DEBUG
+        return ScreenshotHarness.isActive
+        #else
+        return false
+        #endif
+    }
+
+    private func refreshRoster(initial: Bool = false) async {
+        guard !isDemo, let viewer = currentUserId, store.userId == viewer else { return }
+        if !store.isLoading && (!initial || store.loadState == .idle) {
+            await store.refresh()
+        }
+        guard !Task.isCancelled, viewer == currentUserId, followedAgentsStore.userId == viewer else { return }
+        if followedAgentsStore.loadState != .loading && (!initial || followedAgentsStore.loadState == .idle) {
+            await followedAgentsStore.refresh()
+        }
+    }
+
+    private func resetAccountState() {
+        guard !isDemo else { return }
+        navPath = NavigationPath()
+        tabStore.pendingAgentRoute = nil
+        selectedTab = .myAgents
+        setSearch(false)
+        showingOffice = false
+        showFollowingSheet = false
+        copySourceAgent = nil
+        createdAgentForNavigation = nil
+        showCreateAgent = false
+        followingActionError = nil
+        activeCapAlert = false
+        managedAgent = nil
+        pendingDeleteId = nil
+        arrivals = AgentArrivals()
+        presentationCache = AgentsPresentationCache()
+        topPicksStore = TopAgentPicksFeedStore()
+    }
+
+    private var rosterTrends: RosterTrends {
+        let ids: [String]
+        let refreshed: Date?
+        switch selectedTab {
+        case .myAgents:
+            ids = store.agents.map(\.id) + followedAgentsStore.follows.map(\.avatarId)
+            refreshed = store.lastRefreshedAt
+        case .leaderboard:
+            ids = Array(leaderboardStore.entries.prefix(leaderboardLimit).map(\.avatarId))
+            refreshed = leaderboardStore.lastRefreshedAt
+        case .topPicks:
+            ids = topPicksStore.sections.map(\.agentId)
+            refreshed = topPicksStore.lastRefreshedAt
+        }
+        return RosterTrends(ids: ids, viewer: currentUserId, refreshed: refreshed,
+                            active: tabStore.selected == .agents && entitlements.canViewAgentPicks)
     }
 
     // MARK: - Inner-tab switcher
 
-    /// Segmented control that selects the inner section, plus a contextual
-    /// filter menu on the right (mirrors GamesView's sport-picker + sort menu).
-    /// Rendered as a pinned section header inside each branch's scroll content
-    /// (NOT a toolbar / safe-area bar — a frosted inset there covers the large
-    /// title). Styled as a floating Liquid Glass capsule like GamesView's
-    /// pickerBar (no full-width opaque bar behind it).
     private var tabPicker: some View {
-        HStack(spacing: 8) {
-            Picker("Section", selection: $selectedTab) {
-                ForEach(AgentsTab.allCases, id: \.self) { tab in
-                    Text(tab.label).tag(tab)
-                }
+        HStack(spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                tabLabels
+                ScrollView(.horizontal, showsIndicators: false) { tabLabels }
             }
-            .pickerStyle(.segmented)
-            .clipShape(.capsule)
-            .sensoryFeedback(.selection, trigger: selectedTab)
-
             filterMenu
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
-        .modifier(LiquidGlassCapsule())
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .sensoryFeedback(.selection, trigger: selectedTab)
     }
 
-    /// Filter/sort menu whose options switch with the active tab (like the
-    /// GamesView sort menu adapts to the selected sport):
+    private var tabLabels: some View {
+        HStack(spacing: 12) {
+            ForEach(AgentsTab.allCases, id: \.self) { tab in
+                let selected = selectedTab == tab
+                Button {
+                    selectedTab = tab
+                } label: {
+                    Text(tab.label)
+                        .font(.subheadline.weight(selected ? .semibold : .regular))
+                        .fixedSize()
+                        .foregroundStyle(selected ? Color.appTextPrimary : Color.appTextSecondary)
+                        .frame(minHeight: 44)
+                        .overlay(alignment: .bottom) {
+                            Capsule().frame(width: 24, height: 2).opacity(selected ? 1 : 0)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                if tab != .topPicks { Spacer(minLength: 0) }
+            }
+        }
+        .padding(.trailing, 10)
+    }
+
+    private func setSearch(_ enabled: Bool) {
+        searchFocused = enabled
+        searching = enabled
+        if !enabled { query = "" }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.appTextSecondary)
+            TextField("Search by name or sport", text: $query)
+                .focused($searchFocused)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onAppear { searchFocused = true }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Color.appTextSecondary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 16)
+        .frame(minHeight: 44)
+        .background(Color.appSurfaceMuted, in: Capsule())
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    /// Filter/sort menu for the selected tab.
     ///   - My Agents → sort the agent list (Win % / Units / Streak / Name / …)
     ///   - Leaderboard → sort mode + timeframe + 10+ picks toggle
     ///   - Top Picks → Top 10 / Following / Favorites
@@ -390,10 +466,10 @@ struct AgentsView: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color.appTextPrimary)
-                .frame(width: 32, height: 32)
+                .frame(width: 44, height: 44)
         }
         .tint(Color.appTextPrimary)
-        .accessibilityLabel("Filter")
+        .accessibilityLabel(selectedTab == .myAgents ? "Sort and layout" : "Filter")
     }
 
     @ViewBuilder
@@ -405,6 +481,8 @@ struct AgentsView: View {
                     Label(opt.label, systemImage: opt.icon).tag(opt)
                 }
             }
+            Divider()
+            Toggle("List only", isOn: $listOnly)
         case .leaderboard:
             Picker("Sort", selection: Bindable(leaderboardStore).sortMode) {
                 ForEach(LeaderboardStore.SortMode.allCases, id: \.self) { mode in
@@ -426,39 +504,28 @@ struct AgentsView: View {
         }
     }
 
-    /// Branches the body by the selected inner tab. My Agents keeps its full
-    /// collapsing-office experience; the other two reuse the existing public
-    /// surfaces (`AgentLeaderboardView`, `TopAgentPicksFeedContainer`) whose
-    /// row/pick taps route into the public agent detail.
     @ViewBuilder
     private var tabbedContent: some View {
         switch selectedTab {
         case .myAgents:
-            // My Agents renders the picker as a pinned List section header (so
-            // its large title shows — see `agentsList`).
             myAgentsContent
+                .refreshable { await refreshRoster() }
         case .leaderboard:
-            // The picker rides a PINNED SECTION HEADER inside the feed's scroll
-            // content (`pinnedHeader`), exactly like My Agents — a `safeAreaInset`
-            // bar would cover the large title. `showsFilters: false` — the
-            // sort/timeframe filters live in the bar's contextual filter menu.
             AgentLeaderboardView(
                 store: leaderboardStore,
                 showsFilters: false,
-                pinnedHeader: AnyView(tabPicker)
+                onApproachRow: { index in
+                    if index >= leaderboardLimit - 6 {
+                        leaderboardLimit = 30 * ((index + 6) / 30 + 1)
+                    }
+                }
             ) { entry in
                 navPath.append(AgentsRoute.publicAgentDetail(agentId: entry.avatarId))
             }
         case .topPicks:
-            // Feed driven by the lifted `topPicksStore` so the bar's filter menu
-            // controls its Top 10 / Following / Favorites mode (`showsFilters:
-            // false` hides the feed's own picker). The picker is the feed's
-            // pinned section header. Binding/refresh plumbing here mirrors the
-            // old `TopAgentPicksFeedContainer`.
             TopAgentPicksFeed(
                 store: topPicksStore,
                 showsFilters: false,
-                pinnedHeader: AnyView(tabPicker),
                 onAgentTap: { id in
                     navPath.append(AgentsRoute.publicAgentDetail(agentId: id))
                 },
@@ -469,87 +536,50 @@ struct AgentsView: View {
             )
             .environment(topPicksFavorites)
             .task {
+                guard !isDemo else { return }
                 topPicksStore.bind(viewerUserId: currentUserId)
                 if case .idle = topPicksStore.loadState {
                     await topPicksStore.refresh()
                 }
             }
-            .onChange(of: currentUserId) { _, newId in
-                topPicksStore.bind(viewerUserId: newId)
-                Task { await topPicksStore.refresh() }
-            }
         }
     }
 
-    // MARK: - My Agents content
+    // MARK: - My Agents
 
     @ViewBuilder
     private var myAgentsContent: some View {
         switch store.loadState {
-        case .idle, .loading:
-            if store.agents.isEmpty {
-                // Empty/loading/failed aren't the populated `List`, so they wrap
-                // their content in the same pinned-section-header pattern (the
-                // picker as scroll content, never a title-hiding inset).
-                pickerHeaderScroll { myAgentsSkeleton }
-            } else {
-                collapsingPopulatedBody
-            }
-        case .loaded:
-            if store.agents.isEmpty {
-                pickerHeaderScroll { emptyState }
-            } else {
-                collapsingPopulatedBody
-            }
+        case .idle where store.agents.isEmpty, .loading where store.agents.isEmpty:
+            ScrollView { myAgentsSkeleton }
         case .failed(let msg):
-            pickerHeaderScroll {
+            ScrollView {
                 ContentUnavailableView {
-                    Label("Couldn't load agents", systemImage: "exclamationmark.triangle")
+                    VStack(spacing: 12) {
+                        AgentMascot(index: 0, color: .appAccentAmber, size: 76, activity: .blocked)
+                        Text("Couldn't load agents")
+                    }
                 } description: {
                     Text(msg)
                 } actions: {
-                    Button {
-                        Task { await store.refresh() }
-                    } label: {
-                        Label("Retry", systemImage: "arrow.clockwise")
+                    Button("Retry") { Task { await store.refresh() } }
+                }
+            }
+        default:
+            ScrollViewReader { scroll in
+                agentsList
+                    .onChange(of: showingOffice) { _, expanded in
+                        guard expanded else { return }
+                        withAnimation(reduceMotion ? nil : .snappy) {
+                            scroll.scrollTo("agent-hq", anchor: .bottom)
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(hex: 0x00E676))
-                }
             }
         }
     }
 
-    /// Wraps a non-`List` My Agents state (skeleton / empty / error) so the tab
-    /// picker rides a pinned section header — matching the populated list and
-    /// keeping the large title visible (a `safeAreaInset` bar would hide it).
-    private func pickerHeaderScroll<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                Section {
-                    content()
-                } header: {
-                    tabPicker
-                }
-            }
-        }
-    }
-
-    /// Populated hub: the agent list. The inner-tab picker is the list's pinned
-    /// section header (under the collapsing large "Agents" title); the pixel
-    /// office ("Agent HQ") is the first row and scrolls away naturally with the
-    /// content. (A scroll-driven "minimize" was tried but removed — shrinking a
-    /// list row on scroll feeds back into the scroll and jitters.)
-    @ViewBuilder
-    private var collapsingPopulatedBody: some View {
-        agentsList
-    }
-
-    /// The Agent HQ hero — a normal list row that scrolls with the content. The
-    /// "Agent HQ — Live" pill rides its top-leading corner, the agency stats its
-    /// top-trailing corner.
     private var officeRow: some View {
-        PixelOffice(agents: store.agents, isActive: tabStore.selected == .agents)
+        PixelOffice(agents: store.agents, isActive: rosterVisible)
             .overlay(alignment: .topLeading) {
                 agentHQStatusPill.padding(10)
             }
@@ -558,172 +588,165 @@ struct AgentsView: View {
             }
     }
 
-    /// Single-column agent feed rendered as a `List` so rows get NATIVE swipe
-    /// actions — leading: activate/pause, pin, edit, details; trailing: delete.
-    /// All List chrome (separators, row backgrounds, default insets) is stripped
-    /// so the cards read identically to the old VStack feed; `listRowSpacing(10)`
-    /// restores the 10pt gaps.
+    private func matches(_ name: String, sports: [AgentSport], query: String) -> Bool {
+        query.isEmpty || name.localizedStandardContains(query) ||
+            sports.contains { $0.label.localizedStandardContains(query) }
+    }
+
+    private var showsFeatured: Bool {
+        !searching && !listOnly && typeSize < .xxxLarge
+    }
+
     private var agentsList: some View {
-        List {
-            // The inner-tab picker is the section's PINNED header — it stays
-            // under the (collapsing) large title while the office + cards scroll
-            // beneath it. Keeping it here (not a safe-area inset) is what lets
-            // the large "Agents" title render.
-            Section {
-                // Agent HQ hero — the first row; scrolls away with the content.
-                officeRow
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let owned = sortedAgents.filter { matches($0.agent.name, sports: $0.agent.preferredSports, query: term) }
+        let followed = followedAgentsStore.follows.filter { matches($0.name, sports: $0.preferredSports, query: term) }
+        let featured = owned.prefix(showsFeatured ? 3 : 0)
+        return List {
+            if searching && owned.isEmpty && followed.isEmpty {
+                ContentUnavailableView.search(text: term)
+                    .rosterRow()
+            } else if !searching && owned.isEmpty {
+                emptyState.rosterRow()
+            }
 
-                if !followedAgentsStore.follows.isEmpty {
-                    followingRail
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+            if !featured.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(featured) { entry in
+                        ownedItem(entry, featured: true)
+                    }
                 }
-
-                sortRow
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 0, trailing: 12))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-
-                ForEach(sortedAgents) { agent in
-                    AgentRowCard(
-                        agent: agent,
-                        hasUnreadPicks: hasUnreadPicks(agent),
-                        animationsActive: tabStore.selected == .agents,
-                        onTap: { navPath.append(AgentsRoute.agentDetail(agentId: agent.id)) },
-                        onLongPress: { pendingLongPressAgent = agent }
-                    )
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                .padding(.top, 22)
+                .padding(.bottom, 24)
+                .rosterRow(inset: 12)
+            }
+            ForEach(owned.dropFirst(featured.count)) { entry in
+                ownedItem(entry, featured: false)
+                    .rosterRow()
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        ForEach(leadingSwipeActions(for: agent)) { a in
-                            Button { a.action() } label: {
-                                Label(a.title, systemImage: a.systemImage)
-                            }
-                            .tint(a.tint)
-                        }
+                        leadingActions(for: entry)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        ForEach(trailingSwipeActions(for: agent)) { a in
-                            Button(role: .destructive) { a.action() } label: {
-                                Label(a.title, systemImage: a.systemImage)
-                            }
-                            .tint(a.tint)
-                        }
+                        deleteAction(for: entry)
                     }
-                }
+            }
 
-                // Bottom clearance for the floating tab bar.
-                Color.clear
-                    .frame(height: 96)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            } header: {
-                // Picker only is the pinned header. `listRowBackground(.clear)`
-                // removes the List header's default material (the "weird bar" the
-                // other tabs don't have).
-                tabPicker
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                    .textCase(nil)
+            if !followed.isEmpty {
+                followingHeader.rosterRow()
+                if searching || typeSize.isAccessibilitySize {
+                    ForEach(followed) { item in
+                        followedItem(item, layout: .row).rosterRow()
+                    }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 12) {
+                            ForEach(followed) { item in
+                                followedItem(item, layout: .following)
+                                    .frame(width: 88)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                    }
+                    .rosterRow(inset: 0)
+                }
+            }
+
+            if !searching && !owned.isEmpty {
+                officeToggle.rosterRow()
+                if showingOffice {
+                    officeRow.rosterRow(inset: 12).id("agent-hq")
+                }
             }
         }
         .listStyle(.plain)
-        .listRowSpacing(10)
+        .listRowSpacing(0)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .environment(\.defaultMinListRowHeight, 1)
-        // Slide cards into place when the sort order (or pin set) changes.
-        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: sortOption)
-        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: pinnedIdsRaw)
-        // Re-read the device-local seen ledger when the list re-appears (incl.
-        // pop-back from a detail visit) so unread dots clear after viewing.
-        .onAppear {
-            unreadRefreshToken &+= 1
-            // B4 — pop back from a public agent detail (follow/unfollow) and
-            // pick up the change immediately rather than waiting on a manual
-            // pull-to-refresh.
-            Task { await followedAgentsStore.refresh() }
-        }
+        .animation(reduceMotion ? nil : .snappy, value: sortOption)
+        .animation(reduceMotion ? nil : .snappy, value: pinnedIdsRaw)
+        .animation(reduceMotion ? nil : .snappy, value: listOnly)
+        .onAppear { unreadRefreshToken &+= 1 }
     }
 
-    /// Horizontal rail of followed public agents — tapping opens the
-    /// read-only `PublicAgentDetailView` (never treated as owned; no
-    /// Generate/autopilot controls render there for non-owners).
-    private var followingRail: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                agentsSectionHeader(title: "Following", systemImage: "person.2.fill")
-                Button("See All") {
-                    showFollowingSheet = true
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.appPrimary)
+    private func ownedItem(_ entry: AgentWithPerformance, featured: Bool) -> some View {
+        AgentRosterItem(
+            entry: entry,
+            layout: featured ? .featured : .row,
+            sort: sortOption,
+            pinned: pinnedIds.contains(entry.id),
+            unread: hasUnreadPicks(entry),
+            refreshing: store.loadState == .loading,
+            onTap: {
+                guard managedAgent == nil else { return }
+                navPath.append(AgentsRoute.agentDetail(agentId: entry.id))
+            }
+        )
+        // A List cell coalesces its child context menus. Bind the press
+        // directly to each button so it always manages the touched agent.
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in
+            managedAgent = entry
+        })
+        .accessibilityAction(named: "Manage agent") { managedAgent = entry }
+    }
+
+    private var officeToggle: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy) { showingOffice.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                Label("Agent HQ", systemImage: "building.2")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Text("\(store.activeCount) active").font(.subheadline)
+                Image(systemName: "chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .rotationEffect(.degrees(showingOffice ? 180 : 0))
+            }
+            .foregroundStyle(Color.appTextSecondary)
+            .padding(.vertical, 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(showingOffice ? "Expanded" : "Collapsed")
+    }
+
+    private var followingHeader: some View {
+        HStack {
+            Text("Following").font(.headline)
+            Spacer()
+            Button("See All") { showFollowingSheet = true }
+                .font(.subheadline)
+                .foregroundStyle(Color.appTextSecondary)
+                .frame(minHeight: 44)
                 .buttonStyle(.plain)
                 .accessibilityLabel("See all followed agents")
-            }
-                .padding(.horizontal, 12)
+        }
+        .padding(.top, 12)
+    }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(followedAgentsStore.follows) { followed in
-                        Button {
-                            navPath.append(AgentsRoute.publicAgentDetail(agentId: followed.avatarId))
-                        } label: {
-                            VStack(spacing: 6) {
-                                AgentPixelAvatarTile(
-                                    spriteIndex: AgentSpriteIndex.forSeed(followed.avatarId),
-                                    avatarColor: followed.avatarColor
-                                )
-                                .overlay(alignment: .topTrailing) {
-                                    if hasUnreadPicks(followed) {
-                                        unreadPicksDot
-                                    }
-                                }
-                                .overlay(alignment: .leading) {
-                                    if let streak = followed.performance?.currentStreak,
-                                       abs(streak) >= 5 {
-                                        streakBadge(streak)
-                                            .offset(x: -10)
-                                    }
-                                }
-                                Text(followed.name)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Color.appTextPrimary)
-                                    .lineLimit(1)
-                                    .frame(width: 64)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                // The unread badge overlaps the avatar's top edge by 4pt.
-                // Keep that overlap inside the horizontal scroll view's bounds
-                // so SwiftUI does not clip the green dot.
-                .padding(.top, 5)
+    private func followedItem(_ followed: FollowedAgentsStore.FollowedAgent, layout: AgentRosterItem.Layout) -> some View {
+        AgentRosterItem(
+            entry: followed.agentWithPerformance,
+            layout: layout,
+            unread: hasUnreadPicks(followed),
+            refreshing: followedAgentsStore.loadState == .loading
+        ) {
+            if showFollowingSheet {
+                openFollowedAgent(followed.avatarId)
+            } else {
+                navPath.append(AgentsRoute.publicAgentDetail(agentId: followed.avatarId))
             }
         }
-        .padding(.vertical, 4)
     }
 
     private var followingListSheet: some View {
         NavigationStack {
             List {
                 ForEach(followedAgentsStore.follows) { followed in
-                    AgentRowCard(
-                        agent: followed.agentWithPerformance,
-                        hasUnreadPicks: hasUnreadPicks(followed),
-                        animationsActive: tabStore.selected == .agents,
-                        onTap: { openFollowedAgent(followed.avatarId) }
-                    )
-                    .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                    followedItem(followed, layout: .row)
+                    .rosterRow()
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
                         Button {
                             copyFollowedAgent(followed.avatarId)
@@ -749,7 +772,7 @@ struct AgentsView: View {
                 }
             }
             .listStyle(.plain)
-            .listRowSpacing(2)
+            .listRowSpacing(0)
             .scrollContentBackground(.hidden)
             .background(Color.appSurface)
             .navigationTitle("Following")
@@ -767,8 +790,9 @@ struct AgentsView: View {
 
     private func openFollowedAgent(_ agentId: String) {
         showFollowingSheet = false
-        Task {
+        Task { [viewer = currentUserId] in
             try? await Task.sleep(for: .milliseconds(250))
+            guard viewer == currentUserId else { return }
             navPath.append(AgentsRoute.publicAgentDetail(agentId: agentId))
         }
     }
@@ -785,43 +809,33 @@ struct AgentsView: View {
                     agentId: agentId,
                     follow: false
                 )
+                guard userId == currentUserId else { return }
                 await followedAgentsStore.refresh()
+                guard userId == currentUserId else { return }
                 if followedAgentsStore.follows.isEmpty {
                     showFollowingSheet = false
                 }
             } catch {
+                guard userId == currentUserId else { return }
                 followingActionError = (error as NSError).localizedDescription
             }
         }
     }
 
     private func copyFollowedAgent(_ agentId: String) {
-        Task {
+        Task { [viewer = currentUserId] in
             let detail = AgentDetailStore(agentId: agentId)
             await detail.refreshSnapshot()
+            guard viewer == currentUserId else { return }
             guard let source = detail.snapshot?.agent else {
                 followingActionError = "That agent's build couldn't be loaded."
                 return
             }
             showFollowingSheet = false
             try? await Task.sleep(for: .milliseconds(250))
+            guard viewer == currentUserId else { return }
             copySourceAgent = source
         }
-    }
-
-    /// Matches the Outliers market-section treatment: compact leading symbol,
-    /// uppercased footnote title, and secondary tint.
-    private func agentsSectionHeader(title: String, systemImage: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .bold))
-            Text(title)
-                .font(.footnote.weight(.semibold))
-                .textCase(.uppercase)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Unread-picks dot state for a row. References `unreadRefreshToken` so
@@ -841,94 +855,6 @@ struct AgentsView: View {
             agentId: followed.avatarId,
             latestActivity: followed.lastGeneratedAt
         )
-    }
-
-    private var unreadPicksDot: some View {
-        Circle()
-            .fill(Color(hex: 0x00E676))
-            .frame(width: 11, height: 11)
-            .overlay(Circle().strokeBorder(Color.appSurfaceElevated, lineWidth: 1.5))
-            .offset(x: 4, y: -4)
-            .accessibilityLabel("New picks")
-    }
-
-    private func streakBadge(_ streak: Int) -> some View {
-        HStack(spacing: 2) {
-            Text(streak > 0 ? "🔥" : "🧊")
-                .font(.system(size: 10))
-            Text("\(abs(streak))")
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 3)
-        .background(
-            Capsule()
-                .fill(Color.black.opacity(0.82))
-        )
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    streak > 0
-                        ? Color(hex: 0xF97316).opacity(0.8)
-                        : Color(hex: 0x38BDF8).opacity(0.8),
-                    lineWidth: 1
-                )
-        )
-        .shadow(
-            color: streak > 0
-                ? Color(hex: 0xF97316).opacity(0.3)
-                : Color(hex: 0x38BDF8).opacity(0.3),
-            radius: 4
-        )
-        .allowsHitTesting(false)
-        .accessibilityLabel(
-            streak > 0
-                ? "\(streak) pick winning streak"
-                : "\(abs(streak)) pick losing streak"
-        )
-    }
-
-    // MARK: - Sort row (active-sort indicator)
-
-    /// My Agents section label and its active sort control share one row.
-    private var sortRow: some View {
-        HStack(spacing: 8) {
-            agentsSectionHeader(
-                title: "My Agents",
-                systemImage: "person.crop.square.filled.and.at.rectangle"
-            )
-            Spacer(minLength: 8)
-            sortIndicator
-        }
-        .padding(.bottom, 2)
-    }
-
-    /// Compact tappable sort menu. The current mode remains visible in the row,
-    /// while the menu exposes every My Agents sort option.
-    private var sortIndicator: some View {
-        Menu {
-            Picker("Sort by", selection: $sortOption) {
-                ForEach(AgentSortOption.allCases, id: \.self) { option in
-                    Label(option.label, systemImage: option.icon).tag(option)
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 10, weight: .bold))
-                Text(sortOption.label)
-                    .font(.system(size: 11, weight: .semibold))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-            }
-            .foregroundStyle(Color.appTextMuted)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Sort My Agents")
-        .accessibilityValue(sortOption.label)
     }
 
     /// Day/night resolution mirroring `PixelOffice` so the pill matches the
@@ -1047,16 +973,19 @@ struct AgentsView: View {
         ]
     }
 
-    /// Right→left swipe action: delete.
-    private func trailingSwipeActions(for row: AgentWithPerformance) -> [RowSwipeAction] {
-        [
-            RowSwipeAction(
-                id: "delete",
-                title: "Delete",
-                systemImage: "trash.fill",
-                tint: Color.appLoss
-            ) { pendingDeleteId = row.id }
-        ]
+    private func leadingActions(for entry: AgentWithPerformance) -> some View {
+        ForEach(leadingSwipeActions(for: entry)) { action in
+            Button(action: action.action) {
+                Label(action.title, systemImage: action.systemImage)
+            }
+            .tint(action.tint)
+        }
+    }
+
+    private func deleteAction(for entry: AgentWithPerformance) -> some View {
+        Button(role: .destructive) { pendingDeleteId = entry.id } label: {
+            Label("Delete", systemImage: "trash.fill")
+        }
     }
 
     /// Enforce the 8-active cap on activation; deactivation is always allowed.
@@ -1084,87 +1013,73 @@ struct AgentsView: View {
     }
 
     private var myAgentsSkeleton: some View {
-        LazyVStack(spacing: 10) {
-            AgentHQShimmer()
-                .transition(.opacity)
-
+        VStack(spacing: 0) {
+            AgentMascot(index: 0, color: .appTextPrimary, size: 68, activity: .thinking)
+                .frame(height: 44)
+            if showsFeatured {
+                HStack(spacing: 8) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        VStack(spacing: 10) {
+                            Circle().fill(Color.appSkeleton).frame(width: 84, height: 84)
+                            SkeletonCapsule(width: 76, height: 13)
+                            SkeletonCapsule(width: 60, height: 10)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.vertical, 24)
+            }
             ForEach(0..<4, id: \.self) { _ in
-                AgentRowCardShimmer()
-                    .transition(.opacity)
+                HStack(spacing: 14) {
+                    Circle().fill(Color.appSkeleton).frame(width: 52, height: 52)
+                    VStack(alignment: .leading, spacing: 9) {
+                        SkeletonCapsule(width: 136, height: 14)
+                        SkeletonCapsule(width: 180, height: 11)
+                    }
+                    Spacer()
+                }
+                .frame(height: 82)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, Spacing.sm)
+        .padding(.horizontal, 18)
+        .shimmering()
+        .accessibilityElement()
+        .accessibilityLabel("Loading agents")
     }
 
-    // MARK: - Empty state
-
     private var emptyState: some View {
-        // Inner ScrollView removed — outer body ScrollView owns scrolling.
-        VStack(spacing: 16) {
-            Text("Your AI Picks Expert")
-                .font(.system(size: 24, weight: .heavy))
-                .foregroundStyle(Color.appTextPrimary)
-                .multilineTextAlignment(.center)
-            Text("Build a virtual analyst that thinks the way you bet.")
-                .font(.system(size: 15))
+        VStack(spacing: 12) {
+            HStack(alignment: .bottom, spacing: 12) {
+                AgentMascot(index: 1, color: .appAccentBlue, size: 56, mode: .featured)
+                AgentMascot(index: 0, color: .appPrimary, size: 84, mode: .intro)
+                    .offset(y: -16)
+                AgentMascot(index: 4, color: .appAccentAmber, size: 56, mode: .featured)
+            }
+            .padding(.bottom, 16)
+            Text("Create your first agent")
+                .font(.title2.bold())
+            Text("Pick your sports and strategy to get daily picks.")
+                .font(.body)
                 .foregroundStyle(Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.bottom, Spacing.md)
-
-            journeyStep(icon: "slider.horizontal.3", title: "Build Your Strategy", desc: "Choose risk level, bet types, and sports. Pick a preset archetype or go fully custom.")
-            journeyStep(icon: "brain.head.profile", title: "AI Analyzes Every Game", desc: "Your agent scans today's slate using WagerProof model data, odds, and market signals.")
-            journeyStep(icon: "bolt.fill", title: "Get Daily Picks", desc: "Picks generate automatically each morning with reasoning and confidence levels.")
-
+                .frame(maxWidth: 285)
             Button {
                 showCreateAgent = true
             } label: {
-                Label("Create Your First Agent", systemImage: "plus")
-                    .font(.system(size: 16, weight: .bold))
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 24)
+                Label("New agent", systemImage: "plus")
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 22)
+                    .frame(minHeight: 48)
+                    .foregroundStyle(Color.appSurface)
+                    .background(Color.appTextPrimary, in: Capsule())
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color(hex: 0x00E676))
-            .padding(.top, Spacing.lg)
+            .buttonStyle(.plain)
+            .padding(.top, 12)
         }
-        .padding(.horizontal, Spacing.xl)
-        .padding(.top, Spacing.xxl)
-        .padding(.bottom, Spacing.xxl)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 96)
+        .padding(.bottom, 36)
     }
-
-    private func journeyStep(icon: String, title: String, desc: String) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(Color(hex: 0x00E676).opacity(0.1))
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x00E676))
-            }
-            .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
-                Text(desc)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.appBorder.opacity(0.25))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(hex: 0x00E676).opacity(0.12), lineWidth: 1)
-        )
-    }
-
-    // Leaderboard + Top Picks branches are wired in `tabbedContent` above via
-    // `AgentLeaderboardView` and `TopAgentPicksFeedContainer`.
 
     // MARK: - Create-agent toolbar button
 
@@ -1196,41 +1111,13 @@ struct AgentsView: View {
         }
     }
 
-    // MARK: - Long-press menu
-
-    private var longPressSheetBinding: Binding<Bool> {
-        Binding(
-            get: { pendingLongPressAgent != nil },
-            set: { if !$0 { pendingLongPressAgent = nil } }
-        )
-    }
-
-    @ViewBuilder
-    private func longPressActions(for agent: AgentWithPerformance) -> some View {
-        Button("Settings") {
-            navPath.append(AgentsRoute.agentDetail(agentId: agent.id))
-            pendingLongPressAgent = nil
-        }
-        Button(agent.agent.autoGenerate ? "Turn Autopilot Off" : "Turn Autopilot On") {
-            Task { await store.setAutoGenerate(agentId: agent.id, autoGenerate: !agent.agent.autoGenerate) }
-            pendingLongPressAgent = nil
-        }
-        Button("Delete Agent", role: .destructive) {
-            pendingDeleteId = agent.id
-            pendingLongPressAgent = nil
-        }
-        Button("Cancel", role: .cancel) {
-            pendingLongPressAgent = nil
-        }
-    }
-
     // MARK: - Route destinations
 
     @ViewBuilder
     private func routeDestination(_ route: AgentsRoute) -> some View {
         switch route {
         case .agentDetail(let id):
-            // B15 — real owner detail. Prefetch the row from `AgentsStore` if
+            // Prefetch the row from `AgentsStore` if
             // we already have it so the header paints before the snapshot
             // resolves (matches RN's instant-paint behavior).
             AgentsRouterB15.ownerDetail(
@@ -1240,7 +1127,8 @@ struct AgentsView: View {
         case .createAgent:
             // Compatibility route for any stale/deep-linked navigation path.
             // Current creation entry points use the immersive full-screen cover.
-            AgentBuilderView(onCreated: { agent in
+            AgentBuilderView(onCreated: { [viewer = currentUserId] agent in
+                guard !isDemo, viewer == currentUserId else { return }
                 ReviewPromptCoordinator.shared.recordAgentCreated(
                     agentID: agent.id,
                     totalAgentCount: store.agents.count + 1
@@ -1287,124 +1175,26 @@ struct AgentsView: View {
         )
     }
 
-    private func refreshActive() async {
-        await store.refresh()
-    }
-
     private func finishCreateAgentFlow() {
         guard let created = createdAgentForNavigation else { return }
         createdAgentForNavigation = nil
-        Task {
+        Task { [viewer = currentUserId] in
             await store.refresh()
+            guard viewer == currentUserId else { return }
             navPath.append(AgentsRoute.agentDetail(agentId: created.id))
         }
     }
 }
 
-// MARK: - Agent HQ shimmer
-
-/// Skeleton placeholder for the Agent HQ hero (`officeRow` — the `PixelOffice`
-/// scene plus its `agentHQStatusPill` / `AgencyStatsPill` corner overlays),
-/// shown while the first agents fetch is in flight. The real scene needs live
-/// agent data to populate desks, so this swaps in a flat skeleton plate at the
-/// same footprint (864:800 aspect, 20pt corner radius) instead of spinning up
-/// SpriteKit with nothing to show — and reproduces both corner pills so the
-/// crossfade to the real hero never shifts the layout.
-struct AgentHQShimmer: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.appSkeleton.opacity(0.55))
-
-            // Mirrors agentHQStatusPill's position/size.
-            SkeletonCapsule(width: 112, height: 20)
-                .padding(10)
-        }
-        .overlay(alignment: .topTrailing) {
-            // Mirrors AgencyStatsPill's position/size.
-            SkeletonCapsule(width: 92, height: 20)
-                .padding(10)
-        }
-        .aspectRatio(PixelOfficeGeo.mapWidth / PixelOfficeGeo.mapHeight, contentMode: .fit)
-        .shimmering()
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+private extension View {
+    func rosterRow(inset: CGFloat = 18) -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: inset, bottom: 0, trailing: inset))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 }
 
 // MARK: - My Agents row shimmer
-
-/// Skeleton placeholder for `AgentRowCard`, shown while the first agents fetch
-/// is in flight. Reproduces the real card's chrome exactly (26pt continuous
-/// Liquid-Glass surface, 0.5pt appBorder hairline, soft shadow, dark-mode
-/// thinned material) and lays Skeleton* primitives where the avatar / name /
-/// strategy chips / form-chart bars / sport pills / record land, so the
-/// crossfade to loaded `AgentRowCard`s never shifts the layout.
-///
-/// The inner placeholder group carries the unified `.shimmering()` sweep; the
-/// card chrome stays solid (applied via `.background` *after* the shimmer).
-/// Internal (not private) so the Search "Agents" section reuses it for loading parity.
-struct AgentRowCardShimmer: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        content
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 9)
-            .shimmering()
-            .background {
-                ZStack {
-                    // Match AgentRowCard: thin the material in dark mode.
-                    shape.fill(.ultraThinMaterial)
-                        .opacity(colorScheme == .dark ? 0.55 : 1)
-                    shape.strokeBorder(Color.appBorder.opacity(0.4), lineWidth: 0.5)
-                }
-            }
-            .clipShape(shape)
-            .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
-    }
-
-    private var content: some View {
-        VStack(spacing: 6) {
-            // Identity row: rounded-square avatar, name + chips, form chart.
-            HStack(spacing: 12) {
-                SkeletonBlock(width: 52, height: 52, cornerRadius: 14)
-                VStack(alignment: .leading, spacing: 8) {
-                    SkeletonBlock(width: 120, height: 14)
-                    HStack(spacing: 6) {
-                        SkeletonCapsule(width: 56, height: 16)
-                        SkeletonCapsule(width: 44, height: 16)
-                    }
-                }
-                Spacer(minLength: 8)
-                // Form chart column: streak badge over stacked W/L bars.
-                VStack(alignment: .trailing, spacing: 5) {
-                    SkeletonCapsule(width: 58, height: 16)
-                    HStack(alignment: .bottom, spacing: 3) {
-                        ForEach(0..<6, id: \.self) { i in
-                            SkeletonBlock(
-                                width: 8,
-                                height: [14, 22, 10, 26, 18, 12][i],
-                                cornerRadius: 2
-                            )
-                        }
-                    }
-                    .frame(height: 28, alignment: .bottom)
-                }
-                .frame(width: 96)
-            }
-            Divider().background(Color.appBorder.opacity(0.5))
-            // Bottom info row: sport pills on the left, record on the right.
-            HStack(spacing: 4) {
-                SkeletonCapsule(width: 40, height: 18)
-                SkeletonCapsule(width: 40, height: 18)
-                Spacer(minLength: 8)
-                SkeletonBlock(width: 88, height: 12)
-            }
-        }
-    }
-}
 
 #Preview("AgentsView") {
     AgentsView()

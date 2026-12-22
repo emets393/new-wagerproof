@@ -12,7 +12,7 @@ internal sealed interface AgentSpritePersistenceResult {
 
 /**
  * The create_agent action does not accept sprite_index, so creation completes
- * with a required second write when the user chose a character. Keeping that
+ * with a required second write when the user chose a shape. Keeping that
  * write injectable makes the success/failure navigation boundary testable.
  */
 internal class AgentSpritePersister(
@@ -40,7 +40,7 @@ internal class AgentSpritePersister(
         } catch (t: Throwable) {
             AgentSpritePersistenceResult.Failed(
                 t.message?.takeIf(String::isNotBlank)
-                    ?: "Couldn't save your selected character.",
+                    ?: "Couldn't save your selected shape.",
             )
         }
     }

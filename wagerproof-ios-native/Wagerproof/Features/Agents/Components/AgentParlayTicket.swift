@@ -118,7 +118,7 @@ struct AgentParlayTicket: View {
         .frame(height: Self.height(forLegs: shownLegs.count, maxLegs: maxShownLegs))
         .background {
             PickTicketShape(notchY: notchY)
-                .fill(LinearGradient(colors: [Color(hex: 0x141927), Color(hex: 0x0D101A)],
+                .fill(LinearGradient(colors: [Color(hex: 0x1D1D20), Color(hex: 0x151516)],
                                      startPoint: .top, endPoint: .bottom),
                       style: FillStyle(eoFill: true))
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -268,205 +268,40 @@ private struct ParlayLegRow: View {
 
 // MARK: - Expanded pass (tap a ticket)
 
-/// The full parlay pass — same detail-grid pattern as ExpandedAgentPickTicket,
-/// with the single Selection block replaced by a numbered leg list. No audit
-/// button for v1: the pick audit sheet fetches by avatar_picks id, which a
-/// parlay doesn't have.
 struct ExpandedAgentParlayTicket: View {
     let parlay: AgentParlay
-    var accent: Color = .appPrimary
-    var showsBranding: Bool = false
-
-    private var status: PickTicketStatus { parlay.ticketStatus }
-    private var notchY: CGFloat { 96 + CGFloat(min(parlay.legs.count, 4)) * 24 }
+    var showsBranding = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            topSection
-                .frame(height: notchY)
-            detailGrid
-        }
-        .background {
-            PickTicketShape(notchY: notchY)
-                .fill(LinearGradient(colors: [Color(hex: 0x151A28), Color(hex: 0x0D101A)],
-                                     startPoint: .top, endPoint: .bottom),
-                      style: FillStyle(eoFill: true))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.6), radius: 18, y: -10)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var topSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(PickTicketFormat.gameDate(parlay.displayDate))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.appTextPrimary.opacity(0.9))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Color.white.opacity(0.08), in: Capsule())
-                Spacer()
-                Text(status.text)
-                    .font(.system(size: 11, weight: .heavy))
-                    .tracking(0.6)
-                    .foregroundStyle(status.color)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(status.color.opacity(0.16),
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-
-            Spacer(minLength: 10)
-
-            HStack(spacing: 6) {
-                Image(systemName: "link")
-                    .font(.system(size: 15, weight: .bold))
-                Text("\(parlay.displayLegsCount)-LEG PARLAY")
-                    .font(.system(size: 19, weight: .heavy, design: .rounded))
-                    .tracking(1.5)
-            }
-            .foregroundStyle(accent)
-
-            Text(parlay.sport == .multi ? "Cross-sport ticket" : "\(parlay.sport.label) ticket")
-                .font(.system(size: 13))
-                .foregroundStyle(Color.appTextSecondary)
-                .padding(.top, 4)
-
-            Spacer(minLength: 12)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 20)
-        // The link glyph ghosted into the cardstock, like the pick pass's
-        // sport symbol.
-        .background(alignment: .topTrailing) {
-            Image(systemName: "link")
-                .font(.system(size: 100, weight: .regular))
-                .foregroundStyle(Color.white)
-                .opacity(0.05)
-                .padding(.top, 14)
-                .padding(.trailing, 6)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .bottom) {
-            PickDashLine()
-                .stroke(Color.white.opacity(0.16),
-                        style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
-                .frame(height: 1)
-                .padding(.horizontal, 18)
-        }
-    }
-
-    private var detailGrid: some View {
-        VStack(spacing: 18) {
-            detailRow(
-                left: ("Combined Odds", parlay.combinedOdds ?? "—", Color.appTextPrimary),
-                right: ("Units", PickTicketFormat.units(parlay.units), accent))
-            detailRow(
-                left: ("Confidence", "\(parlay.confidence)/5", accent),
-                right: ("Result", parlay.actualResult ?? status.text, status.color))
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("LEGS")
-                    .font(.system(size: 11, weight: .heavy))
-                    .tracking(1)
-                    .foregroundStyle(Color.appTextSecondary)
+        AgentPlayTicket(title: "\(parlay.displayLegsCount)-leg \(parlay.isWeekly ? "weekly " : "")parlay",
+                        subtitle: "\(parlay.sport.label) · \(PickTicketFormat.gameDate(parlay.displayDate))",
+                        status: parlay.ticketStatus, odds: parlay.combinedOdds ?? "—", stake: parlay.units,
+                        confidence: parlay.confidence, reasoning: parlay.reasoningText,
+                        factors: parlay.keyFactors, showsBranding: showsBranding) {
+            VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(parlay.legs.enumerated()), id: \.element.id) { index, leg in
                     HStack(alignment: .top, spacing: 10) {
-                        Text("\(index + 1)")
-                            .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                        Text("\(index + 1)").font(.caption.weight(.semibold))
                             .foregroundStyle(leg.legStatusColor)
-                            .frame(width: 18, height: 18)
-                            .background(leg.legStatusColor.opacity(0.15), in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 8) {
-                                Text(leg.pickSelection)
-                                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(Color.appTextPrimary)
-                                    .lineLimit(2)
-                                    .minimumScaleFactor(0.7)
-                                Spacer(minLength: 6)
-                                Text(leg.odds ?? "—")
-                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(Color.appTextSecondary)
+                            .frame(width: 22, height: 22)
+                            .background(leg.legStatusColor.opacity(0.14), in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(leg.pickSelection).font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text(leg.odds ?? "—").font(.subheadline.monospacedDigit())
                             }
                             Text("\(parlayLegMarket(leg)) · \(leg.matchup) · \(PickTicketFormat.gameDate(leg.gameDate))")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color.appTextSecondary)
-                                .lineLimit(1)
+                                .font(.caption).foregroundStyle(Color.appTextSecondary)
+                            if leg.legResult != .pending {
+                                Text(leg.legResult.rawValue.capitalized).font(.caption).foregroundStyle(leg.legStatusColor)
+                            }
                         }
                     }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !parlay.reasoningText.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("SUMMARY")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(Color.appTextSecondary)
-                    Text(parlay.reasoningText)
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                if let result = parlay.actualResult, !result.isEmpty {
+                    Text(result).font(.subheadline.weight(.medium))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let factors = parlay.keyFactors, !factors.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("KEY FACTORS")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(Color.appTextSecondary)
-                    ForEach(Array(factors.enumerated()), id: \.offset) { _, factor in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(accent).frame(width: 5, height: 5)
-                                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 4 }
-                            Text(factor)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Color.appTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if showsBranding {
-                WagerproofTicketFooter()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 10)
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        .padding(.bottom, showsBranding ? 22 : 110)
-    }
-
-    private func detailRow(left: (String, String, Color), right: (String, String, Color)) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(left.0)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(left.1)
-                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(left.2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(right.0)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(right.1)
-                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(right.2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
         }
     }

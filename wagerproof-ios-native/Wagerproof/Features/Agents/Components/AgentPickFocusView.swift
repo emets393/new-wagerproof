@@ -7,31 +7,14 @@ import WagerproofStores
 import UIKit
 #endif
 
-// =====================================================================
-// AgentPickFocusView — tap-to-focus + print-then-swipe presentation.
-//
-// Tapping a mini ticket brings its large `ExpandedAgentPickTicket` into focus,
-// centered over a darkened backdrop with a "Pick n/N" header + dots. Picks page
-// horizontally one at a time (NO fan-out) — the shown card leans with the
-// accelerometer, and a native Liquid-Glass back button returns underneath.
-//
-// `printIntro` (used to reveal freshly generated picks) opens on a high-intensity
-// pixel-wave that washes over the whole screen, then recedes into a receipt-
-// printer feed: the first ticket prints up out of a slot; after that the user
-// swipes through the rest as pages.
-//
-// The printer-feed mask + `PickTicketMotion` accelerometer parallax + the dual-
-// Spacer / fixed-fit centering (so the whole ticket AND printer stay on-screen)
-// are ported from the user's own orbital-focus app (Features/MissionControl/
-// MissionTicketFlow.swift — PrintStage + TicketMotion), re-skinned for picks.
-// =====================================================================
-
+/// A single, scrollable ticket per page. New results open with a brief mascot reaction.
 struct AgentPickFocusView: View {
     /// Straight picks + parlay tickets, interleaved — parlays page, print, and
     /// share exactly like picks (their card is `ExpandedAgentParlayTicket`).
     let items: [AgentBetItem]
     var accent: Color = .appPrimary
-    /// When true, open on the pixel-wave + printer feed before paging is live.
+    let spriteIndex: Int
+    /// Only show a reaction when opening fresh picks. It can be skipped immediately.
     var printIntro: Bool = false
     /// Surfaces the per-pick data audit (the card's "View data audit" button).
     /// Parlay cards have no audit — the audit sheet resolves by pick id.
@@ -47,24 +30,17 @@ struct AgentPickFocusView: View {
     @State private var index: Int
     @State private var motion = PickTicketMotion()
     @State private var appeared = false
-    @State private var started = false
-    // Print-intro state.
-    @State private var printProgress: CGFloat = 0   // 0 → below the slot, 1 → emerged
-    @State private var printed: Bool                // true once the first card has fed out
-    /// Tallest natural ticket height seen so far — grows monotonically so the
-    /// fit-scale never clips a card once it's been measured.
-    @State private var cardHeight: CGFloat = 440
-    /// Opacity of the high-intensity pixel-wave cover that washes over everything
-    /// as the print UI opens (the generation-complete transition).
-    @State private var waveOpacity: Double = 0
+    @State private var printed: Bool
+    @State private var closing = false
     /// CoreMotion transforms pause while the user scrolls the ticket. Rotating
     /// the scroll container at 60 Hz while its content offset changes produces
     /// visible vertical jitter even though each system is smooth in isolation.
     @State private var ticketIsScrolling = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scene
 
-    private let cardMaxTiltDeg: Double = 8
+    private let cardMaxTiltDeg: Double = 4
     /// Beyond this many picks, the dot row would get noisy — drop to the "n/N"
     /// text alone.
     private let maxDots = 8
@@ -72,6 +48,7 @@ struct AgentPickFocusView: View {
     init(
         items: [AgentBetItem],
         accent: Color = .appPrimary,
+        spriteIndex: Int = 0,
         startIndex: Int = 0,
         printIntro: Bool = false,
         onAudit: @escaping (AgentPick) -> Void = { _ in },
@@ -80,6 +57,7 @@ struct AgentPickFocusView: View {
     ) {
         self.items = items
         self.accent = accent
+        self.spriteIndex = spriteIndex
         self.printIntro = printIntro
         self.onAudit = onAudit
         self.onDelete = onDelete
@@ -110,26 +88,32 @@ struct AgentPickFocusView: View {
     var body: some View {
         ZStack {
             backdrop
-            // Header pinned up top; the near-full-width ticket fills the rest,
-            // top-anchored so the most important lines (teams, market, odds) stay
-            // visible even when the whole ticket is taller than the screen.
-            VStack(spacing: 12) {
-                header
-                    .opacity(printed ? 1 : 0)
-                    .padding(.top, 8)
-                printerRegion
-            }
-            .padding(.horizontal, 10)
-            // Tap-to-focus expands the big view in from ~0.9 while the rest fades
-            // (the backdrop covers the detail). The print-intro path uses the
-            // wave + feed instead, so no scale there.
-            .scaleEffect(printIntro ? 1 : (appeared ? 1 : 0.9), anchor: .center)
-            // High-intensity pixel-wave cover — the transition INTO the print UI.
-            if printIntro {
-                PixelWaveBackground(accentColor: accent, intensity: .high)
-                    .ignoresSafeArea()
-                    .opacity(waveOpacity)
-                    .allowsHitTesting(false)
+            if printed {
+                VStack(spacing: 12) {
+                    header.padding(.top, 8)
+                    GeometryReader { geo in
+                        pager(regionSize: geo.size, cardW: geo.size.width - 12, topInset: 10)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .transition(reduceMotion ? .identity : .scale(scale: 0.96).combined(with: .opacity))
+            } else {
+                Button(action: showTickets) {
+                    VStack(spacing: 32) {
+                        AgentMascot(index: spriteIndex, color: accent, size: 138, mode: .featured, activity: .done)
+                        Text(items.count == 1 ? "Your pick is ready" : "\(items.count) picks ready")
+                            .font(.title2.bold())
+                        Text(items.count == 1 ? "Show pick" : "Show picks")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color.appSurface)
+                            .padding(.horizontal, 24)
+                            .frame(minHeight: 48)
+                            .background(Color.appTextPrimary, in: Capsule())
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .transition(.opacity)
             }
             // Keep the back button as the top-most hit-testing layer so it's never
             // swallowed by the backdrop field or the pager.
@@ -141,42 +125,22 @@ struct AgentPickFocusView: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .presentationBackground(.black)
         .opacity(appeared ? 1 : 0)
-        .onAppear { present() }
+        .task(id: scene == .active ? reduceMotion : nil) { await present() }
         .onDisappear { motion.stop() }
     }
 
     // MARK: Backdrop
 
-    @ViewBuilder
     private var backdrop: some View {
-        if printIntro {
-            // Generation-complete: the print UI rides over the agent's pulsing
-            // pixel field (the agent detail behind is covered by its opaque base,
-            // so it reads as fading out). The initial high-intensity flash comes
-            // from the wave cover in `body`.
-            ZStack {
-                Color.black.ignoresSafeArea()
-                // Inert: the field installs its own tap-ripple gesture that would
-                // otherwise steal taps (incl. the back button). Keep it visual only.
-                PixelWaveBackground(accentColor: accent).ignoresSafeArea()
-                    .allowsHitTesting(false)
+        Color.appSurface
+            .overlay {
+                RadialGradient(colors: [accent.opacity(0.15), .clear], center: .center,
+                               startRadius: 0, endRadius: 310)
             }
-            .contentShape(Rectangle())
-            .onTapGesture { close() }
-        } else {
-            plainBackdrop
-        }
+            .ignoresSafeArea().onTapGesture {
+                if printed { close() } else { showTickets() }
+            }
     }
-
-    private var plainBackdrop: some View {
-        Color.black.opacity(0.74)
-            .background(.ultraThinMaterial)
-            .ignoresSafeArea()
-            .contentShape(Rectangle())
-            .onTapGesture { close() }
-    }
-
-    // MARK: Header (Pick n/N + dots)
 
     private var header: some View {
         VStack(spacing: 8) {
@@ -195,12 +159,12 @@ struct AgentPickFocusView: View {
                             .frame(width: 6, height: 6)
                     }
                 }
-                .animation(.easeInOut(duration: 0.2), value: index)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: index)
             }
         }
     }
 
-    // MARK: Back button (native Liquid Glass)
+    // MARK: Ticket actions
 
     private var topBar: some View {
         VStack {
@@ -209,22 +173,26 @@ struct AgentPickFocusView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 42, height: 42)
-                        .liquidGlassBackground(in: Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                        .background(Color.white.opacity(0.09), in: Circle())
+
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Close play")
                 Spacer()
                 // Share JUST the pick card (no backdrop). Hidden during the feed.
                 Button { shareCurrentCard() } label: {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 42, height: 42)
-                        .liquidGlassBackground(in: Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                        .background(Color.white.opacity(0.09), in: Circle())
+
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Share play")
+                .disabled(!printed)
+                .accessibilityHidden(!printed)
                 .opacity(printed ? 1 : 0)
                 // The delete entry point (owner-only) — a button, not a gesture,
                 // so it's VoiceOver-reachable and doesn't compete with scrolling.
@@ -233,67 +201,20 @@ struct AgentPickFocusView: View {
                         Image(systemName: "trash")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Color.appLoss)
-                            .frame(width: 42, height: 42)
-                            .liquidGlassBackground(in: Circle())
-                            .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                            .frame(width: 44, height: 44)
+                            .background(Color.white.opacity(0.09), in: Circle())
+
                     }
                     .buttonStyle(.plain)
                     .opacity(printed ? 1 : 0)
+                    .disabled(!printed)
+                    .accessibilityHidden(!printed)
                     .accessibilityLabel("Delete this play")
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             Spacer()
-        }
-    }
-
-    // MARK: Printer region (feed → page)
-
-    /// The ticket area. The ticket prints at NEAR-FULL screen width for
-    /// readability and is TOP-ANCHORED at natural size — no fit-scale, so tall
-    /// tickets simply fill down and clip at the bottom ("print up to fill"). While
-    /// the intro feed runs, the first ticket prints up out of a slot at the bottom;
-    /// after that it's a single-card horizontal pager.
-    private var printerRegion: some View {
-        GeometryReader { geo in
-            let cardW = geo.size.width - 8   // near full width
-            let topInset: CGFloat = 6
-            Group {
-                if printIntro && !printed {
-                    feedingTicket(regionSize: geo.size, cardW: cardW, topInset: topInset)
-                } else {
-                    pager(regionSize: geo.size, cardW: cardW, topInset: topInset)
-                }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            // Clip the overflow below the visible area (the tall ticket keeps
-            // feeding "into" the slot off-screen).
-            .clipped()
-        }
-    }
-
-    /// The first ticket feeding up out of a slot bar at the bottom. Top-anchored at
-    /// its rest position so the hand-off to `pager` (same anchor + width) is
-    /// seamless; the lower part stays clipped below the slot.
-    private func feedingTicket(regionSize: CGSize, cardW: CGFloat, topInset: CGFloat) -> some View {
-        let h = regionSize.height
-        // Ticket top: at the slot (bottom) when printProgress = 0, at `topInset`
-        // when fully fed. Center = top + half the natural height.
-        let topY = topInset + (h - topInset) * (1 - printProgress)
-        let centerY = topY + cardHeight / 2
-        return ZStack {
-            if let first = items.first {
-                ticketView(first, width: cardW, measure: true)
-                    .position(x: regionSize.width / 2, y: centerY)
-            }
-        }
-        .frame(width: regionSize.width, height: regionSize.height)
-        .overlay {
-            slotBar
-                .frame(width: cardW)
-                .position(x: regionSize.width / 2, y: h)
-                .opacity(printed ? 0 : 1)
         }
     }
 
@@ -306,7 +227,7 @@ struct AgentPickFocusView: View {
         TabView(selection: $index) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 ScrollView(.vertical, showsIndicators: false) {
-                    ticketView(item, width: cardW, measure: false, withAudit: true)
+                    ticketView(item, width: cardW)
                         .frame(maxWidth: .infinity)
                         .padding(.top, topInset)
                         .rotation3DEffect(
@@ -338,102 +259,59 @@ struct AgentPickFocusView: View {
         .frame(width: regionSize.width, height: regionSize.height)
     }
 
-    /// One ticket at `width`, optionally measured into `cardHeight` (which only
-    /// grows, so the top-anchor rest position is stable once the tallest card has
-    /// been seen).
     @ViewBuilder
-    private func ticketView(_ item: AgentBetItem, width: CGFloat, measure: Bool, withAudit: Bool = false) -> some View {
+    private func ticketView(_ item: AgentBetItem, width: CGFloat, forSharing: Bool = false) -> some View {
         Group {
             switch item {
             case .pick(let pick):
                 ExpandedAgentPickTicket(
                     pick: pick,
-                    accent: accent,
-                    onAudit: withAudit ? { onAudit(pick) } : nil,
+                    onAudit: forSharing ? nil : { onAudit(pick) },
                     showsBranding: true
                 )
             case .parlay(let parlay):
-                ExpandedAgentParlayTicket(parlay: parlay, accent: accent, showsBranding: true)
+                ExpandedAgentParlayTicket(parlay: parlay, showsBranding: true)
             }
         }
         .frame(width: width)
-        .background {
-            if measure {
-                GeometryReader { g in
-                    Color.clear
-                        .onAppear { cardHeight = max(cardHeight, g.size.height) }
-                        .onChange(of: g.size.height) { _, h in cardHeight = max(cardHeight, h) }
-                }
-            }
-        }
     }
 
-    private var slotBar: some View {
-        Capsule()
-            .fill(LinearGradient(colors: [Color(hex: 0x2C313C), Color(hex: 0x0E1016)],
-                                 startPoint: .top, endPoint: .bottom))
-            .frame(height: 7)
-            .overlay { Capsule().fill(.black.opacity(0.7)).frame(height: 2) }
-            .overlay(alignment: .top) { Capsule().fill(.white.opacity(0.14)).frame(height: 1) }
-            .shadow(color: .black.opacity(0.55), radius: 8, y: -2)
-    }
-
-    // MARK: Presentation lifecycle
-
-    private func present() {
-        guard !started else { return }
-        started = true
-        withAnimation(.easeOut(duration: 0.25)) { appeared = true }
-
-        guard printIntro else {
-            // Tap-to-focus: no feed, just bring the shown card to life.
-            if !reduceMotion { motion.start(); motion.goLive() }
+    private func present() async {
+        guard scene == .active, !closing else {
+            motion.stop()
+            if appeared { printed = true }
             return
         }
-
+        appeared = true
         if reduceMotion {
-            printProgress = 1
+            motion.stop()
             printed = true
             return
         }
-
-        // Generation complete: the high-intensity pixel-wave washes in with the
-        // overlay, holds a loud pulse, then recedes into the receipt-printer feed.
-        waveOpacity = 1
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 850_000_000)
-            withAnimation(.easeOut(duration: 0.5)) { waveOpacity = 0 }
-            runFeed()
-        }
-    }
-
-    /// Feed the first ticket out in discrete chunks so the paper stutters like a
-    /// receipt printer, then hand off to the pager and go live under the hand.
-    private func runFeed() {
-        Task { @MainActor in
-            let chunks = 12
-            for i in 1...chunks {
-                try? await Task.sleep(nanoseconds: 140_000_000)
-                if Task.isCancelled { break }
-                #if canImport(UIKit)
-                UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
-                #endif
-                // Pre-warm CoreMotion mid-feed so its spin-up never hitches the
-                // completion frame; leans stay flat until goLive() below.
-                if i == 3 { motion.start() }
-                withAnimation(.easeOut(duration: 0.13)) {
-                    printProgress = CGFloat(i) / CGFloat(chunks)
-                }
-            }
-            #if canImport(UIKit)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            #endif
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { printed = true }
+        if !printed {
+            try? await Task.sleep(for: .milliseconds(3_900))
+            guard !Task.isCancelled else { return }
+            showTickets()
+        } else if !closing {
+            motion.start()
             motion.goLive()
         }
     }
 
+    private func showTickets() {
+        guard !printed, !closing else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { printed = true }
+        guard !reduceMotion else { return }
+        #if canImport(UIKit)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
+        motion.start()
+        motion.goLive()
+    }
+
     private func close() {
+        guard !closing else { return }
+        closing = true
         motion.stop()
         withAnimation(.easeOut(duration: 0.2)) { appeared = false }
         Task { @MainActor in
@@ -452,7 +330,7 @@ struct AgentPickFocusView: View {
     /// disappear").
     @MainActor private func shareCurrentCard() {
         guard items.indices.contains(index) else { return }
-        let card = ticketView(items[index], width: 340, measure: false)
+        let card = ticketView(items[index], width: 340, forSharing: true)
             .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
@@ -540,7 +418,7 @@ final class PickTicketMotion {
     @ObservationIgnored private var baselineRoll: Double?
     @ObservationIgnored private var baselinePitch: Double?
     /// While false the sensor RUNS but the lean stays pinned flat — lets the
-    /// printed ticket pre-warm CoreMotion during the feed yet emerge flat.
+    /// Motion only becomes visible once the ticket has appeared.
     @ObservationIgnored private var live = false
     @ObservationIgnored private var interactionPaused = false
 

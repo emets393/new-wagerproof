@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,15 +19,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.AgentColorPalette
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentWithPerformance
 
@@ -62,24 +59,7 @@ fun AgentCard(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.linearGradient(
-                                AgentColorPalette.avatarGradient(agent.agent.avatarColor),
-                                start = Offset.Zero,
-                                end = Offset.Infinite,
-                            ),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PixelSpriteAvatar(
-                        spriteIndex = agent.agent.spriteIndex,
-                        modifier = Modifier.fillMaxSize().padding(3.dp),
-                    )
-                }
+                AgentMascot(agent.agent.spriteIndex, agent.agent.avatarColor, 50.dp, static = true)
                 Spacer(Modifier.size(12.dp))
                 Column(
                     Modifier.weight(1f),

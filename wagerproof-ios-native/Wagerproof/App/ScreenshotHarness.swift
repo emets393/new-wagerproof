@@ -561,6 +561,9 @@ struct ScreenshotHarnessView: View {
             if let survey {
                 store.debugSet(survey: survey)
             }
+            if step == .agentValueIntro {
+                store.setAgentPitchSlide(UserDefaults.standard.integer(forKey: "onboardingSlide"))
+            }
             Self.onboardingHarnessStore = store
         }
         return OnboardingView()
@@ -665,14 +668,16 @@ struct ScreenshotHarnessView: View {
         NFLPropFeed.items(from: PropsFixtures.nflBoard).first?.selection
     }
 
-    /// Agents hub parity target — mounts the real `AgentsView` against an
-    /// in-memory `AgentsStore` seeded with fixtures so the full-width
-    /// `AgentRowCard` list + animated `PixelOffice` render without Supabase.
+    /// Preview the live roster or exercise the six avatar states offline.
     @ViewBuilder
     private var agentsTargets: some View {
         switch ScreenshotHarness.target {
         case .agentsLoaded:
-            makeAgents()
+            if UserDefaults.standard.bool(forKey: "agentMotionShowcase") {
+                agentMotionShowcase
+            } else {
+                makeAgents()
+            }
         case .topAgentPicks:
             makeTopAgentPicks()
         case .agentHeaderShowcase:
@@ -681,6 +686,79 @@ struct ScreenshotHarnessView: View {
             makeAgentStats()
         default:
             EmptyView()
+        }
+    }
+
+    /// Launch with -uiScreenshotMode agentsLoaded -agentMotionShowcase YES.
+    /// Page zero shows real transitions in and out of the six common states.
+    private var agentMotionShowcase: some View { MotionPreview() }
+
+    private struct MotionPreview: View {
+        @State private var active = false
+        private let page = UserDefaults.standard.integer(forKey: "agentMotionPage")
+        private var columns: Int { page > 0 ? 3 : 2 }
+
+        private struct Sample {
+            let action: AgentAction
+            let sprite: Int
+            let color: Color
+            var name: String { String(describing: action) }
+            var title: String { name.prefix(1).uppercased() + name.dropFirst() }
+            init(_ action: AgentAction, _ sprite: Int, _ hex: Int) {
+                self.action = action
+                self.sprite = sprite
+                color = Color(hex: hex)
+            }
+        }
+
+        private var samples: [Sample] {
+            guard page > 0 else {
+                return [Sample(.idle, 3, 0xFF7810), Sample(.working, 1, 0x437BFA),
+                        Sample(.waiting, 5, 0x945CFF), Sample(.blocked, 0, 0xF34D60),
+                        Sample(.thinking, 2, 0x18B9D2), Sample(.done, 4, 0x15BC79)]
+            }
+            let colors: [Int] = [0x15BC79, 0x437BFA, 0x18B9D2, 0xFF7810,
+                                    0xF261A1, 0x945CFF, 0xF34D60, 0xEBAB18]
+            let offset = (min(page, 6) - 1) * 12
+            return AgentAction.allCases.dropFirst(offset).prefix(12).enumerated().map { i, action in
+                Sample(action, i % 8, colors[i % 8])
+            }
+        }
+
+        var body: some View {
+            let items = samples
+            return VStack(spacing: page == 0 ? 52 : 48) {
+                ForEach(0..<((items.count + columns - 1) / columns), id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(0..<columns, id: \.self) { column in
+                            let i = row * columns + column
+                            if i < items.count { cell(items[i]) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.appSurface.ignoresSafeArea())
+            .task {
+                try? await Task.sleep(for: .milliseconds(page > 0 ? 600 : 1000))
+                guard !Task.isCancelled else { return }
+                active = true
+                if page == 0 {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { active = false }
+                }
+            }
+        }
+
+        private func cell(_ sample: Sample) -> some View {
+            VStack(spacing: page == 0 ? 24 : 17) {
+                AgentMascot(index: sample.sprite, color: sample.color, size: page == 0 ? 90 : 65,
+                            mode: .featured, identity: page == 0 ? sample.title : sample.name,
+                            activity: active ? sample.action : .idle)
+                Text(sample.title).font(.system(size: page == 0 ? 17 : 14, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -717,9 +795,8 @@ struct ScreenshotHarnessView: View {
         .environment(FavoriteAgentsStore())
     }
 
-    /// Build an `AgentsView` wired to a debug-populated `AgentsStore` plus the
-    /// three environment stores it reads (auth / pro access / tab shell).
-    /// `debugSet(.loaded)` keeps the `.task` refresh from firing a live fetch.
+    /// Launch with -uiScreenshotMode agentsLoaded and optionally -agentsCount 0...8
+    /// to inspect the empty state, smaller rosters and all three inner tabs.
     @MainActor
     private func makeAgents() -> some View {
         // Pre-bind to the same userId the view derives from AuthStore so
@@ -728,17 +805,45 @@ struct ScreenshotHarnessView: View {
         let userId = SettingsFixtures.sampleUserId
         let store = AgentsStore()
         store.bind(userId: userId.uuidString.lowercased())
-        store.debugSet(agents: AgentsFixtures.sample)
+        let count = UserDefaults.standard.string(forKey: "agentsCount").flatMap(Int.init) ?? AgentsFixtures.sample.count
+        store.debugSet(agents: Array(AgentsFixtures.sample.prefix(max(0, count))))
+        let tabs = MainTabStore()
+        tabs.selected = .agents
+        let leaderboard = LeaderboardStore()
+        leaderboard.debugSet(entries: AgentsFixtures.leaderboard)
+        let topPicks = TopAgentPicksFeedStore()
+        topPicks.bind(viewerUserId: userId.uuidString.lowercased())
+        topPicks.debugSet(items: TopAgentPicksFixtures.rosterSample)
         let auth = AuthStore()
         auth.debugSet(phase: .authenticated(userId: userId))
         let rc = RevenueCatStore()
         rc.debugSet(status: .granted, subscriptionType: "monthly", isLoading: false)
         let admin = AdminModeStore()
         admin.debugSet(isAdmin: false)
-        return AgentsView(store: store)
+        let scene = AgentProfilePreview.scene
+        let search = SearchStore()
+        if scene == "search" {
+            tabs.select(.search)
+            search.browse(.agents)
+            search.debugSetPublicAgents(AgentsFixtures.leaderboard)
+        }
+        return Group {
+            switch scene {
+            case "search": SearchView(store: search).environment(store)
+            case "settings":
+                NavigationStack { AgentSettingsView(agentId: "a1", initialAgent: AgentsFixtures.sample[0].agent) }
+            case "public", "locked":
+                NavigationStack { PublicAgentDetailView(agentId: "a1") }
+            case "owner", "empty", "working", "reveal", "paused", "new", "parlay", "limit":
+                NavigationStack { AgentDetailView(agentId: "a1") }
+            default: AgentsView(store: store, leaderboard: leaderboard, topPicks: topPicks)
+            }
+        }
+            .environment(FollowedAgentsStore())
+            .environment(SettingsStore())
             .environment(auth)
             .environment(ProAccessStore(revenueCat: rc, adminMode: admin))
-            .environment(MainTabStore())
+            .environment(tabs)
     }
 
     /// B08 — first slice of settings/paywall cluster targets. Split across
@@ -786,7 +891,17 @@ struct ScreenshotHarnessView: View {
             let selected = PaywallTier.allCases.first { $0.slug == UserDefaults.standard.string(forKey: "tieredPreviewTier") } ?? .pro
             TieredPaywallView(initialTier: selected.rawValue < minimum.rawValue ? minimum : selected, minimumTier: minimum, preview: true)
         case .customPaywall:
-            PostOnboardingPaywall(onUserDismissed: {})
+            if AgentProfilePreview.scene == "features" {
+                // The production carousel can be reviewed without making a store purchase request.
+                PaywallValueCarousel(accent: .appPrimary, agentName: OnboardingFixtures.born.name,
+                                     spriteIndex: OnboardingFixtures.born.spriteIndex ?? 0,
+                                     avatarColor: OnboardingFixtures.born.avatarColor, researchBucketRaw: nil,
+                                     stakesBucketRaw: nil, compactHeight: false)
+                    .frame(height: 610)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.appSurface.ignoresSafeArea())
+                    .preferredColorScheme(.dark)
+            } else { PostOnboardingPaywall(onUserDismissed: {}) }
         case .paywallError:
             // Pass -paywallTestResult error|none for deterministic failure UI;
             // without it this target exercises the actual placement lookup.
@@ -911,7 +1026,8 @@ enum OnboardingFixtures {
     /// of the empty-state defaults.
     static let born: OnboardingStore.AgentDraft = {
         var d = OnboardingStore.AgentDraft()
-        d.name = "Sharp Edge"
+        d.name = "Line Hawk"
+        d.spriteIndex = 7
         d.avatarEmoji = "🦅"
         d.avatarColor = "#3B82F6"
         d.preferredSports = [.nfl, .nba]
@@ -938,6 +1054,68 @@ enum OnboardingFixtures {
 /// sports / colors / records + one inactive (OFF) and one with picks already
 /// generated today (PICKS READY → walks to a rest spot) so the office shows a
 /// mix of walking/working/resting states.
+@MainActor
+enum AgentProfilePreview {
+    static var enabled: Bool { UserDefaults.standard.string(forKey: "uiScreenshotMode") == "agentsLoaded" }
+    static var scene: String { UserDefaults.standard.string(forKey: "agentDetailPreview") ?? "" }
+    static func populate(_ store: AgentDetailStore, publicProfile: Bool, generated: Bool = false) {
+        let source = (AgentsFixtures.sample.first { $0.id == store.agentId } ?? AgentsFixtures.sample[0]).agent
+        let owner = publicProfile ? "public-owner" : SettingsFixtures.sampleUserId.uuidString.lowercased()
+        let now = Date()
+        let formatter = ISO8601DateFormatter()
+        func stamp(_ seconds: Double) -> String { formatter.string(from: now.addingTimeInterval(seconds)) }
+        let empty = !generated && ["empty", "working", "new"].contains(scene)
+        let firstRun = scene == "new" && !generated
+        let day = DateFormatter()
+        day.dateFormat = "yyyy-MM-dd"
+        let agent = Agent(id: store.agentId, userId: owner, name: source.name, avatarEmoji: source.avatarEmoji,
+                          avatarColor: source.avatarColor, preferredSports: [.nfl, .nba, .mlb],
+                          archetype: source.archetype, personalityParams: source.personalityParams,
+                          isPublic: publicProfile, isActive: scene != "paused", createdAt: stamp(-50 * 86400),
+                          updatedAt: stamp(-400), autoGenerate: scene != "new", lastGeneratedAt: empty ? nil : stamp(-600),
+                          dailyGenerationCount: firstRun ? 0 : (scene == "limit" ? 3 : 1),
+                          lastGenerationDate: firstRun ? nil : day.string(from: now))
+        func pick(_ i: Int, result: AgentPick.PickResultStatus = .pending) -> AgentPick {
+            let games: [(AgentSport, String, String, String)] = [
+                (.nba, "Boston Celtics @ Miami Heat", "Celtics -3.5", "-110"),
+                (.nfl, "Buffalo Bills @ Kansas City Chiefs", "Over 47.5", "-105"),
+                (.mlb, "Los Angeles Dodgers @ San Diego Padres", "Dodgers ML", "+115")
+            ]
+            let game = games[i % games.count]
+            let live = result == .pending
+            let date = stamp(live ? -600 - Double(i) : Double(i - 43) * 86400)
+            return AgentPick(id: "\(live ? "p" : "h")\(i)", avatarId: agent.id, gameId: "game\(i)", sport: game.0,
+                             matchup: game.1, gameDate: live ? day.string(from: now) : String(date.prefix(10)), betType: ["spread", "total", "moneyline"][i % 3],
+                             pickSelection: game.2, odds: live ? game.3 : (i == 41 ? "+126" : "+118"), units: live && i == 0 ? 1.5 : 1,
+                             confidence: 4, reasoningText: "The price moved after the opening line. Recent form and the matchup still favor this selection at the listed odds.",
+                             keyFactors: ["Recent form", "Line movement"], result: result, actualResult: nil,
+                             gradedAt: live ? nil : date, createdAt: date)
+        }
+        let history: [AgentPick] = scene == "new" ? [] : (0..<42).map { i in
+            pick(i, result: [6, 29].contains(i) ? .push :
+                [2, 3, 7, 10, 12, 13, 14, 18, 20, 23, 26, 27, 30, 32, 33, 36].contains(i) ? .lost : .won)
+        }
+        let today: [AgentPick] = empty ? [] : (0..<3).map { pick($0) }
+        let performance = history.isEmpty ? nil : AgentPerformance(avatarId: agent.id, totalPicks: 42, wins: 24,
+            losses: 16, pushes: 2, winRate: 0.6, netUnits: 12.4, currentStreak: 5,
+            bestStreak: 5, worstStreak: -3, lastCalculatedAt: stamp(-85000))
+        var weekly: [AgentParlay] = []
+        if scene == "parlay" || publicProfile {
+            let legs = today.prefix(2).map { pick in
+                AgentParlayLeg(id: pick.id, parlayId: "weekly", gameId: pick.gameId, sport: pick.sport,
+                               matchup: pick.matchup, gameDate: pick.gameDate, betType: pick.betType,
+                               pickSelection: pick.pickSelection, odds: pick.odds, legResult: .pending, createdAt: stamp(-500))
+            }
+            weekly = [AgentParlay(id: "weekly", avatarId: agent.id, sport: .multi, legsCount: legs.count,
+                                  combinedOdds: "+273", units: 1, confidence: 3, reasoningText: "Two independent games.",
+                                  result: .pending, targetDate: day.string(from: now), scope: .weekly, createdAt: stamp(-500), legs: legs)]
+        }
+        let snapshot = AgentDetailSnapshot(agent: agent, performance: performance, todaysPicks: today, weeklyParlays: weekly,
+                                           canViewAgentPicks: scene != "locked", isFollowing: false)
+        store.debugSetPreview(snapshot: snapshot, history: history, working: scene == "working" && !generated)
+    }
+}
+
 enum AgentsFixtures {
     private static let createdAt = "2026-01-01T00:00:00Z"
     /// ISO timestamp for "now" so one agent derives the `done` office state.
@@ -1011,7 +1189,36 @@ enum AgentsFixtures {
                          params: params(risk: 4, bet: "spread", dog: 4)),
             performance: perf(id: "a5", total: 56, wins: 33, losses: 21, pushes: 2, net: 8.7, streak: 4, best: 8, worst: -3)
         ),
+        AgentWithPerformance(
+            agent: agent(id: "a6", name: "Pocket Passer", emoji: "🏈", color: "#17BECC",
+                         sports: [.nfl], lastGeneratedAt: "2026-10-16T12:00:00.000Z")
+        ),
+        AgentWithPerformance(agent: agent(id: "a7", name: "Extra Innings", emoji: "⚾️", color: "#F2A51A", sports: [.mlb])),
+        AgentWithPerformance(agent: agent(id: "a8", name: "Fourth Quarter", emoji: "🏀", color: "#ED63AD", sports: [.nba])),
     ]
+
+    /// Seven independent daily samples for previewing the live W/L chart.
+    static let trends: [String: AgentRosterTrend] = [
+        "a1": [1, 2, -1, 0, 2, -1, 3],
+        "a2": [1, -2, 1, -2, 1, -1, -2],
+        "a3": [1, 1, -2, 3, -1, -1, -1],
+        "a4": [1, -1, 1, 0, 1, -1, 1],
+        "a5": [1, -1, 2, 2, -1, 1, 2],
+    ].mapValues { sample in
+        AgentRosterTrend(days: sample.map { .init(wins: max($0, 0), losses: max(-$0, 0)) })
+    }
+
+    static let leaderboard = sample.compactMap { entry -> AgentLeaderboardEntry? in
+        guard let p = entry.performance else { return nil }
+        return AgentLeaderboardEntry(
+            avatarId: entry.id, name: entry.agent.name, avatarEmoji: entry.agent.avatarEmoji,
+            avatarColor: entry.agent.avatarColor, userId: entry.agent.userId,
+            preferredSports: entry.agent.preferredSports, totalPicks: p.totalPicks,
+            wins: p.wins, losses: p.losses, pushes: p.pushes,
+            winRate: Double(p.wins) / Double(p.wins + p.losses),
+            netUnits: p.netUnits, currentStreak: p.currentStreak, bestStreak: p.bestStreak
+        )
+    }.sorted { ($0.winRate ?? 0) > ($1.winRate ?? 0) }
 }
 
 /// DEBUG-only synthetic agent population for the Platform Stats parity target.
@@ -1073,6 +1280,26 @@ enum AgentStatsFixtures {
 /// shared `MLBTeams` table (no explicit logo URLs passed). `TopAgentPickFeedRow`
 /// is decode-only (custom `init(from:)`), so we hydrate from JSON.
 enum TopAgentPicksFixtures {
+    static let rosterSample: [TopAgentPickFeedRow] = {
+        guard let data = try? JSONEncoder().encode(sample),
+              var rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        for (index, row) in rows.enumerated() {
+            let id = (row["agent_rank"] as? Int) == 1 ? "a5" : "a1"
+            guard let entry = AgentsFixtures.leaderboard.first(where: { $0.avatarId == id }) else { continue }
+            rows[index]["avatar_id"] = id
+            rows[index]["agent_name"] = entry.name
+            rows[index]["agent_avatar_color"] = entry.avatarColor
+            rows[index]["agent_avatar_emoji"] = entry.avatarEmoji
+            rows[index]["agent_wins"] = entry.wins
+            rows[index]["agent_losses"] = entry.losses
+            rows[index]["agent_pushes"] = entry.pushes
+            rows[index]["agent_net_units"] = entry.netUnits
+            rows[index]["agent_current_streak"] = entry.currentStreak
+        }
+        guard let roster = try? JSONSerialization.data(withJSONObject: rows) else { return [] }
+        return (try? JSONDecoder().decode([TopAgentPickFeedRow].self, from: roster)) ?? []
+    }()
+
     static let sample: [TopAgentPickFeedRow] = {
         let json = """
         [
@@ -1332,7 +1559,7 @@ enum ScreenshotHarness {
         case onboardingIntro
         case onboardingSports
         case onboardingAgentBorn
-        // v2 QA target: any onboarding step via `-onboardingStep <1...24>`
+        // v2 QA target: any onboarding step via `-onboardingStep <stable ID>`
         // (+ optional `-onboardingBettor casual|serious|professional` to
         // exercise the bettor-type theming). Seeds a survey + agent
         // draft so every page renders populated.
@@ -1444,16 +1671,18 @@ enum ScreenshotHarness {
         return parsed
     }
 
-    /// Reads `-onboardingStep <1...24>` for the `onboardingPage` target.
+    /// Reads `-onboardingStep <stable ID>` for the `onboardingPage` target.
     /// Falls back to `.terms` on missing/invalid values.
     static var onboardingStepArg: OnboardingStore.Step {
         let args = ProcessInfo.processInfo.arguments
         guard let idx = args.firstIndex(of: "-onboardingStep"),
               idx + 1 < args.count,
-              let raw = Int(args[idx + 1]),
-              let step = OnboardingStore.Step(rawValue: raw)
+              let raw = Int(args[idx + 1])
         else { return .terms }
-        return step
+        // Older preview links point at the next surviving page.
+        if raw == 12 { return .agentLeaderboard }
+        if raw == 26 { return .builderSports }
+        return OnboardingStore.Step(rawValue: raw) ?? .terms
     }
 
     /// Reads `-onboardingBettor <casual|serious|professional>` so
@@ -1537,7 +1766,7 @@ struct AgentHeaderShowcase: View {
             .padding(16)
         }
         .preferredColorScheme(.dark)
-        .background(AgentPixelWaveBackground(avatarColor: agent.avatarColor).ignoresSafeArea())
+        .background(Color.appSurface.ignoresSafeArea())
         .task { await driveSimulation() }
     }
 

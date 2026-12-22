@@ -27,6 +27,7 @@ public final class FollowedAgentsStore {
         public let name: String
         public let avatarEmoji: String
         public let avatarColor: String
+        public let spriteIndex: Int?
         public let isFavorite: Bool
         public let lastGeneratedAt: String?
         public let userId: String
@@ -44,12 +45,14 @@ public final class FollowedAgentsStore {
             lastGeneratedAt: String? = nil,
             userId: String = "",
             preferredSports: [AgentSport] = [],
-            performance: AgentPerformance? = nil
+            performance: AgentPerformance? = nil,
+            spriteIndex: Int? = nil
         ) {
             self.avatarId = avatarId
             self.name = name
             self.avatarEmoji = avatarEmoji
             self.avatarColor = avatarColor
+            self.spriteIndex = spriteIndex
             self.isFavorite = isFavorite
             self.lastGeneratedAt = lastGeneratedAt
             self.userId = userId
@@ -70,7 +73,8 @@ public final class FollowedAgentsStore {
                     isPublic: true,
                     createdAt: "",
                     updatedAt: "",
-                    lastGeneratedAt: lastGeneratedAt
+                    lastGeneratedAt: lastGeneratedAt,
+                    spriteIndexOverride: spriteIndex
                 ),
                 performance: performance
             )
@@ -91,8 +95,7 @@ public final class FollowedAgentsStore {
     }
 
     /// Fetch the follow set. Joins `user_avatar_follows` against
-    /// `avatar_profiles(name, avatar_emoji, avatar_color)` — matches the RN
-    /// `useFollowedAgents` query in `useFollowedAgents.ts:28-46`.
+    /// `avatar_profiles` to include the owner's saved character.
     public func refresh() async {
         guard let userId else { return }
         loadState = .loading
@@ -100,10 +103,11 @@ public final class FollowedAgentsStore {
             let main = await MainSupabase.shared.client
             let rows: [FollowRow] = try await main
                 .from("user_avatar_follows")
-                .select("avatar_id, is_favorite, avatar_profiles(user_id, name, avatar_emoji, avatar_color, preferred_sports, last_generated_at)")
+                .select("avatar_id, is_favorite, avatar_profiles(user_id, name, avatar_emoji, avatar_color, sprite_index, preferred_sports, last_generated_at)")
                 .eq("user_id", value: userId)
                 .execute()
                 .value
+            guard self.userId == userId else { return }
             let ids = rows.map(\.avatarId)
             let performances: [AgentPerformance]
             if ids.isEmpty {
@@ -116,6 +120,7 @@ public final class FollowedAgentsStore {
                     .execute()
                     .value
             }
+            guard self.userId == userId else { return }
             let performanceById = Dictionary(
                 uniqueKeysWithValues: performances.map { ($0.avatarId, $0) }
             )
@@ -129,11 +134,13 @@ public final class FollowedAgentsStore {
                     lastGeneratedAt: row.avatarProfiles?.lastGeneratedAt,
                     userId: row.avatarProfiles?.userId ?? "",
                     preferredSports: row.avatarProfiles?.preferredSports ?? [],
-                    performance: performanceById[row.avatarId]
+                    performance: performanceById[row.avatarId],
+                    spriteIndex: row.avatarProfiles?.spriteIndex
                 )
             }
             self.loadState = .loaded
         } catch {
+            guard self.userId == userId else { return }
             self.loadState = .failed((error as NSError).localizedDescription)
         }
     }
@@ -155,6 +162,7 @@ public final class FollowedAgentsStore {
             let userId: String?
             let avatarEmoji: String?
             let avatarColor: String?
+            let spriteIndex: Int?
             let preferredSports: [AgentSport]?
             let lastGeneratedAt: String?
             enum CodingKeys: String, CodingKey {
@@ -162,6 +170,7 @@ public final class FollowedAgentsStore {
                 case userId = "user_id"
                 case avatarEmoji = "avatar_emoji"
                 case avatarColor = "avatar_color"
+                case spriteIndex = "sprite_index"
                 case preferredSports = "preferred_sports"
                 case lastGeneratedAt = "last_generated_at"
             }

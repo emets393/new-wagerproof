@@ -168,17 +168,9 @@ struct AgentPickMiniTicket: View {
 @ViewBuilder
 func miniTicketCardstock(notchY: CGFloat) -> some View {
     let shape = PickTicketShape(notchY: notchY, cornerRadius: 18, notchRadius: 7)
-    ZStack {
-        shape.fill(.ultraThinMaterial, style: FillStyle(eoFill: true))
-        shape.fill(
-            LinearGradient(colors: [Color(hex: 0x141927).opacity(0.55),
-                                    Color(hex: 0x0D101A).opacity(0.72)],
-                           startPoint: .top, endPoint: .bottom),
-            style: FillStyle(eoFill: true)
-        )
-    }
+    shape.fill(Color(hex: 0x1B1B1D), style: FillStyle(eoFill: true))
     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    .shadow(color: .black.opacity(0.45), radius: 10, y: 5)
+
 }
 
 /// Compact label/value stamp for the mini ticket bottom — the small-type cousin

@@ -65,6 +65,7 @@ targets:
           - Info.plist
           - Resources/Achievements/verification/**
           - Resources/Achievements/achievement_studio.skybox
+      - path: WagerProofWidgetExtension/Support/WidgetSampleData.swift
       - path: Wagerproof/Resources/Achievements/achievement_studio.skybox
         type: file
         fileType: file.skybox
@@ -152,10 +153,8 @@ targets:
         excludes:
           - Info.plist
           - WagerProofWidgetExtension.entitlements
-      - path: WagerproofKit/Sources/WagerproofDesign/Resources/PixelOffice
-        includes:
-          - avatar_*.png
-        buildPhase: resources
+      - path: Wagerproof/Features/Agents/Components/AgentColorPalette.swift
+      - path: Wagerproof/Features/Agents/Components/AgentSilhouette.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wagerproof.mobile.widget

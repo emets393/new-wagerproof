@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -48,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.AgentColorPalette
 import com.wagerproof.core.design.icons.AppIcon
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.core.models.Agent
 import kotlinx.coroutines.delay
 
@@ -144,9 +142,7 @@ fun AgentBornCelebration(agent: Agent, onContinue: () -> Unit, modifier: Modifie
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(AgentColorPalette.avatarGradient(agent.avatarColor))), contentAlignment = Alignment.Center) {
-                    PixelSpriteAvatar(agent.spriteIndex, animated = true, modifier = Modifier.size(52.dp))
-                }
+                AgentMascot(agent.spriteIndex, agent.avatarColor, 52.dp, static = true)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(agent.name.ifBlank { "Your Agent" }, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
