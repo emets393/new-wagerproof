@@ -22,6 +22,10 @@ Claude/ChatGPT ──Bearer─▶ POST /mcp (JSON-RPC: initialize / tools/list /
 - **Two trust tiers per request** (WagerProof-specific):
   - `scope: "user"` tools → a **user-JWT Main client** (RLS enforces isolation).
   - `scope: "global"` tools → **service-role Main** + **anon CFB** clients (public data).
+- **New users can sign up on the consent page**: "Create an account" switches the email form
+  to `supabase.auth.signUp`, and Google/Apple create the account on first sign-in. It has to
+  happen on this page — sending the user elsewhere drops the pending OAuth request. If the
+  Supabase project requires email confirmation, the user confirms and then signs in here.
 - **No password is ever seen**: the consent page runs Supabase sign-in client-side
   and posts only the resulting `{access_token, refresh_token}` to `/callback`.
 - **Token verification** is delegated to Supabase (`GET /auth/v1/user`) — no JWT
@@ -46,7 +50,17 @@ Claude/ChatGPT ──Bearer─▶ POST /mcp (JSON-RPC: initialize / tools/list /
 `list_my_agent_picks`, `list_my_follows`, `get_my_community_activity`,
 `get_my_record`.
 **Public analytics**: `get_sport_predictions`, `get_game_detail`, `search_games`,
-`get_market_odds`, `get_editor_picks`, `get_top_community_agent_picks`.
+`get_market_odds`, `get_editor_picks`, `get_top_community_agent_picks`,
+`get_game_agent_consensus`.
+
+`get_game_agent_consensus` wraps the Main RPC of the same name (the one behind
+the `/games` feed cards — see `.claude/docs/18_agent_consensus.md`): per game,
+how many public agents have a pick, the most-backed selection, and agreement
+within that selection's market. Inputs are `sport` and an optional `date`
+(defaults to today; NFL/CFB default to the current Tuesday–Monday week). It
+adds a matchup label from the CFB feed tables (falling back to
+`avatar_picks.matchup` for games the feeds have already dropped), reduces the
+RPC's `avatars` to names, and deliberately omits `threshold`.
 **SQL exploration** (signed-in only): `query_sports_database` — one read-only
 SELECT per call against the sports warehouse, executed by `public.mcp_run_sql`
 on the CFB project. Built for analysis, not export: SELECT-only grammar check,

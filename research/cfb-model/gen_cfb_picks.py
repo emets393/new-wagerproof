@@ -25,8 +25,15 @@ gm, te, S = C.harness_week(SEASON, WEEK)
 # zero-fills — Miami@Stanford arrived as Stanford -22.5). Override from the Odds-API
 # game frame, mirroring gen_cfb_slate_flags, and recompute the edges the side pick
 # derives from. No Odds-API line -> NaN (card shows no line, no play).
+_OV = C.conviction_overrides(SEASON, WEEK)
 _ogf = pd.read_parquet("data/odds_game_frame.parquet")
 _ogf = _ogf[_ogf.season == SEASON][["home", "away", "close_spread", "close_total"]]
+# One row per matchup or the merge below multiplies every card/flag for that game
+# (BYU @ Utah wk10-2026: 16 pick rows, two CORE TOTAL flags on different lines).
+# build_odds_frame dedupes post-orientation now; this is the belt-and-braces guard.
+_nd = len(_ogf)
+_ogf = _ogf.drop_duplicates(["home", "away"], keep="first")
+if len(_ogf) < _nd: print(f"  [ogf] dropped {_nd - len(_ogf)} duplicate matchup row(s) from odds_game_frame")
 te = te.merge(_ogf, left_on=["homeTeam", "awayTeam"], right_on=["home", "away"], how="left")
 te["spread_close"] = te["close_spread"]
 te["total_close"] = te["close_total"]
@@ -246,12 +253,16 @@ else:
                 print(f"     {_r.awayTeam} @ {_r.homeTeam}: margin {_r.pred_margin:+.1f} vs row "
                       f"{_r._row_margin:+.1f} | total {_r.pred_total:.1f} vs row {_r._row_total:.1f}")
         # ⛔ No fillna. A carded game with no row basis is the exact hole that produced the
-        # 2026-10-03 stall, so name it and stop rather than card it off a second opinion.
+        # 2026-10-03 stall, so name it — but DROP that game rather than raising. Hard-failing
+        # here would trade a one-game gap for another whole-week stale slate, which is the
+        # fragility that cost 17 hours in the first place. A game with no row has nothing to
+        # render under anyway, so 55 fresh games beat 56 stale ones.
         _miss = te[te._row_total.isna() | te._row_margin.isna()]
         if len(_miss):
-            raise SystemExit("[one-basis] no cfb_slate_games basis for "
-                             + ", ".join(f"{r.awayTeam} @ {r.homeTeam}" for _, r in _miss.iterrows())
-                             + " — run gen_cfb_slate_games for this week before the picks step")
+            print(f"  ⛔ [one-basis] {len(_miss)} game(s) have no cfb_slate_games basis and get NO "
+                  f"cards this run — the games step must cover them: "
+                  + ", ".join(f"{r.awayTeam} @ {r.homeTeam}" for _, r in _miss.iterrows()))
+            te = te[te._row_total.notna() & te._row_margin.notna()].copy()
         te["pred_margin"] = te._row_margin
         te["pred_total"] = te._row_total
         # The LINE is part of the basis too: side = pred - close, so a half-point move between the
@@ -283,14 +294,6 @@ def fmt_line(v):
     v = float(v)
     if abs(v) < 0.05: return "PK"
     return ("+" if v > 0 else "") + f"{v:g}"
-def driving_spread_side(gid):
-    """Cold-week spread pick side = the highest-conviction CONTEXTUAL spread signal that fired
-    (e.g. g5_dog_wk1_bigfav on the dog). Returns 'HOME'/'AWAY' or None. Blanket/model keys are
-    already excluded upstream, so any spread flag here is a real per-game signal."""
-    if not len(flags): return None
-    f = flags[(flags.game_id == gid) & (flags.market == "spread")]
-    if not len(f): return None
-    return f.sort_values("conviction", key=lambda s: s.map(lambda c: CONV_RANK.get(c, 0)), ascending=False).iloc[0].side
 for _, r in te.iterrows():
     gid = int(r.game_id); H, A = r.homeTeam, r.awayTeam
     side_edge = float(r.side_edge) if pd.notna(r.side_edge) else None
@@ -308,10 +311,18 @@ for _, r in te.iterrows():
         # A signal that AGREES with the model side still drives conviction (conv_for is
         # side-filtered) and exempts the degenerate-edge cap; a disagreeing signal renders
         # in the game's signal list, never as the headline pick.
-        drv = driving_spread_side(gid) if EARLY else None
-        capped = (abs(side_edge) > 14) and not (drv == pside)
         bs = best_spread(gid, pside); model_line = round(-r.pred_margin if ph else r.pred_margin, 1)
+        # Conviction is resolved FIRST because the cap reads it: C.spread_capped exempts a
+        # degenerate edge that a validated same-side spot backs, and conv_for is side-filtered.
         cv, mam, sig = conv_for(gid, "spread", side=pside)
+        # The GATE owns the mammoth tier (cfb_forecast.py:389), not the flag table. conv_for only
+        # sees published flags, and two of the gate's four confirming spots (Sun Belt home fav,
+        # Big Ten away fav) are internal terms that publish no flag -- so a mammoth qualified by
+        # one of them read "Lean 1u" here while the game row said MAMMOTH, and the card's banner
+        # named no market, i.e. a mammoth with no pick (Georgia State @ App State wk10-2026).
+        if r.mammoth == 1 or _OV.get(int(gid)) == "mammoth": cv, mam = "mammoth", True
+        # ONE cap, shared with refresh_cfb_slate_lines (dry_common.spread_capped).
+        capped = C.spread_capped(side_edge, cv)
         if capped: cv, mam, sig = "none", False, []
         # DOSE-RESPONSE FLOOR (dry_common.LEAN_FLOOR, LOCKED_MODELS.md §7): a bare model lean under 4 pts
         # loses — no side is shown (number still renders). A same-side validated spot keeps the pick.
@@ -538,7 +549,42 @@ print(f"  best_book coverage: {int(df.best_book.notna().sum())}/{len(df)}")
 # row correctly said AWAY. Cross-check spread + total sides against cfb_slate_games and
 # refuse to write on ANY mismatch (hard fail stops the runner before users see it).
 _g = requests.get(f"{C.URL}/rest/v1/cfb_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
-                  f"&select=game_id,fg_spread_pick,fg_total_pick", headers={**C.H, "Prefer": ""}).json()
+                  f"&select=game_id,fg_spread_pick,fg_total_pick,fg_total_edge",
+                  headers={**C.H, "Prefer": ""}).json()
+# fg_total_edge comes along so the failure below can say WHICH side is wrong. A games row whose
+# own total pick contradicts its own edge is the stale half of the pair: the edge is computed
+# (pred_total - total_close) and the pick is derived from its sign, so a row written against an
+# older close keeps the old side after the edge is recomputed. 2026-10-12 wk7: Louisville @
+# Syracuse held edge -0.4 with pick OVER (the open, 55.5, gave +0.6 = OVER), the guard fired,
+# and the week shipped 132 flags with ZERO pick cards — the CFB board sat empty until the row
+# was corrected by hand and the runner re-run.
+_gte = {int(x["game_id"]): x.get("fg_total_edge") for x in _g}
+
+# SELF-HEAL, authorised by the owner 2026-10-12 after wk7 shipped an empty board.
+# NARROW ON PURPOSE: this repairs ONLY a games row whose own fg_total_pick disagrees with the
+# sign of its own fg_total_edge. That row is internally impossible, and which half is stale is
+# not a judgement call — the edge is computed (pred_total - total_close) and the pick is derived
+# from it, so the pick is always the stale one. Every repair is printed. It touches no other
+# column, no other table, and never silences a CARD that disagrees with a self-consistent row:
+# the guard below still hard-fails on that, which is the sign flip it exists for (UTEP@OU wk1).
+_heal = []
+for _x in _g:
+    _e, _p = _x.get("fg_total_edge"), _x.get("fg_total_pick")
+    if _e is None or not _p:
+        continue
+    _want = "OVER" if float(_e) > 0 else "UNDER"
+    if _p != _want:
+        _heal.append((int(_x["game_id"]), _p, _want, float(_e)))
+        _x["fg_total_pick"] = _want
+for _gid, _was, _now, _e in _heal:
+    print(f"  [self-heal] game {_gid}: fg_total_pick {_was} -> {_now} "
+          f"(its own fg_total_edge is {_e:+.1f}); the pick was written against an older close")
+    _r = requests.patch(f"{C.URL}/rest/v1/cfb_slate_games?game_id=eq.{_gid}", headers=C.H,
+                        data=json.dumps({"fg_total_pick": _now}), timeout=30)
+    if not _r.ok:
+        raise SystemExit(f"[self-heal] PATCH failed for {_gid}: {_r.status_code} {_r.text[:200]}")
+if _heal:
+    print(f"  [self-heal] repaired {len(_heal)} incoherent games row(s) from their own edge sign")
 _gsp = {int(x["game_id"]): x["fg_spread_pick"] for x in _g if x.get("fg_spread_pick")}
 _gtp = {int(x["game_id"]): x["fg_total_pick"] for x in _g if x.get("fg_total_pick")}
 _bad = []
@@ -548,6 +594,22 @@ for _, r in df[df.pick_side.notna()].iterrows():
     if want and r.pick_side != want:
         _bad.append((int(r.game_id), r.bet_type, r.pick_side, f"games={want}"))
 if _bad:
+    # Name the likely culprit per game instead of printing a bare tuple. If the row's own pick
+    # disagrees with its own edge sign, the ROW is stale and the card is right; otherwise the
+    # CARD is the suspect and this is the sign flip the guard exists for.
+    for _gid, _bt, _side, _want in _bad:
+        if _bt == "total" and _gte.get(_gid) is not None:
+            _e = float(_gte[_gid])
+            _rowwant = "OVER" if _e > 0 else "UNDER"
+            if _want.removeprefix("games=") != _rowwant:
+                print(f"  [SIGN GUARD] game {_gid}: the GAMES ROW is stale — fg_total_edge {_e:+.1f} "
+                      f"implies {_rowwant} but fg_total_pick is {_want.removeprefix('games=')}; "
+                      f"the card ({_side}) agrees with the edge. Repair the row, then re-run:\n"
+                      f"    PATCH cfb_slate_games?game_id=eq.{_gid}  "
+                      f'{{"fg_total_pick":"{_rowwant}"}}')
+                continue
+        print(f"  [SIGN GUARD] game {_gid}: the CARD is the suspect — {_bt} card says {_side}, "
+              f"row says {_want.removeprefix('games=')}, and the row is self-consistent.")
     raise SystemExit(f"[SIGN GUARD] {len(_bad)} pick(s) contradict cfb_slate_games — REFUSING TO WRITE: {_bad[:6]}")
 print(f"  sign guard: {len(df[(df.bet_type == 'spread') & df.pick_side.notna()])} spread + "
       f"{len(df[(df.bet_type == 'total') & df.pick_side.notna()])} total sides agree with games table")

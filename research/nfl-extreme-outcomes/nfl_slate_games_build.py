@@ -97,6 +97,54 @@ CONV_RANK = {"none": 0, "lean": 1, "low": 2, "med": 3, "high": 4, "mammoth": 5}
 # is display-only regardless. The regression magnitude no longer sets the tier (it never ranked).
 PLAY_CONF = 0.06
 REG_CAP = 7.0
+# ⛔ TOTALS PICK SUSPENDED 2026-10-22. The totals model has no measurable signal on 2026:
+# corr(pred_total, close) = +0.04 and corr(pred_total, actual) = -0.09 against corr(close,
+# actual) = +0.44, prediction sd 2.86 vs the market's 4.45, and MAE 12.12 vs the close's 10.67 —
+# it is less accurate than quoting Vegas. Cause: 21 of the b15 features are team_week `_s2d`
+# columns that are 8-season franchise averages, not season-to-date (within-team sd across 2026
+# weeks 0.0029 vs between-team 0.2475; 19 of 31 teams never moved all season), so the model
+# cannot see this year's form and its "edge" is just the market's own deviation negated.
+# Published record while it was live: 28-47 (37.3%) at the close, ROI -28.7%.
+# ⛔ Do NOT flip this back on until build_team_week_seasonal.py serves these features as real
+# season-to-date AND a walk-forward refit clears the market on MAE and sign agreement.
+# See .claude/docs/33_nfl_market_model_audit.md.
+TOTALS_PICK_ENABLED = False
+# ★ SPREAD CONFLUENCE GATE (2026-10-23). The sides model's entire edge lives in two
+# schedule-known subgroups. Walk-forward, fresh fit per fold, graded at the opener, all bands
+# pre-registered, placebo-controlled (see .claude/docs/33_nfl_market_model_audit.md):
+#
+#     primetime ONLY (no rest edge)     52-30   63.4%   n=82
+#     rest edge ONLY (not primetime)    27-13   67.5%   n=40
+#     BOTH                              11-4    73.3%   n=15
+#     NEITHER                          155-153  50.3%   n=308    <- a coin flip
+#     all gated picks                  245-200  55.1%   n=445
+#
+# The two gates select different games (overlap 15) and are additive. So the headline 55.1% was a
+# blend of a real ~64% edge on 137 picks and noise on 308 — which is why it never felt like it
+# worked. Publishing the 308 is the same mistake as the totals tiers: a coin flip presented as a
+# play. Per season both hold 3/3 (primetime 62.5/67.6/68.0, rest 75.0/71.4/68.8) and both clear
+# their placebo bands (primetime [47.4,57.3], rest [40.7,54.7]).
+# ⚠ Both live in the model's own feature set (primetime_i, home_rest/away_rest), so this is
+# conditional performance, not true confluence — the model sees them and still cannot price them.
+# ⚠ 7 signals were tested and 2 hit, so multiple comparisons apply; what carries this is 3/3
+# seasons + placebo + dose-response + mutual independence, not one p-value. rest-only n=40 is thin.
+# ⛔ Set False to publish every conviction pick again (the pre-2026-10-23 behaviour).
+SPREAD_GATE_ENABLED = True
+SPREAD_GATE_REST_DAYS = 3
+# primetime matches build.py:160 exactly — kick_hour_et >= 19. ⛔ Do NOT substitute `slot`: it
+# buckets Friday afternoon into thu_fri and Saturday into sun_late_sat, so it would gate a
+# different set of games than the one that was validated.
+SPREAD_GATE_PRIMETIME_HOUR_ET = 19
+# EARLY-SEASON SUPPRESSION (audit_nfl_prod_parity.py, 2026-10-06). forecast_harness.train_predict
+# trains on `week >= 4` but predicts EVERY week, so weeks 1-3 are scored by a model that has never
+# seen an early-season game. Walk-forward 2021-25 those weeks are 97-97 — exactly 50.0%, ROI -4.5%
+# on 194 bets, and no season is positive (21-18, 18-23, 16-21, 19-20, 23-15). That is ~17% of all
+# volume at zero edge. Suppressing them takes the full season from 51.9% to 52.3%.
+# ⛔ Do NOT "fix" this by training on weeks 1-3 instead: measured, that drops wks1-3 to 48.4% AND
+# wrecks wks4+ from 52.3% to 49.7% (early s2d features are unreliable and poison the fit). The
+# training filter is correct; the bet is what has to go. Scoped to the SPREAD side, which is what
+# was measured — the totals model is a separate fit and has not been tested for this.
+MIN_PLAY_WEEK = 4
 # the line a signal was computed from -> the line we GRADE against (grading framework)
 GRADE_LINE = {"fg_harness": "open", "consensus_totals": "open",
               "props": "close", "h1_model": "close", "k_signal": "close", "late_defense": "close"}
@@ -251,6 +299,41 @@ def load_key():
     sys.exit("SUPABASE_SERVICE_KEY not found in .env.local")
 
 
+TOTAL_ANCHOR_CAP = 6.0   # CFB's CAP_T (cfb_early_week.py:158)
+
+
+def _anchor_total(pred, close, cap=TOTAL_ANCHOR_CAP):
+    """Displayed total = market close + the model's deviation, capped at +/- cap.
+
+    This is CFB's anchor (cfb_early_week.py:163, LAM=1.0 / CAP_T=6.0) applied to NFL, which
+    had none: fg_pred_total was the raw ensemble output. The owner's complaint was that every
+    game looked like the same game, and he was right -- across all of 2026 the raw number
+    never printed above 51.5 while the market reached 55.5, and 65% of predictions sat in the
+    5-point band 42.5-47.5. It is not a clip in the code; it is a gradient-boosting regressor
+    with weak features collapsing toward its training mean, and the symptom is that the shown
+    number stops tracking the game.
+
+    Measured effect on how well the displayed total tracks the market:
+
+        2025 (284 games)    corr 0.472 -> 0.568
+        2026 wk5-9 ( 57)    corr 0.406 -> 0.712
+
+    ⛔ THIS CHANGES NO PICKS, BY CONSTRUCTION, AND MUST NOT. fg_total_pick is
+    `direction if tier == "HC"`, and tier/direction come from the two COMPONENT edges against
+    the OPENER inside consensus_totals.predict_all -- they never read the displayed total. The
+    cap is therefore display-only. Verified separately: the production HC window [3,7] is the
+    best of eight tested on 2025 (29-19, 60.4%, +7.4u), so the bet rule is already tuned and
+    is deliberately left alone. A LAM<1 shrink was considered and REJECTED: expressed in the
+    rule the board actually uses it widens the window to [4,9.33] and grades 17-15 (53.1%).
+    """
+    if pred is None or pd.isna(pred):
+        return None
+    if close is None or pd.isna(close):
+        return round(float(pred), 2)      # no close to anchor to -> ship the model's own number
+    c = float(close)
+    return round(c + float(np.clip(float(pred) - c, -cap, cap)), 2)
+
+
 def amer(pay):
     """Decimal profit-per-1 -> American odds."""
     if pd.isna(pay) or pay <= 0 or not np.isfinite(pay):
@@ -309,6 +392,60 @@ def _csv_or_empty(path, cols):
     return pd.DataFrame(columns=cols)
 
 
+def spread_gate(r, kick_iso, pick_side):
+    """Does this game qualify for a published spread pick? -> (ok, reason).
+
+    See SPREAD_GATE_ENABLED. The model is 50.3% on the 308 games that clear NEITHER gate and
+    ~64% on the 137 that clear one, so an ungated pick is a coin flip dressed as a play.
+
+    ⛔ FAILS CLOSED. If neither the kick hour nor the rest days can be read, the pick is held
+    rather than published — an unverifiable gate is not a passed gate. main() prints the gate
+    distribution every run, so a feed that silently stops supplying gametime/rest shows up as a
+    board of all-NEUTRAL spreads instead of quietly reverting to publishing everything.
+    """
+    if not SPREAD_GATE_ENABLED:
+        return True, None
+    if pick_side not in ("HOME", "AWAY"):
+        return False, None          # no lean to gate; fg_spread_pick is NEUTRAL anyway
+    # primetime = ET kick hour >= 19, matching build.py:160's `primetime` exactly. gametime is
+    # already ET on this frame (build.py:330 localizes it as such); the UTC kickoff is a fallback.
+    # primetime: the study's own flag first (build.py:160, kick_hour_et >= 19), then the ET
+    # gametime string, then the UTC kickoff. Three sources because only the first is guaranteed
+    # to agree with the backtest, and only the last is guaranteed to be present.
+    _pf = pd.to_numeric(r.get("_gate_primetime"), errors="coerce")
+    if pd.notna(_pf):
+        hour, gt = (19 if _pf > 0 else 12), None
+    else:
+        hour, gt = None, (r.get("_gate_gametime") or r.get("gametime"))
+    if isinstance(gt, str) and ":" in gt:
+        try:
+            hour = int(gt.split(":")[0])
+        except ValueError:
+            hour = None
+    if hour is None and kick_iso:
+        try:
+            hour = pd.Timestamp(kick_iso).tz_convert("America/New_York").hour
+        except (ValueError, TypeError):
+            hour = None
+    prime = hour is not None and hour >= SPREAD_GATE_PRIMETIME_HOUR_ET
+    # rest edge is measured on the side the model is BACKING, not on the home team
+    hr = pd.to_numeric(r.get("home_rest"), errors="coerce")
+    ar = pd.to_numeric(r.get("away_rest"), errors="coerce")
+    rest = False
+    if pd.notna(hr) and pd.notna(ar):
+        edge = (hr - ar) if pick_side == "HOME" else (ar - hr)
+        rest = edge >= SPREAD_GATE_REST_DAYS
+    if prime and rest:
+        return True, "primetime+rest"
+    if prime:
+        return True, "primetime"
+    if rest:
+        return True, "rest"
+    if hour is None and not (pd.notna(hr) and pd.notna(ar)):
+        return False, "held_unverifiable"
+    return False, "held_no_gate"
+
+
 def build_games():
     fall = pd.read_parquet(DATA / "h1tt_frame.parquet")
     f = fall[(fall.season == SEASON) & (fall.week == WEEK)].copy()
@@ -334,6 +471,16 @@ def build_games():
                     "resid_tot", "resid_cov"]], on=GK, how="left")
     ctx = pd.read_parquet(DATA / "h1tt_context.parquet")
     g = g.merge(ctx[GK + ["h_h1_pf_avg", "a_h1_pf_avg"]], on=GK, how="left")
+    # Gate inputs come from matchup.parquet, NOT h1tt_context: build.py writes it at step 57
+    # with 100% coverage on the current season, while the 1H frames are rebuilt later and
+    # carried no 2026 rows at all when the gate was written. It is also the SAME frame the
+    # confluence study was run on, so the gate selects exactly the games that were validated
+    # rather than a near-miss set. ⛔ If these stop arriving, spread_gate() fails closed and
+    # the run-end distribution print is how you find out.
+    _mg = pd.read_parquet(DATA / "matchup.parquet")
+    _mg = _mg[_mg.season == SEASON][GK + ["home_rest", "away_rest", "gametime", "primetime"]]
+    _mg = _mg.rename(columns={"gametime": "_gate_gametime", "primetime": "_gate_primetime"})
+    g = g.merge(_mg.drop_duplicates(GK), on=GK, how="left", suffixes=("", "_mg"))
 
     od = pd.read_parquet(DATA / "odds_consensus.parquet")
     od["home_ab"] = norm_ab(od.home_ab); od["away_ab"] = norm_ab(od.away_ab)
@@ -359,6 +506,14 @@ def build_games():
     g = g.merge(ct[["season", "week", "home_ab", "away_ab", "display_total",
                     "edge_open", "direction", "tier", "bet_quality"]],
                 on=GK, how="left")
+
+    # ONE anchored column, computed here so every DISPLAY consumer reads the same number and
+    # they cannot disagree on a card. Deliberately NOT written back over display_total:
+    # pred_tot_anch falls back to 0.495 * display_total further down and the 1H total pick is
+    # taken off pred_tot_anch, so overwriting the source would move a BET basis. This must stay
+    # display-only -- see _anchor_total.
+    g["display_total_anch"] = [_anchor_total(pv, cv) for pv, cv
+                               in zip(g.display_total, g.total_close_total_point)]
 
     # FG sides model (locked harness BASE+21), trained on seasons < 2025
     from forecast_harness import build, train_predict, CONF, REG_EDGE
@@ -392,8 +547,10 @@ def build_games():
     g["fg_home_win_prob"] = g.pred_margin.map(lambda x: round(win_prob(x), 4) if pd.notna(x) else None)
 
     # derived team totals: split FG pred total by pred margin (DISPLAY ONLY)
-    g["tt_home_pred"] = (g.display_total + g.pred_margin) / 2
-    g["tt_away_pred"] = (g.display_total - g.pred_margin) / 2
+    # From the ANCHORED total: fg_pred_home_pts + fg_pred_away_pts must equal fg_pred_total,
+    # or the card contradicts itself (slate-coherence rule).
+    g["tt_home_pred"] = (g.display_total_anch + g.pred_margin) / 2
+    g["tt_away_pred"] = (g.display_total_anch - g.pred_margin) / 2
 
     # ---- live 1H/TT close fallback (2026-08-24 incident) --------------------------------
     # h1tt_frame carries closes only for PLAYED games, so every 1H/TT card on an upcoming
@@ -881,7 +1038,35 @@ def book_meta():
     return {b["book_key"]: (b["display_name"], b["logo_url"]) for b in resp.json()}
 
 
-def sig_objs(sub, pick_side, market, home_ab):
+def _fired_vs_board(f, market, ab, home_ab, board_home, board_total):
+    """(line the signal FIRED at, same side's line on the board NOW) — both from the bet's view.
+
+    A signal is priced when it triggers and the market keeps moving, so a card was printing
+    "Baltimore Ravens -2.5" next to a board of "Baltimore +3" with nothing saying those are two
+    different moments. That reads as a bug (the owner reported it as one) even though -2.5 was
+    correct at trigger time — BAL@ATL wk5 2026 moved 5.5 points on a QB change. Surface both so
+    the card can say which is which instead of leaving the user to guess.
+    """
+    import numpy as _np
+    def _n(v):
+        try:
+            return None if v is None or (isinstance(v, float) and _np.isnan(v)) else float(v)
+        except Exception:
+            return None
+    if market in ("spread", "h1_spread"):
+        fired = _n(getattr(f, "bet_line", None))
+        if fired is None:                       # derive: `line` is home-perspective
+            raw = _n(getattr(f, "line", None))
+            fired = None if raw is None else (raw if ab == home_ab else -raw)
+        bh = _n(board_home)
+        board = None if bh is None else (bh if ab == home_ab else -bh)
+        return fired, board
+    if market in ("total", "h1_total"):
+        return _n(getattr(f, "line", None)), _n(board_total)
+    return _n(getattr(f, "line", None)), None
+
+
+def sig_objs(sub, pick_side, market, home_ab, board_home=None, board_total=None):
     """Per-signal display objects for a card: which TEAM/side each fired signal backs
     and whether it agrees with the card's pick. The frontend groups these under
     'Supporting Signals' (stance=support) vs 'Contradicting Signals' (stance=counter)
@@ -909,9 +1094,32 @@ def sig_objs(sub, pick_side, market, home_ab):
             stance = "support" if tok[0].upper() == pick_side else "counter"
             dirn = "Over" if tok[0].upper() == "OVER" else ("Under" if tok[0].upper() == "UNDER" else None)
             action = f"{dirn}{half}" if dirn else side
+        fired, board = _fired_vs_board(f, market, (tok[0] if tok else None), home_ab,
+                                       board_home, board_total)
+        moved = (fired is not None and board is not None and abs(fired - board) >= 0.5)
+        if moved:
+            # name the drift in the human-readable line so it cannot read as a wrong number
+            action = f"{action} — priced at {fired:+g}, now {board:+g}"
         out.append(dict(key=f.signal_key, label=side, team=team,
-                        action=action, stance=stance, tier=f.tier))
+                        action=action, stance=stance, tier=f.tier,
+                        fired_line=fired, board_line=board, line_moved=bool(moved)))
     return sorted(out, key=lambda x: (x["stance"] != "support", x["key"]))
+
+
+def split_keys(objs):
+    """(agreeing, contradicting) signal keys for a card.
+
+    signal_keys is what refresh_signal_performance grades: it joins each key to the card
+    and credits the CARD's result to that signal. So a key here that points at the other
+    side books the wrong bet. legacy_primetime read 2-0 in 2026 off exactly that — the
+    PIT@CLE flag took Pittsburgh -3 (lost by 3) while the card was Cleveland +3 (won), and
+    the roll-up counted Cleveland's win under the Pittsburgh signal.
+
+    sig_objs already resolves stance per signal; this just keeps the two apart. CFB has
+    carried counter_signal_keys since its pick build; NFL never got the port.
+    """
+    return ([o["key"] for o in objs if o["stance"] == "support"],
+            [o["key"] for o in objs if o["stance"] != "support"])
 
 
 def build_picks(g, fl, books, kickoff, meta):
@@ -960,8 +1168,10 @@ def build_picks(g, fl, books, kickoff, meta):
         # confidence, not the regression magnitude — regression size never ranked outcomes and
         # inverts past REG_CAP. .06+ classifier confidence with agreement = 58-60% at the opener.
         clf_conf = abs(float(r.ph) - 0.5) if pd.notna(r.ph) else 0.0
-        if not agree or clf_conf < PLAY_CONF or re_mag >= REG_CAP:
-            conv = "none"                       # split / under the floor / inverted extreme -> number only
+        _early = pd.notna(r.week) and int(r.week) < MIN_PLAY_WEEK
+        if not agree or clf_conf < PLAY_CONF or re_mag >= REG_CAP or _early:
+            conv = "none"                       # split / under the floor / inverted extreme /
+                                                # weeks 1-3 (untrained slice) -> number only
         elif spot_aligned:
             conv = "high"
         else:
@@ -984,6 +1194,22 @@ def build_picks(g, fl, books, kickoff, meta):
         bbk, bln, bod = best_pick(bdf, "spread", side.lower())
         model_line = round(-r.pred_margin, 1) if side == "HOME" else round(r.pred_margin, 1)
         disp = conv == "none"
+        # STANCE MUST BE AGAINST WHAT THE CARD SHOWS (owner screenshot, BAL@ATL wk5 2026).
+        # `side` is the BET side and is chosen against the OPENER (reg_edge). A projection-only
+        # card renders the MODEL's lean against the board instead. Those diverge whenever the line
+        # moves across the model's own number — that game moved ~6.5 pts on a QB change, so the
+        # card displayed "Baltimore +3" while `side` was ATL, and every Baltimore signal was
+        # stamped "Contradicts" on a card that was telling the user Baltimore.
+        # A play card is answerable against its bet; a projection-only card must be answered
+        # against the projection it is actually displaying.
+        _close_home = r.get("spread_close_spread_home", np.nan)
+        _board_home = _close_home if pd.notna(_close_home) else r.open_spread
+        _shown_side = side
+        if disp and pd.notna(_board_home) and pd.notna(r.pred_margin):
+            _shown_side = "HOME" if float(r.pred_margin) > -float(_board_home) else "AWAY"
+        _sp_objs = sig_objs(act_sp, _shown_side, "spread", r.home_ab,
+                            board_home=_board_home)
+        _sp_sup, _sp_cnt = split_keys(_sp_objs)
         emit(r, card_group="spread", bet_type="spread", sort_order=1, pick_side=side,
              pick_team=team, pick_label=f"{team} {(bln if bln is not None else vline):+g}",
              model_number=model_line, model_line=model_line,
@@ -992,8 +1218,7 @@ def build_picks(g, fl, books, kickoff, meta):
              best_book=bbk, best_line=bln, best_odds=bod, conviction=conv,
              is_mammoth=is_mam,
              has_play=not disp, display_only=disp,
-             signal_keys=sorted(act_sp.signal_key.tolist()),
-             signals=sig_objs(act_sp, side, "spread", r.home_ab),
+             signal_keys=_sp_sup, counter_signal_keys=_sp_cnt, signals=_sp_objs,
              result=None if disp else grade_play("spread", side, vline, r))
 
         # ---- 2. total ----
@@ -1012,21 +1237,31 @@ def build_picks(g, fl, books, kickoff, meta):
             conv = "lean"
         else:
             conv = "none"
+        # The games row NEUTRALs fg_total_pick under TOTALS_PICK_ENABLED, but that guard never
+        # reached THIS table, so the suspension shipped half-applied: week 7 published 7 live
+        # totals cards (5 of them "High Conviction", 1.5 units) on games whose fg_total_pick
+        # read NEUTRAL. "none" is the existing display-only semantic -- it sets disp, which
+        # clears has_play/result and drops the card out of game_conviction(), so conviction_tier
+        # and stake_units fall back to the spread instead of pricing a suspended market.
+        if not TOTALS_PICK_ENABLED:
+            conv = "none"
         vline = (cons.iloc[0].line if not cons.empty else r.open_total)
         edge = abs(r.edge_open) if pd.notna(r.edge_open) else None
         bbk, bln, bod = best_pick(bdf, "total", tdir.lower())
         disp = conv == "none"
+        _tot_objs = sig_objs(act_tot, tdir, "total", r.home_ab,
+                             board_total=(cons.iloc[0].line if not cons.empty else r.open_total))
+        _tot_sup, _tot_cnt = split_keys(_tot_objs)
         emit(r, card_group="total", bet_type="total", sort_order=2, pick_side=tdir,
              pick_team=None,
              pick_label=f"{tdir.title()} {(bln if bln is not None else vline):g}",
-             model_number=round(float(r.display_total), 1) if pd.notna(r.display_total) else None,
-             model_line=round(float(r.display_total), 1) if pd.notna(r.display_total) else None,
+             model_number=round(float(r.display_total_anch), 1) if pd.notna(r.display_total_anch) else None,
+             model_line=round(float(r.display_total_anch), 1) if pd.notna(r.display_total_anch) else None,
              vegas_line=float(vline) if pd.notna(vline) else None, vegas_price=-110.0,
              edge=round(edge, 2) if edge is not None else None,
              best_book=bbk, best_line=bln, best_odds=bod, conviction=conv,
              has_play=not disp, display_only=disp,
-             signal_keys=sorted(act_tot.signal_key.tolist()),
-             signals=sig_objs(act_tot, tdir, "total", r.home_ab),
+             signal_keys=_tot_sup, counter_signal_keys=_tot_cnt, signals=_tot_objs,
              result=None if disp else grade_play("total", tdir, vline, r))
 
         # ---- 3-4. team totals (display-only; conviction only if a K-signal attaches) ----
@@ -1040,9 +1275,16 @@ def build_picks(g, fl, books, kickoff, meta):
             tside = "OVER" if (pd.notna(pred) and pd.notna(close) and pred >= close) else "UNDER"
             ksig = gf[(gf.market == "team_total") & (gf.side.str.startswith(f"{ab} TT", na=False))]
             conv = "low" if not ksig.empty else "none"
+            # Suspended with the parent total: half of each team total IS fg_pred_total (they
+            # rotate off it exactly), so a K-signal must not reactivate a market the full-game
+            # model no longer publishes.
+            if not TOTALS_PICK_ENABLED:
+                conv = "none"
             side_key = ("home" if "home" in bt else "away") + "_" + tside.lower()
             bbk, bln, bod = best_pick(bdf, "tt", side_key)
             edge = (abs(pred - close) if pd.notna(pred) and pd.notna(close) else None)
+            _tt_objs = sig_objs(ksig, tside, "team_total", r.home_ab)
+            _tt_sup, _tt_cnt = split_keys(_tt_objs)
             emit(r, card_group="team_total", bet_type=bt, sort_order=so, pick_side=tside,
                  pick_team=nm,
                  pick_label=f"{nm} {tside.title()} {(bln if bln is not None else close):g}"
@@ -1054,8 +1296,7 @@ def build_picks(g, fl, books, kickoff, meta):
                  edge=round(edge, 2) if edge is not None else None,
                  best_book=bbk, best_line=bln, best_odds=bod, conviction=conv,
                  recommendation=REC[conv], has_play=False, display_only=True,
-                 signal_keys=sorted(ksig.signal_key.tolist()),
-                 signals=sig_objs(ksig, tside, "team_total", r.home_ab), result=None)
+                 signal_keys=_tt_sup, counter_signal_keys=_tt_cnt, signals=_tt_objs, result=None)
 
         # ---- 5. moneyline (display-only "Predicted Winner") ----
         ml_home = pd.notna(r.fg_home_win_prob) and r.fg_home_win_prob >= 0.5
@@ -1070,7 +1311,7 @@ def build_picks(g, fl, books, kickoff, meta):
              vegas_line=None, vegas_price=(r.close_ml_home if ml_home else r.close_ml_away),
              edge=None, best_book=bbk, best_line=None, best_odds=bod, conviction="none",
              recommendation="Predicted Winner", has_play=False, display_only=True,
-             signal_keys=[], signals=[], result=None)
+             signal_keys=[], counter_signal_keys=[], signals=[], result=None)
 
         # ---- 6. h1 spread (tracking/display-only) ----
         # Single source: the 1H margin model (pred_m_anch). Pick the side that COVERS the
@@ -1083,11 +1324,12 @@ def build_picks(g, fl, books, kickoff, meta):
             else r.pred_m_anch
         side = "HOME" if (pd.notna(h1_cov) and h1_cov >= 0) else "AWAY"
         conv = "low" if not h1f.empty else "none"
-        sk = sorted(h1f.signal_key.tolist())
         vline = h1c if side == "HOME" else (-h1c if pd.notna(h1c) else None)
         bbk, bln, bod = best_pick(bdf, "h1_spread", side.lower())
         m_line = (round(-r.pred_m_anch, 1) if side == "HOME" else round(r.pred_m_anch, 1)) \
             if pd.notna(r.pred_m_anch) else None
+        _h1s_objs = sig_objs(h1f, side, "h1_spread", r.home_ab, board_home=h1c)
+        _h1s_sup, _h1s_cnt = split_keys(_h1s_objs)
         emit(r, card_group="h1_spread", bet_type="h1_spread", sort_order=6, pick_side=side,
              pick_team=home_nm if side == "HOME" else away_nm,
              pick_label=f"{home_nm if side=='HOME' else away_nm} 1H "
@@ -1099,7 +1341,7 @@ def build_picks(g, fl, books, kickoff, meta):
                               else r.h1_spread_close_pay_h1_spread_away_price),
              edge=None, best_book=bbk, best_line=bln, best_odds=bod, conviction=conv,
              recommendation=REC[conv], has_play=False, display_only=True,
-             signal_keys=sk, signals=sig_objs(h1f, side, "h1_spread", r.home_ab),
+             signal_keys=_h1s_sup, counter_signal_keys=_h1s_cnt, signals=_h1s_objs,
              result=None)
 
         # ---- 7. h1 total (tracking/display-only) ----
@@ -1107,8 +1349,15 @@ def build_picks(g, fl, books, kickoff, meta):
         tside = "OVER" if (pd.notna(r.pred_tot_anch) and pd.notna(r.h1_total_close_h1_total_point)
                            and r.pred_tot_anch >= r.h1_total_close_h1_total_point) else "UNDER"
         conv = "low" if not h1tf.empty else "none"
+        # Suspended with the parent total: h1_pred_total is pred_tot_anch, anchored at 0.4936 of
+        # fg_pred_total, so it carries the same model and the same suspension.
+        if not TOTALS_PICK_ENABLED:
+            conv = "none"
         h1t = r.h1_total_close_h1_total_point
         bbk, bln, bod = best_pick(bdf, "h1_total", tside.lower())
+        _h1t_objs = sig_objs(h1tf, tside, "h1_total", r.home_ab,
+                             board_total=r.h1_total_close_h1_total_point)
+        _h1t_sup, _h1t_cnt = split_keys(_h1t_objs)
         emit(r, card_group="h1_total", bet_type="h1_total", sort_order=7, pick_side=tside,
              pick_team=None,
              pick_label=f"1H {tside.title()} {(bln if bln is not None else h1t):g}"
@@ -1120,8 +1369,7 @@ def build_picks(g, fl, books, kickoff, meta):
                               else r.h1_total_close_pay_h1_total_under_price),
              edge=None, best_book=bbk, best_line=bln, best_odds=bod, conviction=conv,
              recommendation=REC[conv], has_play=False, display_only=True,
-             signal_keys=sorted(h1tf.signal_key.tolist()),
-             signals=sig_objs(h1tf, tside, "h1_total", r.home_ab), result=None)
+             signal_keys=_h1t_sup, counter_signal_keys=_h1t_cnt, signals=_h1t_objs, result=None)
 
         # ---- 8. h1 moneyline (display-only "Predicted Winner") ----
         h1_home = pd.notna(r.prob_home_1h) and r.prob_home_1h >= 0.5
@@ -1136,7 +1384,7 @@ def build_picks(g, fl, books, kickoff, meta):
              vegas_price=amer(r.h1_ml_close_pay_h1_ml_home if h1_home else r.h1_ml_close_pay_h1_ml_away),
              edge=None, best_book=bbk, best_line=None, best_odds=bod, conviction="none",
              recommendation="Predicted Winner", has_play=False, display_only=True,
-             signal_keys=[], signals=[], result=None)
+             signal_keys=[], counter_signal_keys=[], signals=[], result=None)
 
     # Same reason as build_flags: zero picks is a valid preview slate, not an error.
     return pd.DataFrame(picks, columns=None if picks else
@@ -1205,6 +1453,8 @@ def main():
         wx = weather(r)
         if wx.get("wx_temp_f") is None and not wx.get("wx_indoors"):
             wx = forecast_wx(r.home_ab, r.away_ab) or wx
+        _kick = kickoff.get((r.home_ab, r.away_ab)) or r.get("_seed_kickoff")
+        _gate_ok, _gate_why = spread_gate(r, _kick, (bm.get("spread") or {}).get("pick_side"))
         rows.append(dict(
             game_id=r.game_id, season=SEASON, week=WEEK, gameday=r.gameday,
             kickoff=kickoff.get((r.home_ab, r.away_ab)) or r.get("_seed_kickoff"),
@@ -1228,8 +1478,22 @@ def main():
             h1_total_under_price=amer(r.h1_total_close_pay_h1_total_under_price),
             h1_ml_home_close=amer(r.h1_ml_close_pay_h1_ml_home),
             h1_ml_away_close=amer(r.h1_ml_close_pay_h1_ml_away),
-            fg_pred_total=round(float(r.display_total), 2) if pd.notna(r.display_total) else None,
-            fg_total_edge=r.edge_open, fg_total_pick=r.direction, fg_total_tier=r.tier,
+            fg_pred_total=round(float(r.display_total_anch), 2) if pd.notna(r.display_total_anch) else None,
+            fg_total_edge=r.edge_open,
+            # TOTALS PICK = THE DOCUMENTED BET ONLY (2026-10-06). consensus_totals.py is explicit:
+            # HC is "THE BET"; EXTREME / LEAN / WEAK / LEAN_EARLY are all "display only" — EXTREME
+            # because the model is overconfident past edge 7 and historically ~50%, the rest because
+            # the edge is too small to mean anything. The slate published r.direction for ALL of
+            # them, so 58 of 61 directional totals picks on the 2026 board were tiers the model says
+            # not to bet, and they graded 11-31 (26.2%) at the open vs 1-2 for HC. Nine rows even
+            # carried tier NONE with a direction, which predict_all cannot emit — that is pinned
+            # verdict columns drifting apart (same family as the fg_spread_edge basis flip).
+            # This mirrors what fg_spread_pick already does: carry a side only when it is a play,
+            # and let fg_total_tier + the display total speak for everything else.
+            # ⛔ AND SUSPENDED ENTIRELY (2026-10-22) — see TOTALS_PICK_ENABLED.
+            fg_total_pick=((r.direction if (r.tier == "HC" and r.direction in ("OVER", "UNDER"))
+                            else "NEUTRAL") if TOTALS_PICK_ENABLED else "NEUTRAL"),
+            fg_total_tier=r.tier,
             fg_home_cover_prob=round(float(r.ph), 4) if pd.notna(r.ph) else None,
             fg_pred_margin=round(float(r.pred_margin), 2) if pd.notna(r.pred_margin) else None,
             # slate spread pick = the margin model's covering side (matches the spread card).
@@ -1241,7 +1505,12 @@ def main():
             fg_spread_pick=(
                 f"{(r.home_ab if bm['spread']['pick_side'] == 'HOME' else r.away_ab)} "
                 f"{(r.open_spread if bm['spread']['pick_side'] == 'HOME' else -r.open_spread):+g}"
-                if bm.get("spread") and pd.notna(r.open_spread) and bm["spread"].get("conviction", "none") != "none" else "NEUTRAL"),
+                if bm.get("spread") and pd.notna(r.open_spread)
+                and bm["spread"].get("conviction", "none") != "none"
+                and _gate_ok else "NEUTRAL"),
+            # which gate let this pick through (primetime / rest / both), or why it was held.
+            # Display + post-hoc grading by gate reason; never read back as an input.
+            fg_spread_gate=_gate_why,
             fg_spread_confluence=int(r.confluence),
             fg_home_win_prob=r.fg_home_win_prob,
             # FG predicted box score (DISPLAY): split of pred total by pred margin
@@ -1251,8 +1520,17 @@ def main():
             fg_spread_edge=round(float(r.reg_edge), 2) if pd.notna(r.reg_edge) else None,
             tt_home_pred=round(float(r.tt_home_pred), 2) if pd.notna(r.tt_home_pred) else None,
             tt_away_pred=round(float(r.tt_away_pred), 2) if pd.notna(r.tt_away_pred) else None,
-            tt_home_pick=bm.get("team_total_home", {}).get("pick_side"),
-            tt_away_pick=bm.get("team_total_away", {}).get("pick_side"),
+            # ⛔ SUSPENDED WITH THE TOTAL (2026-10-22). A team total is not a third market: it is
+            # an exact algebraic rotation of the two we already publish. Measured on the 2026
+            # board, tt_home_pred + tt_away_pred == fg_pred_total and tt_home_pred -
+            # tt_away_pred == fg_pred_margin on 106 of 107 rows, so each team total is
+            # (total +/- margin)/2 and HALF of it is the dead totals model. That is why home TT
+            # scores corr(pred, actual) = +0.001 — no relationship at all — while its parent
+            # margin model manages +0.146. These come back when the total does, not before.
+            tt_home_pick=(bm.get("team_total_home", {}).get("pick_side")
+                          if TOTALS_PICK_ENABLED else None),
+            tt_away_pick=(bm.get("team_total_away", {}).get("pick_side")
+                          if TOTALS_PICK_ENABLED else None),
             tt_home_edge=bm.get("team_total_home", {}).get("edge"),
             tt_away_edge=bm.get("team_total_away", {}).get("edge"),
             tt_home_best_over=best_tt(bdf, "home_over"),
@@ -1265,7 +1543,15 @@ def main():
             h1_home_win_prob=round(float(r.prob_home_1h), 4) if pd.notna(r.prob_home_1h) else None,
             h1_cover_tilt=round(float(r.resid_cov), 2) if pd.notna(r.resid_cov) else None,
             h1_spread_pick=bm.get("h1_spread", {}).get("pick_label"),
-            h1_total_pick=bm.get("h1_total", {}).get("pick_label"),
+            # ⛔ SUSPENDED WITH THE TOTAL (2026-10-22) — on the anchor, not on a measured record.
+            # h1_pred_total is pred_tot_anch: anchored on fg_pred_total, running at 0.4936 of it
+            # (sd 0.039) with corr +0.384, so a large part of its variation is inherited from a
+            # model with no signal. ⚠ Unlike the full-game total this was NOT graded: the local
+            # 2026 pbp only reaches week 3, so there is no honest 1H result set to score it
+            # against. It is suspended because its anchor is dead and it has no validation of its
+            # own — if a 1H grade later clears it, turn it back on independently.
+            h1_total_pick=(bm.get("h1_total", {}).get("pick_label")
+                           if TOTALS_PICK_ENABLED else None),
             h1_ml_pick=bm.get("h1_ml", {}).get("pick_label"),
             conviction_tier=conv_tier, stake_units=stake_u, conviction_summary=summary,
             flags_active=int(r.flags_active), flags_tracking=int(r.flags_tracking),
@@ -1277,6 +1563,17 @@ def main():
             h1_home=int(r.h1_home) if pd.notna(r.h1_home) else None,
             h1_away=int(r.h1_away) if pd.notna(r.h1_away) else None))
     games = pd.DataFrame(rows)
+    # Gate distribution, every run. The failure this catches: h1tt_context stops supplying
+    # gametime/rest, spread_gate() fails closed on every game, and the board silently goes to
+    # all-NEUTRAL spreads. "held_unverifiable" > 0 means the FEED broke, not that the slate was
+    # quiet — those are different problems and they look identical on the site.
+    if SPREAD_GATE_ENABLED and "fg_spread_gate" in games.columns:
+        gd = games.fg_spread_gate.fillna("no_lean").value_counts().to_dict()
+        passed = sum(v for k, v in gd.items() if k in ("primetime", "rest", "primetime+rest"))
+        print(f"[spread gate] {passed}/{len(games)} published; {gd}")
+        if gd.get("held_unverifiable"):
+            print(f"  ⛔ {gd['held_unverifiable']} game(s) had NO readable kick hour AND no rest "
+                  f"days — the gate could not be evaluated. Check h1tt_context.parquet.")
     # int + None in one column re-floats it (10 -> 10.0 -> 22P02 on the DB's integer
     # cols once the slate mixes played and seeded games); nullable Int64 keeps ints ints
     for c in ("final_home", "final_away", "h1_home", "h1_away",
@@ -1329,28 +1626,99 @@ def main():
     # problem the flag freeze below was already written to prevent — so both now use the same
     # kickoff basis. Finals stay in the set too, in case a final ever lands without a kickoff.
     import datetime as _dtmod
-    _kick_now = _dtmod.datetime.now(_dtmod.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-    _finq = requests.get(f"{BASE_URL}/nfl_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
-                         f"&final_home=not.is.null&select=game_id", headers=hdr, timeout=30)
-    _koq = requests.get(f"{BASE_URL}/nfl_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
-                        f"&kickoff=lt.{_kick_now}&select=game_id", headers=hdr, timeout=30)
-    _ko_ids = {str(x["game_id"]) for x in (_koq.json() if _koq.ok else [])}
-    _fin_ids = {str(x["game_id"]) for x in (_finq.json() if _finq.ok else [])} | _ko_ids
+    # ⛔ THE VERDICT LOCKS BEFORE KICKOFF, NOT AT IT. Everything below used to key on
+    # `kickoff < now`, so a game was free to be re-verdicted every single run right up to the
+    # moment it started. BUF@LAR wk5-2026 is the case: the owner watched it go from 23-23 to
+    # 25-22 Rams during the afternoon with no new information. Nothing market-side moved it —
+    # the spread sat at -3.0/-3.5 and the total at 54.5 the whole week — and it was not
+    # injuries. The sides model takes the legacy EPA model's cover probability as a feature via
+    # forecast_harness.load_legacy(), which deliberately reads the LATEST run; that model
+    # re-FITS itself on every invocation (nfl_predict_with_epa.py) and scores from
+    # v_input_values_with_epa, a rolling CURRENT-WEEK view rebuilt from live upstream tables.
+    # Its output for that one game across seven daily runs: 0.743, 0.735, 0.207, 0.283, 0.365,
+    # 0.383, 0.468 — a 53-point swing between 10-07 and 10-08 on an IDENTICAL line with no
+    # games played in between. It is seeded (random_state=42), so that is input drift and a
+    # fresh fit, not randomness, and a coin-flip spread amplifies both.
+    # So: pin the verdict once a game is inside NFL_VERDICT_FREEZE_HOURS of kickoff (default
+    # 24h — past the final injury report for a Sunday game, and past Wednesday's practice
+    # report for TNF). Market lines, finals, weather, referee and kickoff keep refreshing; only
+    # the model's own verdict stops moving.
+    # ⛔ PICKS AND FLAGS MUST LOCK ON THE SAME BASIS. fg_spread_pick / fg_total_pick are in
+    # _VERDICT_COLS, so pinning the row while letting nfl_slate_picks regenerate from fresh
+    # model output would let a card's pick_side drift away from the row it renders under —
+    # which is precisely the contradiction that took the CFB board down on 2026-10-12. One
+    # basis for all three.
+    _FREEZE_H = float(os.environ.get("NFL_VERDICT_FREEZE_HOURS", "24"))
+    _utc_now = _dtmod.datetime.now(_dtmod.timezone.utc)
+    _now_iso = _utc_now.strftime("%Y-%m-%dT%H:%M:%S")
+    _kick_now = (_utc_now + _dtmod.timedelta(hours=_FREEZE_H)).strftime("%Y-%m-%dT%H:%M:%S")
+
+    def _slate_gids(pred):
+        r = requests.get(f"{BASE_URL}/nfl_slate_games?season=eq.{SEASON}&week=eq.{WEEK}"
+                         f"&{pred}&select=game_id", headers=hdr, timeout=30)
+        return {str(x["game_id"]) for x in (r.json() if r.ok else [])}
+
+    _final_ids = _slate_gids("final_home=not.is.null")
+    _ko_ids = _slate_gids(f"kickoff=lt.{_kick_now}")        # kicked off OR inside the window
+    # ALREADY UNDER WAY is a different question from INSIDE THE WINDOW, and flags treat the
+    # two differently (see the carve-out below). Finals ride along in case a final ever
+    # lands without a kickoff.
+    _started_ids = _slate_gids(f"kickoff=lt.{_now_iso}") | _final_ids
+    _fin_ids = _final_ids | _ko_ids
     if _fin_ids:
         picks = picks[~picks.game_id.astype(str).isin(_fin_ids)]
-        print(f"  freezing picks on {len(_fin_ids)} kicked-off/completed games (published picks preserved)")
+        print(f"  freezing picks on {len(_fin_ids)} game(s) kicked off or within {_FREEZE_H:g}h of kickoff")
     _pick_scope = f"season=eq.{SEASON}&week=eq.{WEEK}"
     if _fin_ids:
         _pick_scope += "&game_id=not.in.(" + ",".join(sorted(_fin_ids)) + ")"
-    # KICKED-OFF games keep their existing FLAG rows too — frozen pregame history.
-    # A played game's regenerated flags use post-game inputs, which turns any
-    # later signal grading into hindsight (CFB regime_* audit, 2026-09-16).
-    if _ko_ids:
-        fl = fl[~fl.game_id.astype(str).isin(_ko_ids)]
-        print(f"  freezing flags on {len(_ko_ids)} kicked-off games (pregame history preserved)")
+    # ⛔ FLAGS FREEZE IN TWO TIERS, BECAUSE A FLAG IS NOT A VERDICT.
+    # A game inside the freeze window keeps every flag row it already carries — that pin
+    # stays exactly as it was. What it must ALSO do is accept a signal that first crosses
+    # inside the window, because the old single-tier freeze cut such a game out of both the
+    # delete scope and the insert, so a late crossing had nowhere to land at all.
+    # wk13 2026 JAX@CHI is the case. Its legacy probability went 0.2314 -> 0.1877 on the
+    # 12-06 10:32 prediction run, T-7.5h from an 18:00 kickoff, so legacy_fade qualified
+    # (<=0.20 -> bet HOME). signal_alerts.py reads nfl_predictions_epa directly — by design,
+    # so a held flag can never silence a push — and alerted "🚨 CHI -3" at 14:15. The flag
+    # itself was frozen out ("nfl_slate_flags carries only 0 of these" in that run's own
+    # log), and grade_nfl_sharp_flags.py grades FLAG ROWS, so the win was never counted:
+    # legacy_fade published 6-1-1 when it was 7-1-1 (CHI won 27-9). The fade is the signal
+    # MOST likely to cross late — wk8 MIA +7 crossed the 0.20 line six times in six days.
+    # So: a game already UNDER WAY stays fully frozen, because regenerating a played game's
+    # flags uses post-game inputs and turns later grading into hindsight (CFB regime_*
+    # audit, 2026-09-16). A game still to kick accepts a signal_key it does not already
+    # carry. ADDITIONS ONLY — an existing (game_id, signal_key) is never rewritten, so no
+    # published chip moves, and the one-basis rule above is untouched: a new flag row
+    # changes no pick side and no pinned verdict column. flags_active / flags_tracking are
+    # counted off the freshly built frame and are NOT in _VERDICT_COLS, so the games row was
+    # already advertising the frozen-out flag — letting the row land makes the card agree
+    # with itself rather than less.
+    _flag_hold = _ko_ids | _started_ids       # never delete these games' existing rows
+    _soon_ids = _flag_hold - _started_ids     # pinned, but open to a new signal_key
+    if _started_ids and len(fl):
+        fl = fl[~fl.game_id.astype(str).isin(_started_ids)]
+        print(f"  freezing flags on {len(_started_ids)} game(s) already under way")
+    if _soon_ids and len(fl):
+        _hq = requests.get(f"{BASE_URL}/nfl_slate_flags?season=eq.{SEASON}&week=eq.{WEEK}"
+                           "&game_id=in.(" + ",".join(sorted(_soon_ids)) + ")"
+                           "&select=game_id,signal_key", headers=hdr, timeout=30)
+        # ⛔ Never swallow a failed read into an empty set: "no held rows" would let every
+        # flag on every in-window game re-insert as a DUPLICATE beside the row already there.
+        if not _hq.ok:
+            sys.exit(f"read held flags: {_hq.status_code} {_hq.text[:300]}")
+        _held = {(str(x["game_id"]), str(x.get("signal_key"))) for x in _hq.json()}
+        _before = len(fl)
+        fl = fl[[not (str(r.game_id) in _soon_ids
+                      and (str(r.game_id), str(r.signal_key)) in _held)
+                 for r in fl.itertuples(index=False)]]
+        _new = fl[fl.game_id.astype(str).isin(_soon_ids)]
+        _names = sorted({f"{r.game_id}:{r.signal_key}" for r in _new.itertuples(index=False)})
+        print(f"  flags inside {_FREEZE_H:g}h of kickoff on {len(_soon_ids)} game(s): "
+              f"{_before - len(fl)} held, {len(_new)} new signal(s) landing"
+              + (f" — {', '.join(_names)}" if _names else ""))
     _flag_scope = f"season=eq.{SEASON}&week=eq.{WEEK}"
-    if _ko_ids:
-        _flag_scope += "&game_id=not.in.(" + ",".join(sorted(_ko_ids)) + ")"
+    if _flag_hold:
+        _flag_scope += "&game_id=not.in.(" + ",".join(sorted(_flag_hold)) + ")"
     for t, scope in (("nfl_slate_picks", _pick_scope),
                      ("nfl_slate_flags", _flag_scope)):
         resp = requests.delete(f"{BASE_URL}/{t}?{scope}", headers=hdr, timeout=60)
@@ -1375,10 +1743,22 @@ def main():
     # published "PIT -2.5" to NEUTRAL 23 hours after it kicked. Market lines, finals, weather,
     # referee and kickoff all keep refreshing — only the model's own verdict is pinned.
     _VERDICT_COLS = [
+        # ⛔ THE LINES BELONG IN THE PINNED SET. The verdict (edge, margin, pick) froze at kickoff
+        # while fg_spread_open / fg_spread_close kept refreshing, so a frozen edge sat beside live
+        # line columns and `fg_spread_edge` reconciled to NO published line: on the 64 rows where
+        # the line moved it matched pred_margin + open on 59%, + close on 16%, and NEITHER on
+        # weeks 4-5 (12 of 16, 7 of 15). Nobody could reconstruct a published edge, and conviction
+        # tiers key off it. Once a game has KICKED OFF its close is final by definition, so
+        # freezing the lines with the verdict is not a loss of information — it is what makes the
+        # row self-consistent and auditable: edge == pred_margin + fg_spread_open, always.
+        # This matters more now that build_odds.py bounds the opener (OPEN_MAX_DAYS): rebuilding
+        # odds_consensus legitimately MOVES historical openers, which would silently break every
+        # already-published edge if the lines were not pinned alongside it.
+        "fg_spread_open", "fg_spread_close", "fg_total_open", "fg_total_close",
         "fg_spread_pick", "fg_pred_spread", "fg_pred_margin", "fg_spread_edge",
         "fg_pred_home_pts", "fg_pred_away_pts", "fg_pred_total",
         "fg_home_cover_prob", "fg_home_win_prob", "fg_spread_confluence",
-        "fg_total_pick", "fg_total_edge", "fg_total_tier",
+        "fg_total_pick", "fg_total_edge", "fg_total_tier", "fg_spread_gate",
         "conviction_tier", "conviction_summary", "stake_units", "mammoth",
         "tt_home_pick", "tt_away_pick", "tt_home_pred", "tt_away_pred",
         "tt_home_edge", "tt_away_edge",
