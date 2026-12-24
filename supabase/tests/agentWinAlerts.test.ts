@@ -53,6 +53,7 @@ beforeAll(async () => {
       $$ select exists (select 1 from restricted where user_id = p) $$;
   `);
   await db.exec(migration);
+  await db.exec(readFileSync(new URL('../migrations/20261224190000_agent_win_alerts_android.sql', import.meta.url), 'utf8'));
 }, 30_000);
 afterAll(() => db.close());
 
@@ -72,9 +73,9 @@ beforeEach(async () => {
 describe('win alert opt-in', () => {
   it('starts off for everyone and tells the app whether it is live', async () => {
     expect(migration).not.toMatch(/cron\.schedule|http_post/);
-    expect((await as(other, 'select get_agent_win_alerts() as r')).r).toEqual({ available: true, enabled: false });
+    expect((await as(other, 'select get_agent_win_alerts() as r')).r).toEqual({ available: true, enabled: false, platforms: ['ios', 'android'] });
     await db.exec('update agent_win_alert_config set enabled = false');
-    expect((await as(owner, 'select get_agent_win_alerts() as r')).r).toEqual({ available: false, enabled: true });
+    expect((await as(owner, 'select get_agent_win_alerts() as r')).r).toEqual({ available: false, enabled: true, platforms: ['ios', 'android'] });
     await win(101);
     expect(await claim()).toEqual([]);
   });
@@ -168,6 +169,21 @@ describe('win alert safety', () => {
     await db.query("insert into user_push_tokens values ($1, $3, $2, 'ios'), ($4, $3, 'ExponentPushToken[x]', 'ios'), ($5, $3, 'fcm', 'android')",
       [id(33), token('b'), owner, id(34), id(35)]);
     expect((await prepare((await claim())[0])).tokens.map((t: any) => t.id)).toEqual([id(33)]);
+  });
+  it('sends to native Android, excluding Expo clients and superseded device registrations', async () => {
+    const fcm = 'native:' + token('x');
+    await db.exec('truncate user_push_tokens');
+    await db.query(`insert into user_push_tokens values
+      ($1, $2, $3, 'android'), ($4, $2, $5, 'android'), ($6, $2, $7, 'android')`,
+      [id(40), owner, fcm, id(41), 'ExpoPushToken[' + token('a') + ']', id(42), 'ExponentPushToken[' + token('b') + ']']);
+    await win(101);
+    const [batch] = await claim();
+    expect((await prepare(batch)).tokens).toEqual([
+      expect.objectContaining({ id: id(40), platform: 'android', expo_push_token: fcm }),
+    ]);
+    await db.query("insert into user_push_tokens values ($1, $2, $3, 'android', null, false, now() + interval '1 minute')",
+      [id(43), other, fcm]);
+    expect((await db.query('select * from agent_win_alert_tokens($1)', [owner])).rows).toHaveLength(0);
   });
   it('closes a lost worker’s alert instead of sending it again', async () => {
     await win(101);

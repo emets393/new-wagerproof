@@ -21,7 +21,7 @@ export function winAlertContent(batchId: string, wins: number): PushContent {
   return {
     title: wins === 1 ? 'Your agent won a pick' : `Your agents won ${wins} picks`,
     body: 'Tap to see all your new results.',
-    // The iOS app opens the Agents tab for this route, then shows the recap.
+    // The native apps open the Agents tab for this route, then show the recap.
     data: { type: 'agent_wins', batch_id: batchId, route: 'agents' },
     collapseId: batchId,
     threadId: 'agent-wins',
