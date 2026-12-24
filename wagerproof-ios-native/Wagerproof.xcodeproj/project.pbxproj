@@ -187,6 +187,7 @@
 		61F60E72460D803F014B23D0 /* MLBGameBottomSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5E0943FB92748E889B3111C /* MLBGameBottomSheet.swift */; };
 		62910D901D54D22603C746C8 /* AgentResearchIdleCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE9E888F33257AFC4874C88D /* AgentResearchIdleCard.swift */; };
 		A5A1C0DE00000000000000B1 /* AgentSwarmCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A1C0DE00000000000000F1 /* AgentSwarmCard.swift */; };
+		A5A1C0DE00000000000000B3 /* AgentSwarmExplainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A1C0DE00000000000000F3 /* AgentSwarmExplainer.swift */; };
 		62B1A25AFD5100F72E0280DB /* WagerproofServices in Frameworks */ = {isa = PBXBuildFile; productRef = 38CA292C9C031055D8628EE4 /* WagerproofServices */; };
 		637A089E7688756737532D32 /* PerfectStormPickCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72B00CBF4823523B23E579BA /* PerfectStormPickCard.swift */; };
 		6664F6161CC36DAF0642119E /* NbaGameMarkets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ED7D43744667FA3A24A9150 /* NbaGameMarkets.swift */; };
@@ -862,6 +863,7 @@
 		CE21E5941982CFD455BD5769 /* performance.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = performance.usdz; sourceTree = "<group>"; };
 		CE9E888F33257AFC4874C88D /* AgentResearchIdleCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentResearchIdleCard.swift; sourceTree = "<group>"; };
 		A5A1C0DE00000000000000F1 /* AgentSwarmCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSwarmCard.swift; sourceTree = "<group>"; };
+		A5A1C0DE00000000000000F3 /* AgentSwarmExplainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSwarmExplainer.swift; sourceTree = "<group>"; };
 		CFC80B26AB1614DCD2C1F98E /* OutlierGameTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlierGameTile.swift; sourceTree = "<group>"; };
 		CFC9F15738DD88AC6E52F533 /* PropPlayerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropPlayerCard.swift; sourceTree = "<group>"; };
 		D02C4D320DD3978E87C3BAAE /* SlideProgressIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlideProgressIndicator.swift; sourceTree = "<group>"; };
@@ -1370,6 +1372,7 @@
 				A8F2092CE8C72C29F589C6F6 /* AgentProjection.swift */,
 				CE9E888F33257AFC4874C88D /* AgentResearchIdleCard.swift */,
 				A5A1C0DE00000000000000F1 /* AgentSwarmCard.swift */,
+				A5A1C0DE00000000000000F3 /* AgentSwarmExplainer.swift */,
 				E343E67023D8B5760CAC8E5F /* AgentRosterItem.swift */,
 				F6D564B5FC7F2303782C3F99 /* AgentRowCard.swift */,
 				9245191E0547C74757873DC5 /* AgentSignal.swift */,
@@ -2408,6 +2411,7 @@
 				EB221F93D8ADC2D0FCF10F83 /* AgentProjection.swift in Sources */,
 				62910D901D54D22603C746C8 /* AgentResearchIdleCard.swift in Sources */,
 				A5A1C0DE00000000000000B1 /* AgentSwarmCard.swift in Sources */,
+				A5A1C0DE00000000000000B3 /* AgentSwarmExplainer.swift in Sources */,
 				6DF2270FB6B64298A62DDE80 /* AgentRosterItem.swift in Sources */,
 				ED5CCC51E57A86898A3DEE28 /* AgentRowCard.swift in Sources */,
 				F23C9B0129B568965546A158 /* AgentSettingsView.swift in Sources */,

@@ -3,8 +3,8 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
-/// Details behind the Agent Swarm card: what a count is made of, how the
-/// shortlist works, and the steps of the current review.
+/// Details behind the Agent Swarm card: how Agent Swarm works, what a count is
+/// made of, and the steps of the current review.
 struct AgentSwarmSheet: View {
     enum Page: Hashable, Identifiable {
         case info
@@ -16,24 +16,32 @@ struct AgentSwarmSheet: View {
     let page: Page
     let report: AgentSwarmReport?
     let agentName: String
+    let spriteIndex: Int
+    let accent: Color
     let progress: AgentReviewProgress
     let outcome: AgentReviewOutcome?
 
     @Environment(\.dismiss) private var dismiss
 
+    private static let end = "end"
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                switch page {
-                case .info: info
-                case .metric(let metric): if let report { breakdown(metric, report) }
-                case .activity: activity
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch page {
+                    case .info: info { scroll.scrollTo(Self.end, anchor: .bottom) }
+                    case .metric(let metric): if let report { breakdown(metric, report) }
+                    case .activity: activity
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The illustration runs edge to edge, so that page sets its own margins.
+                .padding(.horizontal, page == .info ? 0 : 22).padding(.top, page == .info ? 0 : 30).padding(.bottom, 12)
+                .id(Self.end)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 22).padding(.top, 30).padding(.bottom, 12)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             Button { dismiss() } label: {
                 Text(page == .info ? "Got it" : "Done").font(.headline)
@@ -52,10 +60,15 @@ struct AgentSwarmSheet: View {
             }
         }
         .foregroundStyle(.white)
-        .presentationDetents(page == .info ? [.fraction(0.78), .large] : [.medium, .large])
+        .presentationDetents(page == .info ? [.fraction(0.85), .large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground {
-            LinearGradient(colors: [Color(hex: 0x1D2626), Color(hex: 0x14181D)], startPoint: .topLeading, endPoint: .center)
+            if page == .info {
+                LinearGradient(stops: [.init(color: Color(hex: 0x1D2229), location: 0), .init(color: Color(hex: 0x14181E), location: 0.7),
+                                       .init(color: Color(hex: 0x12161B), location: 1)], startPoint: .top, endPoint: .bottom)
+            } else {
+                LinearGradient(colors: [Color(hex: 0x1D2626), Color(hex: 0x14181D)], startPoint: .topLeading, endPoint: .center)
+            }
         }
         .preferredColorScheme(.dark)
     }
@@ -159,19 +172,21 @@ struct AgentSwarmSheet: View {
 
     // MARK: - Info
 
-    @ViewBuilder private var info: some View {
-        SwarmGlyph().frame(width: 46, height: 46)
-        Text("How the shortlist works").font(.title2.weight(.semibold)).padding(.top, 14).accessibilityAddTraits(.isHeader)
-        Text("Agent Swarm is WagerProof’s own scheduled research. It doesn’t use other people’s agents, their picks or the leaderboard.")
-            .modifier(SwarmCopy()).padding(.top, 8).padding(.bottom, 14)
-        point("Game picks", "Spreads, totals and other game bets where WagerProof’s models or signals see value.")
-        point("Player props", "Posted props are screened, and the ones with a qualifying signal are shortlisted.")
-        point("Personal review", "\(agentName) checks the latest prices against your strategy. It can pass on any of these.")
-        if let report { sources(report, metric: nil) }
-    }
-
-    private func point(_ title: String, _ detail: String) -> some View {
-        logRow(.past, title, detail)
+    private func info(onReveal: @escaping () -> Void) -> some View {
+        AgentSwarmExplainer(agentName: agentName, spriteIndex: spriteIndex, accent: accent, report: report,
+                            onClose: { dismiss() }, onReveal: onReveal) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let report, !report.isUnavailable {
+                    ForEach(AgentSwarmMetric.allCases) { row($0.title, $0.value(in: report)) }
+                    if report.isPartial { note("Some research didn’t load, so these counts are incomplete.") }
+                    sources(report, metric: nil)
+                }
+                Text("Agent Swarm is WagerProof’s own scheduled research. It doesn’t use other people’s agents, their picks or the leaderboard.")
+                    .font(.footnote).foregroundStyle(Color(hex: 0xA9B9B2)).padding(.top, 10)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     // MARK: - Activity

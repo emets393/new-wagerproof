@@ -421,6 +421,15 @@ public struct AgentSwarmReport: Sendable, Equatable {
         return "WagerProof’s models flagged \(parts.joined(separator: " and ")) for \(agentName) to review."
     }
 
+    /// "28 matchups · 996 player props · Dec 23, 4:12 PM CT". A part that did not
+    /// load is left out rather than shown as zero. Nil when no part is known.
+    public func coverage(timeZone: TimeZone = .current, locale: Locale = .current) -> String? {
+        let parts = [gamesCovered.map { $0 == 0 ? "No upcoming matchups" : "\($0.formatted(.number.locale(locale))) matchup\($0 == 1 ? "" : "s")" },
+                     propsScreened.map { "\($0.formatted(.number.locale(locale))) player prop\($0 == 1 ? "" : "s")" },
+                     asOf.map { AgentSwarmFormat.stamp($0, timeZone: timeZone, locale: locale) }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     static func plural(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
     private static func sum(_ values: [Int?]) -> Int? {

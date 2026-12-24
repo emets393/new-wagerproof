@@ -110,8 +110,8 @@ struct AgentSwarmCard: View {
             if case .finished(let outcome) = mode { AccessibilityNotification.Announcement(outcome.title).post() }
         }
         .sheet(item: $sheet) { page in
-            AgentSwarmSheet(page: page, report: report, agentName: agent.name, progress: progress,
-                            outcome: { if case .finished(let outcome) = mode { outcome } else { nil } }())
+            AgentSwarmSheet(page: page, report: report, agentName: agent.name, spriteIndex: agent.spriteIndex, accent: accent,
+                            progress: progress, outcome: { if case .finished(let outcome) = mode { outcome } else { nil } }())
         }
     }
 
@@ -122,7 +122,7 @@ struct AgentSwarmCard: View {
             swarmLabel(report, chevron: "chevron.right").modifier(SwarmSurface(padding: 13))
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Explains how the shortlist works")
+        .accessibilityHint("Explains how Agent Swarm works")
     }
 
     private var ready: some View {
@@ -130,7 +130,7 @@ struct AgentSwarmCard: View {
             if let report {
                 Button { sheet = .info } label: { swarmLabel(report, chevron: "chevron.right") }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Explains how the shortlist works")
+                    .accessibilityHint("Explains how Agent Swarm works")
                 Text(report.summary(agentName: agent.name))
                     .modifier(SwarmCopy()).padding(.top, 12)
                 if report.isPartial { reloadRow(report).padding(.top, 4) }
