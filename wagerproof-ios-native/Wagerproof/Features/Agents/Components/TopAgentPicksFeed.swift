@@ -6,28 +6,45 @@ import WagerproofStores
 
 /// Ranked agents with a horizontal strip of up to four picks apiece.
 /// The last visible section drives cursor-based pagination.
-struct TopAgentPicksFeed: View {
+struct TopAgentPicksFeed<Header: View>: View {
     @Bindable var store: TopAgentPicksFeedStore
     @Environment(FavoriteAgentsStore.self) private var favorites
     /// Hide the inline picker when the parent provides a filter menu.
     var showsFilters: Bool = true
+    let header: () -> Header
     var onAgentTap: (String) -> Void
     var onPickTap: (TopAgentPickFeedRow) -> Void
+
+    init(store: TopAgentPicksFeedStore, showsFilters: Bool = true,
+         @ViewBuilder header: @escaping () -> Header = { EmptyView() },
+         onAgentTap: @escaping (String) -> Void, onPickTap: @escaping (TopAgentPickFeedRow) -> Void) {
+        self.store = store
+        self.showsFilters = showsFilters
+        self.header = header
+        self.onAgentTap = onAgentTap
+        self.onPickTap = onPickTap
+    }
 
     @State private var loadingPickId: String?
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
-                if showsFilters {
-                    filterRow
-                        .padding(.horizontal, Spacing.lg)
-                        .padding(.top, Spacing.sm)
+            LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    content
+                } header: {
+                    if showsFilters {
+                        filterRow
+                            .padding(.horizontal, Spacing.lg)
+                            .padding(.top, Spacing.sm)
+                    } else {
+                        header()
+                    }
                 }
-                content
             }
             .padding(.bottom, Spacing.xxl)
         }
+        .scrollDismissesKeyboard(.immediately)
         .task(id: store.searchText) {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return }
@@ -212,7 +229,7 @@ struct TopAgentPicksFeed: View {
 
 // MARK: - Per-agent section
 
-private struct AgentSectionView: View {
+struct AgentSectionView: View {
     let section: TopAgentPicksFeedStore.AgentSection
     let loadingPickId: String?
     let isFavorite: Bool
@@ -251,7 +268,7 @@ private struct AgentSectionView: View {
 
     @ViewBuilder
     private var agentHeader: some View {
-        if let row = header, let performance = agentPerformance {
+        if let row = header, let preview = section.profilePreview, let performance = preview.performance {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 14))
@@ -260,8 +277,10 @@ private struct AgentSectionView: View {
                     AgentMascot(
                         index: trends[row.avatarId]?.spriteIndex ?? AgentSpriteIndex.forSeed(row.avatarId),
                         color: AgentColorPalette.primary(for: row.agentAvatarColor),
-                        size: 52, identity: row.avatarId
+                        size: 52, identity: row.avatarId,
+                        crownRank: row.agentRank
                     )
+                    .background(AgentAvatarAnchor(id: row.avatarId, surface: .picks))
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
                             if let rank = row.agentRank {
@@ -271,15 +290,14 @@ private struct AgentSectionView: View {
                                 .font(.body.weight(.medium))
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         }
-                        if let snapshot = agentSnapshot {
-                            let subtitle = row.archivedPersonality == nil
-                                ? snapshot.preferredSports.rosterSummary(with: "")
-                                : snapshot.strategyTags.prefix(2).map(\.text).joined(separator: " · ")
-                            Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(Color.appTextSecondary)
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                        }
+                        let snapshot = preview.agent
+                        let subtitle = row.archivedPersonality == nil
+                            ? snapshot.preferredSports.rosterSummary(with: "")
+                            : snapshot.strategyTags.prefix(2).map(\.text).joined(separator: " · ")
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appTextSecondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     }
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
@@ -297,32 +315,6 @@ private struct AgentSectionView: View {
             }
             .buttonStyle(.plain)
         }
-    }
-
-    /// Rebuild a lightweight `Agent` from the feed row so we can reuse the real
-    /// strategy-tag logic. The RPC returns the agent's archived
-    /// personality and identity; archetype/sports aren't in the feed,
-    /// so they default (archetype nil, sports derived from this agent's picks).
-    private var agentSnapshot: Agent? {
-        guard let row = header else { return nil }
-        let sports = AgentSport.allCases.filter { sport in section.rows.contains { $0.sport == sport } }
-        return Agent(
-            id: row.avatarId, userId: "", name: row.agentName,
-            avatarEmoji: row.agentAvatarEmoji, avatarColor: row.agentAvatarColor,
-            preferredSports: sports, archetype: nil,
-            personalityParams: row.archivedPersonality ?? .default,
-            isActive: true, createdAt: "", updatedAt: ""
-        )
-    }
-
-    private var agentPerformance: AgentPerformance? {
-        guard let row = header else { return nil }
-        return AgentPerformance(
-            avatarId: row.avatarId,
-            totalPicks: row.agentWins + row.agentLosses + row.agentPushes,
-            wins: row.agentWins, losses: row.agentLosses, pushes: row.agentPushes,
-            netUnits: row.agentNetUnits, currentStreak: row.agentCurrentStreak
-        )
     }
 
     /// The section's picks as a horizontal rail of `AgentPickMiniTicket`s — the
@@ -352,5 +344,38 @@ private struct AgentSectionView: View {
             .padding(.vertical, 4)   // room so the ticket drop-shadows aren't clipped
         }
         .scrollClipDisabled()
+    }
+}
+
+extension TopAgentPicksFeedStore.AgentSection {
+    var profilePreview: AgentWithPerformance? {
+        guard let agentSnapshot else { return nil }
+        return AgentWithPerformance(agent: agentSnapshot, performance: agentPerformance)
+    }
+
+    /// Rebuild a lightweight `Agent` from the feed row so we can reuse the real
+    /// strategy-tag logic. The RPC returns the agent's archived
+    /// personality and identity; archetype/sports aren't in the feed,
+    /// so they default (archetype nil, sports derived from this agent's picks).
+    private var agentSnapshot: Agent? {
+        guard let row = rows.first else { return nil }
+        let sports = AgentSport.allCases.filter { sport in rows.contains { $0.sport == sport } }
+        return Agent(
+            id: row.avatarId, userId: "", name: row.agentName,
+            avatarEmoji: row.agentAvatarEmoji, avatarColor: row.agentAvatarColor,
+            preferredSports: sports, archetype: nil,
+            personalityParams: row.archivedPersonality ?? .default,
+            isPublic: true, isActive: true, createdAt: "", updatedAt: ""
+        )
+    }
+
+    private var agentPerformance: AgentPerformance? {
+        guard let row = rows.first else { return nil }
+        return AgentPerformance(
+            avatarId: row.avatarId,
+            totalPicks: row.agentWins + row.agentLosses + row.agentPushes,
+            wins: row.agentWins, losses: row.agentLosses, pushes: row.agentPushes,
+            netUnits: row.agentNetUnits, currentStreak: row.agentCurrentStreak
+        )
     }
 }

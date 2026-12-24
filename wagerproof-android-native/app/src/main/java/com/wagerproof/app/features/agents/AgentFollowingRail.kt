@@ -111,7 +111,6 @@ private fun FollowedAgentTile(
                 avatarColor = followed.avatarColor,
                 diameter = 52.dp,
                 identity = followed.avatarId,
-                lastGeneratedAt = followed.lastGeneratedAt,
                 unread = hasUnread,
             )
             if (abs(streak) >= STREAK_BADGE_THRESHOLD) {
@@ -236,7 +235,7 @@ fun FollowingSheet(
  * SharedPreferences-backed and therefore not observable on its own.
  */
 @Composable
-private fun hasUnreadPicks(followed: FollowedAgentsStore.FollowedAgent, unreadToken: Int): Boolean {
+internal fun hasUnreadPicks(followed: FollowedAgentsStore.FollowedAgent, unreadToken: Int): Boolean {
     @Suppress("UNUSED_EXPRESSION") unreadToken
     return AgentPicksSeenStore.hasUnread(followed.avatarId, followed.lastGeneratedAt)
 }

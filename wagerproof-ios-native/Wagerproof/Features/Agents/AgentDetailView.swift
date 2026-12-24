@@ -18,28 +18,33 @@ struct AgentDetailView: View {
     @State private var store: AgentDetailStore
     @State private var auditStore = AgentPickAuditStore()
     @State private var showHistorySheet: Bool = false
-    @State private var showRegenSheet: Bool = false
     @State private var showAutoPilotSheet: Bool = false
     /// Programmatic push into Settings (the weekly section's "turn it on" hint).
     @State private var pushSettings: Bool = false
     @State private var errorMessage: String? = nil
-    /// Informational toast after a successful run that wrote nothing displayable
-    /// for today or this football week (picks can exist on a later kickoff).
-    @State private var emptySlateToast: String? = nil
-    /// Only newly generated or unread tickets open with the mascot reveal.
-    @State private var focusStartIndex: Int? = nil
-    @State private var focusPrintIntro: Bool = false
-    @State private var lastGenerationResultItems: [AgentBetItem] = []
-    /// True for the WHOLE "Generate Today's Picks" flow, which runs the daily
-    /// pass then the weekly-parlay pass back-to-back. `store.isGenerating` dips
-    /// false in the gap between the two passes; this keeps the generation card up
-    /// across the gap so the rail doesn't flash the daily picks mid-run.
+    @State private var swarm = AgentSwarmStore()
+    /// How the last review seen on this page ended, shown above the picks.
+    @State private var outcome: AgentReviewOutcome? = nil
+    @State private var outcomeOrigin = AgentReviewOrigin.owner
+    /// The daily review's steps. A weekly parlay pass can follow and replace them.
+    @State private var finishedProgress: AgentReviewProgress? = nil
+    /// "Check again" opened the research and swipe above picks that are live.
+    @State private var isReviewOpen = false
+    /// The app-open check ended here before the slower Home poll noticed.
+    @State private var homeCheckSettled = false
+    @State private var homeCheckPriorIDs: Set<String>? = nil
+    @State private var focusStartIndex: Int?
+    /// Count a fresh result as viewed once, when its ticket actually opens.
+    @State private var unreadTickets = Set<String>()
+    @Environment(\.scenePhase) private var scenePhase
+    /// Keep the progress card visible between daily and weekly requests.
     @State private var isRunningGeneration: Bool = false
-    /// Which item set the focus pager shows: the daily rail or the weekly section.
-    private enum FocusSource { case daily, weekly }
-    @State private var focusSource: FocusSource = .daily
-    /// Swipe-to-trash confirmation target — non-nil presents the destructive dialog.
-    @State private var pendingDeleteItem: AgentBetItem? = nil
+    /// The day whose tickets the focus pager shows.
+    @State private var focusTickets: [AgentBetItem] = []
+    /// Shows the new pause state while its write is in flight.
+    @State private var activeOverride: Bool? = nil
+    @State private var isTogglingActive = false
+    @State private var refreshCount = 0
     init(agentId: String, initialAgent: AgentWithPerformance? = nil) {
         self.agentId = agentId
         self.initialAgent = initialAgent
@@ -59,37 +64,37 @@ struct AgentDetailView: View {
         Group {
             if let agent {
                 AgentProfilePage(store: store, agent: agent, performance: store.snapshot?.performance ?? initialAgent?.performance,
-                                 canSeePicks: canSeePicks, generating: isAnyGenerating,
-                                 displayedPicks: store.activeBetItems, owner: isOwnAgent, onHistory: { showHistorySheet = true }) {
+                                 canSeePicks: canSeePicks, generating: isAnyGenerating, todayItems: feedItems,
+                                 displayedPicks: store.activeBetItems, owner: isOwnAgent, refreshCount: refreshCount,
+                                 checkAgain: checkAgain, heading: heading, onHistory: { showHistorySheet = true },
+                                 onSelect: { items, index in
+                                     if items.indices.contains(index), unreadTickets.contains(items[index].id) {
+                                         unreadTickets.removeAll()
+                                         ReviewPromptCoordinator.shared.recordGeneratedPicksViewed()
+                                     }
+                                     focusTickets = items
+                                     focusStartIndex = index
+                                 }) {
                     if isOwnAgent {
-                        AgentProfileActions {
-                            AgentProfileAction(title: "Autopilot", icon: agent.autoGenerate ? "bolt.fill" : "bolt.slash", status: agent.autoGenerate) {
-                                showAutoPilotSheet = true
-                            }
-                            .accessibilityValue(agent.autoGenerate ? "On" : "Off")
-                            if !store.activeBetItems.isEmpty {
-                                AgentProfileAction(title: "Regenerate · \(store.regenerationsRemaining())", icon: "arrow.clockwise") {
-                                    showRegenSheet = true
-                                }
-                                .disabled(isAnyGenerating)
-                                .opacity(isAnyGenerating ? 0.5 : 1)
-                                .accessibilityValue("\(store.regenerationsRemaining()) runs left")
-                            }
-                        }
+                        AgentAutopilotControl(agent: agent, busy: isTogglingActive,
+                                              onSchedule: { showAutoPilotSheet = true },
+                                              onSetActive: { value in Task { await setActive(value) } })
+                    } else if !agent.isActive {
+                        AgentPausedLabel()
                     }
-                } picks: {
-                    if !isAnyGenerating && !store.activeBetItems.isEmpty {
-                        AgentProfilePicks(items: store.activeBetItems, accent: agentTint) { index in
-                            focusPrintIntro = false
-                            focusSource = .daily
-                            focusStartIndex = index
-                        }
-                    } else if isOwnAgent {
+                } controls: {
+                    EmptyView()
+                } today: {
+                    if isOwnAgent {
                         generationCard
                     } else {
                         ContentUnavailableView("No picks yet", systemImage: "calendar")
                     }
-                } feedback: { if canSeePicks { feedbackCard } }
+                } feedback: {
+                    feedbackCard
+                } footer: {
+                    EmptyView()
+                }
                 .transformEnvironment(\.rosterMotionEnabled) { $0 = $0 && focusStartIndex == nil }
             } else if case .failed = store.snapshotLoadState {
                 ContentUnavailableView {
@@ -100,24 +105,12 @@ struct AgentDetailView: View {
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .preferredColorScheme(.dark)
-        .overlay(alignment: .top) {
-            if let emptySlateToast {
-                emptySlateToastBanner(emptySlateToast)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(1)
-            }
-        }
         .toolbarBackground(Color.appSurface, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         // Once the tab bar is hidden, extend the detail surface through its
         // former bottom inset. The scroll shell already carries trailing
         // content clearance, so the home indicator does not cover the last row.
         .ignoresSafeArea(.container, edges: .bottom)
-        // While the pick focus/print overlay is up, hide the whole nav bar (the
-        // system back button + the settings gear) so the ONLY control is the
-        // overlay's own chevron, which just dismisses the focused view. Otherwise
-        // there'd be two competing back buttons.
-        .toolbar(focusStartIndex == nil ? .visible : .hidden, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -134,6 +127,50 @@ struct AgentDetailView: View {
         .refreshable {
             await refresh()
         }
+        // A first-open job can start after the initial detail snapshot. The
+        // shell already polls those runs. Refresh here when it observes an end.
+        .onChange(of: homeCheckRunning) { wasRunning, running in
+            guard wasRunning, !running else { return }
+            let prior = homeCheckPriorIDs
+            let followed = homeCheckSettled
+            homeCheckPriorIDs = nil
+            homeCheckSettled = false
+            // The home observation task is cancelled on this transition. Its
+            // defer may not have cleared isGenerating yet. Always reconcile.
+            guard !followed, !isRunningGeneration, isOwnAgent, canSeePicks else { return }
+            Task {
+                await refresh()
+                if let prior { showResult(since: prior, origin: .appOpen) }
+            }
+        }
+        .task(id: homeCheckRunning) { await followHomeCheck() }
+        .onChange(of: liveIDs) { old, new in
+            if !new.isSubset(of: old) {
+                isReviewOpen = false
+                if case .pass = outcome { outcome = nil }
+            }
+        }
+        .onChange(of: store.todaysGenerationRun?.id) { _, _ in isReviewOpen = false }
+        .task(id: store.todaysGenerationRun?.id) {
+            // Only read the owner ledger when a completed check could have
+            // changed the allowance. A pass also consumes a manual review.
+            guard isOwnAgent, store.todaysGenerationRun != nil else { return }
+            await store.loadActivity()
+        }
+        .task(id: swarmKey) { await loadSwarm() }
+        // Games start and boards refresh while the app is in the background.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            // Another device or the scheduler may have finished while away.
+            guard isOwnAgent, store.snapshot != nil, !isAnyGenerating else {
+                Task { await loadSwarm() }
+                return
+            }
+            #if DEBUG
+            if AgentProfilePreview.enabled { return }
+            #endif
+            Task { await refresh() }
+        }
         // Re-sync when returning from a pushed screen (Settings saves through
         // its OWN store, so this view's snapshot goes stale after an edit).
         // Guarded so the initial load stays owned by the .task below. Also
@@ -147,18 +184,16 @@ struct AgentDetailView: View {
             guard store.snapshot != nil else { return }
             Task {
                 await store.refreshSnapshot()
-                await store.resumeActiveGenerationIfNeeded()
+                clearActiveOverride()
+                await followActiveRun()
             }
         }
         .task(id: historyReloadKey) {
             #if DEBUG
             if AgentProfilePreview.enabled {
                 AgentProfilePreview.populate(store, publicProfile: false)
-                if AgentProfilePreview.scene == "reveal" {
-                    lastGenerationResultItems = store.activeBetItems
-                    focusPrintIntro = true
-                    focusStartIndex = 0
-                }
+                AgentProfilePreview.populate(swarm)
+                if AgentProfilePreview.startsReviewing { await runPreview(origin: .appOpen) }
                 return
             }
             #endif
@@ -174,28 +209,23 @@ struct AgentDetailView: View {
             // If a run is in flight (user left mid-run and came back), pick it
             // back up: shows the generating card + polls the SAME run instead
             // of leaving an idle screen that invites a racing re-trigger.
-            await store.resumeActiveGenerationIfNeeded()
-            // Unseen picks (autopilot / finished-while-away) → agent celebration.
-            maybeAutoplayUnreadPicks()
+            await followActiveRun()
+            if canSeePicks && !isAnyGenerating {
+                let tickets = store.activeBetItems
+                if let newest = tickets.map(\.createdAt).max(),
+                   AgentPicksSeenStore.hasUnread(agentId: agentId, latestActivity: newest) {
+                    unreadTickets = Set(tickets.map(\.id))
+                    await achievements.refresh()
+                }
+                markPicksSeen()
+            }
         }
         .sheet(isPresented: $showHistorySheet) {
             PickHistorySheet(
-                items: store.fullBetHistory,
+                items: AgentTally.items(in: store),
                 agentName: agent?.name ?? "Agent",
-                agentColor: agentTint
-            )
-        }
-        .sheet(isPresented: $showRegenSheet) {
-            RegenerateBottomSheet(
-                remaining: store.regenerationsRemaining(),
-                maxDaily: 3,
-                accent: agentTint,
-                lockedTitle: generationLabel,
-                canRegenerate: canRegenerate && !isAnyGenerating,
-                onRequest: {
-                    showRegenSheet = false
-                    Task { await runGeneration() }
-                }
+                agentColor: agentTint, spriteIndex: agent?.spriteIndex ?? 0,
+                ownerStore: isOwnAgent ? store : nil
             )
         }
         .sheet(isPresented: $showAutoPilotSheet) {
@@ -210,6 +240,7 @@ struct AgentDetailView: View {
                 initialTimezone: agent?.autoGenerateTimezone ?? "America/New_York",
                 notificationsEnabled: settings.notificationPermission.isEnabled,
                 recentRuns: recentRuns,
+                isPaused: agent?.isActive == false,
                 onSetAuto: { value in
                     #if DEBUG
                     if AgentProfilePreview.enabled { return true }
@@ -236,43 +267,21 @@ struct AgentDetailView: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: focusPresentationBinding) {
+        .sheet(isPresented: focusPresentationBinding) {
             if let start = focusStartIndex {
                 AgentPickFocusView(
-                    items: focusItems,
+                    items: focusTickets,
+                    agentName: agent?.name ?? "Agent",
                     accent: agentTint,
                     spriteIndex: agent?.spriteIndex ?? 0,
                     startIndex: start,
-                    printIntro: focusPrintIntro,
                     onAudit: { pick in auditStore.present(pick: pick) },
-                    onDelete: isOwnAgent ? { item in pendingDeleteItem = item } : nil,
                     onClose: finishFocusPresentation
                 )
-                .interactiveDismissDisabled()
                 .sheet(isPresented: $auditStore.isPresented) {
                     if let pick = auditStore.selectedPick {
                         AgentPickPayloadAuditSheet(pick: pick, payload: auditStore.payload)
                     }
-                }
-                .alert(
-                    deleteDialogTitle,
-                    isPresented: deleteDialogBinding,
-                    presenting: pendingDeleteItem
-                ) { item in
-                    Button("Delete", role: .destructive) {
-                        pendingDeleteItem = nil
-                        finishFocusPresentation()
-                        #if DEBUG
-                        if AgentProfilePreview.enabled { return }
-                        #endif
-                        Task {
-                            let ok = await store.deleteBetItem(item)
-                            if !ok, let err = store.lastDeleteError { errorMessage = err }
-                        }
-                    }
-                    Button("Cancel", role: .cancel) { pendingDeleteItem = nil }
-                } message: { _ in
-                    Text("It will be removed from \(agent?.name ?? "this agent")'s record.")
                 }
             } else {
                 Color.black.ignoresSafeArea()
@@ -288,31 +297,101 @@ struct AgentDetailView: View {
         }
     }
 
+    private var homeCheckRunning: Bool {
+        AgentActivityStore.shared.serverActiveIds.contains(agentId.lowercased())
+    }
+
     private var isAnyGenerating: Bool {
-        store.isGenerating || isRunningGeneration
+        store.isGenerating || isRunningGeneration || (homeCheckRunning && !homeCheckSettled)
     }
 
     private var isWeeklyGenerating: Bool {
         store.isGenerating && store.generatingWindow == .week
     }
 
-    private var generationCard: some View {
-        AgentGenerationCard(
-            spriteIndex: agent?.spriteIndex ?? 0,
-            accent: agentTint,
-            state: store.isGenerating ? store.liveRunState : nil,
-            isGenerating: isAnyGenerating,
-            canGenerate: canRegenerate,
-            lockedLabel: generationLabel,
-            conclusion: noPicksConclusion,
-            remaining: store.regenerationsRemaining(),
-            includesWeekly: canGenerateWeekly,
-            weekly: isWeeklyGenerating,
-            onGenerate: { Task { await runGeneration() } }
-        )
+    @ViewBuilder private var generationCard: some View {
+        if reviewMode == .loading {
+            ProgressView("Checking today’s picks…").frame(maxWidth: .infinity, minHeight: 90)
+        } else if reviewMode == .unavailable {
+            Button("Couldn’t load today’s picks. Try again") { Task { await refresh() } }
+                .frame(maxWidth: .infinity, minHeight: 80)
+        } else if let agent {
+            AgentSwarmCard(
+                agent: agent,
+                accent: agentTint,
+                mode: reviewMode,
+                report: swarm.report,
+                isLoading: swarm.isLoading,
+                progress: reviewProgress,
+                origin: isAnyGenerating ? runningOrigin : outcomeOrigin,
+                budget: AgentReviewBudget(canReview: canRegenerate, lockedTitle: generationLabel,
+                                          runsLeft: store.regenerationsRemaining(), includesWeekly: canGenerateWeekly),
+                hasPicks: !feedItems.isEmpty,
+                isRepeat: store.dailyReviewState != .ready && store.dailyReviewState != .running,
+                onReview: {
+                    guard reviewMode == .ready, canRegenerate else { return }
+                    Task { await runGeneration() }
+                },
+                onOpen: { isReviewOpen = true },
+                onReload: { Task { await loadSwarm(refresh: true) } }
+            )
+        }
     }
 
-    /// The agent's recent runs, derived from its picks (grouped by slate date) +
+    private var reviewMode: AgentSwarmCard.Mode {
+        if isAnyGenerating { return .reviewing }
+        let state = store.dailyReviewState
+        if state != .running, state != .loading, state != .unavailable, isReviewOpen { return .ready }
+        if let outcome, state != .running || outcome == .delayed { return .finished(outcome) }
+        switch state {
+        case .tickets: return .compact
+        case .passed: return .finished(.pass(noPicksConclusion))
+        case .reviewed: return .reviewed
+        case .ready: return .ready
+        case .running: return .reviewing
+        case .loading: return .loading
+        case .unavailable: return .unavailable
+        }
+    }
+
+    /// The home check can run before its run id reaches the snapshot. Older
+    /// steps in the store belong to another run until then.
+    private var reviewProgress: AgentReviewProgress {
+        if store.isGenerating || isRunningGeneration { return store.reviewProgress }
+        if isAnyGenerating { return AgentReviewProgress(isAutomatic: true) }
+        return finishedProgress ?? store.reviewProgress
+    }
+
+    private var runningOrigin: AgentReviewOrigin {
+        if isRunningGeneration || (store.isGenerating && !store.reviewProgress.isAutomatic) { return previewOrigin ?? .owner }
+        return homeCheckRunning ? .appOpen : .automatic
+    }
+
+    /// One league with games gets its own heading, such as "NFL · Week 16".
+    private var heading: AgentSlateHeading {
+        guard isOwnAgent else { return AgentSlateHeading() }
+        let status: String? = if isAnyGenerating {
+            switch runningOrigin {
+            case .owner: "In review"
+            case .automatic: "On Autopilot"
+            case .appOpen: "On app open"
+            }
+        } else { nil }
+        return AgentSlateHeading(title: swarm.report?.scope ?? "Today’s picks", status: status)
+    }
+
+    private var feedItems: [AgentBetItem] { store.activeBetItems }
+
+    /// Opens the research and its swipe in place. The first review of the day
+    /// already shows both, so it needs no second control.
+    private var checkAgain: AgentCheckAgain? {
+        guard isOwnAgent, store.activeGenerationRun == nil,
+              ![.loading, .unavailable, .reviewing].contains(reviewMode),
+              isReviewOpen || reviewMode != .ready else { return nil }
+        return AgentCheckAgain(runsLeft: store.regenerationsRemaining(), isOpen: isReviewOpen) { isReviewOpen.toggle() }
+    }
+
+    /// The agent's recent runs, derived from its picks (grouped by publication date) +
     /// today's run summary. Deduped across the performance + today's pick sets so
     /// a pick loaded by both paths counts once.
     private var recentRuns: [AgentRunSummaryRow] {
@@ -358,8 +437,10 @@ struct AgentDetailView: View {
         if run.weakSlate {
             return "This agent skipped today because the slate was too weak for its settings."
         }
-        return run.slateNote ?? "The agent completed its analysis and passed on the slate."
+        return run.slateNote
     }
+
+    private var hasPassedToday: Bool { store.todaysGenerationRun?.picksGenerated == 0 }
 
     // MARK: - Actions
 
@@ -367,12 +448,49 @@ struct AgentDetailView: View {
         #if DEBUG
         if AgentProfilePreview.enabled { return }
         #endif
+        let previousIDs = liveIDs
+        let previousRun = store.todaysGenerationRun?.id
         await store.refreshSnapshot()
+        clearActiveOverride()
+        // A timed-out review may have finished while the owner was away.
+        // Preserve the delayed state on failed or inconclusive reads.
+        if outcome == .delayed, store.snapshotLoadState == .loaded,
+           !liveIDs.subtracting(previousIDs).isEmpty ||
+           (store.todaysGenerationRun != nil && store.todaysGenerationRun?.id != previousRun && hasPassedToday) {
+            showResult(since: previousIDs, origin: outcomeOrigin)
+        }
+        // The run can take minutes, so the pull to refresh does not wait for it.
+        Task { await followActiveRun() }
+        await loadSwarm(refresh: true)
+        // Reloads the run ledger only if the Activity tab is on screen.
+        refreshCount += 1
         if canSeePicks {
             async let history: Void = store.loadHistory(isOwner: isOwnAgent)
             async let performance: Void = store.loadPerformancePicks(isOwner: isOwnAgent)
             _ = await (history, performance)
         }
+    }
+
+    /// Pause or resume. The schedule (`autoGenerate`) is left alone, so a
+    /// resumed agent returns to Autopilot or Manual as it was.
+    private func setActive(_ value: Bool) async {
+        guard !isTogglingActive else { return }
+        isTogglingActive = true
+        activeOverride = value
+        let saved = await store.setActive(value)
+        isTogglingActive = false
+        if !saved {
+            activeOverride = nil
+            errorMessage = store.lastActivationError ?? "Couldn’t update this agent. Try again."
+        } else if store.snapshot?.agent?.isActive == value {
+            // If the follow-up refresh failed, keep showing what was saved.
+            activeOverride = nil
+        }
+    }
+
+    private func clearActiveOverride() {
+        guard !isTogglingActive, store.snapshotLoadState == .loaded else { return }
+        activeOverride = nil
     }
 
     private var focusPresentationBinding: Binding<Bool> {
@@ -386,66 +504,153 @@ struct AgentDetailView: View {
         )
     }
 
-    /// Only the fresh pick reveal counts as completed value. Tapping an old
-    /// ticket later opens the same focus UI with `focusPrintIntro == false` and
-    /// must not inflate review eligibility.
     private func finishFocusPresentation() {
-        let viewedFreshGeneration = focusPrintIntro && !focusItems.isEmpty
         focusStartIndex = nil
-        focusPrintIntro = false
+    }
+
+    // MARK: - Agent Swarm research
+
+    /// Changes when a different set of boards is needed.
+    private var swarmKey: String {
+        guard isOwnAgent, canViewPicks || entitlements.isAdmin else { return "" }
+        return (agent?.preferredSports ?? []).map(\.rawValue).joined(separator: ",")
+    }
+
+    private func loadSwarm(refresh: Bool = false) async {
+        guard !swarmKey.isEmpty, let sports = agent?.preferredSports else { return }
+        await swarm.load(sports: sports, refresh: refresh)
+    }
+
+    // MARK: - Reviews
+
+    private func runGeneration() async {
+        guard !isAnyGenerating, reviewMode == .ready, canRegenerate else { return }
         #if DEBUG
-        if AgentProfilePreview.enabled { return }
+        if AgentProfilePreview.enabled { return await runPreview(origin: .owner) }
         #endif
-        if viewedFreshGeneration {
-            ReviewPromptCoordinator.shared.recordGeneratedPicksViewed()
-            Task { await achievements.refresh() }
+        // Keep progress visible across the daily and weekly checks, while
+        // letting confirmed tickets appear inline as each snapshot arrives.
+        let priorIDs = liveIDs
+        beginReview()
+        isRunningGeneration = true
+        defer { isRunningGeneration = false }
+        guard await store.generatePicks() else {
+            showFailure(origin: .owner)
+            return
+        }
+        finishedProgress = store.reviewProgress
+        // The daily pass can succeed while the follow-up weekly pass fails
+        // (timeout, quota edge, no football entitlement path, etc.). Don't
+        // hide that failure just because daily picks were written.
+        let weeklySucceeded = await maybeAutoBuildWeeklyParlay()
+        let note = weeklySucceeded ? nil : store.lastGenerationError.map { "The weekly parlay check didn’t finish. \($0)" }
+        // Prior weekly parlays may remain active even when the daily run finds
+        // no picks. Never announce them as new.
+        showResult(since: priorIDs, origin: .owner, note: note)
+        markPicksSeen()
+    }
+
+    /// Joins a run that is already live and reports how it ended. Never starts one.
+    private func followActiveRun() async {
+        guard !store.isGenerating, let run = store.activeGenerationRun else { return }
+        // A scheduled run may be queued before its handle is persisted. The
+        // scheduler can also complete it without ever writing a handle.
+        if run.triggerRunId == nil {
+            guard !homeCheckRunning else { return } // The shell already polls.
+            for _ in 0..<72 {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                guard !homeCheckRunning, !store.isGenerating, store.activeGenerationRun?.id == run.id else { return }
+                await store.refreshSnapshot()
+                if store.activeGenerationRun?.triggerRunId != nil { break }
+                if store.activeGenerationRun == nil { return }
+            }
+            guard store.activeGenerationRun?.triggerRunId != nil else {
+                outcome = .delayed
+                return
+            }
+        }
+        guard !Task.isCancelled, !store.isGenerating else { return }
+        let priorIDs = liveIDs
+        beginReview()
+        await store.resumeActiveGenerationIfNeeded()
+        // Leaving the page stops the polling, not the run.
+        guard !Task.isCancelled else { return }
+        let origin: AgentReviewOrigin = !store.reviewProgress.isAutomatic ? .owner : homeCheckRunning ? .appOpen : .automatic
+        finishedProgress = store.reviewProgress
+        if homeCheckRunning { homeCheckSettled = true }
+        if store.lastRunTimedOut || store.lastGenerationError != nil {
+            showFailure(origin: origin)
+        } else {
+            showResult(since: priorIDs, origin: origin)
         }
     }
 
-    private func runGeneration() async {
+    /// The app-open check reports only that it is running. Its run id arrives
+    /// with a later snapshot, which gives the steps something real to show.
+    private func followHomeCheck() async {
         #if DEBUG
-        if AgentProfilePreview.enabled {
-            isRunningGeneration = true
-            try? await Task.sleep(for: .seconds(1))
-            AgentProfilePreview.populate(store, publicProfile: false, generated: true)
-            isRunningGeneration = false
-            lastGenerationResultItems = store.activeBetItems
-            focusPrintIntro = true
-            focusStartIndex = 0
-            return
-        }
+        if AgentProfilePreview.enabled { return }
         #endif
-        // Hold the generation card up across BOTH passes (daily then weekly), so
-        // the rail can't flash the daily picks in the gap where store.isGenerating
-        // dips between the two runs.
-        isRunningGeneration = true
-        defer { isRunningGeneration = false }
-        let priorIDs = Set(store.activeBetItems.map(\.id))
-        let succeeded = await store.generatePicks()
-        if succeeded {
-            let weeklySucceeded = await maybeAutoBuildWeeklyParlay()
-            // Prior weekly parlays may remain active even when the
-            // daily run finds no picks. Never announce them as new.
-            let fresh = store.activeBetItems.filter { !priorIDs.contains($0.id) }
-            if !fresh.isEmpty {
-                lastGenerationResultItems = fresh
-                focusPrintIntro = true
-                focusSource = .daily
-                focusStartIndex = 0
-            } else {
-                presentEmptySlateToast()
+        while homeCheckRunning, !homeCheckSettled, !Task.isCancelled {
+            if !store.isGenerating, !isRunningGeneration, !proAccess.isTierRestricted(.pro) {
+                await store.refreshSnapshot()
+                if homeCheckPriorIDs == nil, store.snapshot != nil { homeCheckPriorIDs = liveIDs }
+                await followActiveRun()
             }
-            // The daily pass can succeed while the follow-up weekly pass fails
-            // (timeout, quota edge, no football entitlement path, etc.). Don't
-            // hide that failure just because daily picks were written.
-            if !weeklySucceeded, let err = store.lastGenerationError {
-                errorMessage = err
-            }
-            markPicksSeen()
-        } else if let err = store.lastGenerationError {
-            errorMessage = err
+            try? await Task.sleep(for: .seconds(10))
         }
     }
+
+    private var liveIDs: Set<String> { Set(store.activeBetItems.map(\.id)) }
+
+    private func beginReview() {
+        outcome = nil
+        finishedProgress = nil
+        isReviewOpen = false
+    }
+
+    private func showResult(since priorIDs: Set<String>, origin: AgentReviewOrigin, note: String? = nil) {
+        let fresh = store.activeBetItems.filter { !priorIDs.contains($0.id) }
+        isReviewOpen = false
+        outcomeOrigin = origin
+        if !fresh.isEmpty {
+            unreadTickets.formUnion(fresh.map(\.id))
+            Task { await achievements.refresh() }
+            outcome = .picks(fresh.count, note: note)
+        } else if origin == .owner || hasPassedToday {
+            let reasons = [noPicksConclusion, note].compactMap { $0 }
+            outcome = .pass(reasons.isEmpty ? nil : reasons.joined(separator: " "))
+        }
+        // Otherwise an automatic run left no record to describe.
+    }
+
+    private func showFailure(origin: AgentReviewOrigin) {
+        isReviewOpen = false
+        outcomeOrigin = origin
+        finishedProgress = store.reviewProgress
+        outcome = store.lastRunTimedOut ? .delayed : .failed(store.lastGenerationError)
+    }
+
+    private var previewOrigin: AgentReviewOrigin? {
+        #if DEBUG
+        if AgentProfilePreview.enabled, AgentProfilePreview.startsReviewing, store.reviewProgress.isAutomatic { return .appOpen }
+        #endif
+        return nil
+    }
+
+    #if DEBUG
+    /// Plays a scripted run against the fixture store. No request is made.
+    private func runPreview(origin: AgentReviewOrigin) async {
+        let priorIDs = liveIDs
+        beginReview()
+        isRunningGeneration = true
+        defer { isRunningGeneration = false }
+        await AgentProfilePreview.playReview(store, automatic: origin != .owner)
+        guard !Task.isCancelled else { return }
+        finishedProgress = store.reviewProgress
+        if store.lastGenerationError != nil { showFailure(origin: origin) } else { showResult(since: priorIDs, origin: origin) }
+    }
+    #endif
 
     /// Week-long parlays have no separate user-facing control. If the agent is
     /// opted in and still has weekly budget, the main "Generate Today's Picks"
@@ -453,31 +658,6 @@ struct AgentDetailView: View {
     private func maybeAutoBuildWeeklyParlay() async -> Bool {
         guard canGenerateWeekly else { return true }
         return await store.generateWeeklyParlay()
-    }
-
-    /// Items backing the focus overlay: the just-generated set during the print
-    /// reveal, otherwise the full active set (one unified rail).
-    private var focusItems: [AgentBetItem] {
-        if focusPrintIntro { return lastGenerationResultItems }
-        return store.activeBetItems
-    }
-
-    /// If this agent produced picks the device hasn't seen yet (autopilot ran, or
-    /// a manual run finished while the user was elsewhere), open straight into
-    /// the agent celebration — the same reveal a live generation gets.
-    private func maybeAutoplayUnreadPicks() {
-        guard canSeePicks, focusStartIndex == nil, !isAnyGenerating else { return }
-        let items = store.activeBetItems
-        guard let newest = items.map(\.createdAt).max(), !newest.isEmpty else {
-            markPicksSeen() // no items — still clear the lastGeneratedAt-driven badge
-            return
-        }
-        if AgentPicksSeenStore.hasUnread(agentId: agentId, latestActivity: newest) {
-            lastGenerationResultItems = items
-            focusPrintIntro = true
-            focusStartIndex = 0
-        }
-        markPicksSeen()
     }
 
     /// Advance the device-local read receipt past everything currently visible
@@ -494,7 +674,11 @@ struct AgentDetailView: View {
 
     // MARK: - Derived
 
-    private var agent: Agent? { store.snapshot?.agent ?? initialAgent?.agent }
+    private var agent: Agent? {
+        var agent = store.snapshot?.agent ?? initialAgent?.agent
+        if let activeOverride { agent?.isActive = activeOverride }
+        return agent
+    }
     /// Brand tint for the focused play and history filters.
     private var agentTint: Color {
         agent.map { AgentColorPalette.primary(for: $0.avatarColor) } ?? Color(hex: 0x00E676)
@@ -544,59 +728,8 @@ struct AgentDetailView: View {
         return store.weeklyGenerationsRemaining() > 0 && weeklyParlayEnabled && hasFootball
     }
 
-    private var deleteDialogTitle: String {
-        if case .parlay = pendingDeleteItem { return "Delete this parlay?" }
-        return "Delete this pick?"
-    }
-
-    private var deleteDialogBinding: Binding<Bool> {
-        Binding(
-            get: { pendingDeleteItem != nil },
-            set: { if !$0 { pendingDeleteItem = nil } }
-        )
-    }
-
     private var errorAlertBinding: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
-    }
-
-    private static let emptySlateToastText = "No new picks for today or this week."
-
-    /// Glass pill under the nav bar — same pattern as the historical-analysis chat toast.
-    private func presentEmptySlateToast() {
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
-            emptySlateToast = Self.emptySlateToastText
-        }
-        Task {
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
-            if emptySlateToast == Self.emptySlateToastText {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                    emptySlateToast = nil
-                }
-            }
-        }
-    }
-
-    private func emptySlateToastBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.appTextSecondary)
-            Text(text)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.appTextPrimary)
-                .lineLimit(2)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
-        .liquidGlassBackground(in: Capsule(), interactive: true)
-        .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 6)
-        .padding(.horizontal, 24)
-        .padding(.top, 4)
-        .safeAreaPadding(.top)
-        .onTapGesture {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { emptySlateToast = nil }
-        }
     }
 }
 

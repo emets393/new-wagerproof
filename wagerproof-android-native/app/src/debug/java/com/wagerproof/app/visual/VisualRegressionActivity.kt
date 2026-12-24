@@ -1,5 +1,6 @@
 package com.wagerproof.app.visual
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -33,11 +34,9 @@ import com.wagerproof.app.features.mlb.MLBGameDetailPage
 import com.wagerproof.app.features.nba.NBAGameDetailPage
 import com.wagerproof.app.features.ncaab.NCAABGameDetailPage
 import com.wagerproof.app.features.nfl.NFLGameDetailPage
-import com.wagerproof.app.features.outliers.OutliersFixtures
 import com.wagerproof.app.features.outliers.OutliersScreen
 import com.wagerproof.app.features.paywall.PaywallScreen
 import com.wagerproof.app.features.props.PropsFixtures
-import com.wagerproof.app.features.props.PropsScreen
 import com.wagerproof.app.features.props.detail.NflPropDetailScreen
 import com.wagerproof.app.features.props.detail.PlayerPropDetailScreen
 import com.wagerproof.app.features.search.SearchScreen
@@ -47,13 +46,14 @@ import com.wagerproof.app.nav.LocalAppNavigator
 import com.wagerproof.app.nav.TabBackStacks
 import com.wagerproof.app.ui.theme.WagerproofTheme
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.stores.DeepLinkRoute
 import com.wagerproof.core.stores.GamesStore
 import com.wagerproof.core.stores.LoadState
-import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.MLBBettingTrendsStore
 import com.wagerproof.core.stores.MLBBucketAccuracyStore
 import com.wagerproof.core.stores.MLBF5SplitsStore
 import com.wagerproof.core.stores.MLBRegressionReportStore
+import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.RevenueCatStore
 
 /**
@@ -67,7 +67,7 @@ class VisualRegressionActivity : ComponentActivity() {
         enableEdgeToEdge()
         val scenario = VisualScenario.fromSlug(intent.getStringExtra(EXTRA_SCENARIO))
         val graph = (application as WagerproofApplication).graph
-        VisualFixtureSeeder.seed(graph, scenario)
+        VisualFixtureSeeder.seed(graph, scenario, intent.getStringExtra(EXTRA_PROPS))
 
         setContent {
             CompositionLocalProvider(LocalAppGraph provides graph) {
@@ -80,6 +80,9 @@ class VisualRegressionActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_SCENARIO = "scenario"
+
+        /** `--es props "wagerproof://props?sport=nfl"` opens a props link on Home. */
+        const val EXTRA_PROPS = "props"
     }
 }
 
@@ -100,8 +103,8 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
         ) {
             when (scenario.surface) {
                 VisualSurface.Auth -> AuthGateScreen()
+                VisualSurface.Home, VisualSurface.Props -> com.wagerproof.app.nav.MainScaffold()
                 VisualSurface.Games -> GamesScreen()
-                VisualSurface.Props -> PropsScreen()
                 VisualSurface.Agents -> CompositionLocalProvider(LocalAgentForms provides VisualFixtures.forms) {
                     AgentsScreen(Modifier.safeDrawingPadding())
                 }
@@ -156,14 +159,24 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
 }
 
 private object VisualFixtureSeeder {
-    fun seed(graph: com.wagerproof.app.AppGraph, scenario: VisualScenario) {
+    fun seed(graph: com.wagerproof.app.AppGraph, scenario: VisualScenario, props: String?) {
         graph.adminMode.debugSet(isAdmin = false)
         graph.revenueCat.debugSet(
             status = if (scenario.locked) RevenueCatStore.EntitlementStatus.Denied else RevenueCatStore.EntitlementStatus.Granted,
             subscriptionType = if (scenario.locked) null else "visual-pro",
             isLoading = false,
         )
+        // Fixture hosts read their slate from memory; Home starts no request.
+        graph.homeFeed.isFixture = true
         when (scenario.surface) {
+            VisualSurface.Home, VisualSurface.Props -> {
+                // Only tiered plans gate props; the legacy free plan never did.
+                if (scenario.locked) graph.proAccess.previewMode = com.wagerproof.core.models.EntitlementPreview.STANDARD
+                HomeFeedFixtures.seed(graph, scenario)
+                // A real link, parsed the way MainActivity does it.
+                val link = props ?: if (scenario.surface == VisualSurface.Props) "wagerproof://props" else null
+                link?.let { DeepLinkRoute.fromUri(Uri.parse(it)) }?.let(graph.mainTab::apply)
+            }
             VisualSurface.Games -> graph.games.debugSet(
                 nfl = if (scenario.state == VisualState.Loaded) listOf(VisualFixtures.nfl) else emptyList(),
                 cfb = if (scenario.state == VisualState.Loaded) listOf(VisualFixtures.cfb) else emptyList(),
@@ -189,12 +202,6 @@ private object VisualFixtureSeeder {
                     working = scenario.state == VisualState.Loading, empty = scenario.state == VisualState.Empty,
                     firstRun = scenario.slug == "agent-first-picks",
                 )
-            }
-            VisualSurface.Props -> {
-                graph.props.selectedSport = com.wagerproof.core.stores.PropsStore.Sport.NFL
-                if (scenario.state != VisualState.Loading) {
-                    graph.props.debugSetNflPlayers(if (scenario.state == VisualState.Loaded) PropsFixtures.nflBoard else emptyList())
-                }
             }
             VisualSurface.Outliers -> Unit // New trend store has no mutation hook; capture its deterministic first-load seam.
             VisualSurface.Search -> {

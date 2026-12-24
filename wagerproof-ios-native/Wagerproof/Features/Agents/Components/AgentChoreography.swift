@@ -106,6 +106,45 @@ enum AgentChoreography {
         return seconds - period * floor(seconds / period)
     }
 
+    // Read the title, score line and supporting fact at different heights.
+    // A longer beat turns toward the reader for one small reaction, then
+    // returns to the pick. Each agent/pick pair has an independent phase.
+    static func pickGaze(_ time: Double, seed: Int, reduced: Bool) -> AgentFrame {
+        let rest = AgentFrame(yaw: -30, pitch: -10, roll: 8)
+        guard !reduced else { return rest }
+        let clock = time * (0.93 + Double(seed % 17) * 0.009) + Double(seed % 149) * 0.117
+        let beat = Int(clock / 5.6)
+        let t = cycle(clock, 5.6)
+        let scan = hold(t, 0.32, 1.72, 0.46)
+        let lower = hold(t, 2.06, 3.66, 0.48)
+        let glance = (beat + seed) % 3 == 0
+        let reader = glance ? hold(t, 3.42, 4.88, 0.42) : 0
+        let tilt = sin(clock * 1.7)
+        var pose = rest
+        pose.yaw += 2.4 * tilt + 31 * reader
+        pose.pitch += -12 * scan + 23 * lower + 10 * reader
+        pose.roll += 2 * tilt - 4 * lower - 8 * reader
+        pose.y = 1.55 * sin(clock * 2) + 1.3 * lower
+        let blinkAt = 0.69 + Double((seed + beat * 7) % 19) * 0.13
+        pose.blinkL = blink(t, blinkAt)
+        pose.blinkR = pose.blinkL
+        if glance {
+            let expression = hold(t, 3.95, 4.53, 0.21)
+            switch (seed + beat / 3) % 4 {
+            case 0: pose.smile = expression
+            case 1: pose.blinkR = max(pose.blinkR, hold(t, 4.02, 4.26, 0.13))
+            case 2:
+                pose.eyeHeight += 5 * expression
+                pose.roll -= 8 * expression
+            default:
+                pose.pitch += 12 * hold(t, 4.03, 4.24, 0.21)
+                pose.y += 4 * hold(t, 4.03, 4.24, 0.21)
+            }
+        }
+        // Let the arrival spring settle before the first glance.
+        return rest.blend(to: pose, fraction: ease(time, 0.5, 1.08))
+    }
+
     // Seed the order, timing and blink intervals independently. Long quiet holds
     // outnumber expressive gestures, especially when multiple rows share a screen.
     private static func idle(_ time: Double, _ seed: Int, _ compact: Bool) -> AgentFrame {
@@ -456,6 +495,7 @@ enum AgentChoreography {
             p.roll = 14.0 - 13.0 * tired
             p.scaleY += 0.035 * sway
             if action == .sleeping {
+                p.blinkL = 1; p.blinkR = 1
                 p.smile = -0.45
                 p.pitch = 14.0 + 3.0 * sway
                 p.roll = -16.0
@@ -653,6 +693,7 @@ enum AgentChoreography {
 
     static func frame(time: Double, seed: Int, action: AgentAction, age: Double, compact: Bool, reduced: Bool = false, reaction: Int = 0) -> AgentFrame {
         let t = max(0.0, age)
+        if action == .sleeping { return accent(reduced ? 0 : t * 0.55 + Double(seed % 101), action, compact) }
         if action == .shockedLookDown { return respond(reduced ? 1.0 : t, action) }
         if !reduced && (action == .watchControls || action == .tuneUp || action == .tuneDown ||
                         action == .typingLeft || action == .typingRight) {
@@ -702,7 +743,9 @@ enum AgentChoreography {
         if action == .bounce || action == .nod || action == .wink || action == .waking || action == .surprised {
             return gesture(t, action).blend(to: base, fraction: ease(t, 0.76, 1.23))
         }
-        if action == .waiting || action == .happy || action == .failed || action == .listening || action == .curious {
+        // Paused teammates should not all blink or look over together.
+        if action == .waiting { return gesture(t + Double(seed % 101) * 0.37, action) }
+        if action == .happy || action == .failed || action == .listening || action == .curious {
             return gesture(t, action)
         }
         return accent(t, action, compact)

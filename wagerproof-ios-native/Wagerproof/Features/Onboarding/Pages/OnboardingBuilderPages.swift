@@ -11,11 +11,41 @@ enum AgentSetupEvent: Equatable {
     case style(String?)
     case tuning(AgentPersonalityParams, AgentCustomInsights, Int)
     case appearance(Int, String, String)
+    case settings(AgentSettingsEdit)
+}
+
+/// Agent Settings edits everything on one form, so its preview watches it all.
+struct AgentSettingsEdit: Equatable {
+    var sports: Set<AgentSport>
+    var personality: AgentPersonalityParams
+    var insights: AgentCustomInsights
+    var shape: Int
+    var color: String
+    var name: String
+    var autopilot: Bool
+    var isPublic: Bool
+}
+
+/// In-app creation parks the face in its header as a page scrolls. Onboarding
+/// never supplies one, so its pages keep the face above the form.
+@MainActor @Observable
+final class AgentSetupDock {
+    static let faceSize: CGFloat = 38
+    /// Face center above the page's top edge, inside the 53-point header.
+    static let lift: CGFloat = 32
+    /// Zero at rest, one once docked. Keyed by page, since two exist in a slide.
+    fileprivate(set) var progress: [Int: CGFloat] = [:]
+}
+
+@MainActor @Observable
+private final class AgentSetupScroll {
+    var offset: CGFloat = 0
 }
 
 extension EnvironmentValues {
     // Odds can be halfway through an edit before a valid number reaches the draft.
     @Entry var agentSetupKeystrokes: Binding<Int>? = nil
+    @Entry var agentSetupDock: AgentSetupDock? = nil
 }
 
 private extension AgentPersonalityParams {
@@ -36,8 +66,11 @@ struct AgentSetupPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @Environment(\.onboardingPageIsActive) private var isActive
+    @Environment(\.agentSetupDock) private var dock
+    @State private var scroll = AgentSetupScroll()
     @State private var scrolling = false
     @State private var keystrokes = 0
+    @State private var taps = 0
 
     var body: some View {
         GeometryReader { proxy in
@@ -45,46 +78,108 @@ struct AgentSetupPage<Content: View>: View {
             let size = event == nil
                 ? min(96, max(44, proxy.size.height * 0.145))
                 : min(128, max(44, proxy.size.height * 0.18))
-            VStack(spacing: 0) {
-                AgentAppearancePreview(
-                    index: creation.draft.spriteIndex ?? 0, color: creation.draft.avatarColor,
-                    listening: listening, saving: creation.submitState == .submitting,
-                    size: size, event: event ?? .tuning(creation.draft.personalityParams,
-                                                       creation.draft.customInsights, keystrokes),
-                    scrolling: scrolling
-                )
-                .environment(\.rosterMotionEnabled, isActive)
-                .padding(.vertical, 6)
-
-                ScrollView {
-                    VStack(spacing: 0) {
-                        VStack(spacing: 8) {
-                            Text(title)
-                                .font(.title.bold())
-                                .accessibilityAddTraits(.isHeader)
-                            Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.center)
-                        .padding(.bottom, 22)
-
-                        content()
-                            .environment(\.agentSetupControls, true)
-                            .environment(\.agentSetupKeystrokes, $keystrokes)
+            if let dock {
+                // The preview's own height plus its vertical padding.
+                let space = size * 1.3 + 12
+                form(space: space, tapWidth: size * 1.4)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        // Clamp here so scrolling past the dock costs nothing.
+                        min(space, max(0, geometry.contentOffset.y + geometry.contentInsets.top))
+                    } action: { _, offset in scroll.offset = offset }
+                    .overlay(alignment: .top) {
+                        DockingFace(scroll: scroll, dock: dock, size: size, space: space) { preview(size: $0) }
+                            .environment(\.agentLeadTracksScroll, scrolling)
                     }
-                    .frame(maxWidth: 510)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 8)
-                    .padding(.bottom, 18)
-                    .frame(maxWidth: .infinity)
+            } else {
+                VStack(spacing: 0) {
+                    preview(size: size).padding(.vertical, 6)
+                    form()
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollDismissesKeyboard(.interactively)
-                .onScrollPhaseChange { _, phase in scrolling = phase.isScrolling }
             }
         }
+    }
+
+    private func preview(size: CGFloat) -> some View {
+        AgentAppearancePreview(
+            index: creation.draft.spriteIndex ?? 0, color: creation.draft.avatarColor,
+            listening: listening, saving: creation.submitState == .submitting,
+            size: size, event: event ?? .tuning(creation.draft.personalityParams,
+                                               creation.draft.customInsights, keystrokes),
+            scrolling: scrolling, taps: taps
+        )
+        .environment(\.rosterMotionEnabled, isActive)
+    }
+
+    private func form(space: CGFloat = 0, tapWidth: CGFloat = 0) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if space > 0 {
+                    // Leave room for the overlaid face. Taps land here so a
+                    // drag that starts on the face still scrolls the page.
+                    Color.clear.frame(width: tapWidth, height: space)
+                        .contentShape(Circle())
+                        .onTapGesture { taps += 1 }
+                        .accessibilityHidden(true)
+                }
+                VStack(spacing: 0) {
+                    VStack(spacing: 8) {
+                        Text(title)
+                            .font(.title.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 22)
+
+                    content()
+                        .environment(\.agentSetupControls, true)
+                        .environment(\.agentSetupKeystrokes, $keystrokes)
+                }
+                .frame(maxWidth: 510)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .onScrollPhaseChange { _, phase in scrolling = phase.isScrolling }
+    }
+}
+
+/// Shrinks one face from the page into the header. Only this view reads the
+/// offset, so a scroll never re-evaluates the form's controls.
+private struct DockingFace<Face: View>: View {
+    let scroll: AgentSetupScroll
+    let dock: AgentSetupDock
+    let size: CGFloat
+    let space: CGFloat
+    let face: (CGFloat) -> Face
+
+    @Environment(\.agentPageID) private var page
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // With Reduce Motion the face changes place once, before the title reaches it.
+    private var progress: CGFloat {
+        if reduceMotion { return scroll.offset > 16 ? 1 : 0 }
+        return min(1, scroll.offset / max(1, space))
+    }
+
+    var body: some View {
+        let progress = progress
+        face(size + (AgentSetupDock.faceSize - size) * progress)
+            .frame(height: space)
+            .offset(y: -(space / 2 + AgentSetupDock.lift) * progress)
+            .allowsHitTesting(progress > 0.9)
+            .onChange(of: progress, initial: true) { _, value in
+                if let page { dock.progress[page] = value }
+            }
+            // Returning to a page starts at the top, so do not keep its position.
+            .onDisappear { if let page { dock.progress[page] = nil } }
     }
 }
 
@@ -319,6 +414,8 @@ struct AgentAppearancePreview: View {
     var event: AgentSetupEvent? = nil
 
     var scrolling = false
+    /// Bump to play a tap response from a control outside the preview.
+    var taps = 0
     @State private var sequence = 0
     @State private var reaction: AgentAction?
     @State private var tapIndex = 0
@@ -335,11 +432,7 @@ struct AgentAppearancePreview: View {
     }
 
     var body: some View {
-        Button {
-            let responses: [AgentAction] = [.wink, .bounce, .nod, .spin, .done]
-            react(responses[tapIndex])
-            tapIndex = (tapIndex + 1) % responses.count
-        } label: {
+        Button(action: reactToTap) {
             AgentMascot(index: index, color: AgentColorPalette.primary(for: color),
                         size: size, mode: .featured, identity: "appearance", activity: activity, reaction: sequence)
                 .pageAgent()
@@ -347,34 +440,17 @@ struct AgentAppearancePreview: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(!active)
+        // A disabled button dims its label. Keep the face at full color while
+        // saving or with Reduce Motion, and let `react` ignore the tap.
+        .allowsHitTesting(active)
         .accessibilityLabel("Animate agent preview")
         .accessibilityHidden(reduceMotion)
         .frame(maxWidth: .infinity)
         .onChange(of: event ?? .appearance(index, color, "")) { previous, current in
             guard reactToChanges else { return }
-            switch (previous, current) {
-            case let (.sports(old), .sports(sports)):
-                if sports.count < old.count { react(.nod) }
-                else { react(sports.count.isMultiple(of: 2) ? .bounce : .wink) }
-            case (_, .style):
-                react(.spin)
-            case let (.tuning(before, oldText, oldKeys), .tuning(after, text, keys)):
-                if oldText != text || oldKeys != keys {
-                    reactToTyping()
-                } else if let (old, new) = zip(before.sliderPositions, after.sliderPositions)
-                    .first(where: { $0.0 != $0.1 }) {
-                    react(new > old ? .tuneUp : .tuneDown)
-                } else {
-                    react([.bounce, .wink, .excited, .nod][sequence % 4])
-                }
-            case let (.appearance(old, tint, _), .appearance(shape, next, _)):
-                if shape != old { react(.bounce) }
-                else if tint != next { react(.wink) }
-                else { reactToTyping() }
-            default: react(.bounce)
-            }
+            respond(from: previous, to: current)
         }
+        .onChange(of: taps) { reactToTap() }
         .onChange(of: active) { _, enabled in if !enabled { reaction = nil } }
         .onDisappear { reaction = nil }
         .task(id: sequence) {
@@ -394,6 +470,50 @@ struct AgentAppearancePreview: View {
         }
     }
 
+    private func respond(from previous: AgentSetupEvent, to current: AgentSetupEvent) {
+        switch (previous, current) {
+        case let (.sports(old), .sports(sports)):
+            if sports.count < old.count { react(.nod) }
+            else { react(sports.count.isMultiple(of: 2) ? .bounce : .wink) }
+        case (_, .style):
+            react(.spin)
+        case let (.tuning(before, oldText, oldKeys), .tuning(after, text, keys)):
+            if oldText != text || oldKeys != keys {
+                reactToTyping()
+            } else if let (old, new) = zip(before.sliderPositions, after.sliderPositions)
+                .first(where: { $0.0 != $0.1 }) {
+                react(new > old ? .tuneUp : .tuneDown)
+            } else {
+                react([.bounce, .wink, .excited, .nod][sequence % 4])
+            }
+        case let (.appearance(old, tint, _), .appearance(shape, next, _)):
+            if shape != old { react(.bounce) }
+            else if tint != next { react(.wink) }
+            else { reactToTyping() }
+        case let (.settings(old), .settings(new)):
+            // Give each control the response it has during creation.
+            if old.sports != new.sports {
+                respond(from: .sports(Array(old.sports)), to: .sports(Array(new.sports)))
+            } else if old.shape != new.shape || old.color != new.color || old.name != new.name {
+                respond(from: .appearance(old.shape, old.color, old.name),
+                        to: .appearance(new.shape, new.color, new.name))
+            } else if old.autopilot != new.autopilot || old.isPublic != new.isPublic {
+                react((new.autopilot && !old.autopilot) || (new.isPublic && !old.isPublic) ? .excited : .nod)
+            } else {
+                respond(from: .tuning(old.personality, old.insights, 0),
+                        to: .tuning(new.personality, new.insights, 0))
+            }
+        default: react(.bounce)
+        }
+    }
+
+    private func reactToTap() {
+        guard active else { return }
+        let responses: [AgentAction] = [.wink, .bounce, .nod, .spin, .done]
+        react(responses[tapIndex])
+        tapIndex = (tapIndex + 1) % responses.count
+    }
+
     private func reactToTyping() {
         react(sequence.isMultiple(of: 2) ? .typingLeft : .typingRight)
     }
@@ -401,7 +521,7 @@ struct AgentAppearancePreview: View {
     private func react(_ response: AgentAction) {
         guard active else { return }
         sequence &+= 1
-        // Settings and the legacy identity form use the compact preview.
+        // The legacy identity form has no event to respond to.
         reaction = event == nil ? .done : response
     }
 }

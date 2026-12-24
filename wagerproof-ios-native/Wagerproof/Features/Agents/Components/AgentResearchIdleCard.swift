@@ -5,12 +5,16 @@ import UIKit
 #endif
 
 struct SwipeToGeneratePill: View {
+    /// `filled` is one solid accent track with a dark knob, for use inside a card.
+    enum Style { case track, filled }
+
     /// Label copy, e.g. "Swipe to get picks".
     let title: String
     /// Agent brand tint — drives the ignition fill + thumb accent.
     var accent: Color
     /// false → static locked capsule, no gesture.
     var isEnabled: Bool = true
+    var style: Style = .track
     /// Fired once the swipe crosses the commit threshold.
     let onCommit: () -> Void
 
@@ -27,7 +31,8 @@ struct SwipeToGeneratePill: View {
     private let dragHaptic = UIImpactFeedbackGenerator(style: .soft)
     #endif
 
-    private let height: CGFloat = 56
+    private var height: CGFloat { style == .filled ? 52 : 56 }
+    private var commitPoint: CGFloat { style == .filled ? 0.7 : 0.9 }
     private let thumbInset: CGFloat = 4
     private var thumbSize: CGFloat { height - thumbInset * 2 }
 
@@ -64,21 +69,26 @@ struct SwipeToGeneratePill: View {
 
             ZStack(alignment: .leading) {
                 // 1. Track base.
-                Capsule()
-                    .fill(Color.white.opacity(0.08))
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                if style == .filled {
+                    Capsule().fill(LinearGradient(colors: [accent, Color(hex: 0x39D887)], startPoint: .leading, endPoint: .trailing))
+                } else {
+                    Capsule()
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
 
-                Capsule()
-                    .fill(.white.opacity(0.9))
-                    .frame(width: fillW)
-                    .animation(reduceMotion ? nil : .linear(duration: 0.08), value: dragProgress)
+                    Capsule()
+                        .fill(.white.opacity(0.9))
+                        .frame(width: fillW)
+                        .animation(reduceMotion ? nil : .linear(duration: 0.08), value: dragProgress)
+                }
 
                 // 3. Centered label — the SAME glyphs render white on the not-yet
                 //    swiped side and black under the bright fill, so the text
                 //    appears to recolor as the swipe crosses it. One shimmer
                 //    sweep rides over both.
                 swipeLabel(fillWidth: fillW)
-                    .opacity(confirmed ? 0 : 1)
+                    .padding(.leading, style == .filled ? thumbSize : 0)
+                    .opacity(confirmed ? 0 : style == .filled ? 1 - dragProgress : 1)
                     .allowsHitTesting(false)
 
                 // 4. Draggable thumb.
@@ -99,7 +109,7 @@ struct SwipeToGeneratePill: View {
         // button action that commits directly.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityHint("Swipe to generate today's picks")
+        .accessibilityHint(style == .filled ? "Starts a review and uses one daily run" : "Swipe to generate today's picks")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if !confirmed { commit() } }
     }
@@ -107,30 +117,35 @@ struct SwipeToGeneratePill: View {
     private var thumb: some View {
         ZStack {
             Circle()
-                .fill(.white)
+                .fill(style == .filled ? Color(hex: 0x10291E) : .white)
                 .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
-            Image(systemName: confirmed ? "sparkles" : "chevron.right")
+            Image(systemName: confirmed ? (style == .filled ? "checkmark" : "sparkles") : (style == .filled ? "arrow.right" : "chevron.right"))
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(confirmed ? accent : Color(hex: 0x0B0E0D))
+                .foregroundStyle(confirmed || style == .filled ? accent : Color(hex: 0x0B0E0D))
         }
         .frame(width: thumbSize, height: thumbSize)
     }
 
     // MARK: Shimmer label
 
-    private func swipeLabel(fillWidth: CGFloat) -> some View {
-        ZStack {
-            labelText(.white.opacity(0.82))
-            labelText(.black)
-                .mask(alignment: .leading) { Rectangle().frame(width: fillWidth) }
+    @ViewBuilder private func swipeLabel(fillWidth: CGFloat) -> some View {
+        if style == .filled {
+            labelText(Color(hex: 0x092B1E))
+        } else {
+            ZStack {
+                labelText(.white.opacity(0.82))
+                labelText(.black)
+                    .mask(alignment: .leading) { Rectangle().frame(width: fillWidth) }
+            }
+            .overlay { shimmerSweep.mask { labelText(.white) } }
         }
-        .overlay { shimmerSweep.mask { labelText(.white) } }
     }
 
     private func labelText(_ color: Color) -> some View {
         Text(title)
             .font(.system(size: 15, weight: .bold))
             .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .foregroundStyle(color)
             .frame(maxWidth: .infinity)   // center within the full track width
     }
@@ -179,7 +194,7 @@ struct SwipeToGeneratePill: View {
             }
             .onEnded { _ in
                 guard !confirmed else { return }
-                if dragProgress > 0.9 {
+                if dragProgress > commitPoint {
                     commit()
                 } else {
                     lastNotch = 0

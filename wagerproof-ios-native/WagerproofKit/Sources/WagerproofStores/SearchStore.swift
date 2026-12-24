@@ -203,6 +203,7 @@ public final class SearchStore {
     // result accessors return empty arrays so the view degrades gracefully.
 
     private weak var gamesRef: GamesStore?
+    private weak var followingRef: FollowedAgentsStore?
     private weak var agentsRef: AgentsStore?
     private weak var trendsRef: OutliersTrendsStore?
     private weak var propsRef: PropsStore?
@@ -264,9 +265,11 @@ public final class SearchStore {
         games: GamesStore?,
         agents: AgentsStore?,
         trends: OutliersTrendsStore?,
-        props: PropsStore? = nil
+        props: PropsStore? = nil,
+        following: FollowedAgentsStore? = nil
     ) {
         self.gamesRef = games
+        self.followingRef = following
         self.agentsRef = agents
         self.trendsRef = trends
         self.propsRef = props
@@ -665,13 +668,16 @@ public final class SearchStore {
         var out: [SearchResult.Agent] = []
         // Own agents first (private to the signed-in user) — full model, full card.
         if let agents = agentsRef {
-            for a in agents.agents where a.agent.name.lowercased().contains(q) {
+            for a in agents.agents where a.agent.name.lowercased().contains(q) || a.agent.preferredSports.contains(where: { $0.label.lowercased().contains(q) }) {
                 out.append(.init(id: "own-\(a.agent.id)", model: a, isPublic: false))
             }
         }
         // Public agents — leaderboard cache, adapted to a card model. Exclude any
         // avatar id already surfaced from the own-agents pass so a user searching
         // their own public agent doesn't get a duplicate row.
+        for follow in followingRef?.follows ?? [] where !out.contains(where: { $0.agentId == follow.avatarId }) && (follow.name.lowercased().contains(q) || follow.preferredSports.contains { $0.label.lowercased().contains(q) }) {
+            out.append(.init(id: "public-\(follow.avatarId)", model: follow.agentWithPerformance, isPublic: true))
+        }
         let seen = Set(out.map { $0.agentId })
         for entry in publicAgents where entry.name.lowercased().contains(q) && !seen.contains(entry.avatarId) {
             out.append(.init(
@@ -690,6 +696,9 @@ public final class SearchStore {
         var out: [SearchResult.Agent] = []
         if let agents = agentsRef {
             out += agents.agents.map { .init(id: "own-\($0.agent.id)", model: $0, isPublic: false) }
+        }
+        for follow in followingRef?.follows ?? [] where !out.contains(where: { $0.agentId == follow.avatarId }) {
+            out.append(.init(id: "public-\(follow.avatarId)", model: follow.agentWithPerformance, isPublic: true))
         }
         let seen = Set(out.map { $0.agentId })
         for entry in publicAgents where !seen.contains(entry.avatarId) {

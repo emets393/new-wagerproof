@@ -265,7 +265,7 @@ private fun AgentHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val sprite = LocalAgentForms.current[header.avatarId]?.spriteIndex ?: AgentSpriteIndex.forSeed(header.avatarId)
-        AgentMascot(sprite, header.agentAvatarColor, 52.dp, identity = header.avatarId)
+        AgentMascot(sprite, header.agentAvatarColor, 52.dp, identity = header.avatarId, crownRank = header.agentRank)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 header.agentRank?.let { RankLabel(it) }

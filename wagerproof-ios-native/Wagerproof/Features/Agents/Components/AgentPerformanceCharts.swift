@@ -3,228 +3,258 @@ import Charts
 import WagerproofDesign
 import WagerproofModels
 
-/// One point per settled ticket. Multi-sport parlays only appear in Overall.
+/// Net units over time, then record and units by sport and market. One point per
+/// settled ticket. Picking a sport narrows the curve, markets and returns.
 struct AgentPerformanceCharts: View {
     let items: [AgentBetItem]
     let preferredSports: [AgentSport]
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var selected: AgentSport?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chosen: Span?
+    @State private var sport: AgentSport?
+
+    private enum Span: String, CaseIterable {
+        case week = "7 days", month = "30 days", all = "All time"
+
+        /// First game day included. Seven days means today and the previous six,
+        /// the same window as the Picks tab.
+        var start: String? {
+            switch self {
+            case .week: AgentDay.slate.key(daysAgo: 6)
+            case .month: AgentDay.slate.key(daysAgo: 29)
+            case .all: nil
+            }
+        }
+    }
+
+    private func scoped(_ settled: [AgentBetItem], to span: Span) -> [AgentBetItem] {
+        guard let start = span.start else { return settled }
+        return settled.filter { $0.gameDate >= start }
+    }
+
+    /// Multi-sport parlays belong to no single league, so they get their own row.
+    private func sports(in items: [AgentBetItem]) -> [(sport: AgentSport?, items: [AgentBetItem])] {
+        let groups = Dictionary(grouping: items, by: \.sportForFilter)
+        let order = preferredSports + AgentSport.allCases.filter { !preferredSports.contains($0) }
+        return (order.map(Optional.some) + [nil]).compactMap { sport in
+            groups[sport].map { (sport, $0) }
+        }
+    }
+
+    var body: some View {
+        let settled = items.filter { $0.result != .pending }.sorted(by: AgentTally.chronological)
+        if settled.isEmpty {
+            ContentUnavailableView("No results yet", systemImage: "chart.xyaxis.line",
+                                   description: Text("This chart starts with the first graded pick."))
+        } else {
+            // Open on the shortest range that has something to show.
+            let span = chosen ?? Span.allCases.first { !scoped(settled, to: $0).isEmpty } ?? .all
+            let ranged = scoped(settled, to: span)
+            VStack(alignment: .leading, spacing: 0) {
+                Picker("Range", selection: Binding(get: { span }, set: { chosen = $0 })) {
+                    ForEach(Span.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .sensoryFeedback(.selection, trigger: chosen)
+                .padding(.top, 12).padding(.bottom, 18)
+                if ranged.isEmpty {
+                    Text("No results in the last \(span.rawValue)")
+                        .font(.subheadline).foregroundStyle(Color.appTextSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                } else {
+                    results(ranged, span: span)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func results(_ ranged: [AgentBetItem], span: Span) -> some View {
+        let bySport = sports(in: ranged)
+        // A sport picked in one range may have nothing in another.
+        let selected = sport.flatMap { wanted in bySport.first { $0.sport == wanted } }
+        let shown = selected?.items ?? ranged
+        let scope = selected?.sport.map { " · \($0.label)" } ?? ""
+        let tally = AgentTally(shown)
+
+        AgentUnitsCurve(items: shown, tally: tally, title: "Net units\(scope)")
+            .id("\(span.rawValue)\(scope)")
+            .transition(.opacity)
+        Divider().padding(.top, 18)
+
+        heading("By sport", note: "Record · Net")
+        ForEach(bySport, id: \.sport) { entry in
+            if let league = entry.sport {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        sport = selected?.sport == league ? nil : league
+                    }
+                } label: {
+                    measure(league.label, entry.items, selected: selected?.sport == league)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected?.sport == league ? .isSelected : [])
+                .accessibilityHint("Filters performance by \(league.label)")
+            } else {
+                measure("Multi-sport", entry.items)
+            }
+        }
+
+        let byMarket = Dictionary(grouping: shown, by: { AgentMarket($0) })
+        heading("By market\(scope)")
+        ForEach(AgentMarket.allCases.filter { byMarket[$0] != nil }) { market in
+            measure(market.rawValue, byMarket[market] ?? [])
+        }
+
+        heading("Returns\(scope)")
+        value("Return on investment", tally.risked > 0 ? String(format: "%+.1f%%", tally.net / tally.risked * 100)
+            .replacingOccurrences(of: "-", with: "−") : "—", tint: AgentTally.tint(tally.net))
+        value("Units risked", String(format: "%.2fu", tally.risked), tint: .primary)
+    }
+
+    private func heading(_ title: String, note: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let note { Text(note).font(.caption).foregroundStyle(Color.appTextSecondary).accessibilityHidden(true) }
+        }
+        .padding(.top, 22).padding(.bottom, 6)
+    }
+
+    private func measure(_ title: String, _ items: [AgentBetItem], selected: Bool = false) -> some View {
+        let tally = AgentTally(items)
+        return HStack(spacing: 8) {
+            Text(title).fontWeight(selected ? .semibold : .regular)
+                .lineLimit(2).minimumScaleFactor(0.85)
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 96, alignment: .leading)
+            if !typeSize.isAccessibilitySize {
+                // Share of decided tickets that won. All pushes leaves it empty.
+                GeometryReader { proxy in
+                    Capsule().fill(tally.winShare == nil ? Color.appSurfaceMuted : .appLoss.opacity(0.18))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Color.appWin).frame(width: proxy.size.width * (tally.winShare ?? 0))
+                        }
+                }
+                .frame(height: 6).accessibilityHidden(true)
+            }
+            Text(tally.record).foregroundStyle(Color.appTextSecondary).fixedSize()
+                .frame(minWidth: 54, alignment: .trailing)
+            Text(AgentTally.units(tally.net)).foregroundStyle(AgentTally.tint(tally.net)).fixedSize()
+                .frame(minWidth: 66, alignment: .trailing)
+        }
+        .font(.footnote.monospacedDigit())
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func value(_ title: String, _ value: String, tint: Color) -> some View {
+        HStack {
+            Text(title).foregroundStyle(Color.appTextSecondary)
+            Spacer()
+            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(tint)
+        }
+        .font(.subheadline)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Isolates scrubbing, so moving a finger never regroups a long history.
+private struct AgentUnitsCurve: View {
+    let tally: AgentTally
+    let title: String
+    /// Running total after each ticket. Index 0 is the starting zero.
+    private let values: [Double]
+    private let days: [String]
+    private let points: [ChartPoint]
+    @State private var cursor: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct ChartPoint: Identifiable {
-        // The x-index doubles as the identity — it's unique within a series and
-        // stable across renders, so `Chart` diffs cheaply. (The old `UUID()`
-        // per point allocated hundreds of UUIDs on every body pass — a real
-        // main-thread cost for agents with long histories, and part of the
-        // hitch when the chart first mounts.)
+        // Unique within a series and stable across renders, so `Chart` diffs cheaply.
         let index: Int
         let cumulative: Double
         var id: Int { index }
     }
 
-    private struct SportStats {
-        let sport: AgentSport?
-        var tint: Color { netUnits == 0 ? .appTextSecondary : netUnits > 0 ? .appWin : .appLoss }
-        let label: String
-        let wins: Int
-        let losses: Int
-        let pushes: Int
-        let netUnits: Double
-        let points: [ChartPoint]
-        let values: [Double]
-        /// Original x-index of the FINAL point (survives downsampling). The x-axis
-        /// "Now" label keys on this, not `points.count`, so it stays correct after
-        /// the render series is thinned.
-        var lastIndex: Int { points.last?.index ?? 0 }
-    }
-
-    /// Everything the body needs, computed in ONE pass. Building this once (a
-    /// local `let` in `body`) — instead of leaning on computed properties that
-    /// re-ran the filter/sort/cumulative loop on every access — is the main fix
-    /// for the "page freezes until the chart loads" hitch: the settled-items sort
-    /// and per-sport curves used to be recomputed ~10× per render.
-    private struct ChartModel {
-        let overall: SportStats
-        let bySport: [SportStats]
-    }
-
-    private func buildModel() -> ChartModel {
-        let settled = items
-            .filter { $0.result == .won || $0.result == .lost || $0.result == .push }
-            .sorted { $0.createdAt < $1.createdAt }
-        let overall = compute(label: "Overall", items: settled, sport: nil)
-        // Multi-sport parlays (sportForFilter == nil) count in Overall only —
-        // they don't belong to any single sport's curve.
-        var sports = preferredSports
-        for sport in settled.compactMap(\.sportForFilter) where !sports.contains(sport) { sports.append(sport) }
-        let bySport = sports.compactMap { sport -> SportStats? in
-            let scoped = settled.filter { $0.sportForFilter == sport }
-            guard !scoped.isEmpty else { return nil }
-            return compute(label: sport.label, items: scoped, sport: sport)
-        }
-        return ChartModel(overall: overall, bySport: bySport)
+    /// `items` are settled and oldest first.
+    init(items: [AgentBetItem], tally: AgentTally, title: String) {
+        self.tally = tally
+        self.title = title
+        var values = [0.0]
+        for item in items { values.append(values[values.count - 1] + item.netUnitsContribution) }
+        self.values = values
+        days = items.map(\.gameDate)
+        points = Self.downsample(values.enumerated().map { ChartPoint(index: $0.offset, cumulative: $0.element) },
+                                 to: 160)
     }
 
     var body: some View {
-        let model = buildModel()
-        let series = model.bySport.first { $0.sport == selected } ?? model.overall
-        if model.overall.lastIndex == 0 {
-            ContentUnavailableView("No results yet", systemImage: "chart.xyaxis.line",
-                                   description: Text("This chart starts with the first graded pick."))
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                Curve(stats: series, accent: series.tint)
-                    .id(series.label)
-                    .transition(.opacity)
-                ForEach([model.overall] + model.bySport, id: \.label) { stats in
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { selected = stats.sport }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: stats.sport == series.sport ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(stats.sport == series.sport ? Color.primary : .secondary)
-                            Text(stats.label).fontWeight(.medium)
-                            Spacer()
-                            Text("\(stats.wins)-\(stats.losses)" + (stats.pushes == 0 ? "" : "-\(stats.pushes)"))
-                                .foregroundStyle(.secondary)
-                            if !typeSize.isAccessibilitySize {
-                                Chart(stats.points) { point in
-                                    LineMark(x: .value("Play", point.index), y: .value("Net", point.cumulative))
-                                        .interpolationMethod(.monotone)
-                                        .foregroundStyle(stats.tint)
-                                        .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                                }
-                                .chartXAxis(.hidden).chartYAxis(.hidden)
-                                .frame(width: 58, height: 19).accessibilityHidden(true)
-                            }
-                            Text(unitsLabel(stats.netUnits))
-                                .foregroundStyle(stats.netUnits == 0 ? Color.primary : stats.netUnits > 0 ? .appWin : .appLoss)
-                                .frame(minWidth: 76, alignment: .trailing)
-                        }
-                        .font(.subheadline.monospacedDigit())
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(stats.sport == series.sport ? .isSelected : [])
-                }
+        let last = values.count - 1
+        let x = min(max(cursor ?? last, 0), last)
+        let value = values[x]
+        let tint: Color = tally.net == 0 ? .appTextSecondary : tally.net > 0 ? .appWin : .appLoss
+        VStack(alignment: .leading, spacing: 4) {
+            Text(cursor == nil ? title : x == 0 ? "Start" : "\(AgentDay.slate.label(days[x - 1])) · \(x) of \(last)")
+                .font(.footnote).foregroundStyle(Color.appTextSecondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text(AgentTally.units(value)).font(.title.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(AgentTally.tint(value))
+                Spacer()
+                Text([tally.record, tally.winShare.map { String(format: "%.1f%% wins", $0 * 100) }]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote.weight(.medium).monospacedDigit())
             }
-            .padding(.top, 10)
+            Chart {
+                RuleMark(y: .value("Break even", 0)).foregroundStyle(.secondary.opacity(0.5))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                ForEach(points) { point in
+                    AreaMark(x: .value("Pick", point.index), yStart: .value("Break even", 0),
+                             yEnd: .value("Net units", point.cumulative))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(tint.opacity(0.14))
+                    LineMark(x: .value("Pick", point.index), y: .value("Net units", point.cumulative))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(tint)
+                }
+                if cursor != nil {
+                    RuleMark(x: .value("Selected pick", x)).foregroundStyle(.secondary.opacity(0.42))
+                }
+                PointMark(x: .value("Pick", x), y: .value("Net units", value)).foregroundStyle(tint)
+            }
+            .chartXAxis(.hidden)
+            .chartXScale(domain: 0...max(1, last))
+            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) { AxisValueLabel() } }
+            .chartXSelection(value: $cursor)
+            .frame(height: 158)
+            .padding(.top, 8)
+            .accessibilityLabel("Cumulative \(title.lowercased())")
+            .sensoryFeedback(.selection, trigger: cursor) { old, new in
+                !reduceMotion && old != nil && new != nil
+            }
+            HStack {
+                Text(days.first.map(AgentDay.slate.short) ?? "")
+                Spacer()
+                Text("\(last) graded")
+                Spacer()
+                Text(days.last.map(AgentDay.slate.label) ?? "")
+            }
+            .font(.caption).foregroundStyle(Color.appTextSecondary)
         }
     }
 
-    /// Isolate selection here so scrubbing never re-sorts a long history.
-    private struct Curve: View {
-        let stats: SportStats
-        let accent: Color
-        @State private var cursor: Int?
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        var body: some View {
-            let x = min(max(cursor ?? stats.lastIndex, 0), stats.lastIndex)
-            let value = stats.values[x]
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(cursor == nil ? "Cumulative units" : "Play \(x) of \(stats.lastIndex)").font(.headline)
-                    Spacer()
-                    Text(String(format: "%+.2fu", value)).font(.headline.monospacedDigit()).foregroundStyle(value == 0 ? Color.primary : value > 0 ? .appWin : .appLoss)
-
-                }
-                Chart {
-                    RuleMark(y: .value("Break even", 0)).foregroundStyle(.secondary.opacity(0.5))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3,4]))
-                    ForEach(stats.points) { point in
-                        LineMark(x: .value("Play", point.index), y: .value("Net units", point.cumulative))
-                            .interpolationMethod(.monotone)
-                            .lineStyle(StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
-                            .foregroundStyle(accent)
-                    }
-                    if cursor != nil {
-                        RuleMark(x: .value("Selected play", x)).foregroundStyle(.secondary.opacity(0.42))
-                    }
-                    PointMark(x: .value("Play", x), y: .value("Net units", value)).foregroundStyle(accent)
-                }
-                .chartXAxis(.hidden)
-                .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) { AxisValueLabel() } }
-                .chartXSelection(value: $cursor)
-                .frame(height: 158)
-                .padding(.horizontal, 4)
-                .accessibilityLabel("\(stats.label) cumulative net units")
-                .sensoryFeedback(.selection, trigger: cursor) { old, new in
-                    !reduceMotion && old != nil && new != nil
-                }
-                HStack {
-                    Text("Start")
-                    Spacer()
-                    Text("\(stats.lastIndex) graded")
-                    Spacer()
-                    Text("Now")
-                }.font(.caption).foregroundStyle(Color.appTextSecondary)
-                Divider().padding(.top, 6)
-            }
+    /// Evenly thin a series to at most `maxCount`, keeping the first and last
+    /// points and every original index. A no-op below the threshold.
+    private static func downsample(_ points: [ChartPoint], to maxCount: Int) -> [ChartPoint] {
+        guard points.count > maxCount, maxCount >= 2 else { return points }
+        let stride = Double(points.count - 1) / Double(maxCount - 1)
+        var kept: [ChartPoint] = []
+        for step in 0..<maxCount {
+            let index = min(points.count - 1, Int((Double(step) * stride).rounded()))
+            if kept.last?.index != index { kept.append(points[index]) }
         }
-    }
-
-    private static let maxRenderedPoints = 160
-
-    /// Cumulative-units series via Formula B (matches `recalculate_avatar_performance`).
-    /// The per-item payout math lives on `AgentBetItem.netUnitsContribution` so
-    /// straight picks (odds) and parlays (settled/combined odds) share one curve.
-    private func compute(label: String, items: [AgentBetItem], sport: AgentSport?) -> SportStats {
-        var cumulative: Double = 0
-        var points: [ChartPoint] = []
-        var wins = 0, losses = 0, pushes = 0
-
-        // Seed at 0
-        points.append(ChartPoint(index: 0, cumulative: 0))
-
-        for (idx, item) in items.enumerated() {
-            switch item.result {
-            case .won: wins += 1
-            case .lost: losses += 1
-            case .push: pushes += 1
-            case .pending: continue
-            }
-            cumulative += item.netUnitsContribution
-            points.append(ChartPoint(index: idx + 1, cumulative: cumulative))
-        }
-
-        return SportStats(
-            sport: sport,
-            label: label,
-            wins: wins,
-            losses: losses,
-            pushes: pushes,
-            netUnits: cumulative,
-            points: Self.downsample(points, to: Self.maxRenderedPoints),
-            values: points.map(\.cumulative)
-        )
-    }
-
-    /// Evenly thin a point series to at most `maxCount`, always keeping the first
-    /// (seed) and last (original x-index preserved, so the "Now" axis label still
-    /// lands). A no-op below the threshold.
-    private static func downsample(_ pts: [ChartPoint], to maxCount: Int) -> [ChartPoint] {
-        guard pts.count > maxCount, maxCount >= 2 else { return pts }
-        let stride = Double(pts.count - 1) / Double(maxCount - 1)
-        var out: [ChartPoint] = []
-        out.reserveCapacity(maxCount + 1)
-        var lastPicked = -1
-        for i in 0..<maxCount {
-            let idx = min(pts.count - 1, Int((Double(i) * stride).rounded()))
-            if idx != lastPicked {
-                out.append(pts[idx])
-                lastPicked = idx
-            }
-        }
-        // Guarantee the true final point is present (its original index backs the
-        // "Now" label + the endpoint value).
-        if let last = pts.last, out.last?.index != last.index {
-            out.append(last)
-        }
-        return out
-    }
-
-    private func unitsLabel(_ n: Double) -> String {
-        let sign = n >= 0 ? "+" : ""
-        return String(format: "%@%.2fu", sign, n)
+        return kept
     }
 }

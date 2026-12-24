@@ -121,6 +121,9 @@ public enum DeepLinkRoute: Equatable, Sendable {
     case agents
     case outliers
     case feed
+    /// Player props: Home with its Props filter on. `wagerproof://props` can name
+    /// a `sport`, `player`, `market` or `prop_id`.
+    case props(HomePropsLink)
     /// Tap target of the picks-hold Live Activity. Not in the RN map — this one
     /// is ours, and it re-presents the paywall rather than selecting a tab.
     case picksHold
@@ -132,15 +135,19 @@ public enum DeepLinkRoute: Equatable, Sendable {
         switch host {
         case "agents": self = .agents
         case "outliers": self = .outliers
-        case "feed": self = .feed
+        case "feed", "home", "games": self = .feed
+        case "props":
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+            self = .props(HomePropsLink(sport: value("sport"), player: value("player"), market: value("market"), propId: value("prop_id")))
         case "picks-hold": self = .picksHold
         case "reset-password": self = .resetPassword
         default: self = .feed   // matches RN's default
         }
     }
 
-    /// Push payloads send `route` as a custom APNs key (`feed` | `agents` |
-    /// `outliers`). Never maps to `reset-password` or `picks-hold` — those
+    /// Push payloads send `route` as a custom APNs key (`feed` | `props` |
+    /// `agents` | `outliers`). Never maps to `reset-password` or `picks-hold` — those
     /// are not notification targets.
     public init?(pushRoute: String) {
         let host = pushRoute
@@ -153,18 +160,26 @@ public enum DeepLinkRoute: Equatable, Sendable {
             self = .agents
         case "outliers":
             self = .outliers
-        case "feed":
-            self = .feed
+        case "props":
+            self = .props(HomePropsLink())
         default:
             self = .feed
         }
     }
 
     public var url: URL {
+        if case .props(let link) = self {
+            var parts = URLComponents(string: "wagerproof://props")!
+            let items = [("sport", link.sport), ("player", link.player), ("market", link.market), ("prop_id", link.propId)]
+                .compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+            if !items.isEmpty { parts.queryItems = items }
+            return parts.url!
+        }
         let host: String = switch self {
         case .agents: "agents"
         case .outliers: "outliers"
         case .feed: "feed"
+        case .props: "props"
         case .picksHold: "picks-hold"
         case .resetPassword: "reset-password"
         }

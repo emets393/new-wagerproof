@@ -109,10 +109,10 @@ struct Step6ReviewView: View {
             Section {
                 Toggle(isOn: autoGenerateBinding) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Auto-Generate Picks")
+                        Text("Start on Autopilot")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color.appTextPrimary)
-                        Text("Let this agent automatically generate picks each day based on its settings")
+                        Text("Check when you open the app, or at the backup time if you haven’t opened it yet. Turn off to start paused.")
                             .font(.footnote)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -127,7 +127,7 @@ struct Step6ReviewView: View {
                         timePickerOpen = true
                     } label: {
                         HStack {
-                            Text("Preferred Time")
+                            Text("Backup time")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Color.appTextPrimary)
                             Spacer()
@@ -135,7 +135,7 @@ struct Step6ReviewView: View {
                                 Image(systemName: "clock")
                                     .font(.system(size: 14))
                                     .foregroundStyle(Color(hex: 0x00E676))
-                                Text("\(store.draft.autoGenerateTime) \(AgentTimezoneOption.abbr(for: store.draft.autoGenerateTimezone))")
+                                Text("\(AgentTimezoneOption.displayTime(store.draft.autoGenerateTime)) \(AgentTimezoneOption.abbr(for: store.draft.autoGenerateTimezone))")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(Color.appTextPrimary)
                             }
@@ -159,7 +159,7 @@ struct Step6ReviewView: View {
                         Text("\(liveAutoAgentsCount)/\(max) live auto agents running")
                             .font(.system(size: 16, weight: .heavy))
                             .foregroundStyle(Color.appTextPrimary)
-                        Text("This new agent will start in manual mode. Turn off one live auto agent to free up a slot later.")
+                        Text("This agent will start paused. Pause another active agent to free up a slot.")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.appTextSecondary)
                     }

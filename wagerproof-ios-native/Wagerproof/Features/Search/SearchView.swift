@@ -57,6 +57,7 @@ struct SearchView: View {
     // because the concurrent MainTabView refactor controls when stores get
     // lifted to the shell.
     @Environment(GamesStore.self) private var gamesEnv: GamesStore?
+    @Environment(FollowedAgentsStore.self) private var following: FollowedAgentsStore?
     @Environment(AgentsStore.self) private var agentsEnv: AgentsStore?
     @Environment(OutliersTrendsStore.self) private var trendsEnv: OutliersTrendsStore?
 
@@ -158,8 +159,11 @@ struct SearchView: View {
                     games: gamesEnv,
                     agents: agentsEnv,
                     trends: trendsEnv,
-                    props: propsEnv
+                    props: propsEnv,
+                    following: following
                 )
+                if let following, following.userId != nil, following.loadState == .idle,
+                   !tierAccess.isTierRestricted(.pro) { await following.refresh() }
                 // A harness-seeded query skips the keystroke hook below, so
                 // kick off the same lazy loads here too.
                 if !store.debouncedQuery.isEmpty {

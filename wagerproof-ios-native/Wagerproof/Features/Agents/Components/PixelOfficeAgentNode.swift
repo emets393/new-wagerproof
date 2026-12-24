@@ -171,7 +171,7 @@ final class PixelOfficeAgentNode: SKSpriteNode {
     }
 
     private var faceAction: AgentAction {
-        guard isActive else { return .waiting }
+        guard isActive else { return .sleeping }
         guard arrived else { return .idle }
         switch state {
         case "working": return .working

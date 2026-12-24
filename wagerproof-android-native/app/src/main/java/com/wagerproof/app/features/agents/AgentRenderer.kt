@@ -32,6 +32,7 @@ internal class AgentRenderer {
     private val camera = AgentCamera()
     private val body = AgentSilhouette()
     private val previous = AgentSilhouette()
+    private val crown = AgentCrown()
     private val outline = Path()
     private val eye = Path()
     private val exclamation = Path().apply {
@@ -47,7 +48,9 @@ internal class AgentRenderer {
         previousSprite: Int = sprite, shapeProgress: Float = 1f, intro: Boolean = false,
         diameter: Float = scope.size.minDimension,
         action: AgentAction = AgentAction.Idle, age: Float = 0f, weights: FloatArray? = null,
+        metal: CrownMetal? = null, glint: Float = -1f,
     ) = with(scope) {
+        val detailed = diameter >= 36f * density
         val compact = size.minDimension < 64f * density
         translate(center.x, center.y) {
             scale(diameter / 100f, pivot = Offset.Zero) {
@@ -67,7 +70,7 @@ internal class AgentRenderer {
                     rotate(frame.roll, Offset.Zero) {
                         scale(frame.scaleX + (dotRadius - frame.scaleX) * settle,
                             frame.scaleY + (dotRadius - frame.scaleY) * settle, Offset.Zero) {
-                            drawBody(sprite, previousSprite, shapeProgress, color, frame, intro, weights)
+                            drawBody(sprite, previousSprite, shapeProgress, color, frame, intro, weights, metal, detailed, glint)
                         }
                     }
                     if (frame.trails > .01f) drawTrails(frame, front = true, compact)
@@ -78,7 +81,7 @@ internal class AgentRenderer {
 
     private fun DrawScope.drawBody(
         sprite: Int, previousSprite: Int, progress: Float, color: Color, frame: AgentFrame, intro: Boolean,
-        weights: FloatArray?,
+        weights: FloatArray?, metal: CrownMetal?, detailed: Boolean, glint: Float,
     ) {
         camera.orient(frame.yaw, frame.pitch)
         val collapse = maxOf(frame.dots, frame.mark, frame.collapse).coerceIn(0f, 1f)
@@ -115,14 +118,24 @@ internal class AgentRenderer {
         outline.moveTo(body.x(0), body.y(0))
         for (i in 1 until body.size) outline.lineTo(body.x(i), body.y(i))
         outline.close()
+        // Symbols and the intro's abstract shapes have no head to wear it.
+        val worn = if (metal == null) 0f else {
+            (1f - 2.2f * maxOf(collapse, frame.signal)).coerceAtLeast(0f) * (if (intro) 1f - frame.morph.coerceIn(0f, 1f) else 1f)
+        }
+        if (metal != null && worn > 0f) {
+            crown.fit(camera, frame, metal, detailed, sprite, previousSprite, progress, weights, intro, collapse)
+            crown.draw(this, front = false, alpha = worn, glint = glint)
+        }
         drawPath(outline, color, alpha = alpha)
         clipPath(outline) {
+            if (worn == 1f) crown.drawShadow(this)
             // Keep the eyes on the face when crossing the narrower center of the plus.
             val narrow = (weights?.get(6) ?: if (previousSprite == 6) 1f else 0f) * (1f - progress) + (if (sprite == 6) progress else 0f)
             val spacing = frame.eyeGap * (1f - (.2f - .24f * abs(frame.smile)) * narrow)
             drawEye(frame, -1f, spacing, depth, (1f - collapse) * (1f - frame.signal))
             drawEye(frame, 1f, spacing, depth, (1f - collapse) * (1f - frame.signal))
         }
+        if (worn > 0f) crown.draw(this, front = true, alpha = worn, glint = glint)
     }
 
     // Sample a capsule on the curved face. Suppressing back-facing samples lets the

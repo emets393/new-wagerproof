@@ -67,13 +67,22 @@ class AgentMotionTest {
     }
 
     @Test
-    fun newPicksCelebrateOnlyOncePerGeneration() {
+    fun rosterOnlyCuesFreshTicketsAndNeverQueuesABatch() {
         val clock = AgentClock()
+        assertTrue(!clock.claimArrival("a", 90, 100, 0))
+        assertTrue(!clock.claimArrival("a", 110, 100, -1))
+        assertTrue(clock.claimArrival("a", 120, 100, 10))
+        assertTrue(!clock.claimArrival("b", 120, 100, 10))
+        assertTrue(!clock.claimArrival("b", 120, 100, 8000))
+        assertTrue(!clock.claimArrival("a", 120, 100, 8000))
+        assertTrue(clock.claimArrival("a", 130, 100, 8100))
+    }
+
+    @Test
+    fun explicitCompletionReturnsToIdle() {
         fun reaction(now: Long) = AgentChoreography.frame(
-            now / 1000f, 0, AgentAction.Done, clock.newPicksTime("a1:today", now), compact = true,
+            now / 1000f, 0, AgentAction.Done, (now - 10000) / 1000f, compact = true,
         )
-        assertEquals(-1f, clock.newPicksTime("a1:today", -1))
-        assertEquals(0f, clock.newPicksTime("a1:today", 10000))
         assertEquals(3, reaction(11500).bands)
         assertEquals(1f, reaction(11500).trails)
         assertEquals(0f, reaction(14100).trails)
@@ -82,11 +91,14 @@ class AgentMotionTest {
         for (ms in 16200L..60000L step 200L) {
             assertEquals(at(AgentAction.Idle, ms / 1000f, compact = true), reaction(ms))
         }
-        assertEquals(0f, clock.newPicksTime("a1:tomorrow", 60000))
     }
 
     @Test
     fun waitingLooksAroundAndBlinksWhileReducedMotionHoldsTheSemanticPose() {
+        val sleeping = at(AgentAction.Sleeping, 0f)
+        assertEquals(1f, sleeping.blinkL)
+        assertEquals(1f, sleeping.blinkR)
+        assertTrue(sleeping.y != at(AgentAction.Sleeping, 1f).y)
         val waiting = at(AgentAction.Waiting, 0f)
         assertTrue(waiting.eyeHeight < waiting.eyeWidth)
         assertTrue(at(AgentAction.Waiting, 7f).yaw < 0 && waiting.yaw > 0)

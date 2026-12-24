@@ -473,7 +473,7 @@ struct ParlayGodCardShimmer: View {
 // MARK: - Rail
 
 /// Section header + horizontal ticket carousel — the shared Parlay God surface
-/// for the Outliers tab, Search, and the Props tab ("Props Cheats"). Pro-gated:
+/// for the Outliers tab, Search, and Home's Props filter ("Props Cheats"). Pro-gated:
 /// free users see the rail blurred behind the standard unlock overlay.
 struct ParlayGodRail: View {
     let title: String
@@ -490,7 +490,7 @@ struct ParlayGodRail: View {
     /// Search hosts the rail inside a List `Section` that supplies its own header.
     var showsHeader: Bool = true
     /// When set, an empty (loaded) rail shows this note instead of vanishing —
-    /// used on the Props tab, where props post each morning and the overnight
+    /// for hosts where props post each morning and the overnight
     /// gap would otherwise read as a broken section.
     var emptyNote: String? = nil
 

@@ -40,9 +40,8 @@ import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.gamecards.teamVisible
 import com.wagerproof.app.features.outliers.OutlierTeamPalette
 import com.wagerproof.app.features.shared.RemoteImage
-import com.wagerproof.app.features.shared.hexColor
-import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.components.liquidGlassCapsule
+import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.SportLeague
 import java.time.LocalDate
@@ -89,26 +88,6 @@ object PropsFormatting {
         return runCatching {
             LocalDate.parse(raw.take(10), DateTimeFormatter.ofPattern("yyyy-MM-dd")).toString()
         }.getOrDefault(raw)
-    }
-}
-
-/** One date-bucketed section, chronological by key. Mirrors iOS `GameDateGrouping.Section`. */
-data class PropDateSection<T>(val key: String, val label: String, val items: List<T>)
-
-/** Bucket items into chronological date sections. Within-section order is preserved. */
-fun <T> groupByDate(
-    items: List<T>,
-    key: (T) -> String,
-    label: (T) -> String,
-): List<PropDateSection<T>> {
-    val buckets = LinkedHashMap<String, Pair<String, MutableList<T>>>()
-    for (item in items) {
-        val k = key(item)
-        val bucket = buckets.getOrPut(k) { label(item) to mutableListOf() }
-        bucket.second.add(item)
-    }
-    return buckets.keys.sorted().mapNotNull { k ->
-        buckets[k]?.let { PropDateSection(k, it.first, it.second) }
     }
 }
 

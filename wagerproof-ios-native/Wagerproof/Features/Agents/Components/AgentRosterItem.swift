@@ -2,11 +2,13 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
+import WagerproofStores
 
 /// Keep one completion per batch of picks, even when cells are recycled
 /// or moved between the featured group and the list.
 @MainActor
 final class AgentArrivals {
+    private var nextCue = ContinuousClock.now
     private var latest: [String: String] = [:]
 
     func claim(id: String, timestamp: String) -> Bool {
@@ -15,6 +17,11 @@ final class AgentArrivals {
         let key = id.lowercased()
         guard timestamp > (latest[key] ?? "") else { return false }
         latest[key] = timestamp
+        // A batch can contain multiple agents. Keep the other dots, but
+        // don't queue a series of gestures that would interrupt reading.
+        let now = ContinuousClock.now
+        guard now >= nextCue else { return false }
+        nextCue = now + .seconds(5)
         return true
     }
 }
@@ -58,17 +65,20 @@ struct AgentRosterItem: View {
     let layout: Layout
     var sort: AgentSortOption = .winRate
     var pinned = false
+    var compactPins = false
+    var followed = false
     var unread = false
-    var refreshing = false
+    var latestPick: String?
     let onTap: () -> Void
 
     @State private var celebrate = false
-    @State private var waking = false
+    @State private var visibleSince = Date()
     @Environment(\.agentArrivals) private var arrivals
     @Environment(\.scenePhase) private var scene
     @Environment(\.rosterMotionEnabled) private var motionEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.rosterTrends) private var trends
+    @Environment(LeaderboardStore.self) private var rankings: LeaderboardStore?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var agent: Agent { entry.agent }
@@ -84,26 +94,37 @@ struct AgentRosterItem: View {
         let metric: String
         switch sort {
         case .units: metric = p.netUnitsLabel
-        case .streak: metric = p.currentStreak == 0 ? "—" : p.currentStreakLabel
-        default:
-            let percent = Int((100 * Double(p.wins) / Double(p.wins + p.losses)).rounded())
-            metric = "\(percent)%"
+        case .streak where layout != .row: metric = p.currentStreak == 0 ? "—" : p.currentStreakLabel
+        default: return p.recordLabel
         }
         return "\(p.recordLabel) · \(metric)"
     }
 
-    private var subtitle: String {
-        agent.preferredSports.rosterSummary(with: summary)
+    private var rosterName: some View {
+        HStack(spacing: 4) {
+            if followed {
+                Canvas { context, size in
+                    let unit = size.width / 20
+                    context.scaleBy(x: unit, y: unit)
+                    context.fill(Path(ellipseIn: CGRect(x: 0, y: 1, width: 11, height: 11)), with: .color(.appPrimary.opacity(0.5)))
+                    let face = Path(roundedRect: CGRect(x: 6, y: 3, width: 14, height: 12), cornerRadius: 5)
+                    context.stroke(face, with: .color(.appSurface), lineWidth: 2.5)
+                    context.fill(face, with: .color(.appPrimary))
+                    for x in [10, 14] {
+                        context.fill(Path(roundedRect: CGRect(x: x, y: 6, width: 2, height: 5), cornerRadius: 1), with: .color(.appSurface))
+                    }
+                }.frame(width: 18, height: 15).accessibilityLabel("Following")
+            }
+            Text(agent.name)
+        }
     }
 
-    private var lastActivity: String? {
-        guard let raw = agent.lastGeneratedAt,
-              let date = (try? Date(raw, strategy: .iso8601)) ??
-                (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true))) else { return nil }
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+    private var weeklyRate: String {
+        let days = trends[entry.id]?.days ?? []
+        let wins = days.reduce(0) { $0 + $1.wins }
+        let decisions = wins + days.reduce(0) { $0 + $1.losses }
+        guard decisions > 0 else { return "—" }
+        return "\(Int((100 * Double(wins) / Double(decisions)).rounded()))%"
     }
 
     var body: some View {
@@ -117,24 +138,30 @@ struct AgentRosterItem: View {
                         : AnyLayout(HStackLayout(spacing: 10))
                     layout {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(agent.name)
+                            rosterName
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(Color.appTextPrimary)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            Text(subtitle)
+                            HStack(spacing: 7) {
+                                AgentSportCircles(sports: agent.preferredSports)
+                                Text(summary)
+                            }
                                 .font(.subheadline)
                                 .foregroundStyle(Color.appTextSecondary)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         }
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
-                            if let lastActivity {
-                                Text(lastActivity)
-                                    .font(.footnote)
-                                    .lineLimit(1)
-                                    .foregroundStyle(Color.appTextSecondary)
-                                    .accessibilityLabel("Last picks \(lastActivity)")
+                            if let record = entry.performance, record.currentStreak != 0 {
+                                Text(record.currentStreakLabel)
+                                    .font(.footnote.weight(.semibold)).monospacedDigit()
+                                    .foregroundStyle(record.currentStreak > 0 ? Color.appWin : Color.appLoss)
+                                    .accessibilityLabel("\(abs(record.currentStreak)) in a row, \(record.currentStreak > 0 ? "winning streak" : "losing streak")")
                             }
+                            Text("L7D \(weeklyRate)")
+                                .font(.caption.weight(.medium)).monospacedDigit()
+                                .foregroundStyle(Color.appTextSecondary)
+                                .accessibilityLabel("Last seven days win rate \(weeklyRate)")
                             RosterSparkline(trend: trends[entry.id])
                         }
                         .fixedSize(horizontal: true, vertical: false)
@@ -146,8 +173,8 @@ struct AgentRosterItem: View {
             case .featured, .following:
                 let featured = layout == .featured
                 VStack(spacing: 0) {
-                    mascot(size: featured ? 84 : 52)
-                    Text(agent.name)
+                    mascot(size: featured ? (compactPins ? 68 : 84) : 52)
+                    rosterName
                         .font(featured ? .subheadline.weight(.medium) : .footnote)
                         .foregroundStyle(Color.appTextPrimary)
                         .lineLimit(1)
@@ -166,40 +193,44 @@ struct AgentRosterItem: View {
             }
         }
         .buttonStyle(.plain)
-        .modifier(AgentReaction(playing: $celebrate))
-        .modifier(AgentReaction(playing: $waking, duration: .milliseconds(1_230)))
-        .onChange(of: agent.isActive) { _, active in
-            waking = active && !unread && motionEnabled && !reduceMotion
+        .modifier(AgentReaction(playing: $celebrate, duration: .milliseconds(1_230)))
+        .onAppear { visibleSince = Date() }
+        .onChange(of: latestPick) { _, date in
+            // A first fetch, a recycled cell or a run with no picks is not
+            // an arrival. Only react to a ticket created while visible.
+            guard let date, scene == .active, motionEnabled, !reduceMotion, agent.isActive,
+                  AgentPicksSeenStore.hasUnread(agentId: agent.id, latestActivity: date),
+                  let created = try? Date(date, strategy: .iso8601.time(includingFractionalSeconds: date.contains("."))),
+                  created > visibleSince else { return }
+            celebrate = arrivals?.claim(id: agent.id, timestamp: date) == true
         }
-        .onChange(of: newPickDate, initial: true) { _, date in
-            guard let date else { celebrate = false; return }
-            celebrate = arrivals?.claim(id: agent.id, timestamp: date) ?? true
-        }
-    }
-
-    private var newPickDate: String? {
-        guard unread, scene == .active, motionEnabled, !reduceMotion, !refreshing, agent.isActive else { return nil }
-        return agent.lastGeneratedAt
     }
 
     private var activity: AgentMascot.Activity {
-        if !agent.isActive { return .waiting }
-        if refreshing { return .refresh }
-        if celebrate { return .done }
-        return waking ? .waking : .idle
+        if !agent.isActive { return .sleeping }
+        return celebrate ? .nod : .idle
     }
 
     private func mascot(size: CGFloat) -> some View {
-        AgentMascot(
+        let place = rankings?.crownRanks[agent.id.lowercased()]
+        return AgentMascot(
             index: agent.spriteIndex,
             color: AgentColorPalette.primary(for: agent.avatarColor),
             size: size,
             mode: layout == .featured ? .featured : .row,
             identity: agent.id,
-            activity: activity
+            activity: activity,
+            crownRank: place
         )
+        .background(AgentAvatarAnchor(id: agent.id, surface: .roster))
+        .overlay {
+            // The mascot itself is hidden from VoiceOver.
+            if let place {
+                Color.clear.accessibilityElement().accessibilityLabel("Leaderboard rank \(place)")
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
-            if pinned {
+            if pinned && layout == .row {
                 Image(systemName: "star.fill")
                     .font(.system(size: size * 0.16))
                     .foregroundStyle(.white)
@@ -221,7 +252,7 @@ struct AgentRosterItem: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if unread {
+            if unread && !AgentActivityStore.shared.isChecking(agentId: agent.id) {
                 Circle()
                     .fill(Color.appPrimary)
                     .frame(width: 12, height: 12)
@@ -258,5 +289,35 @@ struct AgentRankLabel: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(color)
             .accessibilityLabel("Rank \(rank)")
+    }
+}
+
+struct AgentSportCircles: View {
+    let sports: [AgentSport]
+    var size: CGFloat = 22
+
+    private func tint(_ sport: AgentSport) -> Color {
+        switch sport {
+        case .nfl: Color(hex: 0xB57A54)
+        case .cfb: Color(hex: 0xD54F61)
+        case .nba: Color(hex: 0xE88832)
+        case .ncaab: Color(hex: 0x7774DB)
+        case .mlb: Color(hex: 0x508FEC)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: -5) {
+            ForEach(sports, id: \.self) { sport in
+                Image(systemName: sport.sfSymbol)
+                    .font(.system(size: size * 13 / 22, weight: .medium))
+                    .foregroundStyle(tint(sport))
+                    .frame(width: size, height: size)
+                    .background(Color.appSurfaceMuted, in: Circle())
+                    .overlay(Circle().stroke(Color.appSurface, lineWidth: 1.5))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sports.map(\.label).joined(separator: ", "))
     }
 }

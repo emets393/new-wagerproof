@@ -1,7 +1,7 @@
 package com.wagerproof.app.visual
 
 internal enum class VisualSurface {
-    Auth, Games, Props, Agents, Outliers, Search,
+    Auth, Home, Games, Props, Agents, Outliers, Search,
     NflGame, CfbGame, NbaGame, NcaabGame, MlbGame,
     MlbProp, NflProp, Onboarding, AgentMotion, AgentOwner, AgentPublic, AgentCreate, AgentSettings,
     Chat, Settings, Paywall,
@@ -18,6 +18,11 @@ internal data class VisualScenario(
     companion object {
         val all: List<VisualScenario> = buildList {
             add(VisualScenario("auth-gate", VisualSurface.Auth))
+            // The whole tab shell on the Home fixture slate.
+            VisualState.entries.forEach { add(VisualScenario("home-${it.name.lowercase()}", VisualSurface.Home, it)) }
+            add(VisualScenario("home-thinking", VisualSurface.Home))
+            add(VisualScenario("home-failed", VisualSurface.Home))
+            add(VisualScenario("props-locked", VisualSurface.Props, locked = true))
             listOf(VisualSurface.Games, VisualSurface.Props, VisualSurface.Agents, VisualSurface.Outliers, VisualSurface.Search).forEach { surface ->
                 val prefix = surface.name.lowercase()
                 VisualState.entries.forEach { state -> add(VisualScenario("$prefix-${state.name.lowercase()}", surface, state)) }

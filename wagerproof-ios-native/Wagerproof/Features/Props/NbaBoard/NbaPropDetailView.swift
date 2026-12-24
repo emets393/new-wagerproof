@@ -3,14 +3,6 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
 
-struct NbaPropFeedFilters: Equatable {
-    var gameKey: String?
-    var market: String?
-    var signalsOnly = false
-
-    var isActive: Bool { gameKey != nil || market != nil || signalsOnly }
-}
-
 @Observable
 @MainActor
 final class NbaPropBoardStore {
@@ -18,6 +10,16 @@ final class NbaPropBoardStore {
     private(set) var defs: [String: NbaPropDef] = [:]
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    /// Bumps on each successful load. Home rebuilds its feed from it.
+    private(set) var revision = 0
+    private var loadedAt: Date?
+
+    /// Same 5-minute life as the other prop slates.
+    func refreshIfNeeded() async {
+        if isLoading { return }
+        if let loadedAt, Date().timeIntervalSince(loadedAt) < 300 { return }
+        await refresh()
+    }
 
     func refresh() async {
         isLoading = true
@@ -26,6 +28,8 @@ final class NbaPropBoardStore {
             let payload = try await NBAPropsService.shared.loadBoard()
             rows = payload.rows
             defs = payload.defs
+            loadedAt = Date()
+            revision += 1
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -33,146 +37,19 @@ final class NbaPropBoardStore {
     }
 }
 
-struct NbaPropBoardView: View {
-    @Bindable var store: NbaPropBoardStore
-    var filters: NbaPropFeedFilters
-    var query: String
-    @State private var selected: NbaSlateProp?
+/// One player's NBA prop history. Switching market stays on the page instead of
+/// pushing another copy.
+struct NbaPropDetailPage: View {
+    let store: NbaPropBoardStore
+    @State private var row: NbaSlateProp
 
-    private var names: [String: String] { NbaPropCopy.athleteNames(store.rows) }
-    private var visible: [NbaPropListCard] {
-        NbaPropCopy.filter(store.rows, game: filters.gameKey, market: filters.market, signalsOnly: filters.signalsOnly, query: query)
+    init(row: NbaSlateProp, store: NbaPropBoardStore) {
+        self.store = store
+        _row = State(initialValue: row)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let errorMessage = store.errorMessage, store.rows.isEmpty {
-                Text(errorMessage)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .padding(.horizontal, 16)
-            } else if store.isLoading && store.rows.isEmpty {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 28)
-            } else if visible.isEmpty {
-                empty
-            } else {
-                ForEach(visible) { card in
-                    Button { selected = card.featured } label: {
-                        NbaPropCard(
-                            chart: card.chart,
-                            featured: card.featured,
-                            highlighted: card.highlighted,
-                            defs: store.defs,
-                            signalCount: NbaPropCopy.playerSignalCount(store.rows, for: card.featured),
-                            reasons: signalReasons(card)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(card.chart.isOut ? 0.5 : 1)
-                    .padding(.horizontal, 12)
-                }
-            }
-        }
-        .navigationDestination(item: $selected) { row in
-            NbaPropDetailView(row: row, rows: store.rows, defs: store.defs) { selected = $0 }
-        }
-    }
-
-    private var empty: some View {
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return VStack(spacing: 6) {
-            Image(systemName: "chart.bar")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(Color.appTextMuted)
-            Text(searching ? "No players match that search" : "No NBA props on the board")
-                .font(.system(size: 15, weight: .semibold))
-            Text(searching ? "Try a different name or team." : filters.isActive ? "Nothing in this game, market, or signal filter." : "Today and tomorrow are empty.")
-                .font(.system(size: 13))
-                .foregroundStyle(Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 28)
-        .padding(.vertical, 36)
-    }
-
-    private func signalReasons(_ card: NbaPropListCard) -> [String] {
-        let source = filters.market == nil ? NbaPropCopy.siblings(store.rows, of: card.featured) : [card.featured]
-        var seen = Set<String>()
-        return source.flatMap { NbaPropCopy.signalLines($0, defs: store.defs, names: names) }.filter { seen.insert($0).inserted }
-    }
-}
-
-private struct NbaPropCard: View {
-    let chart: NbaSlateProp
-    let featured: NbaSlateProp
-    let highlighted: Bool
-    let defs: [String: NbaPropDef]
-    let signalCount: Int
-    let reasons: [String]
-
-    private var row: NbaSlateProp { chart }
-    private var form: NbaRecentForm { NbaPropCopy.recentForm(chart) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 10) {
-                NbaHeadshot(url: row.headshotURL, fallback: row.position ?? "NBA", size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.playerName ?? "Player")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .lineLimit(1)
-                    Text(meta)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.appTextSecondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Text(NbaPropCopy.pickLabel(featured, defs: defs))
-                    .font(.system(size: 12, weight: .bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .foregroundStyle(highlighted ? Color(hex: 0xB45309) : Color.appTextPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(highlighted ? Color(hex: 0xF59E0B).opacity(0.18) : Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(highlighted ? Color(hex: 0xF59E0B).opacity(0.45) : Color.clear, lineWidth: 1))
-            }
-            HStack(spacing: 8) {
-                NbaFormStrip(bars: form.bars)
-                Text(form.games > 0 ? "\(form.hits)/\(form.games)" : "—")
-                    .font(.system(size: 12, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.appPrimary)
-                if signalCount > 0 {
-                    NbaSignalCount(count: signalCount)
-                }
-                if row.isOut {
-                    Text("OUT")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.appTextMuted)
-                }
-                Spacer(minLength: 0)
-            }
-            ForEach(reasons, id: \.self) { reason in
-                Text(reason)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurfaceElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
-    }
-
-    private var meta: String {
-        let matchup = (row.team?.isEmpty == false && row.opponent?.isEmpty == false)
-            ? "\(row.team!) vs \(row.opponent!)"
-            : (row.game ?? "")
-        return [row.position, matchup].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        NbaPropDetailView(row: row, rows: store.rows, defs: store.defs) { row = $0 }
     }
 }
 
@@ -491,131 +368,6 @@ private struct NbaPropDetailView: View {
     }
 }
 
-struct NbaPropMatchupPickerSheet: View {
-    let options: [NbaPropGameOption]
-    @Binding var selection: String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-
-    private var filtered: [NbaPropGameOption] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return options }
-        return options.filter {
-            [$0.label, $0.away ?? "", $0.home ?? ""].contains { $0.localizedCaseInsensitiveContains(needle) }
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Button { selection = nil; dismiss() } label: {
-                        HStack {
-                            Image(systemName: "square.grid.2x2.fill").foregroundStyle(Color.appPrimary)
-                            Text("All games").foregroundStyle(Color.appTextPrimary)
-                            Spacer()
-                            if selection == nil { Image(systemName: "checkmark").foregroundStyle(Color.appPrimary) }
-                        }
-                    }
-                }
-                Section("Games") {
-                    ForEach(filtered) { option in
-                        Button { selection = option.key; dismiss() } label: {
-                            HStack(spacing: 10) {
-                                if let away = option.away {
-                                    GameCardTeamAvatar(teamName: away, sport: "nba", size: 28, colors: NBATeams.colorPair(for: away))
-                                }
-                                if let home = option.home {
-                                    GameCardTeamAvatar(teamName: home, sport: "nba", size: 28, colors: NBATeams.colorPair(for: home))
-                                }
-                                Text(option.label)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(Color.appTextPrimary)
-                                Spacer()
-                                if selection == option.key { Image(systemName: "checkmark").foregroundStyle(Color.appPrimary) }
-                            }
-                        }
-                    }
-                }
-            }
-            .searchable(text: $query, prompt: "Search teams")
-            .navigationTitle("Select matchup")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-        }
-    }
-}
-
-struct NbaPropMarketFilterSheet: View {
-    let markets: [NbaPropMarketOption]
-    @Binding var selection: String?
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Button { selection = nil; dismiss() } label: { row("All markets", key: nil, emoji: "🎯") }
-                ForEach(markets) { market in
-                    Button { selection = market.key; dismiss() } label: { row(market.label, key: market.key, emoji: NbaMarketEmoji.glyph(market.key)) }
-                }
-            }
-            .navigationTitle("Prop Market")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.tint(Color.appPrimary) } }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    private func row(_ label: String, key: String?, emoji: String) -> some View {
-        HStack {
-            Text(emoji)
-            Text(label).foregroundStyle(Color.appTextPrimary)
-            Spacer()
-            if selection == key { Image(systemName: "checkmark").foregroundStyle(Color.appPrimary) }
-        }
-    }
-}
-
-struct NbaPropSignalFilterSheet: View {
-    let playerCount: Int
-    @Binding var signalsOnly: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Button { signalsOnly = false; dismiss() } label: {
-                    HStack {
-                        Text("👥")
-                        Text("All players").foregroundStyle(Color.appTextPrimary)
-                        Spacer()
-                        if !signalsOnly { Image(systemName: "checkmark").foregroundStyle(Color.appPrimary) }
-                    }
-                }
-                Button { signalsOnly = true; dismiss() } label: {
-                    HStack {
-                        Image(systemName: "bolt.fill").foregroundStyle(Color(hex: 0xF97316))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Has a signal").foregroundStyle(Color.appTextPrimary)
-                            Text("\(playerCount) player\(playerCount == 1 ? "" : "s")")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.appTextSecondary)
-                        }
-                        Spacer()
-                        if signalsOnly { Image(systemName: "checkmark").foregroundStyle(Color.appPrimary) }
-                    }
-                }
-            }
-            .navigationTitle("Signals")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.tint(Color.appPrimary) } }
-        }
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-    }
-}
-
 private enum NbaMarketEmoji {
     static func glyph(_ key: String) -> String {
         switch key {
@@ -677,42 +429,6 @@ private struct NbaBookMark: View {
             bookName: book,
             style: style
         )
-    }
-}
-
-private struct NbaSignalCount: View {
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 11, weight: .bold))
-            Text("\(count) Signal\(count == 1 ? "" : "s")")
-                .font(.system(size: 11, weight: .heavy))
-        }
-        .foregroundStyle(Color(hex: 0xB45309))
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Color(hex: 0xF59E0B).opacity(0.18), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color(hex: 0xF59E0B).opacity(0.4), lineWidth: 1))
-    }
-}
-
-private struct NbaFormStrip: View {
-    let bars: [NbaRecentBar]
-
-    var body: some View {
-        HStack(spacing: 2) {
-            if bars.isEmpty {
-                RoundedRectangle(cornerRadius: 1).fill(Color.appSurfaceMuted).frame(width: 36, height: 10)
-            } else {
-                ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(bar.cleared ? Color.appPrimary : Color.appTextMuted.opacity(0.45))
-                        .frame(width: 4, height: 10)
-                }
-            }
-        }
     }
 }
 

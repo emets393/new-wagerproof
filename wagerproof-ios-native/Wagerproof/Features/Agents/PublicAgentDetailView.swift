@@ -19,7 +19,19 @@ struct PublicAgentDetailView: View {
     @Environment(FollowedAgentsStore.self) private var followedAgentsStore
     @State private var store: AgentDetailStore
     @State private var auditStore = AgentPickAuditStore()
-    @State private var isFollowing: Bool = false
+    @State private var followOverride: Bool?
+    // The detail snapshot can lack viewer-specific follow information. The
+    // signed-in viewer’s roster is authoritative once loaded, including pins.
+    private var isFollowing: Bool {
+        if let followOverride { return followOverride }
+        if let currentUserId, followedAgentsStore.userId == currentUserId {
+            if followedAgentsStore.follows.contains(where: { $0.avatarId.caseInsensitiveCompare(agentId) == .orderedSame }) {
+                return true
+            }
+            if followedAgentsStore.loadState == .loaded { return false }
+        }
+        return store.isFollowingFromSnapshot ?? false
+    }
     @State private var followBusy: Bool = false
     @State private var showHistorySheet: Bool = false
     @State private var errorMessage: String? = nil
@@ -27,9 +39,13 @@ struct PublicAgentDetailView: View {
     /// public agent's readable profile fields. Only ever shown for agents the
     /// viewer doesn't own; the resulting agent is a brand-new one they own.
     @State private var showCopyBuild: Bool = false
-    /// Use the same daily list for both public rows and their focus pager.
+    /// The tapped day's tickets, shared by its rows and the focus pager.
+    @State private var focusTickets: [AgentBetItem] = []
     @State private var focusStartIndex: Int? = nil
-    init(agentId: String) {
+    private let initialAgent: AgentWithPerformance?
+
+    init(agentId: String, initialAgent: AgentWithPerformance? = nil) {
+        self.initialAgent = initialAgent
         self.agentId = agentId
         _store = State(initialValue: AgentDetailStore(agentId: agentId))
     }
@@ -38,7 +54,11 @@ struct PublicAgentDetailView: View {
         AgentEntitlementsStore(proAccess: proAccess)
     }
 
-    private var agent: Agent? { store.snapshot?.agent }
+    private var agent: Agent? {
+        if let snapshot = store.snapshot { return snapshot.agent }
+        if case .failed = store.snapshotLoadState { return nil }
+        return initialAgent?.agent
+    }
     /// Brand tint for the focused play and history filters.
     private var agentTint: Color {
         agent.map { AgentColorPalette.primary(for: $0.avatarColor) } ?? Color(hex: 0x00E676)
@@ -85,25 +105,19 @@ struct PublicAgentDetailView: View {
         // Hide the app tab bar on the detail page (pushed from the Agents tab).
         .toolbar(.hidden, for: .tabBar)
         .ignoresSafeArea(.container, edges: .bottom)
-        // While the pick focus overlay is up, hide the nav bar so the only control
-        // is the overlay's own chevron (mirrors AgentDetailView).
-        .toolbar(focusStartIndex == nil ? .visible : .hidden, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await refresh() }
+        .onChange(of: currentUserId) { followOverride = nil }
         .task(id: historyReloadKey) {
             #if DEBUG
             if AgentProfilePreview.enabled {
                 AgentProfilePreview.populate(store, publicProfile: true)
-                isFollowing = store.isFollowingFromSnapshot ?? false
                 return
             }
             #endif
             if store.snapshot == nil {
                 await store.refreshSnapshot()
-            }
-            if let following = store.isFollowingFromSnapshot {
-                isFollowing = following
             }
             if canSeePicks {
                 async let history: Void = store.loadHistory(isOwner: isOwnAgent)
@@ -117,9 +131,10 @@ struct PublicAgentDetailView: View {
         }
         .sheet(isPresented: $showHistorySheet) {
             PickHistorySheet(
-                items: store.fullBetHistory,
+                items: AgentTally.items(in: store),
                 agentName: agent?.name ?? "Agent",
-                agentColor: agentTint
+                agentColor: agentTint,
+                spriteIndex: agent?.spriteIndex ?? 0
             )
         }
         // "Copy build" — full-screen (not a sheet) to match how `.createAgent`
@@ -134,18 +149,17 @@ struct PublicAgentDetailView: View {
                 )
             }
         }
-        .fullScreenCover(isPresented: focusPresentationBinding) {
+        .sheet(isPresented: focusPresentationBinding) {
             if let start = focusStartIndex {
                 AgentPickFocusView(
-                    items: store.todaysBetItems,
+                    items: focusTickets,
+                    agentName: agent?.name ?? "Agent",
                     accent: agentTint,
                     spriteIndex: agent?.spriteIndex ?? 0,
                     startIndex: start,
-                    printIntro: false,
                     onAudit: { pick in auditStore.present(pick: pick) },
                     onClose: { focusStartIndex = nil }
                 )
-                .interactiveDismissDisabled()
                 .sheet(isPresented: $auditStore.isPresented) {
                     if let pick = auditStore.selectedPick {
                         AgentPickPayloadAuditSheet(pick: pick, payload: auditStore.payload)
@@ -162,9 +176,16 @@ struct PublicAgentDetailView: View {
 
     @ViewBuilder private var detailScroll: some View {
         if let agent {
-            AgentProfilePage(store: store, agent: agent, performance: store.snapshot?.performance,
-                             canSeePicks: canSeePicks, generating: false, displayedPicks: store.todaysBetItems,
-                             onHistory: { showHistorySheet = true }) {
+            AgentProfilePage(store: store, agent: agent, performance: store.snapshot?.performance ?? initialAgent?.performance,
+                             canSeePicks: canSeePicks, generating: false, todayItems: store.todaysBetItems,
+                             displayedPicks: store.todaysBetItems, onHistory: { showHistorySheet = true },
+                             onSelect: { items, index in
+                                 focusTickets = items
+                                 focusStartIndex = index
+                             }) {
+                // Read-only. Schedule and pause controls stay on the owner's page.
+                if !agent.isActive { AgentPausedLabel() }
+            } controls: {
                 if isOwnAgent {
                     Label("Your public profile", systemImage: "person.crop.circle")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -176,17 +197,15 @@ struct PublicAgentDetailView: View {
                             Task { await toggleFollow() }
                         }
                         AgentProfileAction(title: "Copy build", icon: "square.on.square") { showCopyBuild = true }
+                            .disabled(store.snapshot?.agent == nil)
                     }
                 }
-            } picks: {
-                if store.todaysBetItems.isEmpty {
-                    ContentUnavailableView("No picks yet", systemImage: "calendar",
-                                           description: Text("Check back after the next run."))
-                } else {
-                    AgentProfilePicks(items: store.todaysBetItems, accent: agentTint) { focusStartIndex = $0 }
-                }
+            } today: {
+                ContentUnavailableView("No picks yet", systemImage: "calendar",
+                                       description: Text("Check back after the next run."))
             } feedback: {
-                if canSeePicks { feedbackCard }
+                feedbackCard
+            } footer: {
                 disclaimer
             }
             .transformEnvironment(\.rosterMotionEnabled) { $0 = $0 && focusStartIndex == nil && !showCopyBuild }
@@ -254,14 +273,11 @@ struct PublicAgentDetailView: View {
             async let performance: Void = store.loadPerformancePicks(isOwner: isOwnAgent)
             _ = await (history, performance)
         }
-        if let following = store.isFollowingFromSnapshot {
-            isFollowing = following
-        }
     }
 
     private func toggleFollow() async {
         #if DEBUG
-        if AgentProfilePreview.enabled { isFollowing.toggle(); return }
+        if AgentProfilePreview.enabled { followOverride = !isFollowing; return }
         #endif
         guard let userId = currentUserId else {
             errorMessage = "Sign in to follow agents."
@@ -270,17 +286,19 @@ struct PublicAgentDetailView: View {
         followBusy = true
         defer { followBusy = false }
         let nextValue = !isFollowing
-        isFollowing = nextValue
+        followOverride = nextValue
         do {
             try await AgentChatService.setFollow(userId: userId, agentId: agentId, follow: nextValue)
             // B1 — keep the shared FollowedAgentsStore in sync so the "My
             // Agents" hub's Following section reflects this change the next
             // time it appears, without waiting on its own poll/refresh.
+            guard userId == currentUserId else { return }
             followedAgentsStore.bind(userId: userId)
             await followedAgentsStore.refresh()
+            if followedAgentsStore.loadState == .loaded { followOverride = nil }
             await achievements.refresh()
         } catch {
-            isFollowing = !nextValue
+            followOverride = nil
             errorMessage = (error as NSError).localizedDescription
         }
     }

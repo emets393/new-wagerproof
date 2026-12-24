@@ -1,5 +1,20 @@
 package com.wagerproof.app.features.agents
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SportsFootball
+import androidx.compose.material.icons.rounded.SportsBasketball
+import androidx.compose.material.icons.rounded.SportsBaseball
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import com.wagerproof.app.di.appGraph
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import com.wagerproof.core.stores.AgentPicksSeenStore
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -51,18 +71,47 @@ internal fun agentRoster(
     follows: List<FollowedAgentsStore.FollowedAgent>,
     listOnly: Boolean,
     search: String?,
+    pins: List<String> = sorted.take(3).map { it.id },
 ): AgentRoster {
     val query = search.orEmpty().trim()
     fun matches(name: String, sports: List<AgentSport>) =
         name.contains(query, ignoreCase = true) || sports.any { it.label.contains(query, ignoreCase = true) }
 
     val owned = sorted.filter { matches(it.agent.name, it.agent.preferredSports) }
-    val featuredCount = if (listOnly || search != null) 0 else 3
+    val featured = if (listOnly || search != null) emptyList() else pins.distinct().mapNotNull { id ->
+        owned.find { it.id == id } ?: follows.find { it.avatarId == id }?.agentWithPerformance
+    }.take(6)
+    val visible = featured.map { it.id }.toSet()
     return AgentRoster(
-        featured = owned.take(featuredCount),
-        rows = owned.drop(featuredCount),
-        following = follows.filter { matches(it.name, it.preferredSports) },
+        featured = featured,
+        rows = owned.filterNot { it.id in visible },
+        following = follows.filter { it.avatarId !in visible && matches(it.name, it.preferredSports) },
     )
+}
+
+internal fun movePinned(ids: List<String>, id: String, delta: Int): List<String> {
+    val index = ids.indexOf(id)
+    if (index < 0) return ids
+    return ids.toMutableList().apply {
+        removeAt(index)
+        add((index + delta).coerceIn(0, size), id)
+    }
+}
+
+internal fun weeklyRate(wins: Int, losses: Int): String =
+    if (wins + losses == 0) "—" else ((100.0 * wins / (wins + losses)).roundToInt().toString() + "%")
+
+@Composable
+private fun FollowMark() {
+    val accent = AppColors.appPrimary
+    val surface = AppColors.appSurface
+    Canvas(Modifier.size(18.dp, 15.dp).semantics { contentDescription = "Following" }) {
+        val u = size.width / 20f
+        drawCircle(accent.copy(alpha = .5f), u * 5.5f, Offset(u * 5.5f, u * 6.5f))
+        drawRoundRect(surface, Offset(u * 5, u * 2), Size(u * 16, u * 14), CornerRadius(6 * u))
+        drawRoundRect(accent, Offset(u * 6, u * 3), Size(u * 14, u * 12), CornerRadius(5 * u))
+        for (x in listOf(10, 14)) drawRoundRect(surface, Offset(u * x, u * 6), Size(u * 2, u * 5), CornerRadius(u))
+    }
 }
 
 internal fun AgentWithPerformance.rosterSummary(sortOption: AgentSortOption = AgentSortOption.WinRate): String {
@@ -79,7 +128,7 @@ internal fun AgentWithPerformance.rosterSummary(sortOption: AgentSortOption = Ag
     val metric = when (sortOption) {
         AgentSortOption.Units -> p.netUnitsLabel
         AgentSortOption.Streak -> if (p.currentStreak == 0) "—" else p.currentStreakLabel
-        else -> "${(100.0 * p.wins / settled).roundToInt()}%"
+        else -> return p.recordLabel
     }
     return "${p.recordLabel} · $metric"
 }
@@ -116,7 +165,9 @@ internal fun RosterAgent(
     sortOption: AgentSortOption = AgentSortOption.WinRate,
     pinned: Boolean = false,
     featured: Boolean = false,
-    refreshing: Boolean = false,
+    followed: Boolean = false,
+    compactPins: Boolean = false,
+    latestPick: String? = null,
     done: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -132,6 +183,19 @@ internal fun RosterAgent(
             onLongClick = onLongPress,
         )
     val agent = row.agent
+    val visibleSince = remember(agent.id) { System.currentTimeMillis() }
+    val nod = remember(agent.id) { mutableStateOf(false) }
+    val clock = LocalAgentClock.current
+    LaunchedEffect(agent.id, latestPick, agent.isActive) {
+        if (!agent.isActive || latestPick == null || !AgentPicksSeenStore.hasUnread(agent.id, latestPick)) return@LaunchedEffect
+        val created = runCatching { OffsetDateTime.parse(latestPick).toInstant().toEpochMilli() }.getOrNull()
+            ?: return@LaunchedEffect
+        if (clock.claimArrival(agent.id, created, visibleSince, clock.time.longValue)) {
+            nod.value = true
+            try { delay(1230) } finally { nod.value = false }
+        }
+    }
+    val crown = appGraph().agentsLeaderboard.crownRanks[agent.id.lowercase()]
     val sprite = LocalAgentForms.current[agent.id]?.spriteIndex ?: agent.spriteIndex
     if (featured) {
         Column(
@@ -139,15 +203,18 @@ internal fun RosterAgent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AgentMascot(
-                sprite, agent.avatarColor, 84.dp, pinned, unread,
-                paused = !agent.isActive, refreshing = refreshing, lastGeneratedAt = agent.lastGeneratedAt,
+                sprite, agent.avatarColor, if (compactPins) 68.dp else 84.dp, false, unread,
+                crownRank = crown, paused = !agent.isActive, action = if (nod.value && agent.isActive) AgentAction.Nod else null,
                 identity = agent.id, floating = true, done = done,
             )
             Spacer(Modifier.height(12.dp))
-            Text(
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (followed) FollowMark()
+                    Text(
                 agent.name, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
                 color = AppColors.appTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+                }
             Text(
                 row.rosterSummary(sortOption), modifier = Modifier.padding(top = 3.dp), fontSize = 13.sp, lineHeight = 18.sp,
                 color = AppColors.appTextSecondary, textAlign = TextAlign.Center,
@@ -161,28 +228,23 @@ internal fun RosterAgent(
         ) {
             AgentMascot(
                 sprite, agent.avatarColor, 52.dp, pinned, unread,
-                paused = !agent.isActive, refreshing = refreshing, lastGeneratedAt = agent.lastGeneratedAt,
+                crownRank = crown, paused = !agent.isActive, action = if (nod.value && agent.isActive) AgentAction.Nod else null,
                 identity = agent.id, done = done,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (followed) FollowMark()
+                    Text(
                     agent.name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
                     color = AppColors.appTextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                val sports = agent.preferredSports.sportSummary()
-                val summary = row.rosterSummary(sortOption)
-                Text(
-                    if (sports.isBlank()) summary else "$sports · $summary",
-                    color = AppColors.appTextSecondary, fontSize = 15.sp, lineHeight = 20.sp,
-                )
+                }
+                AgentRecord(agent.preferredSports, row.rosterSummary(sortOption))
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                agent.lastGeneratedAt?.let { activityLabel(it) }?.let { label ->
-                    Text(
-                        label, color = AppColors.appTextSecondary, fontSize = 14.sp, lineHeight = 18.sp,
-                        modifier = Modifier.semantics { contentDescription = "Last picks $label" },
-                    )
-                }
+                val days = LocalAgentForms.current[agent.id]?.days.orEmpty()
+                val rate = weeklyRate(days.sumOf { it.wins }, days.sumOf { it.losses })
+                Text("L7D $rate", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 AgentTrendChart(agent.id)
             }
         }
@@ -217,5 +279,27 @@ internal fun AgentRosterShimmer(showFeatured: Boolean) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun AgentRecord(sports: List<AgentSport>, record: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+            sports.forEach { sport ->
+                val (icon, tint) = when (sport) {
+                    AgentSport.NFL -> Icons.Rounded.SportsFootball to Color(0xFFB57A54)
+                    AgentSport.CFB -> Icons.Rounded.SportsFootball to Color(0xFFD54F61)
+                    AgentSport.NBA -> Icons.Rounded.SportsBasketball to Color(0xFFE88832)
+                    AgentSport.NCAAB -> Icons.Rounded.SportsBasketball to Color(0xFF7774DB)
+                    AgentSport.MLB -> Icons.Rounded.SportsBaseball to Color(0xFF508FEC)
+                }
+                Box(Modifier.size(22.dp).background(AppColors.appSurfaceMuted, CircleShape)
+                    .border(1.5.dp, AppColors.appSurface, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(icon, sport.label, tint = tint, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+        Text(record, fontSize = 15.sp, lineHeight = 20.sp, color = AppColors.appTextSecondary)
     }
 }

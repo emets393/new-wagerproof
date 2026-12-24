@@ -1,0 +1,223 @@
+package com.wagerproof.core.stores.homefeed
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.wagerproof.core.models.AgentPick
+import com.wagerproof.core.models.NbaPropDef
+import com.wagerproof.core.models.NbaSlateProp
+import com.wagerproof.core.services.AgentPicksService
+import com.wagerproof.core.services.NBAPropsService
+import com.wagerproof.core.stores.GamesStore
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
+
+/**
+ * State behind the Home tab: the view mode, the filters, the user's own agent
+ * picks, the NBA props board and the built feed. Other slates stay in the stores
+ * that already own them. iOS `HomeFeedStore`.
+ */
+@Stable
+class HomeFeedStore(
+    private val fetchAgentPicks: suspend (List<String>) -> List<AgentPick> = { AgentPicksService.fetchUpcomingFeed(it, limit = 200) },
+    private val loadNbaBoard: suspend () -> Pair<List<NbaSlateProp>, Map<String, NbaPropDef>> = { NBAPropsService.loadBoard() },
+) {
+    enum class Mode(val label: String) { PICKS("Picks"), MATCHUPS("Matchups") }
+
+    var mode by mutableStateOf(Mode.PICKS)
+    var filter by mutableStateOf(HomeFeedFilter())
+
+    /** Bumps with each props link, so Home can close a tool left open over the list. */
+    var openedLinks by mutableStateOf(0); private set
+
+    /** The pick whose row opened the matchup on screen. Null for any other route. */
+    var openedPick by mutableStateOf<HomePick?>(null)
+
+    /** Debug fixture hosts set this so the shell starts no request of its own. */
+    var isFixture = false
+
+    /** Every pick on the board, unfiltered. */
+    var picks by mutableStateOf<List<HomePick>>(emptyList()); private set
+    var hasBuilt by mutableStateOf(false); private set
+    var agentPicks by mutableStateOf<List<AgentPick>>(emptyList()); private set
+
+    var nbaRows by mutableStateOf<List<NbaSlateProp>>(emptyList()); private set
+    var nbaDefs by mutableStateOf<Map<String, NbaPropDef>>(emptyMap()); private set
+    var isLoadingNba by mutableStateOf(false); private set
+    var nbaError by mutableStateOf<String?>(null); private set
+    private var nbaLoadedAt = 0L
+
+    private var now by mutableStateOf(Instant.now())
+    private var agentPicksOwner: String? = null
+
+    private var builder by mutableStateOf<HomeFeedBuilder?>(null)
+
+    private data class BoardKey(val builder: HomeFeedBuilder, val market: String?, val signalsOnly: Boolean)
+
+    /**
+     * Prop boards already built from the current slate. Reading every player's log
+     * is too slow to repeat on each keystroke. Plain map: a derived cache.
+     */
+    private val boards = HashMap<BoardKey, List<HomePick>>()
+
+    /** A WagerBot prop still waiting for its slate, with the filter the link set. */
+    private var pendingProp: Pair<String, HomeFeedFilter>? = null
+
+    private data class Listed(val picks: List<HomePick>, val otherProps: List<HomePick>)
+
+    private val listed: Listed by derivedStateOf {
+        val filter = filter
+        val accepted = picks.filter(filter::accepts)
+        if (!filter.browsesProps) return@derivedStateOf Listed(HomeFeedRanking.sorted(accepted, filter.sort, now), emptyList())
+        // A player with a pick is not repeated below it.
+        val isDefaultBoard = filter.propMarketKey == null && !filter.signalsOnly
+        fun key(pick: HomePick): String {
+            val prop = pick.prop ?: return pick.id
+            val role = if (prop.marketKey.startsWith("pitcher_")) "pitcher" else ""
+            return "${pick.gameKey}|${prop.playerId}|${if (isDefaultBoard) role else prop.marketKey}"
+        }
+        val shown = (if (isDefaultBoard) picks else accepted).filter { it.kind == HomePick.Kind.PROP }.mapTo(HashSet(), ::key)
+        val (rest, leaning) = board(filter).filter { filter.accepts(it) && key(it) !in shown }.partition { it.side == HomePick.Side.UNDECIDED }
+        Listed(
+            HomeFeedRanking.sorted(accepted + leaning, filter.sort, now),
+            rest.sortedWith(compareBy({ it.startsAt ?: Instant.MAX }, { it.prop?.playerName.orEmpty() })),
+        )
+    }
+
+    private fun board(filter: HomeFeedFilter): List<HomePick> {
+        val current = builder ?: return emptyList()
+        return boards.getOrPut(BoardKey(current, filter.propMarketKey, filter.signalsOnly)) { current.propBoard(filter.propMarketKey, filter.signalsOnly) }
+    }
+
+    /** [picks] after the filters, in the chosen order. */
+    val visible: List<HomePick> get() = listed.picks
+
+    /**
+     * While browsing props: every other posted prop that fits the filters, each with
+     * its line and record but no side. Empty the rest of the time.
+     */
+    val otherProps: List<HomePick> get() = listed.otherProps
+    var propSlate by mutableStateOf(HomeFeedBuilder.PropSlate()); private set
+
+    /** `sport|gameId` keys that have at least one listed row. */
+    val visibleGameKeys: Set<String> by derivedStateOf { (visible + otherProps).mapTo(HashSet()) { it.gameKey } }
+
+    // Pills. Only values that exist on the board are offered.
+    val sports: List<GamesStore.Sport> by derivedStateOf {
+        val present = picks.mapTo(HashSet()) { it.sport } + propSlate.sports
+        GamesStore.Sport.displayOrder(now.atZone(HomeFeedFormat.EASTERN).toLocalDate()).filter { it in present }
+    }
+    val gameMarkets: List<HomePick.Market> by derivedStateOf {
+        val present = picks.filter { it.kind == HomePick.Kind.GAME }.mapTo(HashSet()) { it.market }
+        listOf(HomePick.Market.SPREAD, HomePick.Market.TOTAL, HomePick.Market.MONEYLINE).filter { it in present }
+    }
+    val hasProps: Boolean get() = propSlate.markets.isNotEmpty()
+
+    /**
+     * Loads today's picks for the user's own agents. A failed read keeps what is
+     * on screen, unless the account changed.
+     */
+    suspend fun refreshAgentPicks(userId: String?, agentIds: List<String>) {
+        if (agentPicksOwner != userId) {
+            agentPicksOwner = userId
+            agentPicks = emptyList()
+        }
+        if (userId == null) return
+        if (agentIds.isEmpty()) {
+            agentPicks = emptyList()
+            return
+        }
+        try {
+            val loaded = fetchAgentPicks(agentIds)
+            if (agentPicksOwner == userId) agentPicks = loaded
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            // Keep the picks already loaded.
+        }
+    }
+
+    /** Same 5-minute life as the other prop slates. */
+    suspend fun refreshNba(force: Boolean = false) {
+        if (isLoadingNba) return
+        if (!force && nbaLoadedAt > 0 && System.currentTimeMillis() - nbaLoadedAt < NBA_TTL_MS) return
+        isLoadingNba = true
+        try {
+            val (rows, defs) = loadNbaBoard()
+            nbaRows = rows
+            nbaDefs = defs
+            nbaError = null
+            nbaLoadedAt = System.currentTimeMillis()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            nbaError = error.message ?: "Couldn't load NBA props."
+        } finally {
+            isLoadingNba = false
+        }
+    }
+
+    fun rebuild(input: HomeFeedBuilder.Input) {
+        now = input.now
+        val next = HomeFeedBuilder(input.copy(agentPicks = agentPicks, nbaProps = if (input.includesProps) nbaRows else emptyList(), nbaPropDefs = nbaDefs))
+        boards.clear()
+        builder = next
+        picks = next.build()
+        propSlate = next.propSlate()
+        hasBuilt = true
+        resolvePendingProp()
+        // A refresh can remove the last prop a market pill stood for. The pill
+        // disappears with it, so its filter must not stay on unseen. While no props
+        // are loaded at all the filter waits, because a link may have set it.
+        val key = filter.propMarketKey
+        if (key != null && hasProps && propSlate.markets.none { it.key == key }) filter = filter.copy(market = null)
+    }
+
+    /**
+     * Every former route to the props page: Home, Picks, Props selected, and
+     * narrowed to whatever the link names. The league in view is kept when the link
+     * names none and that league has props.
+     */
+    fun open(link: HomePropsLink) {
+        val leagues = listOf(GamesStore.Sport.nfl, GamesStore.Sport.nba, GamesStore.Sport.mlb)
+        val names = link.sport != null || link.player != null || link.propId != null
+        val sport = if (names) leagues.firstOrNull { it.name == link.sport } else filter.sport?.takeIf { it in leagues }
+        val next = HomeFeedFilter(
+            kind = HomePick.Kind.PROP, sport = sport, market = link.market?.let(HomeFeedFilter.MarketFilter::Prop), query = link.player.orEmpty(),
+        )
+        mode = Mode.PICKS
+        filter = next
+        openedLinks++
+        pendingProp = link.propId?.let { it to next }
+        resolvePendingProp()
+    }
+
+    private fun resolvePendingProp() {
+        val (id, set) = pendingProp ?: return
+        // The user has moved on; do not pull the feed away from them.
+        if (filter != set) {
+            pendingProp = null
+            return
+        }
+        val match = builder?.player(id) ?: return
+        pendingProp = null
+        filter = set.copy(
+            query = match.name, sport = match.sport, market = match.market?.let(HomeFeedFilter.MarketFilter::Prop) ?: set.market,
+        )
+    }
+
+    fun clearFilters() {
+        filter = HomeFeedFilter()
+    }
+
+    fun debugSet(agentPicks: List<AgentPick>) {
+        this.agentPicks = agentPicks
+    }
+
+    companion object {
+        private const val NBA_TTL_MS = 5 * 60 * 1000L
+        fun gameKey(sport: GamesStore.Sport, gameId: String): String = "${sport.name}|${gameId.lowercase()}"
+    }
+}

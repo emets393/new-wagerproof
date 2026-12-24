@@ -279,7 +279,10 @@ private fun LeaderboardRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val sprite = LocalAgentForms.current[entry.id]?.spriteIndex ?: entry.spriteIndex
-        AgentMascot(sprite, entry.avatarColor, 52.dp, identity = entry.id)
+        AgentMascot(
+            sprite, entry.avatarColor, 52.dp, identity = entry.id,
+            crownRank = rank.takeIf { !isBottomMode && it <= 3 },
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RankLabel(rank)
@@ -288,12 +291,7 @@ private fun LeaderboardRow(
                     color = AppColors.appTextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            val sports = entry.preferredSports.sportSummary()
-            val record = recordLabel(entry)
-            Text(
-                if (sports.isEmpty()) record else "$sports · $record",
-                fontSize = 14.sp, lineHeight = 19.sp, color = AppColors.appTextSecondary,
-            )
+            com.wagerproof.app.features.agents.AgentRecord(entry.preferredSports, recordLabel(entry))
         }
         StatsSection(entry, lockStats, isEntitlementsLoading, isBottomMode)
     }

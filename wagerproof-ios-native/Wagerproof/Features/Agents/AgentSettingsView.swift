@@ -46,6 +46,9 @@ struct AgentSettingsView: View {
     @State private var deleteConfirm: Bool = false
     @State private var errorMessage: String? = nil
     @State private var showTimePicker: Bool = false
+    /// The form's face has scrolled under the bar, so the toolbar shows it.
+    @State private var faceDocked = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Label sets mirror the creation wizard (Step3 / Step4) exactly.
     private let riskLabels = ["Very Safe", "Conservative", "Balanced", "Aggressive", "High Risk"]
@@ -104,7 +107,14 @@ struct AgentSettingsView: View {
         .background(Color.appSurface)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            // About where the center of the first row's face meets the bar.
+            geometry.contentOffset.y + geometry.contentInsets.top > 96
+        } action: { _, docked in
+            withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.2)) { faceDocked = docked }
+        }
         .toolbar {
+            ToolbarItem(placement: .principal) { toolbarTitle }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await save() }
@@ -188,14 +198,51 @@ struct AgentSettingsView: View {
 
     // MARK: - Identity
 
+    /// Only one of the two faces is visible, and only that one keeps a clock.
+    private func face(size: CGFloat, visible: Bool) -> some View {
+        AgentAppearancePreview(
+            index: spriteIndex, color: color, listening: nameFocused, saving: saving,
+            reactToChanges: hasChanges, size: size,
+            event: .settings(AgentSettingsEdit(
+                sports: sports, personality: personality, insights: customInsights,
+                shape: spriteIndex, color: color, name: name,
+                autopilot: autoGenerate, isPublic: isPublic
+            ))
+        )
+        .transformEnvironment(\.rosterMotionEnabled) { $0 = $0 && visible }
+        .opacity(visible ? 1 : 0)
+        .accessibilityHidden(!visible)
+    }
+
+    private var toolbarTitle: some View {
+        ZStack {
+            Text("Settings")
+                .font(.headline)
+                .opacity(faceDocked ? 0 : 1)
+                .accessibilityHidden(faceDocked)
+            HStack(spacing: 2) {
+                face(size: 32, visible: faceDocked).fixedSize()
+                Text(name)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .opacity(faceDocked ? 1 : 0)
+                    .accessibilityHidden(!faceDocked)
+            }
+            .offset(y: faceDocked || reduceMotion ? 0 : 8)
+        }
+    }
+
     private var identitySection: some View {
         Section {
-            AgentAppearancePreview(index: spriteIndex, color: color, listening: nameFocused,
-                                   saving: saving, reactToChanges: hasChanges)
+            face(size: 98, visible: !faceDocked)
 
-            TextField("Agent name", text: $name)
-                .focused($nameFocused)
-                .onChange(of: name) { _, _ in hasChanges = true }
+            // Hydration also updates the name. Only a user edit should enable
+            // Save, trigger a reaction and protect the form from a later refresh.
+            TextField("Agent name", text: Binding(
+                get: { name },
+                set: { name = $0; hasChanges = true }
+            ))
+            .focused($nameFocused)
 
             AgentAppearancePicker(
                 index: Binding(get: { spriteIndex }, set: { spriteIndex = $0; hasChanges = true }),
@@ -537,7 +584,7 @@ struct AgentSettingsView: View {
     private var autopilotSection: some View {
         Section {
             Toggle(
-                "Auto-generate picks",
+                "Use a backup time",
                 isOn: Binding(
                     get: { autoGenerate },
                     set: {
@@ -558,9 +605,9 @@ struct AgentSettingsView: View {
                     showTimePicker = true
                 } label: {
                     HStack {
-                        Text("Preferred time").foregroundStyle(Color.appTextPrimary)
+                        Text("Backup time").foregroundStyle(Color.appTextPrimary)
                         Spacer()
-                        Text("\(autoGenerateTime) \(AgentSettingsView.tzAbbr(autoGenerateTimezone))")
+                        Text("\(AgentTimezoneOption.displayTime(autoGenerateTime)) \(AgentTimezoneOption.abbr(for: autoGenerateTimezone))")
                             .font(.system(size: 14, design: .monospaced))
                             .foregroundStyle(Color.appPrimary)
                         Image(systemName: "chevron.right")
@@ -575,7 +622,7 @@ struct AgentSettingsView: View {
         } footer: {
             Text(
                 entitlements.canUseAutopilot
-                ? "When on, the agent will analyze games and generate picks daily."
+                ? "Active agents check when you open the app. A backup time lets this agent check in the background if you haven’t opened the app yet."
                 : "Pro subscribers get daily auto-generation. Free users can still manually generate."
             )
             .font(.system(size: 11))
@@ -727,14 +774,6 @@ struct AgentSettingsView: View {
 
     private var errorAlertBinding: Binding<Bool> {
         Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
-    }
-
-    private static func tzAbbr(_ tz: String) -> String {
-        if tz.contains("New_York") { return "ET" }
-        if tz.contains("Chicago") { return "CT" }
-        if tz.contains("Denver") { return "MT" }
-        if tz.contains("Los_Angeles") { return "PT" }
-        return tz
     }
 
     private var weeklyParlayLegLabels: [String] {

@@ -145,7 +145,10 @@ fun SearchScreen(
             agents = ownAgents,
             trends = graph.outliersTrends,
             props = graph.props,
+            following = graph.followedAgents,
         )
+        if (graph.followedAgents.userId != null && graph.followedAgents.loadState is LoadState.Idle &&
+            (graph.proAccess.isPro || graph.proAccess.isAdmin)) graph.followedAgents.refresh()
         // No games.refreshAll() here: Search spans every league, but the shell
         // already hydrated all five sports at launch. Calling it again just
         // raced the shell's fetch on cold start. Only sports that FAILED that

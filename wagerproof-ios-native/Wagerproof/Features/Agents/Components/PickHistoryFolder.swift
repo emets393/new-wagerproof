@@ -9,6 +9,9 @@ struct PickHistorySheet: View {
     let items: [AgentBetItem]
     var agentName: String = "Agent"
     var agentColor: Color = .appPrimary
+    var spriteIndex: Int = 0
+    var ownerStore: AgentDetailStore?
+    @State private var openRow: String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var statusFilter: AgentPick.PickResultStatus? = nil
@@ -57,7 +60,7 @@ struct PickHistorySheet: View {
                     ContentUnavailableView(items.isEmpty ? "No pick history yet" : "No matches", systemImage: "clock")
                 } else {
                     ScrollView {
-                        AgentProfilePicks(items: results, accent: agentColor, showDates: true) { startIndex = $0 }
+                        AgentProfilePicks(items: results, accent: agentColor, showDates: true, ownerStore: ownerStore, openRow: $openRow) { startIndex = $0 }
                             .padding(.horizontal, 20)
                     }
                     .id("\(statusFilter?.rawValue ?? "")-\(sportFilter?.label ?? "")-\(sortOrder.rawValue)")
@@ -71,8 +74,10 @@ struct PickHistorySheet: View {
             }
         }
         .preferredColorScheme(.dark)
-        .fullScreenCover(isPresented: Binding(get: { startIndex != nil }, set: { if !$0 { startIndex = nil } })) {
-            AgentPickFocusView(items: results, accent: agentColor, startIndex: startIndex ?? 0,
+        .modifier(TicketDeleteFailure(store: ownerStore))
+        .sheet(isPresented: Binding(get: { startIndex != nil }, set: { if !$0 { startIndex = nil } })) {
+            AgentPickFocusView(items: results, agentName: agentName, accent: agentColor, spriteIndex: spriteIndex,
+                               startIndex: startIndex ?? 0,
                                onAudit: { auditStore.present(pick: $0) }, onClose: { startIndex = nil })
                 .sheet(isPresented: $auditStore.isPresented) {
                     if let pick = auditStore.selectedPick {

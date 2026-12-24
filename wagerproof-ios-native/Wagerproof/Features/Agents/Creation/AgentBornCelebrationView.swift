@@ -28,7 +28,7 @@ struct AgentBornCelebrationView: View {
 
                 Text(agent.isActive
                      ? "Your strategy is live and ready for picks."
-                     : "Your agent starts in manual mode until a live auto slot opens up.")
+                     : "Your agent starts paused. You can still ask for picks manually.")
                     .font(.system(size: 15))
                     .foregroundStyle(.white.opacity(0.8))
                     .multilineTextAlignment(.center)
@@ -96,7 +96,7 @@ struct AgentBornCelebrationView: View {
                         .disabled(true)
                         .scaleEffect(0.85)
 
-                    Text(agent.isActive ? "AUTOPILOT ON" : "MANUAL MODE")
+                    Text(agent.isActive ? "AUTOPILOT ON" : "PAUSED")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(0.4)
                         .foregroundStyle(agent.isActive ? Color(hex: 0x10B981) : Color(hex: 0xFBBF24))

@@ -13,6 +13,9 @@ extension EnvironmentValues {
 /// The actual canvas lives outside the transitioning hierarchy.
 extension EnvironmentValues {
     @Entry var agentPageID: Int? = nil
+    /// True while a scroll moves the slot. The face then tracks the finger
+    /// directly instead of chasing it with the page-change spring.
+    @Entry var agentLeadTracksScroll = false
 }
 
 private struct Lead: Equatable {
@@ -21,6 +24,7 @@ private struct Lead: Equatable {
     let diameter: CGFloat
     let action: AgentAction
     let reaction: Int
+    let tracksScroll: Bool
 }
 
 private struct LeadPositions: PreferenceKey {
@@ -33,13 +37,15 @@ private struct LeadPositions: PreferenceKey {
 
 private struct LeadSlot: View {
     @Environment(\.agentPageID) var page
+    @Environment(\.agentLeadTracksScroll) var tracksScroll
     let face: AgentMascot
     var body: some View {
         if let page {
             Color.clear.frame(width: face.size, height: face.size)
                 .anchorPreference(key: LeadPositions.self, value: .center) { center in
                     [page: (Lead(sprite: face.index, tint: face.color, diameter: face.size,
-                                 action: face.activity, reaction: face.reaction), center)]
+                                 action: face.activity, reaction: face.reaction,
+                                 tracksScroll: tracksScroll), center)]
                 }
         } else {
             face
@@ -80,7 +86,7 @@ private struct LeadCanvas: View {
         let face = lead ?? previous
         let center = lead == nil ? previousY : y
         let size = face?.diameter ?? 80
-        let spring: Animation? = reduced ? nil : .spring(duration: 0.42, bounce: 0.06)
+        let spring: Animation? = reduced || lead?.tracksScroll == true ? nil : .spring(duration: 0.42, bounce: 0.06)
         AgentMascot(index: face?.sprite ?? 0, color: face?.tint ?? .clear,
                     size: 100, mode: .featured, identity: "setup-lead",
                     activity: face?.action == .waking && introduced ? .idle : face?.action ?? .idle,

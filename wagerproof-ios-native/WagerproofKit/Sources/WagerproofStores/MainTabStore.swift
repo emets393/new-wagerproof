@@ -12,8 +12,12 @@ import Observation
 @Observable
 @MainActor
 public final class MainTabStore {
-    /// The four visible content tabs in iPhone parity order:
-    /// Games → Agents → Outliers → Scoreboard.
+    /// The visible content tabs in order: Home → Agents → Outliers.
+    ///
+    /// `.games` is the Home tab. The case keeps its old name because stored
+    /// harness arguments and every cross-tab handoff already use it. Player
+    /// props have no tab and no page: they are rows in Home, and `openProps`
+    /// selects Home's Props filter.
     ///
     /// Search lives as iOS 18's detached `Tab(role: .search)` slot (rendered
     /// outside the visible bar by the system on iOS 26+; falls back to a
@@ -28,7 +32,6 @@ public final class MainTabStore {
     /// value type across every `Tab` in its builder.
     public enum Tab: String, Hashable, CaseIterable, Sendable {
         case games
-        case props
         case agents
         case outliers
         case scoreboard
@@ -69,6 +72,16 @@ public final class MainTabStore {
     /// presentation works identically from every tab and so closing the
     /// sheet on one tab also dismisses it if the user pivots tabs.
     public var isChatPresented: Bool = false
+
+    /// A request to show player props on Home. Home applies it to its filters and
+    /// clears it.
+    public var pendingPropsLink: HomePropsLink?
+
+    /// Every former route to the Props tab or page ends here.
+    public func openProps(_ link: HomePropsLink = HomePropsLink()) {
+        selected = .games
+        pendingPropsLink = link
+    }
 
     /// A pending deep-navigation into the Agents tab's detail stack, set by the
     /// global Search surface when the user taps an agent result. `AgentsView`
@@ -125,6 +138,9 @@ public final class MainTabStore {
             return .outliers
         case .feed:
             selected = .games
+            return .games
+        case .props(let link):
+            openProps(link)
             return .games
         case .picksHold:
             // Not a tab shell concern — `RootRouter` turns this one into a

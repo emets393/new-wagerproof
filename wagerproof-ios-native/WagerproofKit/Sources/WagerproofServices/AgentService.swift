@@ -113,6 +113,22 @@ public enum AgentService {
             .execute()
     }
 
+    /// How many of the user's other agents are active. Checked before an
+    /// activation from a screen that has not loaded the full roster.
+    public static func activeAgentCount(userId: String, excluding agentId: String) async throws -> Int {
+        struct Row: Decodable { let id: String }
+        let main = MainSupabase.shared.client
+        let rows: [Row] = try await main
+            .from("avatar_profiles")
+            .select("id")
+            .eq("user_id", value: userId)
+            .eq("is_active", value: true)
+            .neq("id", value: agentId)
+            .execute()
+            .value
+        return rows.count
+    }
+
     /// Toggle `is_public`. Lands properly in B15 (detail/settings) — we expose
     /// it now so the long-press menu on AgentIdCard can flip it.
     public static func setPublic(agentId: String, isPublic: Bool) async throws {

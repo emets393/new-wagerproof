@@ -12,9 +12,15 @@
   "scenarios": [
     { "slug": "auth-gate", "cluster": "auth", "state": "default", "delay_ms": 700, "stable": false },
 
+    { "slug": "home-loaded", "cluster": "root-tabs", "state": "loaded", "delay_ms": 900, "stable": false },
+    { "slug": "home-empty", "cluster": "root-tabs", "state": "empty", "delay_ms": 450, "stable": false },
+    { "slug": "home-loading", "cluster": "root-tabs", "state": "loading", "delay_ms": 180, "stable": false },
+    { "slug": "home-thinking", "cluster": "root-tabs", "state": "loaded", "delay_ms": 900, "stable": false },
+    { "slug": "home-failed", "cluster": "root-tabs", "state": "error", "delay_ms": 450, "stable": false },
     { "slug": "games-loaded", "cluster": "root-tabs", "state": "loaded", "delay_ms": 700, "stable": true },
     { "slug": "games-empty", "cluster": "root-tabs", "state": "empty", "delay_ms": 450, "stable": true },
     { "slug": "games-loading", "cluster": "root-tabs", "state": "loading", "delay_ms": 180, "stable": true },
+    { "slug": "props-locked", "cluster": "root-tabs", "state": "locked", "delay_ms": 650, "stable": false },
     { "slug": "props-loaded", "cluster": "root-tabs", "state": "loaded", "delay_ms": 650, "stable": true },
     { "slug": "props-empty", "cluster": "root-tabs", "state": "empty", "delay_ms": 450, "stable": true },
     { "slug": "props-loading", "cluster": "root-tabs", "state": "loading", "delay_ms": 180, "stable": false },

@@ -453,6 +453,7 @@ internal object AgentChoreography {
             p.roll = 14.0f - 13.0f * tired
             p.scaleY += 0.035f * sway
             if (action == AgentAction.Sleeping) {
+                p.blinkL = 1f; p.blinkR = 1f
                 p.smile = -0.45f
                 p.pitch = 14.0f + 3.0f * sway
                 p.roll = -16.0f
@@ -640,6 +641,7 @@ internal object AgentChoreography {
 
     fun frame(time: Float, seed: Int, action: AgentAction, age: Float, compact: Boolean, reduced: Boolean = false, reaction: Int = 0): AgentFrame {
         val t = max(0.0f, age)
+        if (action == AgentAction.Sleeping) return accent(if (reduced) 0f else t * .55f + seed % 101, action, compact)
         if (action == AgentAction.ShockedLookDown) return respond(if (reduced) 1f else t, action)
         if (!reduced && (action == AgentAction.WatchControls || action == AgentAction.TuneUp ||
                 action == AgentAction.TuneDown || action == AgentAction.TypingLeft || action == AgentAction.TypingRight)) {
@@ -696,7 +698,8 @@ internal object AgentChoreography {
             AgentAction.Waking, AgentAction.Surprised -> return gesture(t, action).blend(base, ease(t, .76f, 1.23f))
             else -> Unit
         }
-        if (action == AgentAction.Waiting || action == AgentAction.Happy || action == AgentAction.Failed || action == AgentAction.Listening || action == AgentAction.Curious) {
+        if (action == AgentAction.Waiting) return gesture(t + (seed % 101) * .37f, action)
+        if (action == AgentAction.Happy || action == AgentAction.Failed || action == AgentAction.Listening || action == AgentAction.Curious) {
             return gesture(t, action)
         }
         return accent(t, action, compact)

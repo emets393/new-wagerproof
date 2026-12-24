@@ -11,6 +11,7 @@ import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentDetailSnapshot
 import com.wagerproof.core.models.AgentWithPerformance
+import com.wagerproof.core.stores.homefeed.AgentActivityStore
 import com.wagerproof.core.services.AgentAuthorizedActionsService
 import com.wagerproof.core.services.AgentPicksService
 import com.wagerproof.core.services.AgentService
@@ -506,6 +507,9 @@ class AgentDetailStore(agentId: String) {
         val runId = active.triggerRunId ?: return
         val window = if (active.runScope == "weekly") GenerationWindow.Week else GenerationWindow.Day
         isGenerating = true
+        // Lights the thinking bubble on the Agents tab for as long as this run is followed.
+        val runningAgentId = agentId
+        AgentActivityStore.shared.setFollowing(true, runningAgentId)
         generatingWindow = window
         lastGenerationError = null
         liveRunState = null
@@ -557,6 +561,7 @@ class AgentDetailStore(agentId: String) {
             notifyGenerationFinished(succeeded = false, note = lastGenerationError)
         } finally {
             isGenerating = false
+            AgentActivityStore.shared.setFollowing(false, runningAgentId)
             generatingWindow = null
             liveRunState = null
         }
@@ -635,6 +640,9 @@ class AgentDetailStore(agentId: String) {
             return lastGenerationError == null
         }
         isGenerating = true
+        // Lights the thinking bubble on the Agents tab for as long as this run is followed.
+        val runningAgentId = agentId
+        AgentActivityStore.shared.setFollowing(true, runningAgentId)
         generatingWindow = window
         lastGenerationError = null
         liveRunState = null
@@ -720,6 +728,7 @@ class AgentDetailStore(agentId: String) {
             return false
         } finally {
             isGenerating = false
+            AgentActivityStore.shared.setFollowing(false, runningAgentId)
             generatingWindow = null
             liveRunState = null
         }

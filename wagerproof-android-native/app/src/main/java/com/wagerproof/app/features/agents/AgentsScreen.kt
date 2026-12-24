@@ -5,7 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.key
+import androidx.compose.ui.zIndex
+import com.wagerproof.app.features.navigation.WagerProofWordmark
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,17 +39,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -78,25 +76,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -209,31 +207,46 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
     val topPicksStore = graph.topAgentPicks
     val topPicksFavorites = graph.favoriteAgents
     // Same instance PublicAgentDetailScreen's Follow toggle writes to, so a
-    // follow/unfollow there is reflected in this rail without a manual refresh.
+    // follow/unfollow there is reflected in this section without a manual refresh.
     val followedAgents = graph.followedAgents
 
     var sortOption by rememberSaveable { mutableStateOf(AgentSortOption.WinRate) }
-    var search by rememberSaveable { mutableStateOf<String?>(null) }
     var listOnly by remember { mutableStateOf(StorePrefs.standard.getBoolean(LIST_ONLY_KEY, false)) }
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
     var pendingLongPress by remember { mutableStateOf<AgentWithPerformance?>(null) }
     var activeCapAlert by remember { mutableStateOf(false) }
     var unreadRefreshToken by remember { mutableIntStateOf(0) }
-    var showFollowingSheet by remember { mutableStateOf(false) }
     var followingActionError by remember { mutableStateOf<String?>(null) }
     var copyBuildDraft by remember { mutableStateOf<AgentCreationStore.Draft?>(null) }
     var copyBuildPreflightBusy by remember { mutableStateOf(false) }
 
-    var pinnedIdsRaw by remember {
-        mutableStateOf(StorePrefs.standard.getString(PINNED_IDS_KEY, "") ?: "")
+    var reordering by remember(currentUserId, store.activeTab, animationsActive) { mutableStateOf(false) }
+    var gridBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var rootOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    BackHandler(enabled = reordering) { reordering = false }
+    val pinKey = "$PINNED_IDS_KEY.$currentUserId"
+    var savedPins by remember(pinKey) {
+        mutableStateOf(StorePrefs.standard.getString(pinKey, null)
+            ?: StorePrefs.standard.getString(PINNED_IDS_KEY, null)?.takeIf { it.isNotEmpty() })
     }
-    val pinnedIds = remember(pinnedIdsRaw) {
-        pinnedIdsRaw.split(",").filter { it.isNotBlank() }.toSet()
+    fun savePins(ids: List<String>) {
+        val value = ids.joinToString(",")
+        savedPins = value
+        StorePrefs.standard.edit { putString(pinKey, value) }
     }
+    val available = store.agents.map { it.id }.toSet() + followedAgents.follows.map { it.avatarId }
+    val rawPins = savedPins?.split(",")?.filter { it.isNotBlank() }?.distinct()
+        ?: sortedAgents(store.agents, AgentSortOption.WinRate, emptySet()).take(3).map { it.id }
+    LaunchedEffect(currentUserId, store.agents) {
+        if (savedPins == null && store.userId == currentUserId && rawPins.isNotEmpty()) savePins(rawPins)
+    }
+    val pinnedIds = rawPins.filter { it in available }.take(6).toSet()
+    val editable = if (followedAgents.loadState is LoadState.Loaded && store.loadState is LoadState.Loaded)
+        pinnedIds.toList() else rawPins.take(6)
     fun togglePin(id: String) {
-        val next = if (pinnedIds.contains(id)) pinnedIds - id else pinnedIds + id
-        pinnedIdsRaw = next.sorted().joinToString(",")
-        StorePrefs.standard.edit { putString(PINNED_IDS_KEY, pinnedIdsRaw) }
+        if (id in editable) savePins(editable - id)
+        else if (editable.size < 6) savePins(editable + id)
+        else followingActionError = "Unpin one of your six pinned agents to make room for another."
     }
 
     // Bind + first refresh; rebind whenever the signed-in user changes. The
@@ -303,7 +316,6 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
             runCatchingCancellable { AgentChatService.setFollow(userId, agentId, follow = false) }
                 .onFailure { followingActionError = it.message ?: "Couldn't unfollow that agent." }
             followedAgents.refresh()
-            if (followedAgents.follows.isEmpty()) showFollowingSheet = false
         }
     }
 
@@ -328,7 +340,6 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
                     followingActionError = "That agent's build couldn't be loaded."
                     return@launch
                 }
-                showFollowingSheet = false
                 copyBuildDraft = AgentCreationStore.Draft.copying(fromPublicAgent = source)
             } finally {
                 copyBuildPreflightBusy = false
@@ -351,37 +362,41 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
         nav.openAgentCreate()
     }
 
-    val isRoster = store.activeTab == AgentsStore.InnerTab.MyAgents
-    BackHandler(enabled = isRoster && search != null && copyBuildDraft == null) { search = null }
-
     // Box, not a bare Column: the copy-build builder renders as a full-screen
     // overlay ON TOP of the tab, and a Column parent would stack it below.
-    Box(modifier.fillMaxSize().background(AppColors.appSurface)) {
+    Box(modifier.fillMaxSize().background(AppColors.appSurface)
+        .onGloballyPositioned { rootOffset = it.boundsInRoot().topLeft }
+        .pointerInput(reordering) {
+            if (reordering) awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!gridBounds.contains(rootOffset + down.position)) {
+                    down.consume()
+                    reordering = false
+                }
+            }
+        }) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ToolbarButton(Icons.Outlined.Settings, "Settings") { graph.mainTab.isSettingsPresented = true }
-                Spacer(Modifier.weight(1f))
-                if (isRoster) {
-                    ToolbarButton(
-                        if (search == null) Icons.Filled.Search else Icons.Filled.Close,
-                        if (search == null) "Search agents" else "Close search",
-                    ) { search = if (search == null) "" else null }
+                Box(Modifier.weight(1f)) { WagerProofWordmark() }
+                Text("Agents", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppColors.appTextPrimary)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                    if (reordering) {
+                        TextButton(onClick = { reordering = false }) { Text("Done") }
+                    } else {
+                    ToolbarButton(Icons.Outlined.Settings, "Settings") { graph.mainTab.isSettingsPresented = true }
+                    ToolbarButton(Icons.Filled.Add, "Create new agent") {
+                        if (canCreate) createAgent() else followingActionError = "Your current plan has no open agent slots."
+                    }
+                    }
                 }
-                ToolbarButton(
-                    if (canCreate) Icons.Filled.Add else Icons.Filled.Lock,
-                    if (canCreate) "Create new agent" else "Agent limit reached",
-                    enabled = canCreate,
-                    onClick = ::createAgent,
-                )
             }
             TabPicker(
                 selected = store.activeTab,
                 onSelect = {
-                    if (it != store.activeTab) search = null
                     store.activeTab = it
                 },
             ) { onClose ->
@@ -399,7 +414,6 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
                     onClose = onClose,
                 )
             }
-            if (isRoster) search?.let { AgentSearchField(it) { value -> search = value } }
 
             when (store.activeTab) {
                 AgentsStore.InnerTab.MyAgents -> MyAgentsBody(
@@ -407,13 +421,14 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
                     sortedAgents = sortedAgents(store.agents, sortOption, pinnedIds),
                     sortOption = sortOption,
                     listOnly = listOnly,
-                    search = search,
                     animationsActive = animationsActive,
                     pinnedIds = pinnedIds,
                     unreadToken = unreadRefreshToken,
                     follows = followedAgents.follows,
+                    reordering = reordering,
+                    reportBounds = { gridBounds = it },
+                    onMove = { id, delta -> savePins(movePinned(editable, id, delta)) },
                     onOpenFollowed = { nav.openAgentDetail(it, isPublic = true) },
-                    onSeeAllFollowing = { showFollowingSheet = true },
                     onOpenDetail = { nav.openAgentDetail(it, isPublic = false) },
                     onLongPress = { pendingLongPress = it },
                     onCreate = ::createAgent,
@@ -473,22 +488,6 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
         }
     }
 
-    // --- Following sheet -----------------------------------------------------
-
-    if (showFollowingSheet) {
-        FollowingSheet(
-            follows = followedAgents.follows,
-            unreadToken = unreadRefreshToken,
-            onOpenAgent = { id ->
-                showFollowingSheet = false
-                nav.openAgentDetail(id, isPublic = true)
-            },
-            onCopyBuild = ::copyFollowedAgent,
-            onUnfollow = ::unfollowAgent,
-            onDismiss = { showFollowingSheet = false },
-        )
-    }
-
     followingActionError?.let { message ->
         AlertDialog(
             onDismissRequest = { followingActionError = null },
@@ -502,9 +501,20 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
     // --- Dialogs -----------------------------------------------------------
 
     pendingLongPress?.let { row ->
+        val owned = store.agents.any { it.id == row.id }
         LongPressActionSheet(
             agent = row,
-            actions = leadingActions(row),
+            owned = owned,
+            actions = listOfNotNull(
+                if (!listOnly && row.id in pinnedIds && pinnedIds.size > 1)
+                    RowSwipeAction("reorder", "Reorder", "arrow.up.arrow.down", AppColors.appPrimary) { reordering = true }
+                else null
+            ) + if (owned) leadingActions(row) else listOf(
+                RowSwipeAction("pin", if (row.id in pinnedIds) "Unpin" else "Pin", "pin", AppColors.appPrimary) { togglePin(row.id) },
+                RowSwipeAction("details", "Details", "info.circle", AppColors.appPrimary) { nav.openAgentDetail(row.id, isPublic = true) },
+                RowSwipeAction("copy", "Copy", "doc.on.doc", AppColors.appPrimary) { copyFollowedAgent(row.id) },
+                RowSwipeAction("unfollow", "Unfollow", "person.badge.minus", AppColors.appLoss) { unfollowAgent(row.id) },
+            ),
             onToggleAutopilot = {
                 scope.launch { store.setAutoGenerate(row.id, !row.agent.autoGenerate) }
                 pendingLongPress = null
@@ -571,44 +581,6 @@ private fun ToolbarButton(
             Icon(icon, label, tint = if (enabled) AppColors.appTextPrimary else AppColors.appTextMuted)
         }
     }
-}
-
-@Composable
-private fun AgentSearchField(value: String, onChange: (String) -> Unit) {
-    val focus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
-    Row(
-        Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth()
-            .background(AppColors.appSurfaceMuted, CircleShape).heightIn(min = 48.dp)
-            .padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(Icons.Filled.Search, null, tint = AppColors.appTextSecondary, modifier = Modifier.size(20.dp))
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier.weight(1f).focusRequester(focus)
-                .semantics { contentDescription = "Search by name or sport" }.padding(vertical = 10.dp),
-            textStyle = TextStyle(fontSize = 16.sp, color = AppColors.appTextPrimary),
-            cursorBrush = SolidColor(AppColors.appTextPrimary),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            decorationBox = { input ->
-                Box {
-                    if (value.isEmpty()) Text("Search by name or sport", fontSize = 16.sp, color = AppColors.appTextSecondary)
-                    input()
-                }
-            },
-        )
-        if (value.isNotEmpty()) {
-            IconButton(onClick = { onChange(""); focus.requestFocus() }) {
-                Icon(Icons.Filled.Close, "Clear search", tint = AppColors.appTextSecondary)
-            }
-        }
-    }
-    LaunchedEffect(focus) { focus.requestFocus() }
 }
 
 @Composable
@@ -773,13 +745,14 @@ private fun MyAgentsBody(
     sortedAgents: List<AgentWithPerformance>,
     sortOption: AgentSortOption,
     listOnly: Boolean,
-    search: String?,
     animationsActive: Boolean,
     pinnedIds: Set<String>,
     unreadToken: Int,
     follows: List<FollowedAgentsStore.FollowedAgent>,
+    reordering: Boolean,
+    reportBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onMove: (String, Int) -> Unit,
     onOpenFollowed: (String) -> Unit,
-    onSeeAllFollowing: () -> Unit,
     onOpenDetail: (String) -> Unit,
     onLongPress: (AgentWithPerformance) -> Unit,
     onCreate: () -> Unit,
@@ -798,21 +771,23 @@ private fun MyAgentsBody(
 
     // Large font sizes need full-width labels instead of three narrow columns.
     val useRows = listOnly || LocalDensity.current.fontScale >= 1.3f
-    val roster = agentRoster(sortedAgents, follows, useRows, search)
+    val roster = agentRoster(sortedAgents, follows, useRows, null, pinnedIds.toList())
+    var mineOpen by rememberSaveable { mutableStateOf(true) }
+    var followingOpen by rememberSaveable { mutableStateOf(true) }
     val listState = rememberLazyListState()
+    LaunchedEffect(reordering) { if (reordering) listState.scrollToItem(0) }
     var officeExpanded by rememberSaveable { mutableStateOf(false) }
-    var previousSearch by remember { mutableStateOf(search) }
-    LaunchedEffect(search) {
-        if (previousSearch != search) listState.scrollToItem(0)
-        previousSearch = search
-    }
-
     // Seen state lives in SharedPreferences. Re-read after a detail visit.
     val unread = remember(sortedAgents, unreadToken) {
         sortedAgents.filter { AgentPicksSeenStore.hasUnread(it.id, it.agent.lastGeneratedAt) }
             .mapTo(mutableSetOf()) { it.id }
     }
     val pull = rememberPullToRefreshState()
+    val tickets = appGraph().homeFeed.agentPicks
+    val latestPicks = remember(tickets) {
+        tickets.filter { it.result == com.wagerproof.core.models.AgentPick.PickResultStatus.PENDING }
+            .groupBy { it.avatarId.lowercase() }.mapValues { (_, picks) -> picks.maxOf { it.createdAt } }
+    }
     val refreshing = state is LoadState.Loading && !empty
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -833,6 +808,7 @@ private fun MyAgentsBody(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = listState,
+            userScrollEnabled = !reordering,
             contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
         ) {
             when (bodyMode) {
@@ -841,29 +817,61 @@ private fun MyAgentsBody(
                         Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             AgentStatusGlyph(blocked = bodyMode == MyAgentsBodyMode.FAILED_EMPTY)
                             if (state is LoadState.Failed) ErrorState(message = state.message, onRetry = onRetry)
-                            else AgentRosterShimmer(showFeatured = !useRows && search == null)
+                            else AgentRosterShimmer(showFeatured = !useRows)
                         }
                     }
                 }
                 else -> {
                     if (roster.featured.isNotEmpty()) {
                         item("featured") {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                roster.featured.forEach { row ->
-                                    RosterAgent(
-                                        row = row, unread = row.id in unread, pinned = row.id in pinnedIds, sortOption = sortOption,
-                                        featured = true, refreshing = refreshing,
-                                        onTap = { onOpenDetail(row.id) }, onLongPress = { onLongPress(row) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                                .onGloballyPositioned { reportBounds(it.boundsInRoot()) }) {
+                                val columns = if (maxWidth >= 700.dp) 6 else 3
+                                val width = maxWidth / columns
+                                val height = if (roster.featured.size > 3) 136.dp else 156.dp
+                                val rowCount = (roster.featured.size + columns - 1) / columns
+                                Spacer(Modifier.height(height * rowCount))
+                                roster.featured.forEachIndexed { index, row ->
+                                    key(row.id) {
+                                        val follow = follows.find { it.avatarId == row.id }
+                                        var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                                        val pinClock = LocalAgentClock.current
+                                        val move by androidx.compose.runtime.rememberUpdatedState(onMove)
+                                        RosterAgent(
+                                            row = row, unread = follow?.let { hasUnreadPicks(it, unreadToken) } ?: (row.id in unread),
+                                            followed = follow != null, compactPins = roster.featured.size > 3,
+                                            sortOption = sortOption, featured = true, latestPick = latestPicks[row.id.lowercase()],
+                                            onTap = if (reordering) null else { { if (follow == null) onOpenDetail(row.id) else onOpenFollowed(row.id) } },
+                                            onLongPress = { onLongPress(row) },
+                                            modifier = Modifier.width(width).height(height)
+                                                .zIndex(if (drag == androidx.compose.ui.geometry.Offset.Zero) 0f else 1f)
+                                                .offset(width * (index % columns), height * (index / columns))
+                                                .offset { androidx.compose.ui.unit.IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) }
+                                                .graphicsLayer {
+                                                    val t = if (reordering) pinClock.time.longValue else -1L
+                                                    rotationZ = if (t < 0 || drag != androidx.compose.ui.geometry.Offset.Zero) 0f
+                                                        else 2.2f * kotlin.math.sin(t / 1000f * (26 + index % 3) + index * 2.1f)
+                                                }
+                                                .pointerInput(row.id, index, columns, rowCount, reordering) {
+                                                    if (!reordering) return@pointerInput
+                                                    detectDragGestures(
+                                                        onDragCancel = { drag = androidx.compose.ui.geometry.Offset.Zero },
+                                                        onDragEnd = {
+                                                            val col = (index % columns + (drag.x / size.width).roundToInt()).coerceIn(0, columns - 1)
+                                                            val targetRow = (index / columns + (drag.y / size.height).roundToInt()).coerceIn(0, rowCount - 1)
+                                                            move(row.id, targetRow * columns + col - index)
+                                                            drag = androidx.compose.ui.geometry.Offset.Zero
+                                                        },
+                                                    ) { change, amount -> change.consume(); drag += amount }
+                                                },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                    items(roster.rows, key = { it.id }) { row ->
+                    item("mine-header") { RosterHeader("My Agents", roster.rows.size, mineOpen) { mineOpen = !mineOpen } }
+                    if (mineOpen) items(roster.rows, key = { it.id }) { row ->
                         AgentSwipeRow(
                             leadingActions = leadingActions(row),
                             trailingActions = trailingActions(row),
@@ -871,29 +879,30 @@ private fun MyAgentsBody(
                         ) {
                             RosterAgent(
                                 row = row, unread = row.id in unread, pinned = row.id in pinnedIds, sortOption = sortOption,
-                                refreshing = refreshing,
+                                latestPick = latestPicks[row.id.lowercase()],
                                 onTap = { onOpenDetail(row.id) }, onLongPress = { onLongPress(row) },
                             )
                         }
                     }
-                    if (search == null && empty) {
-                        item { EmptyState(onCreate = onCreate) }
+                    if (mineOpen && empty) item { EmptyState(onCreate = onCreate) }
+                    item("following-header") {
+                        RosterHeader("Following", roster.following.size, followingOpen) { followingOpen = !followingOpen }
                     }
-                    followingAgents(
-                        follows = roster.following,
-                        unreadToken = unreadToken,
-                        onOpenAgent = onOpenFollowed,
-                        onSeeAll = onSeeAllFollowing,
-                        showRows = search != null,
-                    )
-                    if (search != null && roster.rows.isEmpty() && roster.following.isEmpty()) {
-                        item {
-                            Text(
-                                "No agents found", color = AppColors.appTextSecondary, fontSize = 16.sp,
-                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    if (followingOpen) {
+                        if (follows.isEmpty()) item {
+                            Text("Follow agents on the leaderboard to see them here.", color = AppColors.appTextSecondary,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+                        }
+                        items(roster.following, key = { "follow-" + it.avatarId }) { follow ->
+                            RosterAgent(
+                                row = follow.agentWithPerformance, followed = true, pinned = follow.avatarId in pinnedIds,
+                                unread = hasUnreadPicks(follow, unreadToken), modifier = Modifier.padding(horizontal = 18.dp),
+                                onTap = { onOpenFollowed(follow.avatarId) },
+                                onLongPress = { onLongPress(follow.agentWithPerformance) },
                             )
                         }
-                    } else if (search == null && !empty) {
+                    }
+                    if (!empty) {
                         item("office") {
                             OfficeDisclosure(
                                 agents = store.agents, animationsActive = animationsActive,
@@ -1049,6 +1058,7 @@ private fun ErrorState(message: String, onRetry: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LongPressActionSheet(
+    owned: Boolean,
     agent: AgentWithPerformance,
     actions: List<RowSwipeAction>,
     onToggleAutopilot: () -> Unit,
@@ -1075,11 +1085,11 @@ private fun LongPressActionSheet(
                 action.action()
             })
         }
-        SheetActionRow(
+        if (owned) SheetActionRow(
             if (agent.agent.autoGenerate) "Turn Autopilot Off" else "Turn Autopilot On",
             onToggleAutopilot,
         )
-        SheetActionRow("Delete Agent", onDelete, tint = AppColors.appLoss)
+        if (owned) SheetActionRow("Delete Agent", onDelete, tint = AppColors.appLoss)
         HorizontalDivider(color = AppColors.appBorder.copy(alpha = 0.5f))
         SheetActionRow("Cancel", onDismiss, tint = AppColors.appTextSecondary)
         Spacer(Modifier.height(24.dp))
@@ -1289,4 +1299,16 @@ private fun sortedAgents(
     }
     if (pinnedIds.isEmpty()) return base
     return base.filter { pinnedIds.contains(it.agent.id) } + base.filter { !pinnedIds.contains(it.agent.id) }
+}
+
+@Composable
+private fun RosterHeader(title: String, count: Int, expanded: Boolean, toggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppColors.appTextPrimary)
+        Text(count.toString(), color = AppColors.appTextSecondary)
+        Spacer(Modifier.weight(1f))
+        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            if (expanded) "Collapse" else "Expand", tint = AppColors.appTextSecondary)
+    }
 }

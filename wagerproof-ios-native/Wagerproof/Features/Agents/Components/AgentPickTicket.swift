@@ -187,86 +187,114 @@ struct AgentPlayTicket<Content: View>: View {
     let odds: String
     let stake: Double
     let confidence: Int
-    let reasoning: String
-    let factors: [String]?
+    let reasoning: PickReasoning
+    let agent: TicketAgent
+    /// Draws the matching ball behind the header. Nil when legs mix sports.
+    let sport: AgentSport?
     let showsBranding: Bool
+    /// A shared image keeps the reasons but drops every control.
+    var forSharing = false
+    var onFactor: ((PickFactor) -> Void)? = nil
     var onAudit: (() -> Void)? = nil
     @ViewBuilder let content: Content
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 18) {
-            VStack(alignment: .leading, spacing: 7) {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(subtitle).foregroundStyle(Color.appTextSecondary)
-                    Spacer()
-                    Text(status.text).foregroundStyle(status.color).fontWeight(.semibold)
-                }.font(.caption)
-                Text(title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-            }
-            PickDashLine()
-                .stroke(.white.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
-                .frame(height: 1)
-            content
-            let statsLayout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 4))
-            statsLayout {
-                metric("Odds", odds)
-                metric("Stake", PickTicketFormat.units(stake))
-                metric("Confidence", "\(confidence)/5")
-            }
-            if !reasoning.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Summary").font(.subheadline.weight(.semibold))
-                    Text(reasoning).font(.subheadline).foregroundStyle(Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let factors, !factors.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Key factors").font(.subheadline.weight(.semibold))
-                    ForEach(Array(factors.enumerated()), id: \.offset) { _, factor in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("•")
-                            Text(factor).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .font(.subheadline).foregroundStyle(Color.appTextSecondary)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        Circle().fill(status.color).frame(width: 6, height: 6)
+                        Text(status.text.capitalized).foregroundStyle(status.color)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.caption.weight(.medium))
+                Text(title)
+                    .font(.title.bold()).tracking(-0.6)
+                    .fixedSize(horizontal: false, vertical: true)
+                content
+                Divider()
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                layout {
+                    metric("Odds") { Text(odds) }
+                    metric("Rec. stake", highlight: true) { Text(PickTicketFormat.units(stake)) }
+                    metric("Confidence") {
+                        // Hidden digits keep the stars on the same line as the other two values.
+                        Text("0").hidden().accessibilityHidden(true)
+                            .frame(minWidth: 0)
+                            .overlay(alignment: typeSize.isAccessibilitySize ? .leading : .center) {
+                                ConfidenceStars(confidence: confidence).fixedSize()
+                            }
+                    }
+                }
             }
-            if let onAudit {
-                Button(action: onAudit) {
-                    Label("View data audit", systemImage: "doc.text.magnifyingglass")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(.white.opacity(0.075), in: Capsule())
-                }.buttonStyle(.plain)
+            .padding(20)
+            .background { if let sport { TicketSportMark(sport: sport) } }
+            .background(LinearGradient(colors: [Color.appPrimary.opacity(0.09), .clear],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipped()
+
+            // The notches stay on the tear line even when a pick wraps or a
+            // parlay has many legs. Share renders the same variable-height view.
+            PickDashLine()
+                .stroke(.white.opacity(0.23), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
+                .frame(height: 1).padding(.horizontal, 17)
+                .overlay {
+                    HStack {
+                        Circle().frame(width: 18, height: 18).offset(x: -9)
+                        Spacer()
+                        Circle().frame(width: 18, height: 18).offset(x: 9)
+                    }.blendMode(.destinationOut)
+                }
+
+            VStack(alignment: .leading, spacing: 18) {
+                TicketReasons(reasoning: reasoning, agent: agent, onFactor: onFactor, forSharing: forSharing)
+                HStack {
+                    if showsBranding { WagerproofTicketFooter() }
+                    Spacer()
+                    if let onAudit {
+                        Button(action: onAudit) {
+                            Label("Data audit", systemImage: "doc.text.magnifyingglass")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.appTextSecondary)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
             }
-            if showsBranding { WagerproofTicketFooter() }
+            .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, onAudit == nil ? 20 : 8)
         }
-        .padding(20)
-        .background {
-            PickTicketShape(notchY: 96).fill(Color(hex: 0x1A1A1C), style: FillStyle(eoFill: true))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
+        .foregroundStyle(Color.appTextPrimary)
+        .background(Color(hex: 0x1B1C1F))
+        .compositingGroup()
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
-    private func metric(_ label: String, _ value: String) -> some View {
-        VStack(spacing: 3) {
-            Text(value).font(.headline.monospacedDigit())
+    private func metric(_ label: String, highlight: Bool = false, @ViewBuilder value: () -> some View) -> some View {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .center, spacing: 4) {
+            value().font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(highlight ? Color.appPrimary : Color.appTextPrimary)
             Text(label).font(.caption).foregroundStyle(Color.appTextSecondary)
+                .accessibilityLabel(label == "Rec. stake" ? "Recommended stake" : label)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
         .accessibilityElement(children: .combine)
     }
 }
 
 struct ExpandedAgentPickTicket: View {
     let pick: AgentPick
+    let reasoning: PickReasoning
+    let agent: TicketAgent
+    var forSharing = false
+    var onFactor: ((PickFactor) -> Void)? = nil
     var onAudit: (() -> Void)? = nil
     var showsBranding = false
 
@@ -274,12 +302,20 @@ struct ExpandedAgentPickTicket: View {
         AgentPlayTicket(title: pick.pickSelection,
                         subtitle: "\(pick.sport.label) · \(PickTicketFormat.market(pick)) · \(PickTicketFormat.gameDate(pick.gameDate))",
                         status: pick.ticketStatus, odds: pick.odds?.nonEmpty ?? "—", stake: pick.units,
-                        confidence: pick.confidence, reasoning: pick.reasoningText,
-                        factors: pick.keyFactors, showsBranding: showsBranding, onAudit: onAudit) {
-            VStack(spacing: 8) {
-                PickRouteLineRow(pick: pick, codeSize: 34)
-                Text(pick.matchup).font(.caption).foregroundStyle(Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
+                        confidence: pick.confidence, reasoning: reasoning, agent: agent, sport: pick.sport,
+                        showsBranding: showsBranding, forSharing: forSharing, onFactor: onFactor, onAudit: onAudit) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    if let teams = pick.awayHomeNames {
+                        HStack(spacing: -7) {
+                            PickTeamAvatar(visual: PickTicketFormat.teamVisual(teams.away, sport: pick.sport), size: 34)
+                            PickTeamAvatar(visual: PickTicketFormat.teamVisual(teams.home, sport: pick.sport), size: 34)
+                        }
+                        .accessibilityHidden(true)
+                    }
+                    Text(pick.matchup).font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let result = pick.actualResult, !result.isEmpty {
                     Text(result).font(.subheadline.weight(.medium))
                 }
@@ -400,7 +436,9 @@ struct PickTeamAvatar: View {
         let plate = logoContrastPlate(for: visual.primary)
         ZStack {
             if let urlString = visual.logoURL, let url = URL(string: urlString) {
-                AsyncImage(url: url) { phase in
+                // Share renders a fresh view synchronously. Reuse the decoded
+                // team mark already shown on screen, falling back to initials offline.
+                CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let img):
                         ZStack {
@@ -535,6 +573,7 @@ enum PickTicketFormat {
         let bt = pick.betType.lowercased()
         if bt.contains("moneyline") || bt == "ml" { return "Moneyline" }
         if bt.contains("spread") || bt.contains("runline") || bt.contains("run line") { return "Spread" }
+        if bt.contains("team") && bt.contains("total") { return "Team total" }
         if bt.contains("total") || bt.contains("over") || bt.contains("under") { return "Total" }
         return pick.betType.isEmpty ? "Pick" : pick.betType.capitalized
     }

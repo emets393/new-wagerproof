@@ -111,6 +111,11 @@ class AppGraph(val application: Application) {
     val ncaabModelAccuracy = NCAABModelAccuracyStore()
 
     val props = PropsStore()
+
+    // Home's filters and built feed. In the graph so a deep link or a tab switch
+    // never resets what the user was looking at.
+    val homeFeed = com.wagerproof.core.stores.homefeed.HomeFeedStore()
+    val agentActivity = com.wagerproof.core.stores.homefeed.AgentActivityStore.shared
     val liveScores = LiveScoresStore()
     val outliers = OutliersStore()
     val outliersTrends = OutliersTrendsStore()

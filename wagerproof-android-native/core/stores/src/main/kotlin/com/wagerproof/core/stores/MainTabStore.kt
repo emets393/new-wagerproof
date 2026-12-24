@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.wagerproof.core.stores.homefeed.HomePropsLink
 import java.util.UUID
 
 /**
@@ -14,14 +15,16 @@ import java.util.UUID
 class MainTabStore {
 
     /**
-     * Visible bar order on phones: Games → Props → Agents → Outliers → Scoreboard.
+     * Visible bar order on phones: Home → Agents → Outliers → Search. `Games` is the
+     * Home tab; it keeps its old name because every cross-tab handoff uses it. Player
+     * props have no tab and no page: they are rows in Home, and [openProps] selects
+     * Home's Props filter.
      * `search` is iOS 18's detached search-tab slot; `settings` is retained for
      * the side-menu Settings row (Settings is pushed onto the active tab's nav
      * stack via [isSettingsPresented], not a bar tab).
      */
     enum class Tab(val raw: String) {
         Games("games"),
-        Props("props"),
         Agents("agents"),
         Outliers("outliers"),
         Scoreboard("scoreboard"),
@@ -54,6 +57,15 @@ class MainTabStore {
     /** WagerBot chat sheet, mounted centrally on the tab shell. */
     var isChatPresented by mutableStateOf(false)
 
+    /** A request to show player props on Home. The shell applies it and clears it. */
+    var pendingPropsLink by mutableStateOf<HomePropsLink?>(null)
+
+    /** Every former route to the Props tab or page ends here. */
+    fun openProps(link: HomePropsLink = HomePropsLink()) {
+        selected = Tab.Games
+        pendingPropsLink = link
+    }
+
     /**
      * Pending deep-navigation into the Agents tab's detail stack, set by global
      * Search. AgentsView observes, appends the route to its own back stack, then
@@ -78,6 +90,7 @@ class MainTabStore {
         DeepLinkRoute.Agents -> { selected = Tab.Agents; Tab.Agents }
         DeepLinkRoute.Outliers -> { selected = Tab.Outliers; Tab.Outliers }
         DeepLinkRoute.Feed -> { selected = Tab.Games; Tab.Games }
+        is DeepLinkRoute.Props -> { openProps(route.link); Tab.Games }
         DeepLinkRoute.ResetPassword -> null // auth router's concern
     }
 }

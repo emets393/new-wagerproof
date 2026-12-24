@@ -27,6 +27,14 @@ public struct AgentPick: Codable, Identifiable, Sendable, Hashable {
     /// Raw `ai_audit_payload` JSONB. V3 payloads carry run_id, steering,
     /// model_response_payload, decision_trace, validator overrides.
     public let aiAuditPayload: JSONValue?
+    /// `full` | `f5` | `h1`. Nil on rows written before periods existed.
+    public let period: String?
+    // Structured prop columns, set only when `bet_type = 'prop'`. The market is
+    // the board's own key (`player_pass_yds`), so it joins without parsing.
+    public let propPlayer: String?
+    public let propMarket: String?
+    public let propLine: Double?
+    public let propDirection: String?
 
     public enum PickResultStatus: String, Codable, Sendable, Hashable {
         case won
@@ -55,6 +63,11 @@ public struct AgentPick: Codable, Identifiable, Sendable, Hashable {
         case createdAt = "created_at"
         case aiDecisionTrace = "ai_decision_trace"
         case aiAuditPayload = "ai_audit_payload"
+        case period
+        case propPlayer = "prop_player"
+        case propMarket = "prop_market"
+        case propLine = "prop_line"
+        case propDirection = "prop_direction"
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,6 +97,13 @@ public struct AgentPick: Codable, Identifiable, Sendable, Hashable {
         self.createdAt = (try? c.decode(String.self, forKey: .createdAt)) ?? ""
         self.aiDecisionTrace = try? c.decodeIfPresent(JSONValue.self, forKey: .aiDecisionTrace)
         self.aiAuditPayload = try? c.decodeIfPresent(JSONValue.self, forKey: .aiAuditPayload)
+        self.period = (try? c.decodeIfPresent(String.self, forKey: .period)) ?? nil
+        self.propPlayer = (try? c.decodeIfPresent(String.self, forKey: .propPlayer)) ?? nil
+        self.propMarket = (try? c.decodeIfPresent(String.self, forKey: .propMarket)) ?? nil
+        // NUMERIC arrives as a number or a string depending on the read path.
+        self.propLine = ((try? c.decodeIfPresent(Double.self, forKey: .propLine)) ?? nil)
+            ?? ((try? c.decodeIfPresent(String.self, forKey: .propLine)) ?? nil).flatMap(Double.init)
+        self.propDirection = (try? c.decodeIfPresent(String.self, forKey: .propDirection)) ?? nil
     }
 
     public init(
@@ -105,7 +125,12 @@ public struct AgentPick: Codable, Identifiable, Sendable, Hashable {
         gradedAt: String?,
         createdAt: String,
         aiDecisionTrace: JSONValue? = nil,
-        aiAuditPayload: JSONValue? = nil
+        aiAuditPayload: JSONValue? = nil,
+        period: String? = nil,
+        propPlayer: String? = nil,
+        propMarket: String? = nil,
+        propLine: Double? = nil,
+        propDirection: String? = nil
     ) {
         self.id = id
         self.avatarId = avatarId
@@ -126,6 +151,11 @@ public struct AgentPick: Codable, Identifiable, Sendable, Hashable {
         self.createdAt = createdAt
         self.aiDecisionTrace = aiDecisionTrace
         self.aiAuditPayload = aiAuditPayload
+        self.period = period
+        self.propPlayer = propPlayer
+        self.propMarket = propMarket
+        self.propLine = propLine
+        self.propDirection = propDirection
     }
 }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Per-sport regular-season windows + season-aware empty-state copy, shared by
-/// the Games and Props tabs. Bookend dates are approximate (regular-season
+/// Home and the matchup pages. Bookend dates are approximate (regular-season
 /// start → championship) and use ET to match the app's sports-date convention
 /// (`GamesStore.Sport.displayOrder`). Precise enough to (a) dim a sport in the
 /// tab picker while it's out of season and (b) tell an offseason user when to
@@ -51,7 +51,7 @@ public enum SportSeason {
     }
 
     /// Title + message for an empty "no games / no props" tile, chosen by
-    /// in-season vs. offseason. `itemsNoun`/`dataNoun` let the Props tab say
+    /// in-season vs. offseason. `itemsNoun`/`dataNoun` let props copy say
     /// "player props" / "prop data" where the Games tab says "games" / "game data".
     public static func emptyCopy(
         for sport: GamesStore.Sport,

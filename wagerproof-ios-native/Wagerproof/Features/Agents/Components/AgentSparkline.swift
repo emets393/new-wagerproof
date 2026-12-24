@@ -36,6 +36,9 @@ struct InlineAgentMascot: View {
     let size: CGFloat
     let color: Color
     var spriteIndex: Int? = nil
+    var crownRank: Int? = nil
+    var pickID: String?
+    var hasFire = false
     @Environment(\.agentAppearances) private var appearances
 
     var body: some View {
@@ -43,7 +46,8 @@ struct InlineAgentMascot: View {
         let saved = profile?.spriteIndex ?? spriteIndex
         let index = saved.flatMap { (0...7).contains($0) ? $0 : nil } ?? AgentSpriteIndex.forSeed(id)
         let tint = profile?.avatarColor.map { AgentColorPalette.primary(for: $0) } ?? color
-        AgentMascot(index: index, color: tint, size: size, identity: id)
+        AgentMascot(index: index, color: tint, size: size, identity: id, activity: pickID != nil ? .lookLeft : .idle,
+                    crownRank: crownRank, pickID: pickID, hasFire: hasFire)
     }
 }
 
@@ -89,7 +93,7 @@ struct RosterTrends: ViewModifier {
                 }
                 guard viewer != nil, !request.ids.isEmpty else { return }
                 #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-uiScreenshotMode") {
+                if ScreenshotHarness.isActive && !ScreenshotHarness.liveAgentRoster {
                     trends = AgentsFixtures.trends
                     return
                 }

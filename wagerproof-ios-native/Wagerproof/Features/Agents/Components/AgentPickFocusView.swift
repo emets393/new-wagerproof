@@ -7,243 +7,179 @@ import WagerproofStores
 import UIKit
 #endif
 
-/// A single, scrollable ticket per page. New results open with a brief mascot reaction.
+/// A native sheet with one vertically scrollable ticket per horizontal page.
+/// Keep the set and its order fixed while a check adds tickets underneath.
 struct AgentPickFocusView: View {
-    /// Straight picks + parlay tickets, interleaved — parlays page, print, and
-    /// share exactly like picks (their card is `ExpandedAgentParlayTicket`).
     let items: [AgentBetItem]
-    var accent: Color = .appPrimary
+    let agentName: String
+    let accent: Color
     let spriteIndex: Int
-    /// Only show a reaction when opening fresh picks. It can be skipped immediately.
-    var printIntro: Bool = false
-    /// Surfaces the per-pick data audit (the card's "View data audit" button).
-    /// Parlay cards have no audit — the audit sheet resolves by pick id.
-    var onAudit: (AgentPick) -> Void = { _ in }
-    /// Owner-only delete affordance. This is the only delete entry point — the
-    /// rail's mini tickets no longer carry a swipe gesture (it fought the
-    /// rail's horizontal ScrollView, since a `.gesture()` on a rail item claims
-    /// the touch before the ScrollView's own pan can recognize it). Nil hides
-    /// the button entirely.
-    var onDelete: ((AgentBetItem) -> Void)? = nil
+    let onAudit: (AgentPick) -> Void
     let onClose: () -> Void
 
     @State private var index: Int
     @State private var motion = PickTicketMotion()
-    @State private var appeared = false
-    @State private var printed: Bool
-    @State private var closing = false
-    /// CoreMotion transforms pause while the user scrolls the ticket. Rotating
-    /// the scroll container at 60 Hz while its content offset changes produces
-    /// visible vertical jitter even though each system is smooth in isolation.
     @State private var ticketIsScrolling = false
-
+    @State private var path: [FactorRoute] = []
+    @State private var reasons = ReasoningCache()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
 
-    private let cardMaxTiltDeg: Double = 4
-    /// Beyond this many picks, the dot row would get noisy — drop to the "n/N"
-    /// text alone.
-    private let maxDots = 8
-
-    init(
-        items: [AgentBetItem],
-        accent: Color = .appPrimary,
-        spriteIndex: Int = 0,
-        startIndex: Int = 0,
-        printIntro: Bool = false,
-        onAudit: @escaping (AgentPick) -> Void = { _ in },
-        onDelete: ((AgentBetItem) -> Void)? = nil,
-        onClose: @escaping () -> Void
-    ) {
+    init(items: [AgentBetItem], agentName: String, accent: Color, spriteIndex: Int,
+         startIndex: Int, onAudit: @escaping (AgentPick) -> Void, onClose: @escaping () -> Void) {
         self.items = items
+        self.agentName = agentName
         self.accent = accent
         self.spriteIndex = spriteIndex
-        self.printIntro = printIntro
         self.onAudit = onAudit
-        self.onDelete = onDelete
         self.onClose = onClose
-        _index = State(initialValue: max(0, min(startIndex, max(0, items.count - 1))))
-        _printed = State(initialValue: !printIntro)
+        _index = State(initialValue: max(0, min(startIndex, items.count - 1)))
     }
 
-    /// Picks-only convenience — callers without parlay data keep their shape.
-    init(
-        picks: [AgentPick],
-        accent: Color = .appPrimary,
-        startIndex: Int = 0,
-        printIntro: Bool = false,
-        onAudit: @escaping (AgentPick) -> Void = { _ in },
-        onClose: @escaping () -> Void
-    ) {
-        self.init(
-            items: picks.map(AgentBetItem.pick),
-            accent: accent,
-            startIndex: startIndex,
-            printIntro: printIntro,
-            onAudit: onAudit,
-            onClose: onClose
-        )
+    /// The page of one factor, pushed over the ticket inside the same drawer.
+    private struct FactorRoute: Hashable {
+        let ticket: AgentBetItem.ID
+        let factor: PickFactor.ID
     }
+
+    /// The set is fixed while the drawer is open, so each ticket is read once.
+    @MainActor private final class ReasoningCache {
+        private var saved: [AgentBetItem.ID: PickReasoning] = [:]
+
+        func reasoning(for item: AgentBetItem, agentName: String) -> PickReasoning {
+            if let found = saved[item.id] { return found }
+            let made = switch item {
+            case .pick(let pick): PickReasoning(pick: pick, agentName: agentName)
+            case .parlay(let parlay): PickReasoning(parlay: parlay, agentName: agentName)
+            }
+            saved[item.id] = made
+            return made
+        }
+    }
+
+    private var agent: TicketAgent { TicketAgent(name: agentName, spriteIndex: spriteIndex, color: accent) }
 
     var body: some View {
-        ZStack {
-            backdrop
-            if printed {
-                VStack(spacing: 12) {
-                    header.padding(.top, 8)
-                    GeometryReader { geo in
-                        pager(regionSize: geo.size, cardW: geo.size.width - 12, topInset: 10)
-                    }
+        NavigationStack(path: $path) {
+            tickets
+                .navigationTitle("Ticket")
+                .toolbar(.hidden, for: .navigationBar)
+                .containerBackground(Color.appSurface, for: .navigation)
+                .navigationDestination(for: FactorRoute.self) { route in
+                    factorPage(route)
+                        .containerBackground(Color.appSurface, for: .navigation)
                 }
-                .padding(.horizontal, 10)
-                .transition(reduceMotion ? .identity : .scale(scale: 0.96).combined(with: .opacity))
-            } else {
-                Button(action: showTickets) {
-                    VStack(spacing: 32) {
-                        AgentMascot(index: spriteIndex, color: accent, size: 138, mode: .featured, activity: .done)
-                        Text(items.count == 1 ? "Your pick is ready" : "\(items.count) picks ready")
-                            .font(.title2.bold())
-                        Text(items.count == 1 ? "Show pick" : "Show picks")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.appSurface)
-                            .padding(.horizontal, 24)
-                            .frame(minHeight: 48)
-                            .background(Color.appTextPrimary, in: Capsule())
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .transition(.opacity)
-            }
-            // Keep the back button as the top-most hit-testing layer so it's never
-            // swallowed by the backdrop field or the pager.
-            topBar.zIndex(10)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The full-screen cover owns the whole display; extend its ticket
-        // region beneath the home indicator so there is no bottom strip.
-        .ignoresSafeArea(.container, edges: .bottom)
-        .presentationBackground(.black)
-        .opacity(appeared ? 1 : 0)
-        .task(id: scene == .active ? reduceMotion : nil) { await present() }
+        .tint(Color.appTextPrimary)
+        .preferredColorScheme(.dark)
+        .presentationDetents([.fraction(0.84), .large])
+        .presentationContentInteraction(.scrolls)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color.appSurface)
+        .sensoryFeedback(.selection, trigger: index)
+        // The ticket can't be seen behind a factor, so it stops leaning there.
+        .onChange(of: scene == .active && !reduceMotion && path.isEmpty, initial: true) { _, active in
+            if active { motion.start(); motion.goLive() } else { motion.stop() }
+        }
         .onDisappear { motion.stop() }
     }
 
-    // MARK: Backdrop
-
-    private var backdrop: some View {
-        Color.appSurface
-            .overlay {
-                RadialGradient(colors: [accent.opacity(0.15), .clear], center: .center,
-                               startRadius: 0, endRadius: 310)
-            }
-            .ignoresSafeArea().onTapGesture {
-                if printed { close() } else { showTickets() }
-            }
-    }
-
-    private var header: some View {
-        VStack(spacing: 8) {
-            // "Play" not "Pick" — the pager can hold parlay tickets too.
-            Text("Play \(index + 1)/\(items.count)")
-                .font(.system(size: 13, weight: .heavy))
-                .tracking(0.5)
-                .foregroundStyle(Color.appTextSecondary)
-                .contentTransition(.numericText())
-                .monospacedDigit()
-            if items.count > 1 && items.count <= maxDots {
-                HStack(spacing: 6) {
-                    ForEach(items.indices, id: \.self) { i in
-                        Circle()
-                            .fill(i == index ? accent : Color.white.opacity(0.25))
-                            .frame(width: 6, height: 6)
-                    }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: index)
-            }
+    @ViewBuilder
+    private func factorPage(_ route: FactorRoute) -> some View {
+        if let item = items.first(where: { $0.id == route.ticket }) {
+            let factors = reasons.reasoning(for: item, agentName: agentName).factors.filter(\.hasDetail)
+            TicketFactorDetail(factors: factors, start: factors.firstIndex { $0.id == route.factor } ?? 0,
+                               agent: agent, selection: selection(item), onAudit: audit(item))
         }
     }
 
-    // MARK: Ticket actions
+    private func selection(_ item: AgentBetItem) -> String {
+        switch item {
+        case .pick(let pick): pick.pickSelection
+        case .parlay(let parlay): "\(parlay.displayLegsCount)-leg parlay"
+        }
+    }
 
-    private var topBar: some View {
-        VStack {
-            HStack {
-                Button { close() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color.white.opacity(0.09), in: Circle())
+    /// Only single picks have an audit.
+    private func audit(_ item: AgentBetItem) -> (() -> Void)? {
+        guard case .pick(let pick) = item else { return nil }
+        return { onAudit(pick) }
+    }
 
+    private var tickets: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                AgentMascot(index: spriteIndex, color: accent, size: 34)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(agentName).font(.headline).lineLimit(1)
+                    Text("Ticket \(index + 1) of \(items.count)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(Color.appTextSecondary)
+                        .contentTransition(.numericText())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close play")
                 Spacer()
-                // Share JUST the pick card (no backdrop). Hidden during the feed.
-                Button { shareCurrentCard() } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color.white.opacity(0.09), in: Circle())
-
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Share play")
-                .disabled(!printed)
-                .accessibilityHidden(!printed)
-                .opacity(printed ? 1 : 0)
-                // The delete entry point (owner-only) — a button, not a gesture,
-                // so it's VoiceOver-reachable and doesn't compete with scrolling.
-                if let onDelete, items.indices.contains(index) {
-                    Button { onDelete(items[index]) } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Color.appLoss)
-                            .frame(width: 44, height: 44)
-                            .background(Color.white.opacity(0.09), in: Circle())
-
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(printed ? 1 : 0)
-                    .disabled(!printed)
-                    .accessibilityHidden(!printed)
-                    .accessibilityLabel("Delete this play")
-                }
+                Button(action: shareCurrentCard) { Image(systemName: "square.and.arrow.up") }
+                    .accessibilityLabel("Share ticket")
+                Button(action: onClose) { Image(systemName: "xmark") }
+                    .accessibilityLabel("Close ticket")
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            Spacer()
+            .buttonStyle(TicketToolStyle())
+            .padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 12)
+
+            if items.count > 1 {
+                GeometryReader { proxy in
+                    let width = proxy.size.width / CGFloat(items.count)
+                    Capsule().fill(.white.opacity(0.1))
+                    Capsule().fill(accent).frame(width: max(5, width))
+                        .offset(x: min(proxy.size.width - 5, width * CGFloat(index)))
+                        .animation(reduceMotion ? nil : .snappy, value: index)
+                }
+                .frame(height: 3).padding(.horizontal, 22)
+                .accessibilityHidden(true)
+            }
+            GeometryReader { geo in
+                // Let the scrolling card reach the sheet edge. The footer still
+                // stops clear of the home indicator when scrolled to the end.
+                pager(regionSize: geo.size, cardW: min(560, geo.size.width - 32),
+                      bottomInset: geo.safeAreaInsets.bottom)
+            }
+        }
+        .foregroundStyle(Color.appTextPrimary)
+    }
+
+    /// Reads the sensor in its own body, so 60 updates a second only turn the
+    /// card and never lay out the ticket again.
+    private struct TicketTilt: ViewModifier {
+        let motion: PickTicketMotion
+        let active: Bool
+        private let maxDegrees: Double = 2
+
+        func body(content: Content) -> some View {
+            content
+                .rotation3DEffect(.degrees(active ? motion.normalizedPitch * maxDegrees : 0),
+                                  axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+                .rotation3DEffect(.degrees(active ? -motion.normalizedRoll * maxDegrees : 0),
+                                  axis: (x: 0, y: 1, z: 0), perspective: 0.5)
         }
     }
 
-    /// Printed picks as a horizontal pager of VERTICALLY-SCROLLABLE tickets: the
-    /// tall full-width ticket scrolls so the whole thing is reachable, and swiping
-    /// left/right pages between picks (native `TabView` paging, orthogonal to the
-    /// scroll so they don't fight). `selection` keeps the header "Pick n/N" + dots
-    /// in sync; the current page leans with the accelerometer.
-    private func pager(regionSize: CGSize, cardW: CGFloat, topInset: CGFloat) -> some View {
+    private struct TicketToolStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.font(.body.weight(.medium))
+                .frame(width: 44, height: 44)
+                .background(.white.opacity(configuration.isPressed ? 0.18 : 0.08), in: Circle())
+        }
+    }
+
+    private func pager(regionSize: CGSize, cardW: CGFloat, bottomInset: CGFloat) -> some View {
         TabView(selection: $index) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                 ScrollView(.vertical, showsIndicators: false) {
                     ticketView(item, width: cardW)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, topInset)
-                        .rotation3DEffect(
-                            .degrees(i == index && !ticketIsScrolling
-                                ? motion.normalizedPitch * cardMaxTiltDeg
-                                : 0),
-                            axis: (x: 1, y: 0, z: 0),
-                            perspective: 0.5
-                        )
-                        .rotation3DEffect(
-                            .degrees(i == index && !ticketIsScrolling
-                                ? -motion.normalizedRoll * cardMaxTiltDeg
-                                : 0),
-                            axis: (x: 0, y: 1, z: 0),
-                            perspective: 0.5
-                        )
+                        .padding(.top, 16)
+                        .padding(.bottom, max(24, bottomInset + 10))
+                        .modifier(TicketTilt(motion: motion, active: i == index && !ticketIsScrolling))
                 }
                 .contentMargins(.bottom, 0, for: .scrollContent)
                 .onScrollPhaseChange { _, phase in
@@ -256,86 +192,59 @@ struct AgentPickFocusView: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
-        .frame(width: regionSize.width, height: regionSize.height)
+        .frame(width: regionSize.width, height: regionSize.height + bottomInset)
+        // The page style centers its expanded viewport. Anchor the top below
+        // the progress bar so the extra height lands entirely at the bottom.
+        .offset(y: bottomInset / 2)
     }
 
     @ViewBuilder
     private func ticketView(_ item: AgentBetItem, width: CGFloat, forSharing: Bool = false) -> some View {
+        let reasoning = reasons.reasoning(for: item, agentName: agentName)
+        let open: ((PickFactor) -> Void)? = forSharing ? nil : { factor in
+            // A second tap during the push must not stack another page.
+            if path.isEmpty { path = [FactorRoute(ticket: item.id, factor: factor.id)] }
+        }
         Group {
             switch item {
             case .pick(let pick):
                 ExpandedAgentPickTicket(
-                    pick: pick,
-                    onAudit: forSharing ? nil : { onAudit(pick) },
+                    pick: pick, reasoning: reasoning, agent: agent, forSharing: forSharing,
+                    onFactor: open,
+                    onAudit: forSharing ? nil : audit(item),
                     showsBranding: true
                 )
             case .parlay(let parlay):
-                ExpandedAgentParlayTicket(parlay: parlay, showsBranding: true)
+                ExpandedAgentParlayTicket(parlay: parlay, reasoning: reasoning, agent: agent, forSharing: forSharing,
+                                          onFactor: open, showsBranding: true)
             }
         }
         .frame(width: width)
-    }
-
-    private func present() async {
-        guard scene == .active, !closing else {
-            motion.stop()
-            if appeared { printed = true }
-            return
-        }
-        appeared = true
-        if reduceMotion {
-            motion.stop()
-            printed = true
-            return
-        }
-        if !printed {
-            try? await Task.sleep(for: .milliseconds(3_900))
-            guard !Task.isCancelled else { return }
-            showTickets()
-        } else if !closing {
-            motion.start()
-            motion.goLive()
-        }
-    }
-
-    private func showTickets() {
-        guard !printed, !closing else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) { printed = true }
-        guard !reduceMotion else { return }
-        #if canImport(UIKit)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        #endif
-        motion.start()
-        motion.goLive()
-    }
-
-    private func close() {
-        guard !closing else { return }
-        closing = true
-        motion.stop()
-        withAnimation(.easeOut(duration: 0.2)) { appeared = false }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            onClose()
-        }
     }
 
     /// Render JUST the current card (its own cardstock; transparent everywhere
     /// else — no darkened backdrop) to an image and open the share sheet, so
     /// the user shares the card alone. Works for picks AND parlay tickets.
     ///
-    /// Present via UIKit on the topmost VC — not a SwiftUI `.sheet`. This focus
-    /// UI lives inside a `.fullScreenCover`; nesting a sheet that wraps
-    /// `UIActivityViewController` dismisses the cover (share "makes the page
-    /// disappear").
+    /// Present from the visible sheet so dismissing Share preserves the page.
     @MainActor private func shareCurrentCard() {
         guard items.indices.contains(index) else { return }
-        let card = ticketView(items[index], width: 340, forSharing: true)
+        // Keep the team name and line legible at phone width. At 3× the
+        // image is 1200 px wide regardless of the device used to share it.
+        let card = ticketView(items[index], width: 400, forSharing: true)
             .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: card)
         renderer.scale = 3
         renderer.isOpaque = false      // keep the area outside the card transparent
         guard let image = renderer.uiImage else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        // Let the screenshot harness inspect the exact share asset without
+        // granting Photos access or depending on simulator paste permissions.
+        if ScreenshotHarness.isActive, ProcessInfo.processInfo.environment["WP_QA_TICKET_EXPORT"] == "1" {
+            let output = FileManager.default.temporaryDirectory.appendingPathComponent("ticket-export.png")
+            try? image.pngData()?.write(to: output, options: .atomic)
+        }
+        #endif
         presentActivityShare(items: [image]) { completed in
             if completed {
                 ReviewPromptCoordinator.shared.recordContentShared()
@@ -347,7 +256,7 @@ struct AgentPickFocusView: View {
 // MARK: - Share helpers
 
 /// Present `UIActivityViewController` from the topmost UIKit VC so it works
-/// inside a SwiftUI `.fullScreenCover` without tearing that cover down.
+/// above both the profile drawer and its nested history variant.
 @MainActor
 private func presentActivityShare(items: [Any], onComplete: @escaping @MainActor (Bool) -> Void) {
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)

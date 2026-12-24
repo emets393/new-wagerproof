@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,7 +63,6 @@ internal fun AgentMascot(
     unread: Boolean = false,
     paused: Boolean = false,
     refreshing: Boolean = false,
-    lastGeneratedAt: String? = null,
     identity: String = sprite.toString(),
     floating: Boolean = false,
     showcase: Boolean = false,
@@ -75,28 +73,33 @@ internal fun AgentMascot(
     action: AgentAction? = null,
     reaction: Int = 0,
     continuous: Boolean = false,
+    /** Leaderboard place. Gold, silver and bronze, then a quiet circlet. */
+    crownRank: Int? = null,
 ) {
     val color = remember(avatarColor) { agentMascotColor(AgentColorPalette.primary(avatarColor)) }
+    val metal = remember(crownRank, color) { CrownMetal.forRank(crownRank, color) }
     val clock = agentClock(static)
     val seed = remember(sprite, identity, continuous) { agentMotionSeed(if (continuous) 0 else sprite, identity) }
-    val reactionKey = remember(identity, lastGeneratedAt) { "$identity:$lastGeneratedAt" }
     val appearance = remember(identity, continuous) { AgentAppearance(sprite, color, if (continuous) 460f else 320f) }
     val renderer = remember { AgentRenderer() }
     val track = remember(clock, identity) { AgentTrack() }
     val activity = action ?: when {
         blocked -> AgentAction.Blocked
         working -> AgentAction.Working
-        paused -> AgentAction.Waiting
+        paused -> AgentAction.Sleeping
         refreshing -> AgentAction.Refresh
-        done || unread -> AgentAction.Done
+        done -> AgentAction.Done
         showcase -> AgentAction.Intro
         else -> AgentAction.Idle
     }
+    val trailColor = AppColors.appTextPrimary
     Box(Modifier.size(diameter)) {
-        Canvas(Modifier.fillMaxSize()) {
+        val label = if (metal == null) Modifier else {
+            Modifier.semantics { contentDescription = "Leaderboard rank $crownRank" }
+        }
+        Canvas(Modifier.fillMaxSize().then(label)) {
             val ms = if (static) -1L else clock.time.longValue
-            val readAge = if (unread && activity == AgentAction.Done && !done) clock.newPicksTime(reactionKey, ms) else null
-            val frame = track.frame(ms, seed, activity, !floating && diameter < 80.dp, reaction, readAge)
+            val frame = track.frame(ms, seed, activity, !floating && diameter < 80.dp, reaction)
             val progress = appearance.update(sprite, color, ms)
             val form = if (activity == AgentAction.Building) {
                 AgentChoreography.formation(track.age, sprite, reduced = ms < 0L)
@@ -109,8 +112,25 @@ internal fun AgentMascot(
                 shapeProgress = if (opening < 1f) opening else form?.fraction ?: progress,
                 weights = if (form == null && progress < 1f) appearance.weights else null,
                 intro = activity == AgentAction.Intro || activity == AgentAction.MorphPreview || frame.morph > 0f,
-                action = activity, age = track.age,
+                action = activity, age = track.age, metal = metal, glint = crownGlint(ms, seed),
             )
+            if (activity == AgentAction.Sleeping) {
+                val unit = size.width / 100f
+                repeat(3) { i ->
+                    val phase = if (ms < 0L) .16f + i / 3f else
+                        (track.age / 3.6f + kotlin.math.abs(seed % 71) / 71f + i / 3f) % 1f
+                    val x = unit * ((if (crownRank == null) 20f else 11f) - 15f * phase + 3f * kotlin.math.sin(phase * 6.28f))
+                    val y = unit * (35f - 44f * phase)
+                    val r = unit * (2.7f + 4.2f * phase)
+                    val z = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(x - r, y - r); lineTo(x + r, y - r)
+                        lineTo(x - r, y + r); lineTo(x + r, y + r)
+                    }
+                    drawPath(z, trailColor, alpha = minOf(1f, phase * 7, (1 - phase) * 4) * .9f,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * .52f,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                }
+            }
         }
         if (pinned) {
             Box(
@@ -125,12 +145,6 @@ internal fun AgentMascot(
         if (unread) {
             Box(
                 Modifier.align(Alignment.TopEnd).size(13.dp)
-                    .graphicsLayer {
-                        val t = if (static) -1f else clock.newPicksTime(reactionKey, clock.time.longValue)
-                        val amount = if (t < 0) 1f else t.ramp(0f, .24f) + .22f * (t.ramp(.18f, .28f) - t.ramp(.28f, .38f))
-                        scaleX = amount
-                        scaleY = amount
-                    }
                     .background(AppColors.brandGreenBright, CircleShape)
                     .border(2.dp, AppColors.appSurface, CircleShape)
                     .semantics { contentDescription = "New picks" },
@@ -167,7 +181,7 @@ internal fun rememberOfficeFaces(reduced: Boolean = false): DrawScope.(PixelOffi
             val face = actors.getOrPut(agent) { OfficeFace(agent) }
             val ms = if (reduced || !android.animation.ValueAnimator.areAnimatorsEnabled()) -1L else time
             val action = when {
-                !agent.isActive -> AgentAction.Waiting
+                !agent.isActive -> AgentAction.Sleeping
                 !agent.arrived -> AgentAction.Idle
                 agent.state == "working" -> AgentAction.Working
                 agent.state == "thinking" -> AgentAction.Thinking

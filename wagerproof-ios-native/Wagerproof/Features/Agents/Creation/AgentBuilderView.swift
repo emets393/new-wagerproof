@@ -19,6 +19,7 @@ struct AgentBuilderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var creation: AgentCreationStore
     @State private var builderState = OnboardingStore()
+    @State private var dock = AgentSetupDock()
     @State private var step: Step
     @State private var isCopySelected: Bool
     @State private var slideEdge: Edge = .trailing
@@ -47,10 +48,6 @@ struct AgentBuilderView: View {
         _isCopySelected = State(initialValue: copySourceAgent != nil && initialDraft != nil)
     }
 
-    private var progress: Double {
-        Double(step.rawValue + 1) / Double(Step.allCases.count)
-    }
-
     private var canContinue: Bool {
         guard !isSubmitting else { return false }
         switch step {
@@ -69,6 +66,7 @@ struct AgentBuilderView: View {
             ZStack {
                 page
                     .environment(\.agentPageID, step.rawValue)
+                    .environment(\.agentSetupDock, dock)
                     .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .move(edge: slideEdge),
                         removal: .move(edge: slideEdge == .trailing ? .leading : .trailing)
@@ -120,12 +118,7 @@ struct AgentBuilderView: View {
 
     private var header: some View {
         ZStack {
-            ProgressView(value: progress)
-                .tint(.primary)
-                .frame(maxWidth: 176)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: progress)
-                .accessibilityLabel("Agent setup")
-                .accessibilityValue("Step \(step.rawValue + 1) of \(Step.allCases.count)")
+            SetupProgress(dock: dock, step: step.rawValue, count: Step.allCases.count)
             HStack {
                 Button(action: back) {
                     Image(systemName: "chevron.backward")
@@ -140,6 +133,8 @@ struct AgentBuilderView: View {
         }
         .frame(maxWidth: 580)
         .padding(.horizontal, 10)
+        // Room for the docked face above the progress bar.
+        .padding(.bottom, 9)
         .disabled(isSubmitting)
     }
 
@@ -193,6 +188,26 @@ struct AgentBuilderView: View {
         guard step != .sports else { dismiss(); return }
         slideEdge = .leading
         step = Step.allCases[step.rawValue - 1]
+    }
+}
+
+/// Moves to the header's lower edge as the page's face docks above it. Reading
+/// the scroll here keeps the rest of the builder out of each frame.
+private struct SetupProgress: View {
+    let dock: AgentSetupDock
+    let step: Int
+    let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let docked = dock.progress[step] ?? 0
+        ProgressView(value: Double(step + 1) / Double(count))
+            .tint(.primary)
+            .frame(maxWidth: 176 - 56 * docked)
+            .offset(y: 26 * docked)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: step)
+            .accessibilityLabel("Agent setup")
+            .accessibilityValue("Step \(step + 1) of \(count)")
     }
 }
 

@@ -9,7 +9,7 @@ import com.wagerproof.core.models.MLBPlayerPropPerformanceFormatting
 import com.wagerproof.core.stores.MLBPlayerPropPicksStore
 
 /**
- * Tappable banner on the MLB Props tab — opens the Best Picks hub. Rendered as a
+ * Tappable banner under Home's Props filter for MLB — opens the Best Picks hub. Rendered as a
  * Honeydew tool banner so it reads as a sibling of the Games-page tool banners;
  * the subtitle swaps in live graded performance once picks settle.
  * Port of iOS `MLBBestPicksBanner.swift`.

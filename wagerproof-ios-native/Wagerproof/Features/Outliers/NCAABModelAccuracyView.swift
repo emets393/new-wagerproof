@@ -101,7 +101,7 @@ struct NCAABModelAccuracyView: View {
     }
 
     /// Sort pills hosted in a pinned Liquid Glass capsule — the MLB feed
-    /// shell's pinned-header treatment (matches GamesView/PropsView).
+    /// shell's pinned-header treatment (matches GamesView).
     private var pinnedSortBar: some View {
         sortPills
             .padding(.horizontal, 8)

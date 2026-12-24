@@ -270,14 +270,25 @@ private struct ParlayLegRow: View {
 
 struct ExpandedAgentParlayTicket: View {
     let parlay: AgentParlay
+    let reasoning: PickReasoning
+    let agent: TicketAgent
+    var forSharing = false
+    var onFactor: ((PickFactor) -> Void)? = nil
     var showsBranding = false
+
+    /// A ticket labeled "multi" can still hold legs from one sport.
+    private var sport: AgentSport? {
+        if let sport = parlay.sport.asAgentSport { return sport }
+        let sports = Set(parlay.legs.map(\.sport))
+        return sports.count == 1 ? sports.first : nil
+    }
 
     var body: some View {
         AgentPlayTicket(title: "\(parlay.displayLegsCount)-leg \(parlay.isWeekly ? "weekly " : "")parlay",
                         subtitle: "\(parlay.sport.label) · \(PickTicketFormat.gameDate(parlay.displayDate))",
                         status: parlay.ticketStatus, odds: parlay.combinedOdds ?? "—", stake: parlay.units,
-                        confidence: parlay.confidence, reasoning: parlay.reasoningText,
-                        factors: parlay.keyFactors, showsBranding: showsBranding) {
+                        confidence: parlay.confidence, reasoning: reasoning, agent: agent, sport: sport,
+                        showsBranding: showsBranding, forSharing: forSharing, onFactor: onFactor) {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(parlay.legs.enumerated()), id: \.element.id) { index, leg in
                     HStack(alignment: .top, spacing: 10) {

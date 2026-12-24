@@ -1,6 +1,7 @@
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
+import WagerproofStores
 
 // AgentProfileAction opens these sheets. AgentDetailView owns generation,
 // entitlement checks, scheduling, and system notification permissions.
@@ -119,9 +120,9 @@ struct RegenerateBottomSheet: View {
             RegenSheetBullet(icon: "square.stack",
                              text: "New picks appear alongside earlier tickets. You can delete tickets at any time."),
             RegenSheetBullet(icon: "bolt",
-                             text: "Autopilot uses the same daily allowance."),
+                             text: "Automatic checks don’t use your manual allowance."),
             RegenSheetBullet(icon: "clock",
-                             text: "Your allowance resets at local midnight.")
+                             text: "Your allowance resets at midnight Eastern.")
         ]
     }
 
@@ -163,6 +164,8 @@ struct AutoPilotBottomSheet: View {
     let remaining: Int
     let maxDaily: Int
     let recentRuns: [AgentRunSummaryRow]
+    /// Pausing is separate from the schedule. A paused agent keeps its time but skips runs.
+    let isPaused: Bool
     /// App-level push permission (there's no per-agent flag) — drives the
     /// notifications row so the user can make sure autopilot alerts reach them.
     let notificationsEnabled: Bool
@@ -192,6 +195,7 @@ struct AutoPilotBottomSheet: View {
         initialTimezone: String,
         notificationsEnabled: Bool,
         recentRuns: [AgentRunSummaryRow],
+        isPaused: Bool = false,
         onSetAuto: @escaping (Bool) async -> Bool,
         onSaveTime: @escaping (String, String) async -> Bool,
         onEnableNotifications: @escaping () async -> Void
@@ -203,6 +207,7 @@ struct AutoPilotBottomSheet: View {
         self.maxDaily = maxDaily
         self.notificationsEnabled = notificationsEnabled
         self.recentRuns = recentRuns
+        self.isPaused = isPaused
         self.onSetAuto = onSetAuto
         self.onSaveTime = onSaveTime
         self.onEnableNotifications = onEnableNotifications
@@ -260,7 +265,9 @@ struct AutoPilotBottomSheet: View {
             Text(agentName)
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(Color.appTextPrimary)
-            Text("Schedule a daily run and get notified when picks are ready.")
+            Text(isPaused ? "This agent is paused. Resume it to allow automatic checks."
+                 : autoOn ? "Your agent checks when you open the app. If you haven’t opened it by the time below, it checks in the background and can notify you when it finds picks."
+                 : "Your agent checks when you open the app. Add a backup time for days you open it later.")
                 .font(.subheadline)
                 .foregroundStyle(Color.appTextSecondary)
         }
@@ -269,12 +276,17 @@ struct AutoPilotBottomSheet: View {
     private var toggleCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(get: { autoOn }, set: { setAuto($0) })) {
-                Label("Generate daily", systemImage: "bolt")
+                Label("Use a backup time", systemImage: "bolt")
                     .font(.body.weight(.medium))
                     .foregroundStyle(Color.appTextPrimary)
             }
             .tint(Color.appPrimary)
             .disabled(busy || !canUseAutopilot)
+
+            if autoOn && !isPaused {
+                Text("Background checks pause after five days away and resume when you open the app.")
+                    .font(.footnote).foregroundStyle(Color.appTextSecondary)
+            }
 
             if !canUseAutopilot {
                 Label("Upgrade to Pro to enable autopilot.", systemImage: "lock")
@@ -296,12 +308,12 @@ struct AutoPilotBottomSheet: View {
             showTimePicker = true
         } label: {
             rowLayout {
-                Label("Preferred time", systemImage: "clock")
+                Label("Backup time", systemImage: "clock")
                     .font(.body.weight(.medium))
                     .foregroundStyle(Color.appTextPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 6) {
-                    Text("\(displayTime) \(AgentTimezoneOption.abbr(for: timezone))")
+                    Text("\(AgentTimezoneOption.displayTime(time)) \(AgentTimezoneOption.abbr(for: timezone))")
                         .font(.subheadline)
                         .monospacedDigit()
                     Image(systemName: "chevron.right")
@@ -314,7 +326,7 @@ struct AutoPilotBottomSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Autopilot runs shortly after this time each day.")
+        .accessibilityHint("Your agent checks around this time if it hasn’t already checked today.")
     }
 
     private var notificationsCard: some View {
@@ -373,7 +385,7 @@ struct AutoPilotBottomSheet: View {
                     .foregroundStyle(Color.appTextSecondary)
             }
             if recentRuns.isEmpty {
-                Text("Your first run will appear here when you generate picks or turn on autopilot.")
+                Text("Your first check will appear here.")
                     .font(.subheadline)
                     .foregroundStyle(Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -415,15 +427,6 @@ struct AutoPilotBottomSheet: View {
     }
 
     // MARK: - Actions
-
-    /// "HH:mm" 24h → "h:mm a" for display.
-    private var displayTime: String {
-        let parts = time.split(separator: ":")
-        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return time }
-        let ampm = h >= 12 ? "PM" : "AM"
-        let h12 = h % 12 == 0 ? 12 : h % 12
-        return String(format: "%d:%02d %@", h12, m, ampm)
-    }
 
     private func setAuto(_ value: Bool) {
         if value && !canUseAutopilot {
@@ -500,8 +503,11 @@ struct AgentRunSummaryRow: Identifiable {
         limit: Int = 14
     ) -> [AgentRunSummaryRow] {
         var byDate: [String: [AgentPick]] = [:]
-        for p in picks where !p.gameDate.isEmpty {
-            byDate[p.gameDate, default: []].append(p)
+        for p in picks {
+            // A football ticket for Sunday can come from Wednesday's check.
+            // The schedule sheet shows the day it was published.
+            let day = HomeFeedFormat.instant(p.createdAt).map(HomeFeedFormat.dateKey) ?? p.gameDate
+            if !day.isEmpty { byDate[day, default: []].append(p) }
         }
         var rows: [AgentRunSummaryRow] = byDate.map { date, ps in
             AgentRunSummaryRow(
@@ -533,10 +539,5 @@ struct AgentRunSummaryRow: Identifiable {
         return Array(rows.sorted { $0.date > $1.date }.prefix(limit))
     }
 
-    /// Local "yyyy-MM-dd" for today — matches `AgentDetailStore`'s date keying.
-    static func todayString() -> String {
-        let cal = Calendar(identifier: .gregorian)
-        let c = cal.dateComponents([.year, .month, .day], from: Date())
-        return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
-    }
+    static func todayString() -> String { HomeFeedFormat.dateKey(Date()) }
 }

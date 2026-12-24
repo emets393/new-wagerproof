@@ -1,83 +1,15 @@
 import Foundation
 import WagerproofModels
 
-// MARK: - MLB feed filters (Props tab only)
+// MARK: - MLB feed filters
 
-/// MLB-only Props tab narrowing — game matchup and/or prop market.
+/// Narrows MLB prop items by game and/or market.
 struct MLBPropFeedFilters: Hashable {
     var gamePk: Int?
     var market: String?
 
     var isDefault: Bool { gamePk == nil && market == nil }
 
-    /// Markets offered in the picker sheet (home runs excluded — not posted).
-    private static let excludedSheetMarkets: Set<String> = ["batter_home_runs"]
-
-    static var sheetPitcherMarkets: [String] {
-        MLBPlayerPropMarket.allCases
-            .map(\.rawValue)
-            .filter { $0.hasPrefix("pitcher_") && !excludedSheetMarkets.contains($0) }
-    }
-
-    static var sheetBatterMarkets: [String] {
-        MLBPlayerPropMarket.allCases
-            .map(\.rawValue)
-            .filter { $0.hasPrefix("batter_") && !excludedSheetMarkets.contains($0) }
-    }
-
-    static func marketLabel(_ market: String?) -> String {
-        guard let market else { return "All Markets" }
-        return MLBPlayerProps.marketLabel(market)
-    }
-}
-
-/// One game tile in the horizontal matchup filter row.
-struct MLBPropGameFilterOption: Identifiable, Hashable {
-    let gamePk: Int?
-    let awayAbbr: String
-    let homeAbbr: String
-    let awayName: String
-    let homeName: String
-    let awayLogoUrl: String?
-    let homeLogoUrl: String?
-
-    var id: String { gamePk.map(String.init) ?? "all" }
-
-    var isAllGames: Bool { gamePk == nil }
-
-    var accessibilityLabel: String {
-        guard let _ = gamePk else { return "All games" }
-        return "\(awayAbbr) at \(homeAbbr)"
-    }
-}
-
-enum MLBPropGameFilterOptions {
-    static func build(matchups: [MLBPropMatchup]) -> [MLBPropGameFilterOption] {
-        let sorted = matchups.sorted { a, b in
-            if a.officialDate != b.officialDate { return a.officialDate < b.officialDate }
-            return (a.gameTimeEt ?? "") < (b.gameTimeEt ?? "")
-        }
-        var options: [MLBPropGameFilterOption] = [
-            MLBPropGameFilterOption(
-                gamePk: nil,
-                awayAbbr: "", homeAbbr: "",
-                awayName: "", homeName: "",
-                awayLogoUrl: nil, homeLogoUrl: nil
-            ),
-        ]
-        for m in sorted {
-            options.append(MLBPropGameFilterOption(
-                gamePk: m.gamePk,
-                awayAbbr: m.awayAbbr,
-                homeAbbr: m.homeAbbr,
-                awayName: m.awayTeamName,
-                homeName: m.homeTeamName,
-                awayLogoUrl: m.awayLogoUrl,
-                homeLogoUrl: m.homeLogoUrl
-            ))
-        }
-        return options
-    }
 }
 
 // MARK: - Feed items
@@ -132,30 +64,6 @@ enum PlayerPropFeedCache {
     }
 
     private static var entries: [Int: Entry] = [:]
-    private static var slateStoreID: UUID?
-    private static var slateVersion: Int?
-    private static var slateItemsByFilter: [MLBPropFeedFilters: [PlayerPropFeedItem]] = [:]
-
-    /// Props-tab cache for the expensive full-slate player/log derivation.
-    /// Sorting and quick-filter text remain cheap view-level operations, while
-    /// the multi-pass headline work only runs when the slate or prop filters
-    /// actually change.
-    static func items(
-        from matchups: [MLBPropMatchup],
-        storeID: UUID,
-        version: Int,
-        filters: MLBPropFeedFilters
-    ) -> [PlayerPropFeedItem] {
-        if slateStoreID != storeID || slateVersion != version {
-            slateStoreID = storeID
-            slateVersion = version
-            slateItemsByFilter.removeAll(keepingCapacity: true)
-        }
-        if let cached = slateItemsByFilter[filters] { return cached }
-        let built = PlayerPropFeed.items(from: matchups, filters: filters)
-        slateItemsByFilter[filters] = built
-        return built
-    }
 
     static func itemsById(
         for matchup: MLBPropMatchup,

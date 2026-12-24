@@ -4,40 +4,26 @@ import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
-/// Native port of `components/agents/AgentLeaderboard.tsx`. Renders:
-///   - The filter pill rows (sort mode + timeframe).
-///   - A list of `LeaderboardRow`s — ranked identities and records.
-///   - `EmptyState` when zero public agents.
-///   - Skeletons during the initial fetch.
-///
-/// Owns no state of its own; the parent injects a `LeaderboardStore` and the
-/// view binds directly to its `sortMode` / `timeframe` properties (their
-/// didSet triggers a refresh).
-struct AgentLeaderboardView: View {
+/// Search narrows the current board without changing ranks or awarding new crowns.
+struct AgentLeaderboardView<Header: View>: View {
     @Bindable var store: LeaderboardStore
     @Environment(AgentEntitlementsStore.self) private var entitlements
-    /// The Agents hub already presents the sort and timeframe menu.
-    var showsFilters: Bool = true
+    let query: String
+    @ViewBuilder let header: () -> Header
     var onApproachRow: (Int) -> Void = { _ in }
     var onRowTap: (AgentLeaderboardEntry) -> Void
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if showsFilters { LeaderboardFilterBar(store: store) }
-                content
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    content.padding(.horizontal, 18)
+                } header: { header() }
             }
-            .padding(.horizontal, 18)
             .padding(.bottom, Spacing.xl)
         }
-        .refreshable {
-            await store.refresh()
-        }
-        .task {
-            if case .idle = store.loadState {
-                await store.refresh()
-            }
-        }
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable { await store.refresh() }
     }
 
     // MARK: - Content branches
@@ -76,19 +62,28 @@ struct AgentLeaderboardView: View {
     }
 
     private var rows: some View {
-        ForEach(Array(store.entries.enumerated()), id: \.element.id) { idx, entry in
-            let rank = idx + 1
-            LeaderboardRow(
-                entry: entry,
-                rank: rank,
-                lockStats: !entitlements.canViewAgentPicks,
-                isEntitlementsLoading: entitlements.isLoading,
-                isBottomMode: store.isBottomMode,
-                onTap: { onRowTap(entry) }
-            )
-            // Cascade each row in when it replaces the loading shimmer.
-            .onAppear { onApproachRow(idx) }
-            .staggeredAppear(index: idx)
+        let matches = store.entries.enumerated().filter { _, entry in
+            query.isEmpty || entry.name.localizedCaseInsensitiveContains(query)
+                || entry.preferredSports.contains { $0.label.localizedCaseInsensitiveContains(query) }
+        }
+        return Group {
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+            ForEach(matches, id: \.element.id) { idx, entry in
+                let rank = idx + 1
+                LeaderboardRow(
+                    entry: entry,
+                    rank: rank,
+                    lockStats: !entitlements.canViewAgentPicks,
+                    isEntitlementsLoading: entitlements.isLoading,
+                    isBottomMode: store.isBottomMode,
+                    onTap: { onRowTap(entry) }
+                )
+                // Cascade each row in when it replaces the loading shimmer.
+                .onAppear { onApproachRow(idx) }
+                .staggeredAppear(index: idx)
+            }
         }
     }
 
@@ -126,78 +121,10 @@ struct AgentLeaderboardView: View {
     }
 }
 
-// MARK: - LeaderboardFilterBar
-
-/// The leaderboard's sort-mode + timeframe pill rows (and the 10+ picks
-/// toggle), extracted so it can render either inline in `AgentLeaderboardView`
-/// or lifted into the Outliers tab's pinned glass header. Binds directly to the
-/// shared `LeaderboardStore` — each pill tap flips a property whose didSet
-/// re-runs the fetch.
-struct LeaderboardFilterBar: View {
-    @Bindable var store: LeaderboardStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LeaderboardStore.SortMode.allCases, id: \.self) { mode in
-                        filterPill(label: mode.label, isActive: store.sortMode == mode) {
-                            store.sortMode = mode
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(LeaderboardStore.Timeframe.allCases, id: \.self) { tf in
-                        filterPill(label: tf.label, isActive: store.timeframe == tf, isSubtle: true) {
-                            store.timeframe = tf
-                        }
-                    }
-                    Toggle("10+ picks", isOn: $store.excludeUnder10Picks)
-                        .toggleStyle(.button)
-                        .controlSize(.small)
-                        .tint(Color(hex: 0x00E676))
-                }
-                .padding(.vertical, 2)
-            }
-        }
-    }
-
-    private func filterPill(label: String, isActive: Bool, isSubtle: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 12, weight: .bold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule().fill(
-                        isActive
-                            ? Color(hex: 0x00E676).opacity(0.15)
-                            : Color.appBorder.opacity(isSubtle ? 0.3 : 0.5)
-                    )
-                )
-                .overlay(
-                    Capsule().stroke(
-                        isActive
-                            ? Color(hex: 0x00E676).opacity(0.45)
-                            : Color.appBorder.opacity(0.3),
-                        lineWidth: 1
-                    )
-                )
-                .foregroundStyle(isActive ? Color(hex: 0x00E676) : Color.appTextSecondary)
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.selection, trigger: isActive)
-    }
-}
-
 // MARK: - LeaderboardRow
 
 /// One row of `AgentLeaderboardView`. Mirrors RN `LeaderboardRow`.
-private struct LeaderboardRow: View {
+struct LeaderboardRow: View {
     let entry: AgentLeaderboardEntry
     let rank: Int
     let lockStats: Bool
@@ -216,8 +143,10 @@ private struct LeaderboardRow: View {
                 AgentMascot(
                     index: trends[entry.avatarId]?.spriteIndex ?? entry.spriteIndex,
                     color: AgentColorPalette.primary(for: entry.avatarColor),
-                    size: 52, identity: entry.avatarId
+                    size: 52, identity: entry.avatarId,
+                    crownRank: !isBottomMode && rank <= 3 ? rank : nil
                 )
+                .background(AgentAvatarAnchor(id: entry.avatarId, surface: .board))
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         AgentRankLabel(rank: rank)
@@ -225,7 +154,10 @@ private struct LeaderboardRow: View {
                             .font(.body.weight(.medium))
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     }
-                    Text(entry.preferredSports.rosterSummary(with: record))
+                    HStack(spacing: 7) {
+                        AgentSportCircles(sports: entry.preferredSports)
+                        Text(record)
+                    }
                         .font(.subheadline)
                         .foregroundStyle(Color.appTextSecondary)
                 }

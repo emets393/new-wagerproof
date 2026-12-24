@@ -21,11 +21,17 @@ import kotlin.math.sin
 internal class AgentClock {
     val time = mutableLongStateOf(-1L)
     var elapsedMs = 0.0
-    private val started = mutableMapOf<String, Long>()
+    private var nextCue = 0L
+    private val latest = mutableMapOf<String, Long>()
 
-    fun newPicksTime(id: String, now: Long): Float {
-        if (now < 0L) return -1f
-        return (now - started.getOrPut(id) { now }) / 1000f
+    // First render and recycled rows only display the unread badge. Consume
+    // simultaneous arrivals together so they never queue up behind one another.
+    fun claimArrival(id: String, created: Long, visibleSince: Long, now: Long): Boolean {
+        if (now < 0 || created <= visibleSince || created <= (latest[id] ?: 0L)) return false
+        latest[id] = created
+        if (now < nextCue) return false
+        nextCue = now + 5000L
+        return true
     }
 }
 

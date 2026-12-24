@@ -95,7 +95,7 @@ struct SideMenuSheet: View {
     @ViewBuilder
     private var navigationSection: some View {
         Section {
-            tabRow(title: "Games", systemImage: "trophy.fill", tab: .games)
+            tabRow(title: "Home", systemImage: "trophy.fill", tab: .games)
             tabRow(title: "Agents", systemImage: "brain.head.profile", tab: .agents)
             tabRow(title: "Outliers", systemImage: "bell.badge.fill", tab: .outliers)
             tabRow(title: "Scoreboard", systemImage: "sportscourt.fill", tab: .scoreboard)

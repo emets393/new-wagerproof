@@ -20,10 +20,9 @@ public final class AgentEntitlementsStore {
     public static let proMaxTotalAgents = 30
     public static let freeLeaderboardMinRank = 6
     public static let freeLeaderboardMaxRank = 10
-    /// Hard cap on how many agents may be *active* at once, for any tier — the
-    /// office has 8 desks, so at most 8 agents run concurrently. Users may still
-    /// create up to the total-agent limit; the rest sit inactive on the bench.
-    public static let maxConcurrentActiveAgents = 8
+    /// Roster and detail activation use the same ceiling as Pro creation.
+    /// The old office layout had eight desks, independent of plan access.
+    public static let maxConcurrentActiveAgents = proMaxActiveAgents
 
     private let proAccess: ProAccessStore
 

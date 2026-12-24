@@ -87,6 +87,14 @@ public final class FollowedAgentsStore {
 
     public init() {}
 
+    #if DEBUG
+    /// Supply an offline roster for the mixed-owner pin picker in ScreenshotHarness.
+    public func debugSet(follows: [FollowedAgent]) {
+        self.follows = follows
+        loadState = .loaded
+    }
+    #endif
+
     public func bind(userId: String?) {
         if userId == self.userId { return }
         self.userId = userId

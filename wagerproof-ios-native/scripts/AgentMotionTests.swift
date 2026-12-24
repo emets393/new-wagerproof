@@ -91,6 +91,10 @@ private func checkSymbols() throws {
 }
 
 private func checkTiming() throws {
+    let sleeping = frame(.sleeping, 0, compact: true)
+    try expect(sleeping.blinkL == 1 && sleeping.blinkR == 1, "paused eyes must stay closed")
+    try expect(sleeping.y != frame(.sleeping, 1, compact: true).y, "missing resting breath")
+    try expect(frame(.sleeping, 0, reduced: true).blinkL == 1, "static sleep pose lost")
     let waiting = frame(.waiting, 0)
     try expect(waiting.eyeWidth > 2 * waiting.eyeHeight && frame(.waiting, 2.53).blinkL > 0.99,
                "waiting must use horizontal eyes and a blink")
@@ -355,6 +359,15 @@ private struct AgentMotionTests {
                 print("FAIL \(name) — \(error)")
                 failed += 1
             }
+        }
+        test("feed gaze reads the pick, acknowledges the reader and rests") {
+            let poses = (0...1800).map { AgentChoreography.pickGaze(Double($0) / 24, seed: 42, reduced: false) }
+            try expect(poses.first == AgentChoreography.pickGaze(40, seed: 42, reduced: true), "rest pose changed")
+            try expect(poses.contains { $0.pitch < -19 } && poses.contains { $0.pitch > 10 }, "missing scan")
+            try expect(poses.contains { $0.smile > 0.9 && abs($0.yaw) < 5 }, "no smile toward viewer")
+            try expect(poses.contains { $0.blinkR - $0.blinkL > 0.9 }, "missing wink")
+            try expect(poses.filter { $0.yaw < -20 }.count > 1500, "too much time away from pick")
+            try expect(poses[80] != AgentChoreography.pickGaze(80.0 / 24, seed: 123, reduced: false), "synchronized")
         }
         test("setup reactions and formation", checkSetup)
         test("intro contours and eye clearance", checkIntroMorph)

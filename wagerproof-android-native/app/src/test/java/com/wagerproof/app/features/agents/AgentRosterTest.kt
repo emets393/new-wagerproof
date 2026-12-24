@@ -30,6 +30,22 @@ class AgentRosterTest {
     )
 
     @Test
+    fun mixedPinsAreOrderedCappedAndExcludedFromTheirSections() {
+        val ids = listOf("missing", "followed", "id1", "id1", "id0", "id2", "id3", "id4")
+        val roster = agentRoster(owned, following, false, null, ids)
+        val pinned = roster.featured.map { it.id }
+        assertEquals(listOf("followed", "id1", "id0", "id2", "id3", "id4"), pinned)
+        assertTrue(roster.rows.isEmpty())
+        assertTrue(roster.following.isEmpty())
+        assertEquals("followed", movePinned(pinned, "followed", 9).last())
+        assertEquals("id3", movePinned(pinned, "id3", -9).first())
+        assertEquals(following, agentRoster(owned, following, false, null, emptyList()).following)
+        assertEquals("67%", weeklyRate(2, 1))
+        assertEquals("—", weeklyRate(0, 0))
+        assertEquals("0%", weeklyRate(0, 2))
+    }
+
+    @Test
     fun featuredPreservesSortedOrderWithoutDuplicatingRows() {
         for (count in 0..owned.size) {
             val sorted = owned.reversed().take(count)
@@ -68,7 +84,7 @@ class AgentRosterTest {
         val pending = AgentPerformance(row.id, totalPicks = 4, pending = 4)
         assertEquals("No decisions yet", row.copy(performance = pending).rosterSummary())
         val graded = pending.copy(wins = 2, losses = 1, pushes = 1, pending = 0)
-        assertEquals("2-1-1 · 67%", row.copy(performance = graded).rosterSummary())
+        assertEquals("2-1-1", row.copy(performance = graded).rosterSummary())
         assertEquals("Paused", row.copy(agent = row.agent.copy(isActive = false), performance = graded).rosterSummary())
     }
 
@@ -79,7 +95,7 @@ class AgentRosterTest {
         ))
         assertEquals("24-16 · +4.25u", row.rosterSummary(AgentSortOption.Units))
         assertEquals("24-16 · L2", row.rosterSummary(AgentSortOption.Streak))
-        assertEquals("24-16 · 60%", row.rosterSummary(AgentSortOption.Newest))
+        assertEquals("24-16", row.rosterSummary(AgentSortOption.Newest))
     }
 
     @Test

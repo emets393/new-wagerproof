@@ -28,7 +28,7 @@ public enum AgentPicksService {
     /// (excludes today's slate and any pending/ungraded rows).
     public static func fetchGradedPickHistory(agentId: String, limit: Int) async throws -> [AgentPick] {
         let main = await MainSupabase.shared.client
-        let todayStr = localDateString(Date())
+        let todayStr = slateDateString(Date())
         let response = try await main
             .from("avatar_picks")
             .select()
@@ -45,7 +45,7 @@ public enum AgentPicksService {
     /// Today's picks for an agent. Used by the AgentTimeline section (B14).
     public static func fetchTodaysPicks(agentId: String) async throws -> [AgentPick] {
         let main = await MainSupabase.shared.client
-        let todayStr = Self.localDateString(Date())
+        let todayStr = Self.slateDateString(Date())
         let picks: [AgentPick] = try await main
             .from("avatar_picks")
             .select()
@@ -58,24 +58,20 @@ public enum AgentPicksService {
         return picks
     }
 
-    /// Flat feed of upcoming picks (today + next 3 days) from a set of agents.
-    /// Mirrors `fetchTopAgentPicksFeed`.
+    /// Mirror the detail snapshot's Eastern lower bound. The home builder
+    /// joins to upcoming games on the loaded board, including the full NFL week.
     public static func fetchUpcomingFeed(
         agentIds: [String],
         limit: Int = 50
     ) async throws -> [AgentPick] {
         guard !agentIds.isEmpty else { return [] }
         let main = await MainSupabase.shared.client
-        let today = Date()
-        let todayStr = Self.localDateString(today)
-        let endDate = Calendar(identifier: .gregorian).date(byAdding: .day, value: 3, to: today) ?? today
-        let endStr = Self.localDateString(endDate)
+        let todayStr = Self.slateDateString(Date())
         let picks: [AgentPick] = try await main
             .from("avatar_picks")
             .select()
             .in("avatar_id", values: agentIds)
             .gte("game_date", value: todayStr)
-            .lte("game_date", value: endStr)
             .order("created_at", ascending: false)
             .limit(limit)
             .execute()
@@ -109,7 +105,7 @@ public enum AgentPicksService {
     /// Graded parlays from prior target dates — sibling of `fetchGradedPickHistory`.
     public static func fetchGradedParlayHistory(agentId: String, limit: Int) async throws -> [AgentParlay] {
         let main = await MainSupabase.shared.client
-        let todayStr = localDateString(Date())
+        let todayStr = slateDateString(Date())
         let response = try await main
             .from("avatar_parlays")
             .select(parlaySelect)
@@ -126,7 +122,7 @@ public enum AgentPicksService {
     /// Today's parlay tickets for an agent — sibling of `fetchTodaysPicks`.
     public static func fetchTodaysParlays(agentId: String) async throws -> [AgentParlay] {
         let main = await MainSupabase.shared.client
-        let todayStr = Self.localDateString(Date())
+        let todayStr = Self.slateDateString(Date())
         let response = try await main
             .from("avatar_parlays")
             .select(parlaySelect)
@@ -147,9 +143,10 @@ public enum AgentPicksService {
         guard !agentIds.isEmpty else { return [] }
         let main = await MainSupabase.shared.client
         let today = Date()
-        let todayStr = Self.localDateString(today)
-        let endDate = Calendar(identifier: .gregorian).date(byAdding: .day, value: 3, to: today) ?? today
-        let endStr = Self.localDateString(endDate)
+        let todayStr = Self.slateDateString(today)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let endStr = Self.slateDateString(calendar.date(byAdding: .day, value: 3, to: today) ?? today)
         let response = try await main
             .from("avatar_parlays")
             .select(parlaySelect)
@@ -265,9 +262,10 @@ public enum AgentPicksService {
         return response
     }
 
-    /// Local YYYY-MM-DD (matches RN's `getLocalDateString`).
-    private static func localDateString(_ date: Date) -> String {
-        let cal = Calendar(identifier: .gregorian)
+    /// Eastern slate date, consistent with the agent detail RPC.
+    private static func slateDateString(_ date: Date) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York") ?? .current
         let comps = cal.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
     }
