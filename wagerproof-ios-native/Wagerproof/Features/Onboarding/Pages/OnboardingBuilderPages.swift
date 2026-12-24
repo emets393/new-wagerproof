@@ -381,6 +381,7 @@ struct OnboardingBuilderIdentityPage: View {
                             RoundedRectangle(cornerRadius: 14)
                                 .strokeBorder(nameFocused ? Color.primary : .clear, lineWidth: 1)
                         }
+                    AgentNameSuggestions(creation: creation)
                     if creation.draft.name.count > 50 {
                         Text("Name must be 50 characters or less")
                             .font(.caption)

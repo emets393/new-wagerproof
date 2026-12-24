@@ -3,6 +3,10 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
+extension EnvironmentValues {
+    @Entry var secondaryPickPortrait = false
+}
+
 /// One clock per visible face. State changes sample the in-flight pose, even
 /// when a second change arrives before the first transition has finished.
 struct AgentMascot: View {
@@ -30,6 +34,7 @@ struct AgentMascot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
     @Environment(\.rosterMotionEnabled) private var enabled
+    @Environment(\.secondaryPickPortrait) private var secondaryPickPortrait
     @State private var clock = FaceClock()
     @State private var visible = false
 
@@ -74,7 +79,10 @@ struct AgentMascot: View {
         let seed = (identity + (pickID ?? "")).utf8.reduce(continuous ? 0 : shape * 53) { ($0 * 31 + Int($1)) % 997 }
         let quiet = compact && (action == .idle || action == .waiting || action == .sleeping)
         // Rising flames need a slightly finer beat than a resting gaze.
-        let fps: Double = pickID != nil || quiet ? (hasFire ? 30 : 24) : 60
+        // The partially hidden faces keep moving at half the leading face's
+        // cadence. A full stack costs two faces' worth of animation ticks.
+        let baseFPS: Double = pickID != nil || quiet ? (hasFire ? 30 : 24) : 60
+        let fps = secondaryPickPortrait ? baseFPS / 2 : baseFPS
         let appearance = Appearance(sprite: shape, tint: tint)
         let track = clock
         // A crown stands above the head and needs headroom for a hop.

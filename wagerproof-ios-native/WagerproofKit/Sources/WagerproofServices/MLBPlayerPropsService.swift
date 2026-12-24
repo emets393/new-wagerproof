@@ -19,9 +19,21 @@ public actor MLBPlayerPropsService {
     public static let shared = MLBPlayerPropsService()
     public init() {}
 
+    // Props Cheats and the feed can ask for the same slate on one tap. Share
+    // only concurrent reads so each store keeps its own freshness policy.
+    private var inFlight: Task<[MLBPropMatchup], Error>?
+
     /// Assemble every prop matchup for the current slate. Games without both
     /// starters posted, or that are postponed, are dropped (matches RN).
     public func fetchMatchups() async throws -> [MLBPropMatchup] {
+        if let inFlight { return try await inFlight.value }
+        let task = Task { try await loadSlate() }
+        inFlight = task
+        defer { inFlight = nil }
+        return try await task.value
+    }
+
+    private func loadSlate() async throws -> [MLBPropMatchup] {
         let cfb = await CFBSupabase.shared.client
 
         // Step 1 — schedule window (today through +2 days, ET). Same window
@@ -36,7 +48,7 @@ public actor MLBPlayerPropsService {
         let startDate = fmt.string(from: today)
         let endDate = fmt.string(from: dayAfter)
 
-        let gameRows: [GamesTodayRow] = (try? await cfb
+        let gameRows: [GamesTodayRow] = try await cfb
             .from("mlb_games_today")
             .select()
             .gte("official_date", value: startDate)
@@ -44,7 +56,7 @@ public actor MLBPlayerPropsService {
             .order("official_date", ascending: true)
             .order("game_time_et", ascending: true)
             .execute()
-            .value) ?? []
+            .value
 
         // Only games with both starters posted and not postponed get props.
         let eligible = gameRows.filter { row in
@@ -60,12 +72,12 @@ public actor MLBPlayerPropsService {
         async let lineupsTask = fetchLineups(cfb, gamePks: gamePks)
         async let archetypesTask = fetchArchetypes(cfb, pitcherIds: pitcherIds, season: season)
         async let mappingTask = fetchTeamMapping(cfb)
-        async let propsTask = fetchAllProps(cfb, gamePks: gamePks)
+        async let propsTask = fetchAllProps(gamePks: gamePks)
 
         let lineups = await lineupsTask
         let archetypes = await archetypesTask
         let mapping = await mappingTask
-        let propsByGame = await propsTask
+        let propsByGame = try await propsTask
 
         let lineupsByGame = Dictionary(grouping: lineups, by: \.gamePk)
         let archetypeById = Dictionary(archetypes.map { ($0.pitcherId, $0) }, uniquingKeysWith: { a, _ in a })
@@ -174,24 +186,19 @@ public actor MLBPlayerPropsService {
             .value) ?? []
     }
 
-    /// Fetch props for every game concurrently. A failed game yields no
-    /// props rather than failing the whole feed.
-    private func fetchAllProps(_ cfb: SupabaseClient, gamePks: [Int]) async -> [Int: [MLBPlayerPropRow]] {
-        await withTaskGroup(of: (Int, [MLBPlayerPropRow]).self) { group in
+    /// Keep partial coverage if one game fails, but let a fully unavailable
+    /// board retry on the next visit rather than caching a blank slate.
+    private func fetchAllProps(gamePks: [Int]) async throws -> [Int: [MLBPlayerPropRow]] {
+        let props = await withTaskGroup(of: (Int, [MLBPlayerPropRow]?).self) { group in
             for pk in gamePks {
-                group.addTask {
-                    struct Params: Encodable { let p_game_pk: Int }
-                    let rows: [MLBPlayerPropRow] = (try? await cfb
-                        .rpc("get_mlb_player_props_l10", params: Params(p_game_pk: pk))
-                        .execute()
-                        .value) ?? []
-                    return (pk, rows)
-                }
+                group.addTask { (pk, try? await self.fetchProps(gamePk: pk)) }
             }
             var result: [Int: [MLBPlayerPropRow]] = [:]
             for await (pk, rows) in group { result[pk] = rows }
             return result
         }
+        if props.isEmpty && !gamePks.isEmpty { throw URLError(.badServerResponse) }
+        return props
     }
 
     private static func fallbackAbbrev(_ teamName: String) -> String {

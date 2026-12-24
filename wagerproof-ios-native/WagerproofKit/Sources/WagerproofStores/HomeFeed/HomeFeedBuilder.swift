@@ -65,6 +65,7 @@ public struct HomeFeedBuilder {
     let input: Input
     private var games: [String: Game] = [:]
     private var gameOrder: [String] = []
+    private var gamesByTeams: [GamesStore.Sport: [Set<String>: [Game]]] = [:]
 
     public init(_ input: Input) {
         self.input = input
@@ -72,6 +73,14 @@ public struct HomeFeedBuilder {
             let key = Self.key(game.sport, game.id)
             if games[key] == nil { gameOrder.append(key) }
             games[key] = game
+        }
+        // Build only after deduplication. Each player then checks the games
+        // for their two teams, including both games of a doubleheader.
+        guard input.includesProps else { return }
+        for key in gameOrder {
+            guard let game = games[key], [.mlb, .nfl, .nba].contains(game.sport) else { continue }
+            let teams: Set<String> = [Self.code(game.away.abbr, game.sport), Self.code(game.home.abbr, game.sport)]
+            gamesByTeams[game.sport, default: [:]][teams, default: []].append(game)
         }
     }
 
@@ -529,10 +538,7 @@ public struct HomeFeedBuilder {
         _ sport: GamesStore.Sport, _ teamA: String, _ teamB: String, dateKey: String, start: Date?
     ) -> Game? {
         let wanted: Set<String> = [Self.code(teamA, sport), Self.code(teamB, sport)]
-        guard wanted.count == 2 else { return nil }
-        let candidates = gameOrder.compactMap { games[$0] }.filter { game in
-            game.sport == sport && Set([Self.code(game.away.abbr, sport), Self.code(game.home.abbr, sport)]) == wanted
-        }
+        guard wanted.count == 2, let candidates = gamesByTeams[sport]?[wanted] else { return nil }
         let sameDay = candidates.filter { $0.dateKey == dateKey }
         if sameDay.count == 1 { return sameDay[0] }
         let pool = sameDay.isEmpty ? candidates : sameDay
@@ -580,6 +586,15 @@ public struct HomeFeedBuilder {
         return resolveGame(.nba, away, home, dateKey: String((row.gameDate ?? "").prefix(10)), start: HomeFeedFormat.instant(row.commenceTime))
     }
 
+    /// Reuse the game badge even when the prop provider uses a different abbreviation.
+    private static func playerTeam(_ team: String?, in game: Game?) -> HomePick.Team? {
+        guard let game, let team, !team.isEmpty else { return nil }
+        let key = code(team, game.sport)
+        return [game.away, game.home].first {
+            $0.name.caseInsensitiveCompare(team) == .orderedSame || code($0.abbr, game.sport) == key
+        }
+    }
+
     // MARK: - Baseball
 
     /// Rows by player and role. Home run lines are in the feed but not posted.
@@ -593,6 +608,14 @@ public struct HomeFeedBuilder {
         if scope.signalsOnly { return [] }
         return input.mlbProps.flatMap { matchup -> [HomePick] in
             guard let game = mlbGame(matchup) else { return [] }
+            // The MLB ladder has no team field. Use the starters and lineup for this
+            // specific game, leaving the badge off when the player isn't listed.
+            let away = Set(matchup.awayLineup.map(\.playerId) + [matchup.awayStarter.pitcherId])
+            let home = Set(matchup.homeLineup.map(\.playerId) + [matchup.homeStarter.pitcherId])
+            func team(_ id: Int) -> HomePick.Team? {
+                guard id > 0, away.contains(id) != home.contains(id) else { return nil }
+                return away.contains(id) ? game.away : game.home
+            }
             // One headline per player and role.
             return Self.mlbPlayers(matchup).compactMap { rows -> HomePick? in
                 let strikeouts = rows.filter { $0.market == "pitcher_strikeouts" }
@@ -612,7 +635,8 @@ public struct HomeFeedBuilder {
                     game: game,
                     prop: .init(
                         playerId: String(row.playerId), playerName: row.playerName, marketKey: row.market,
-                        marketLabel: MLBPlayerProps.marketLabel(row.market)
+                        marketLabel: MLBPlayerProps.marketLabel(row.market), team: team(row.playerId),
+                        headshotURL: row.playerId > 0 ? MLBPlayerProps.headshotURL(row.playerId) : nil
                     ),
                     side: side, line: at.line, price: price, strength: lean?.strength ?? 0,
                     reasons: [
@@ -644,9 +668,12 @@ public struct HomeFeedBuilder {
             let dateKey = start.map(HomeFeedFormat.dateKey) ?? String(players[row.playerId]?.gameDate.prefix(10) ?? "")
             let market = players[row.playerId]?.markets.first { $0.market == row.marketKey }
             let pick = spotlight["\(row.playerId):\(row.marketKey)"]
+            let game = resolveGame(.nfl, team, opponent, dateKey: dateKey, start: start)
+            let portrait = row.headshotUrl ?? players[row.playerId]?.headshotUrl ?? NFLTeams.headshotUrl(playerId: row.playerId)
             return propPick(
-                game: resolveGame(.nfl, team, opponent, dateKey: dateKey, start: start),
-                prop: .init(playerId: row.playerId, playerName: row.name, marketKey: row.marketKey, marketLabel: row.marketLabel, hasSignal: true),
+                game: game,
+                prop: .init(playerId: row.playerId, playerName: row.name, marketKey: row.marketKey, marketLabel: row.marketLabel,
+                            hasSignal: true, team: Self.playerTeam(team, in: game), headshotURL: portrait),
                 side: side, line: row.bookLine ?? row.line, price: row.bookPrice.map { Int($0.rounded()) },
                 strength: badge == "Spotlight" ? 0.9 : 0.6,
                 reasons: [pick?.nFor.map { .init("\(badge) pick", "\($0) factors for it") } ?? .init(badge, badge == "Lean" ? "every factor agrees" : "WagerProof pick")]
@@ -669,11 +696,14 @@ public struct HomeFeedBuilder {
             let market = best.market
             let quote = best.side == .under ? market.bestUnder : market.bestOver
             let posted = best.side == .under ? market.underPrice : market.overPrice
+            let game = nflGame(player)
             return propPick(
-                game: nflGame(player),
+                game: game,
                 prop: .init(
                     playerId: player.playerId ?? player.playerName, playerName: player.playerName, marketKey: market.market,
-                    marketLabel: market.label, hasSignal: !market.flags.isEmpty
+                    marketLabel: market.label, hasSignal: !market.flags.isEmpty,
+                    team: Self.playerTeam(player.team, in: game),
+                    headshotURL: player.headshotUrl ?? NFLTeams.headshotUrl(playerId: player.playerId)
                 ),
                 side: best.side,
                 line: best.side == .undecided || quote.price == nil ? market.closeLine : (quote.line ?? market.closeLine),
@@ -724,11 +754,13 @@ public struct HomeFeedBuilder {
             }
             guard let (row, side, strength, form) = options.max(by: { $0.2 < $1.2 }), let player = row.playerName, let market = row.market else { return nil }
             let signal = NbaPropCopy.signalLines(row, defs: input.nbaPropDefs, names: names).first
+            let game = nbaGame(row)
             return propPick(
-                game: nbaGame(row),
+                game: game,
                 prop: .init(
                     playerId: row.athleteId, playerName: player, marketKey: market, marketLabel: row.marketLabel ?? market,
-                    sourceRowId: row.id, hasSignal: !row.flags.isEmpty
+                    sourceRowId: row.id, hasSignal: !row.flags.isEmpty,
+                    team: Self.playerTeam(row.team, in: game), headshotURL: row.headshotURL
                 ),
                 side: side, line: row.line,
                 price: side == .undecided ? nil : (side == .over ? row.overPrice : row.underPrice).map { Int($0.rounded()) }, strength: strength,
@@ -887,7 +919,7 @@ public struct HomeFeedBuilder {
                         && HomeFeedFormat.fold(prop.playerName) == HomeFeedFormat.fold(player)
                 }
                 if let same { attach(agent, odds: odds, to: same); continue }
-                let source = propSource(sport, player: player, market: market, dateKey: game.dateKey)
+                let source = propSource(game, player: player, market: market)
                 guard let prop = source, var row = propPick(
                     game: game, prop: prop, side: side, line: line, price: odds, strength: Scale.minimum, reasons: [confidence]
                 ) else { continue }
@@ -953,18 +985,21 @@ public struct HomeFeedBuilder {
 
     /// The board entry an agent's prop refers to. Without one there is no prop
     /// page to open, so the row would be a dead end.
-    private func propSource(_ sport: GamesStore.Sport, player: String, market: String, dateKey: String) -> HomePick.Prop? {
+    private func propSource(_ game: Game, player: String, market: String) -> HomePick.Prop? {
         let name = HomeFeedFormat.fold(player)
-        switch sport {
+        switch game.sport {
         case .nfl:
             guard let match = input.nflPropPlayers.first(where: { HomeFeedFormat.fold($0.playerName) == name }),
                   let row = match.markets.first(where: { $0.market == market }) else { return nil }
-            return .init(playerId: match.playerId ?? match.playerName, playerName: match.playerName, marketKey: market, marketLabel: row.label)
+            return .init(playerId: match.playerId ?? match.playerName, playerName: match.playerName, marketKey: market, marketLabel: row.label,
+                         team: Self.playerTeam(match.team, in: game),
+                         headshotURL: match.headshotUrl ?? NFLTeams.headshotUrl(playerId: match.playerId))
         case .nba:
             guard let row = input.nbaProps.first(where: {
-                $0.market == market && HomeFeedFormat.fold($0.playerName ?? "") == name && nbaGame($0)?.dateKey == dateKey
+                $0.market == market && HomeFeedFormat.fold($0.playerName ?? "") == name && nbaGame($0)?.dateKey == game.dateKey
             }) else { return nil }
-            return .init(playerId: row.athleteId, playerName: row.playerName ?? player, marketKey: market, marketLabel: row.marketLabel ?? market, sourceRowId: row.id)
+            return .init(playerId: row.athleteId, playerName: row.playerName ?? player, marketKey: market, marketLabel: row.marketLabel ?? market,
+                         sourceRowId: row.id, team: Self.playerTeam(row.team, in: game), headshotURL: row.headshotURL)
         default:
             return nil
         }

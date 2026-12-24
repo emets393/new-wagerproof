@@ -7,8 +7,7 @@ import WagerproofServices
 // WeekLongParlaysSection — the agent-detail section under Today's Picks
 // for week-long NFL/CFB parlay tickets. A weekly ticket is built once
 // from the remaining games of the football week (Tue→Mon) and persists
-// here through Monday night; users prune tickets with the swipe-to-trash
-// gesture.
+// here through Monday night; the horizontal carousel uses a native context menu for deletion.
 //
 // DISPLAY-ONLY: there is no separate "build weekly parlay" control here.
 // The week ticket is a byproduct of the ONE generation flow — the main
@@ -77,8 +76,10 @@ struct WeekLongParlaysSection: View {
                     AgentParlayMiniTicket(parlay: parlay, accent: accent)
                         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .onTapGesture { onTapParlay(parlay) }
-                        .deletableTicket(enabled: onDeleteParlay != nil) {
-                            onDeleteParlay?(parlay)
+                        .contextMenu {
+                            if let onDeleteParlay {
+                                Button("Delete", systemImage: "trash", role: .destructive) { onDeleteParlay(parlay) }
+                            }
                         }
                         .staggeredAppear(index: index)
                 }

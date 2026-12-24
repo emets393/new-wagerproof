@@ -26,6 +26,12 @@ enum WidgetSyncCoordinator {
         activeUser = userId?.lowercased()
         let defaults = UserDefaults.standard
         guard activeUser == nil || defaults.string(forKey: ownerKey) != activeUser else { return }
+        // Revoke the old widget snapshot and access before the file write.
+        // A disk error must not leave the previous viewer's picks on screen.
+        PicksWidgetCache.reset(isSignedIn: activeUser != nil)
+        for kind in [PicksWidgetCache.widgetKind, "TopOutliersWidget", "AgentMonitorWidget"] {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
         if var payload = TopAgentsWidgetService.readPayload(), !payload.topAgentPicks.isEmpty {
             payload.topAgentPicks = []
             do {

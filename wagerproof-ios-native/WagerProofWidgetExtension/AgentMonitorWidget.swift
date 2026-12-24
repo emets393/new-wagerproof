@@ -3,65 +3,92 @@ import SwiftUI
 import WagerproofModels
 
 struct AgentMonitorEntry: TimelineEntry {
+    enum Content {
+        case agents([TopAgentWidgetData])
+        case message(WidgetMessage)
+    }
+
     let date: Date
-    let agents: [TopAgentWidgetData]
-    let lastUpdated: Date?
+    let content: Content
 }
 
 /// Reads the App Group payload the main app writes. No in-extension fallback fetch, same
 /// reasoning as `TopOutliersProvider` — keeps the extension process light
 /// and avoids needing an authenticated Supabase session inside the
-/// extension. An empty cache renders a "open the app" placeholder instead.
+/// extension.
 struct AgentMonitorProvider: TimelineProvider {
-    func placeholder(in context: Context) -> AgentMonitorEntry {
-        AgentMonitorEntry(date: Date(), agents: WidgetSampleData.topAgents, lastUpdated: nil)
-    }
+    func placeholder(in context: Context) -> AgentMonitorEntry { sample }
 
     func getSnapshot(in context: Context, completion: @escaping (AgentMonitorEntry) -> Void) {
-        if context.isPreview {
-            completion(AgentMonitorEntry(date: Date(), agents: WidgetSampleData.topAgents, lastUpdated: nil))
-            return
-        }
-        completion(currentEntry())
+        let current = AgentMonitorEntry(date: Date(), content: readContent())
+        if context.isPreview, case .message = current.content { return completion(sample) }
+        completion(current)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<AgentMonitorEntry>) -> Void) {
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 60, to: Date()) ?? Date().addingTimeInterval(3600)
-        completion(Timeline(entries: [currentEntry()], policy: .after(nextUpdate)))
+        let now = Date()
+        let content = readContent()
+        // An open pick stops being current at midnight Eastern.
+        completion(Timeline(
+            entries: WidgetTimeline.dates(from: now, changes: []).map { AgentMonitorEntry(date: $0, content: content) },
+            policy: .after(WidgetTimeline.nextRead(after: now))
+        ))
     }
 
-    private func currentEntry() -> AgentMonitorEntry {
-        guard let payload = WidgetPayloadCache.read() else {
-            return AgentMonitorEntry(date: Date(), agents: [], lastUpdated: nil)
-        }
-        return AgentMonitorEntry(
-            date: Date(),
-            agents: payload.topAgentPicks,
-            lastUpdated: Self.parseISO(payload.lastUpdated)
-        )
+    private var sample: AgentMonitorEntry {
+        AgentMonitorEntry(date: Date(), content: .agents(WidgetSampleData.topAgents))
     }
 
-    private static func parseISO(_ s: String) -> Date? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = f.date(from: s) { return d }
-        f.formatOptions = [.withInternetDateTime]
-        return f.date(from: s)
+    private func readContent() -> AgentMonitorEntry.Content {
+        let access = PicksWidgetCache.access()
+        if access?.isSignedIn == false { return .message(.signIn("your agents")) }
+        if access?.agents == false { return .message(.locked("Agents", plan: "Pro")) }
+        let agents = WidgetPayloadCache.read()?.topAgentPicks ?? []
+        if !agents.isEmpty { return .agents(agents) }
+        // Empty can mean no active agents or a sync that has not finished, and
+        // the payload cannot tell them apart. This is true either way.
+        return .message(WidgetMessage(title: "No agents to show", detail: "Open WagerProof to load your active agents or create one."))
     }
 }
 
 struct AgentMonitorWidget: Widget {
+    /// Never rename: widgets already on Home Screens are tied to this string.
     let kind = "AgentMonitorWidget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: AgentMonitorProvider()) { entry in
-            AgentMonitorWidgetEntryView(entry: entry)
+            AgentMonitorEntryView(entry: entry)
                 .widgetURL(URL(string: "wagerproof://agents"))
                 .containerBackground(for: .widget) { WidgetPalette.background }
         }
-        .configurationDisplayName("Agent Monitor")
-        .description("Track your favorite AI agents' record, streak, and latest picks.")
+        .configurationDisplayName("Agents")
+        .description("Your agents' record, units and latest pick.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
+}
+
+private struct AgentMonitorEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: AgentMonitorEntry
+
+    var body: some View {
+        switch entry.content {
+        case .agents(let agents): AgentsWidgetCard(agents: agents, date: entry.date, size: WidgetCardSize(family))
+        case .message(let message): WidgetMessageCard(title: "Agents", message: message)
+        }
+    }
+}
+
+#Preview("Small", as: .systemSmall) { AgentMonitorWidget() } timeline: {
+    AgentMonitorEntry(date: .now, content: .agents(WidgetSampleData.topAgents))
+    AgentMonitorEntry(date: .now, content: .message(.signIn("your agents")))
+}
+
+#Preview("Medium", as: .systemMedium) { AgentMonitorWidget() } timeline: {
+    AgentMonitorEntry(date: .now, content: .agents(WidgetSampleData.topAgents))
+}
+
+#Preview("Large", as: .systemLarge) { AgentMonitorWidget() } timeline: {
+    AgentMonitorEntry(date: .now, content: .agents(WidgetSampleData.topAgents))
 }

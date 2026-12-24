@@ -1,301 +1,182 @@
-import WidgetKit
 import SwiftUI
 import WagerproofModels
+import WidgetKit
 
-struct AgentMonitorWidgetEntryView: View {
-    @Environment(\.widgetFamily) private var family
-    let entry: AgentMonitorEntry
+/// The user's agents: record, units and the pick that matters now. Names and
+/// results are private, so iOS hides them while the device is locked.
+/// Also compiled into the app for the widget gallery.
+struct AgentsWidgetCard: View {
+    let agents: [TopAgentWidgetData]
+    let date: Date
+    let size: WidgetCardSize
 
     var body: some View {
-        if entry.agents.isEmpty {
-            EmptyAgentsView(
-                compact: family == .systemSmall,
-                hasSynced: entry.lastUpdated != nil
-            )
-        } else {
-            switch family {
-            case .systemSmall:
-                SmallAgentView(agent: entry.agents[0])
-            case .systemLarge:
-                AgentListView(agents: Array(entry.agents.prefix(3)), showPicks: true)
-            default:
-                AgentListView(agents: Array(entry.agents.prefix(2)), showPicks: false)
+        switch size {
+        case .small:
+            if let agent = agents.first { small(agent) }
+        case .medium:
+            WidgetCardFrame(title: "Agents", updatedAt: agents.first?.updatedAt, date: date) {
+                WidgetRows(items: agents, limit: 2) { AgentsWidgetRow(agent: $0, date: date, isTall: false) }
+            }
+        case .large:
+            WidgetCardFrame(title: "Agents", updatedAt: agents.first?.updatedAt, date: date) {
+                WidgetRows(items: agents, limit: 3, rowPadding: 15) { AgentsWidgetRow(agent: $0, date: date, isTall: true) }
             }
         }
     }
-}
 
-private struct EmptyAgentsView: View {
-    let compact: Bool
-    let hasSynced: Bool
-
-    var body: some View {
-        VStack(spacing: Spacing.xs) {
-            Image(systemName: "brain.head.profile")
-                .font(.system(size: compact ? 20 : 24))
-                .foregroundStyle(WidgetPalette.accent)
-            Text(emptyMessage)
-                .font(WidgetTypography.caption)
+    private func small(_ agent: TopAgentWidgetData) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                WidgetAgentFace(index: agent.spriteIndex, color: agent.agentColor, size: 38)
+                Spacer(minLength: 8)
+                AgentFormLine(values: agent.form)
+                    .frame(width: 56, height: 24)
+                    .padding(.top, 6)
+            }
+            Spacer(minLength: 4)
+            Text(agent.agentName)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(WidgetPalette.textPrimary)
+                .lineLimit(1)
+            if agent.hasResults {
+                Text(agent.unitsText)
+                    .font(.system(size: 24, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(agent.unitsTint)
+                    .widgetAccentable()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Text(agent.recordText)
+                .font(.system(size: 12))
+                .monospacedDigit()
                 .foregroundStyle(WidgetPalette.textSecondary)
-                .multilineTextAlignment(.center)
+                .lineLimit(1)
         }
-        .padding(Spacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var emptyMessage: String {
-        if compact { return hasSynced ? "No agents" : "Agents" }
-        return hasSynced
-            ? "No active agents yet"
-            : "Open WagerProof to load your agents"
-    }
-}
-
-private struct SmallAgentView: View {
-    let agent: TopAgentWidgetData
-
-    private var color: Color { AgentColorPalette.primary(for: agent.agentColor) }
-
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [color.opacity(0.22), WidgetPalette.background.opacity(0.96)],
-                startPoint: .topTrailing,
-                endPoint: .bottomLeading
-            )
-            if let score = agent.form.last {
-                AgentFormGraph(
-                    values: agent.form,
-                    color: score == 0 ? WidgetPalette.textMuted : (score > 0 ? WidgetPalette.win : WidgetPalette.loss)
-                )
-            }
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 4) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(agent.form.isEmpty ? "AGENT" : "7-DAY FORM")
-                            .font(.system(size: 8, weight: .heavy))
-                            .tracking(0.8)
-                            .foregroundStyle(WidgetPalette.textMuted)
-                        Text(agent.agentName)
-                            .font(.system(size: 14, weight: .heavy))
-                            .foregroundStyle(WidgetPalette.textPrimary)
-                            .lineLimit(2)
-                            .frame(maxWidth: 78, alignment: .leading)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    AgentPortrait(index: agent.spriteIndex, color: color, size: 50)
-                        .frame(width: 58, height: 56)
-                }
-
-                Spacer(minLength: 4)
-
-                HStack(alignment: .bottom, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(netUnitsDisplay)
-                            .font(.system(size: 21, weight: .black, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(agent.netUnits >= 0 ? WidgetPalette.win : WidgetPalette.loss)
-                        Text("NET UNITS")
-                            .font(.system(size: 7, weight: .heavy))
-                            .tracking(0.7)
-                            .foregroundStyle(WidgetPalette.textMuted)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(agent.record)
-                            .font(.system(size: 12, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(WidgetPalette.textPrimary)
-                        HStack(spacing: 4) {
-                            if agent.currentStreak != 0 {
-                                Text(streakDisplay)
-                                    .foregroundStyle(agent.currentStreak > 0 ? WidgetPalette.win : WidgetPalette.loss)
-                            }
-                            if agent.bestStreak > 0 {
-                                Text("BEST \(agent.bestStreak)")
-                                    .foregroundStyle(WidgetPalette.textMuted)
-                            }
-                        }
-                        .font(.system(size: 8, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                    }
-                }
-            }
-            .padding(Spacing.md)
-        }
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private var netUnitsDisplay: String {
-        let sign = agent.netUnits >= 0 ? "+" : ""
-        return "\(sign)\(String(format: "%.1f", agent.netUnits))u"
-    }
-
-    private var streakDisplay: String {
-        agent.currentStreak > 0 ? "W\(agent.currentStreak)" : "L\(abs(agent.currentStreak))"
+        .privacySensitive()
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// Cumulative wins minus losses across the same seven calendar days as the roster.
-private struct AgentFormGraph: View {
-    let values: [Double]
-    let color: Color
+private struct AgentsWidgetRow: View {
+    let agent: TopAgentWidgetData
+    let date: Date
+    let isTall: Bool
 
     var body: some View {
-        GeometryReader { proxy in
-            let chartPoints = coordinates(in: proxy.size)
-            ZStack {
-                Path { path in
-                    for fraction in [0.34, 0.67] {
-                        let y = proxy.size.height * fraction
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addLine(to: CGPoint(x: proxy.size.width, y: y))
-                    }
-                }
-                .stroke(WidgetPalette.textMuted.opacity(0.08), style: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
-
-                if let first = chartPoints.first, let last = chartPoints.last {
-                    Path { path in
-                        path.move(to: CGPoint(x: first.x, y: proxy.size.height))
-                        for point in chartPoints.dropFirst() { path.addLine(to: point) }
-                        path.addLine(to: CGPoint(x: last.x, y: proxy.size.height))
-                        path.closeSubpath()
-                    }
-                    .fill(
-                        LinearGradient(
-                            colors: [color.opacity(0.18), color.opacity(0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                    Path { path in
-                        path.move(to: first)
-                        for point in chartPoints.dropFirst() { path.addLine(to: point) }
-                    }
-                    .stroke(color.opacity(0.72), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-
-                    Circle()
-                        .fill(color)
-                        .frame(width: 5, height: 5)
-                        .position(last)
+        let pick = agent.currentPick(at: date)
+        HStack(alignment: .center, spacing: 10) {
+            WidgetAgentFace(index: agent.spriteIndex, color: agent.agentColor, size: isTall ? 36 : 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(agent.agentName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(WidgetPalette.textPrimary)
+                pickLine(pick)
+                    .font(.system(size: 12))
+                if isTall, let pick {
+                    Text([pick.matchup, pick.sport.uppercased(), pick.dayText(at: date)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 11))
+                        .foregroundStyle(WidgetPalette.textSecondary)
                 }
             }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                if agent.hasResults {
+                    Text(agent.unitsText)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(agent.unitsTint)
+                        .widgetAccentable()
+                }
+                Text(agent.recordText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(WidgetPalette.textSecondary)
+                if isTall {
+                    AgentFormLine(values: agent.form).frame(width: 52, height: 16)
+                }
+            }
+            .monospacedDigit()
+            .fixedSize()
         }
-        .padding(.top, 42)
-        .opacity(0.9)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .privacySensitive()
+        .accessibilityElement(children: .combine)
+    }
+
+    /// An open pick with its odds, or a finished one that starts with its
+    /// result so a past pick is never mistaken for a current one.
+    private func pickLine(_ pick: AgentPickForWidget?) -> Text {
+        guard let pick else { return Text("No picks right now").foregroundStyle(WidgetPalette.textSecondary) }
+        let selection = Text(pick.pickSelection).foregroundStyle(WidgetPalette.textPrimary)
+        switch pick.result {
+        case nil: return selection + Text(pick.odds.map { "  \($0)" } ?? "").foregroundStyle(WidgetPalette.textSecondary)
+        case "won": return Text("Won ").fontWeight(.semibold).foregroundStyle(WidgetPalette.positive) + selection
+        case "lost": return Text("Lost ").fontWeight(.semibold).foregroundStyle(WidgetPalette.negative) + selection
+        default: return Text("Push ").fontWeight(.semibold).foregroundStyle(WidgetPalette.textSecondary) + selection
+        }
+    }
+}
+
+/// Wins minus losses over the last seven days, the same line as the roster.
+/// Draws nothing without history.
+private struct AgentFormLine: View {
+    let values: [Double]
+
+    var body: some View {
+        if let last = values.last, values.count > 1 {
+            let tint = last == 0 ? WidgetPalette.textSecondary : (last > 0 ? WidgetPalette.positive : WidgetPalette.negative)
+            GeometryReader { proxy in
+                let points = coordinates(in: proxy.size)
+                Path { path in path.addLines(points) }
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                if let end = points.last {
+                    Circle().fill(tint).frame(width: 4, height: 4).position(end)
+                }
+            }
+            .widgetAccentable()
+            .accessibilityHidden(true)
+        }
     }
 
     private func coordinates(in size: CGSize) -> [CGPoint] {
-        let minimum = values.min() ?? 0
-        let maximum = values.max() ?? 0
-        let span = max(1, maximum - minimum)
-        let topInset: CGFloat = 8
-        let bottomInset: CGFloat = 12
-        let availableHeight = max(1, size.height - topInset - bottomInset)
-
+        let low = values.min() ?? 0, high = values.max() ?? 0
+        // Inset so the end dot and round caps are not cut off.
+        let width = max(1, size.width - 4), height = max(1, size.height - 4)
         return values.enumerated().map { index, value in
-            let x = values.count == 1
-                ? size.width / 2
-                : size.width * CGFloat(index) / CGFloat(values.count - 1)
-            let normalized: CGFloat = maximum == minimum ? 0.5 : CGFloat((value - minimum) / span)
-            let y = size.height - bottomInset - normalized * availableHeight
-            return CGPoint(x: x, y: y)
+            let rise = high == low ? 0.5 : (value - low) / (high - low)
+            return CGPoint(
+                x: 2 + width * CGFloat(index) / CGFloat(values.count - 1),
+                y: 2 + height * (1 - CGFloat(rise))
+            )
         }
     }
 }
 
-private struct AgentListView: View {
-    let agents: [TopAgentWidgetData]
-    let showPicks: Bool
+private extension TopAgentWidgetData {
+    var unitsText: String {
+        let amount = String(format: "%.1f", abs(netUnits))
+        if amount == "0.0" { return "0.0u" }
+        return (netUnits > 0 ? "+" : "−") + amount + "u"
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            HStack {
-                Image(systemName: "brain.head.profile")
-                    .font(.system(size: 12))
-                    .foregroundStyle(WidgetPalette.accent)
-                Text("Agent Monitor")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(WidgetPalette.textPrimary)
-                Spacer()
-                Text("WagerProof")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(WidgetPalette.textMuted)
-            }
-            ForEach(agents) { agent in
-                AgentRow(agent: agent, showPicks: showPicks)
-            }
-        }
-        .padding(Spacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(WidgetPalette.background)
+    var unitsTint: Color {
+        if String(format: "%.1f", abs(netUnits)) == "0.0" { return WidgetPalette.textPrimary }
+        return netUnits > 0 ? WidgetPalette.positive : WidgetPalette.negative
+    }
+
+    var recordText: String {
+        guard hasResults else { return "No results yet" }
+        // One win or loss is not a streak.
+        guard abs(currentStreak) > 1 else { return record }
+        return "\(record) · \(currentStreak > 0 ? "W" : "L")\(abs(currentStreak))"
     }
 }
 
-private struct AgentRow: View {
-    let agent: TopAgentWidgetData
-    let showPicks: Bool
-
-    private var color: Color { AgentColorPalette.primary(for: agent.agentColor) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: Spacing.sm) {
-                AgentPortrait(index: agent.spriteIndex, color: color, size: 23)
-                Text(agent.agentName)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(WidgetPalette.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                Text(agent.record)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(WidgetPalette.textSecondary)
-                Text(netUnitsDisplay)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(agent.netUnits >= 0 ? WidgetPalette.win : WidgetPalette.loss)
-            }
-            if showPicks, let pick = agent.picks.first {
-                Text("\(pick.matchup) — \(pick.pickSelection)")
-                    .font(.system(size: 10))
-                    .foregroundStyle(WidgetPalette.textMuted)
-                    .lineLimit(1)
-                    .padding(.leading, 30)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(WidgetPalette.card)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+private extension AgentPickForWidget {
+    func dayText(at date: Date) -> String {
+        guard let gameDate else { return "" }
+        return WidgetClock.day(String(gameDate.prefix(10)), now: date)
     }
-
-    private var netUnitsDisplay: String {
-        let sign = agent.netUnits >= 0 ? "+" : ""
-        return "\(sign)\(String(format: "%.1f", agent.netUnits))u"
-    }
-}
-
-#Preview("Small", as: .systemSmall) {
-    AgentMonitorWidget()
-} timeline: {
-    AgentMonitorEntry(date: .now, agents: WidgetSampleData.topAgents, lastUpdated: .now)
-}
-
-#Preview("Medium", as: .systemMedium) {
-    AgentMonitorWidget()
-} timeline: {
-    AgentMonitorEntry(date: .now, agents: WidgetSampleData.topAgents, lastUpdated: .now)
-}
-
-#Preview("Large", as: .systemLarge) {
-    AgentMonitorWidget()
-} timeline: {
-    AgentMonitorEntry(date: .now, agents: WidgetSampleData.topAgents, lastUpdated: .now)
 }

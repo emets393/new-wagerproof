@@ -85,7 +85,7 @@ struct AgentRosterItem: View {
     private var summary: String {
         guard agent.isActive else { return "Paused" }
         guard let p = entry.performance else {
-            return agent.lastGeneratedAt?.isEmpty == false ? "Picks available" : "No record yet"
+            return latestPick != nil ? "Picks available" : "No record yet"
         }
         guard p.wins + p.losses > 0 else {
             if p.pushes > 0 { return p.recordLabel }
@@ -119,11 +119,19 @@ struct AgentRosterItem: View {
         }
     }
 
-    private var weeklyRate: String {
+    // lastGeneratedAt can be a pass with no selections. Only use a real
+    // pending ticket or the performance cache to describe the agent's record.
+    private var weeklyStatus: String {
+        if latestPick != nil || (entry.performance?.pending ?? 0) > 0 { return "Pending" }
+        if entry.performance?.totalPicks == 0 { return "No picks yet" }
+        return trends[entry.id] == nil ? "No trend yet" : "No grades in 7d"
+    }
+
+    private var weeklyRate: String? {
         let days = trends[entry.id]?.days ?? []
         let wins = days.reduce(0) { $0 + $1.wins }
         let decisions = wins + days.reduce(0) { $0 + $1.losses }
-        guard decisions > 0 else { return "—" }
+        guard decisions > 0 else { return nil }
         return "\(Int((100 * Double(wins) / Double(decisions)).rounded()))%"
     }
 
@@ -133,36 +141,45 @@ struct AgentRosterItem: View {
             case .row:
                 HStack(spacing: 14) {
                     mascot(size: 52)
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                        : AnyLayout(HStackLayout(spacing: 10))
-                    layout {
-                        VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 8) {
                             rosterName
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(Color.appTextPrimary)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            HStack(spacing: 7) {
-                                AgentSportCircles(sports: agent.preferredSports)
-                                Text(summary)
-                            }
-                                .font(.subheadline)
-                                .foregroundStyle(Color.appTextSecondary)
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            // Long names truncate before the grade does.
+                            AgentGradeStamp(performance: entry.performance, size: 24).layoutPriority(1)
                         }
-                        if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
+                        HStack(spacing: 7) {
+                            AgentSportCircles(sports: agent.preferredSports)
+                            Text(summary)
+                        }
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appTextSecondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    }
+                    // Leave the full width to the identity and record at large sizes.
+                    // Stacking the chart below them makes every agent several lines taller.
+                    if typeSize < .xxLarge {
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 5) {
                             if let record = entry.performance, record.currentStreak != 0 {
                                 Text(record.currentStreakLabel)
                                     .font(.footnote.weight(.semibold)).monospacedDigit()
                                     .foregroundStyle(record.currentStreak > 0 ? Color.appWin : Color.appLoss)
                                     .accessibilityLabel("\(abs(record.currentStreak)) in a row, \(record.currentStreak > 0 ? "winning streak" : "losing streak")")
                             }
-                            Text("L7D \(weeklyRate)")
-                                .font(.caption.weight(.medium)).monospacedDigit()
-                                .foregroundStyle(Color.appTextSecondary)
-                                .accessibilityLabel("Last seven days win rate \(weeklyRate)")
-                            RosterSparkline(trend: trends[entry.id])
+                            if let weeklyRate {
+                                Text("L7D \(weeklyRate)")
+                                    .font(.caption.weight(.medium)).monospacedDigit()
+                                    .foregroundStyle(Color.appTextSecondary)
+                                    .accessibilityLabel("Last seven days win rate \(weeklyRate)")
+                                RosterSparkline(trend: trends[entry.id])
+                            } else {
+                                Text(weeklyStatus)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color.appTextSecondary)
+                            }
                         }
                         .fixedSize(horizontal: true, vertical: false)
                     }
@@ -174,6 +191,10 @@ struct AgentRosterItem: View {
                 let featured = layout == .featured
                 VStack(spacing: 0) {
                     mascot(size: featured ? (compactPins ? 68 : 84) : 52)
+                        .overlay(alignment: .bottomTrailing) {
+                            AgentGradeStamp(performance: entry.performance, size: featured ? 24 : 20)
+                                .offset(x: 8, y: 2)
+                        }
                     rosterName
                         .font(featured ? .subheadline.weight(.medium) : .footnote)
                         .foregroundStyle(Color.appTextPrimary)
@@ -193,6 +214,8 @@ struct AgentRosterItem: View {
             }
         }
         .buttonStyle(.plain)
+        // The label reads the grade. This adds the reason without a second tap target.
+        .accessibilityCustomContent(Text("Grade details"), Text(AgentGradeStamp.status(entry.performance).explanation))
         .modifier(AgentReaction(playing: $celebrate, duration: .milliseconds(1_230)))
         .onAppear { visibleSince = Date() }
         .onChange(of: latestPick) { _, date in

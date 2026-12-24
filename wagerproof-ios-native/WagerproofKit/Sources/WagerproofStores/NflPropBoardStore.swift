@@ -8,6 +8,8 @@ import WagerproofServices
 public final class NflPropBoardStore {
     public private(set) var season = 0
     public private(set) var week = 0
+    /// Reuse the full board across game, agent and clock updates on Home.
+    public private(set) var homeRows: [NflPropListRow] = []
     public private(set) var pages: [NFLPropPlayerPage] = []
     public private(set) var spotlight: [NflPropSpotlightRow] = []
     public private(set) var ledger: [NflPropSpotlightRow] = []
@@ -19,6 +21,7 @@ public final class NflPropBoardStore {
     /// Bumps on each successful load. Home rebuilds its feed from it.
     public private(set) var revision = 0
 
+    @ObservationIgnored private let refreshTasks = InFlightTaskRegistry<GamesStore.Sport>()
     private var loadedAt: Date?
     private let ttl: TimeInterval = 300
 
@@ -41,22 +44,31 @@ public final class NflPropBoardStore {
 
     public func refresh(force: Bool = false) async {
         if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < ttl, !pages.isEmpty { return }
-        if isLoading { return }
+        // The view's filter task may restart while the slate is still loading.
+        await refreshTasks.run(key: .nfl) { [weak self] in await self?.load() }
+    }
+
+    private func load() async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
             let payload = try await NflPropBoardService.shared.load()
+            let (quotes, rows) = await Task.detached(priority: .userInitiated) {
+                var map: [String: NflPropBookQuote] = [:]
+                for quote in payload.books where !quote.playerId.isEmpty && !quote.market.isEmpty {
+                    map[quote.key] = quote
+                }
+                let rows = NflPropBoardList.rows(pages: payload.pages, spotlight: payload.spotlight, books: map, rail: "all", query: "")
+                return (map, rows)
+            }.value
             season = payload.season
             week = payload.week
             pages = payload.pages
             spotlight = payload.spotlight
             ledger = payload.ledger
-            var map: [String: NflPropBookQuote] = [:]
-            for quote in payload.books where !quote.playerId.isEmpty && !quote.market.isEmpty {
-                map[quote.key] = quote
-            }
-            books = map
+            books = quotes
+            homeRows = rows
             slate = payload.slate
             cheat = payload.cheat
             loadedAt = Date()

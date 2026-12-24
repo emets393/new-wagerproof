@@ -32,27 +32,45 @@ public enum FootballSlateAnchor {
     /// Tables this applies to: `nfl_slate_feed`, `cfb_slate_feed`, `nfl_prop_player_pages`.
     /// All three are week-keyed with a `kickoff` column.
     public static func currentWeek(_ client: SupabaseClient, table: String) async -> Week? {
+        // Legacy callers treat either missing read as an empty result.
+        if let week = try? await upcomingWeek(client, table: table) { return week }
+        return try? await latestWeek(client, table: table)
+    }
+
+    /// Only fall back to the latest week after a successful empty read. A failed
+    /// prop query must remain retryable, never cached as an empty or future slate.
+    static func propWeek(_ client: SupabaseClient) async throws -> Week? {
+        let table = "nfl_prop_player_pages"
+        if let week = try await upcomingWeek(client, table: table) { return week }
+        return try await latestWeek(client, table: table)
+    }
+
+    private static func upcomingWeek(_ client: SupabaseClient, table: String) async throws -> Week? {
         let grace = Date().addingTimeInterval(-6 * 60 * 60)
         let graceIso = ISO8601DateFormatter().string(from: grace)
-        let upcoming: [Row] = (try? await client
+        let upcoming: [Row] = try await client
             .from(table)
             .select("season,week,kickoff")
             .gte("kickoff", value: graceIso)
             .order("kickoff", ascending: true)
             .limit(1)
             .execute()
-            .value) ?? []
+            .value
         if let row = upcoming.first, let season = row.season, let week = row.week {
             return Week(season: season, week: week)
         }
-        let latest: [Row] = (try? await client
+        return nil
+    }
+
+    private static func latestWeek(_ client: SupabaseClient, table: String) async throws -> Week? {
+        let latest: [Row] = try await client
             .from(table)
             .select("season,week")
             .order("season", ascending: false)
             .order("week", ascending: false)
             .limit(1)
             .execute()
-            .value) ?? []
+            .value
         if let row = latest.first, let season = row.season, let week = row.week {
             return Week(season: season, week: week)
         }

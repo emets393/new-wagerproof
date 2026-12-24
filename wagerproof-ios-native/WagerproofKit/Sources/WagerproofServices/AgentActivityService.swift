@@ -47,6 +47,23 @@ public enum AgentActivityService {
         return client.auth.currentUser?.id.uuidString.lowercased()
     }
 
+    /// The manual budget uses the entire Eastern target day, independently of
+    /// Activity pagination. The enqueue RPC counts all engines, including test
+    /// runs, so do not apply Activity's dry_run filter here.
+    public static func fetchDailyRuns(agentId: String, ownerId: String, day: String) async throws -> [AgentActivityLedgerRow] {
+        let client = MainSupabase.shared.client
+        return try await client
+            .from("agent_generation_runs")
+            .select("id, created_at, status, generation_type, run_scope, target_date")
+            .eq("avatar_id", value: agentId)
+            .eq("user_id", value: ownerId)
+            .eq("target_date", value: day)
+            .eq("generation_type", value: "manual")
+            .eq("run_scope", value: "daily")
+            .execute()
+            .value
+    }
+
     /// Real (non-dry) runs, newest first.
     ///
     /// `through` is the oldest `created_at` already loaded. It is inclusive so

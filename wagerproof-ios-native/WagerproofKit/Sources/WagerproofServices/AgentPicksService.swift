@@ -11,17 +11,27 @@ public enum AgentPicksService {
     /// Pass `limit` to cap rows (pick-history preview); omit for the full set.
     public static func fetchPicks(agentId: String, limit: Int? = nil) async throws -> [AgentPick] {
         let main = await MainSupabase.shared.client
-        var query = main
-            .from("avatar_picks")
-            .select()
-            .eq("avatar_id", value: agentId)
-            .order("game_date", ascending: false)
-            .order("created_at", ascending: false)
-        if let limit {
-            query = query.limit(limit)
+        // An unbounded select stops at the server's row cap. Performance and
+        // achievements need the oldest days too, even for established agents.
+        var rows: [AgentPick] = []
+        var offset = 0
+        while true {
+            try Task.checkCancellation()
+            let count = min(500, (limit ?? Int.max) - offset)
+            guard count > 0 else { return rows }
+            let response = try await main.from("avatar_picks").select()
+                .eq("avatar_id", value: agentId)
+                .order("game_date", ascending: false)
+                .order("created_at", ascending: false)
+                .order("id", ascending: false)
+                .range(from: offset, to: offset + count - 1)
+                .execute()
+            rows += AgentPick.decodeLossyArray(from: response.data)
+            // Advance by raw count, including any malformed rows skipped above.
+            guard let page = try JSONSerialization.jsonObject(with: response.data) as? [Any],
+                  page.count == count else { return rows }
+            offset += count
         }
-        let response = try await query.execute()
-        return AgentPick.decodeLossyArray(from: response.data)
     }
 
     /// Graded picks from prior game dates — used by the pick-history preview
@@ -89,17 +99,27 @@ public enum AgentPicksService {
     /// `fetchPicks` over `avatar_parlays` (+ legs embedded).
     public static func fetchParlays(agentId: String, limit: Int? = nil) async throws -> [AgentParlay] {
         let main = await MainSupabase.shared.client
-        var query = main
-            .from("avatar_parlays")
-            .select(parlaySelect)
-            .eq("avatar_id", value: agentId)
-            .order("target_date", ascending: false)
-            .order("created_at", ascending: false)
-        if let limit {
-            query = query.limit(limit)
+        // An unbounded select stops at the server's row cap. Performance and
+        // achievements need the oldest days too, even for established agents.
+        var rows: [AgentParlay] = []
+        var offset = 0
+        while true {
+            try Task.checkCancellation()
+            let count = min(500, (limit ?? Int.max) - offset)
+            guard count > 0 else { return rows }
+            let response = try await main.from("avatar_parlays").select(parlaySelect)
+                .eq("avatar_id", value: agentId)
+                .order("target_date", ascending: false)
+                .order("created_at", ascending: false)
+                .order("id", ascending: false)
+                .range(from: offset, to: offset + count - 1)
+                .execute()
+            rows += AgentParlay.decodeLossyArray(from: response.data)
+            // Advance by raw count, including any malformed rows skipped above.
+            guard let page = try JSONSerialization.jsonObject(with: response.data) as? [Any],
+                  page.count == count else { return rows }
+            offset += count
         }
-        let response = try await query.execute()
-        return AgentParlay.decodeLossyArray(from: response.data)
     }
 
     /// Graded parlays from prior target dates — sibling of `fetchGradedPickHistory`.

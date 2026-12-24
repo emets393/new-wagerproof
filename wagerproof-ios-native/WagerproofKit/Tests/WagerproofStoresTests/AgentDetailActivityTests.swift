@@ -63,6 +63,7 @@ final class AgentDetailActivityTests: XCTestCase {
             viewerId: { await server.viewer },
             snapshot: { await server.snapshot($0) },
             runs: { _, owner, through, limit in try await server.runs(owner: owner, through: through, limit: limit) },
+            dailyRuns: { _, owner, _ in try await server.runs(owner: owner, through: nil, limit: Int.max) },
             otherActiveAgents: { _, _ in await server.otherActive },
             setActive: { _, value in try await server.write(value) }
         ))
@@ -119,23 +120,77 @@ final class AgentDetailActivityTests: XCTestCase {
         }
     }
 
+    private func daily(_ id: String, type: String = "manual", status: String = "succeeded",
+                       scope: String = "daily", date: String = "2026-12-23") throws -> AgentActivityLedgerRow {
+        try JSONDecoder().decode(AgentActivityLedgerRow.self, from: Data("""
+        {"id":"\(id)","created_at":"2026-12-24T04:00:00Z","target_date":"\(date)","status":"\(status)",
+         "generation_type":"\(type)","run_scope":"\(scope)","picks_generated":0}
+        """.utf8))
+    }
+
     func testBudgetUsesManualDailyLedgerEvenWithEmptyLegacyCounters() async throws {
         let server = Server()
         let store = makeStore(server)
-        let day = HomeFeedFormat.dateKey(Date())
-        func daily(_ id: String, type: String = "manual", status: String = "succeeded",
-                   scope: String = "daily", date: String) throws -> AgentActivityLedgerRow {
-            try JSONDecoder().decode(AgentActivityLedgerRow.self, from: Data("""
-            {"id":"\(id)","created_at":"\(date)T12:00:00Z","target_date":"\(date)","status":"\(status)",
-             "generation_type":"\(type)","run_scope":"\(scope)","picks_generated":0}
-            """.utf8))
-        }
-        let rows = try [daily("a", date: day), daily("b", date: day), daily("c", type: "auto", date: day),
-                        daily("d", status: "failed_terminal", date: day), daily("e", scope: "weekly", date: day),
-                        daily("f", date: "2000-01-01")]
-        await server.set(rows: rows)
+        let now = try XCTUnwrap(HomeFeedFormat.instant("2026-12-24T04:59:59Z"))
+        // Neither a full page of unrelated activity nor a repeat read of the
+        // same job can hide or double-charge a manual pass with zero tickets.
+        let records = try rows(1...31) + [daily("a"), daily("a"), daily("b"), daily("c", type: "auto"),
+                                         daily("d", status: "failed_terminal"), daily("e", scope: "weekly"),
+                                         daily("f", date: "2000-01-01"), daily("g", status: "canceled")]
+        await server.set(rows: records)
         await store.loadActivity()
-        XCTAssertEqual(store.regenerationsRemaining(), 1)
+        XCTAssertEqual(store.activityRuns.count, 30)
+        await store.refreshManualBalance(now: now)
+        XCTAssertEqual(store.regenerationsRemaining(now: now), 1)
+
+        let midnight = now.addingTimeInterval(1)
+        XCTAssertNil(store.regenerationsRemaining(now: midnight), "Yesterday's balance expires immediately")
+        await store.refreshManualBalance(now: midnight)
+        XCTAssertEqual(store.regenerationsRemaining(now: midnight), 3)
+    }
+
+    func testManualReservationsReleaseOnTerminalFailureAndHideOnReadFailure() async throws {
+        let server = Server()
+        let store = makeStore(server)
+        let now = try XCTUnwrap(HomeFeedFormat.instant("2026-12-23T15:00:00Z"))
+        await store.refreshSnapshot()
+        await server.set(rows: try [daily("a", status: "processing"), daily("b", status: "queued"),
+                                    daily("c", status: "failed_retryable")])
+        await store.refreshManualBalance(now: now)
+        XCTAssertEqual(store.regenerationsRemaining(now: now), 0)
+        await server.set(rows: try [daily("a", status: "failed_terminal"), daily("b"), daily("c")])
+        await store.refreshManualBalance(now: now)
+        XCTAssertEqual(store.regenerationsRemaining(now: now), 1)
+
+        await server.set(error: Offline())
+        await store.refreshManualBalance(now: now)
+        XCTAssertNil(store.regenerationsRemaining(now: now))
+    }
+
+    func testAutomaticChecksAndStaleProfileCountersDoNotSpendManualRuns() async throws {
+        let now = try XCTUnwrap(HomeFeedFormat.instant("2026-12-23T15:00:00Z"))
+        let automatic = try daily("automatic", type: "auto")
+        let store = AgentDetailStore(agentId: "a", backend: .init(
+            viewerId: { "owner" },
+            snapshot: { id in
+                AgentDetailSnapshot(agent: Agent(
+                    id: id, userId: "owner", name: "Agent", avatarEmoji: "", avatarColor: "", preferredSports: [.nba],
+                    archetype: nil, isPublic: false, isActive: true, createdAt: "", updatedAt: "",
+                    dailyGenerationCount: 3, lastGenerationDate: "2026-12-23"
+                ), canViewAgentPicks: true)
+            },
+            dailyRuns: { _, _, _ in [automatic] }
+        ))
+        await store.refreshSnapshot()
+        await store.refreshManualBalance(now: now)
+        XCTAssertEqual(store.regenerationsRemaining(now: now), 3)
+    }
+
+    func testManualResetIsNextEasternMidnightAcrossDST() throws {
+        let spring = try XCTUnwrap(HomeFeedFormat.instant("2026-03-08T05:00:00Z"))
+        let fall = try XCTUnwrap(HomeFeedFormat.instant("2026-11-01T04:00:00Z"))
+        XCTAssertEqual(AgentDetailStore.nextManualReset(after: spring).timeIntervalSince(spring), 23 * 3600)
+        XCTAssertEqual(AgentDetailStore.nextManualReset(after: fall).timeIntervalSince(fall), 25 * 3600)
     }
 
     func testAppOpenSourceSurvivesLedgerDecode() throws {

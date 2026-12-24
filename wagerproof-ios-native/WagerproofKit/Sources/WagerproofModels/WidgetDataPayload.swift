@@ -128,19 +128,37 @@ public struct OutliersWidgetMarketData: Codable, Sendable, Hashable, Identifiabl
     public let items: [OutliersWidgetItem]
     /// Total qualifying cards in this market before the widget payload cap.
     public let totalCount: Int
+    /// When these rows were fetched. The payload's own `lastUpdated` moves when
+    /// any one domain syncs, so it cannot say how old the outliers are.
+    public let updatedAt: Date?
 
     public init(
         id: String,
         title: String,
         symbolName: String,
         items: [OutliersWidgetItem],
-        totalCount: Int
+        totalCount: Int,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.title = title
         self.symbolName = symbolName
         self.items = items
         self.totalCount = totalCount
+        self.updatedAt = updatedAt
+    }
+
+    /// Rows whose game has not started at `date`.
+    public func upcoming(at date: Date) -> [OutliersWidgetItem] {
+        items.filter { ($0.expiresAt ?? .distantFuture) > date }
+    }
+
+    /// A readable name for a market that is no longer in the payload, so a
+    /// widget set to it can still say which market it follows.
+    public static func title(forId id: String) -> String {
+        id.split(separator: "-")
+            .map { $0 == "td" || $0 == "tds" ? $0.uppercased().replacingOccurrences(of: "S", with: "s") : $0.capitalized }
+            .joined(separator: " ")
     }
 }
 
@@ -158,6 +176,13 @@ public struct OutliersWidgetItem: Codable, Sendable, Hashable, Identifiable {
     public let sampleSize: Int
     /// Additional trend rows (or parlay legs) available behind this preview.
     public let additionalTrendCount: Int
+    /// What the fraction counts, for example "Lost 9 of last 10 Home". Without
+    /// it a losing trend reads as a winning one.
+    public let trendText: String?
+    /// Set for a Parlay God ticket. `oddsText` is then the whole ticket's price.
+    public let legCount: Int?
+    /// When the game (or a ticket's first leg) starts.
+    public let expiresAt: Date?
 
     public var fractionText: String { "\(hitCount)/\(sampleSize)" }
 
@@ -170,7 +195,10 @@ public struct OutliersWidgetItem: Codable, Sendable, Hashable, Identifiable {
         oddsText: String? = nil,
         hitCount: Int,
         sampleSize: Int,
-        additionalTrendCount: Int = 0
+        additionalTrendCount: Int = 0,
+        trendText: String? = nil,
+        legCount: Int? = nil,
+        expiresAt: Date? = nil
     ) {
         self.id = id
         self.sport = sport
@@ -181,6 +209,9 @@ public struct OutliersWidgetItem: Codable, Sendable, Hashable, Identifiable {
         self.hitCount = hitCount
         self.sampleSize = sampleSize
         self.additionalTrendCount = additionalTrendCount
+        self.trendText = trendText
+        self.legCount = legCount
+        self.expiresAt = expiresAt
     }
 }
 
@@ -332,8 +363,22 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
     public let spriteIndex: Int
     /// Zero followed by seven cumulative daily W−L results, or empty without history.
     public let form: [Double]
+    /// When this agent's numbers were fetched.
+    public let updatedAt: Date?
 
     public var id: String { agentId }
+
+    /// False until something has been graded, so a new agent reads as new
+    /// instead of as an even record.
+    public var hasResults: Bool { record.contains { $0.isNumber && $0 != "0" } }
+
+    /// The pick worth showing at `date`: an open pick for today or later, else
+    /// the latest graded one. An ungraded pick from a past day is neither.
+    public func currentPick(at date: Date) -> AgentPickForWidget? {
+        let today = WidgetClock.easternDay(date)
+        return picks.first { $0.result == nil && String(($0.gameDate ?? "").prefix(10)) >= today }
+            ?? picks.first { $0.result != nil }
+    }
 
     public init(
         agentId: String,
@@ -348,7 +393,8 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
         record: String,
         picks: [AgentPickForWidget],
         spriteIndex: Int? = nil,
-        form: [Double] = []
+        form: [Double] = [],
+        updatedAt: Date? = nil
     ) {
         self.agentId = agentId
         self.agentName = agentName
@@ -363,6 +409,7 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
         self.picks = picks
         self.spriteIndex = Self.shapeIndex(spriteIndex, id: agentId)
         self.form = form.count == 8 ? form : []
+        self.updatedAt = updatedAt
     }
 
     private static func shapeIndex(_ saved: Int?, id: String) -> Int {
@@ -372,7 +419,7 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case agentId, agentName, agentEmoji, agentColor, isFavorite, netUnits
-        case winRate, currentStreak, bestStreak, record, picks, spriteIndex
+        case winRate, currentStreak, bestStreak, record, picks, spriteIndex, updatedAt
         // A legacy "form" was per-pick, even when it happened to have eight points.
         case form = "weeklyForm"
     }
@@ -394,5 +441,6 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
         spriteIndex = Self.shapeIndex(saved, id: agentId)
         let points = try container.decodeIfPresent([Double].self, forKey: .form) ?? []
         form = points.count == 8 ? points : []
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
     }
 }

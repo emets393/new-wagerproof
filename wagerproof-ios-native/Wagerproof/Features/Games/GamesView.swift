@@ -172,32 +172,34 @@ struct GamesView: View {
         @Bindable var mlbSheet = mlbSheetStore
         NavigationStack {
             ScrollViewReader { proxy in
-                ScrollView {
-                    // A real section header follows rubber-banding and pull-to-refresh
-                    // before docking at the collapsed navigation bar.
-                    LazyVStack(spacing: 8, pinnedViews: [.sectionHeaders]) {
-                        Section {
-                            if feed.mode == .picks {
+                Group {
+                    if feed.mode == .picks {
+                        List {
+                            Section {
                                 picksContent
-                            } else {
-                                LazyVStack(spacing: 8) {
+                                    .pickListRow(inset: 16)
+                            } header: {
+                                feedHeader.textCase(nil)
+                                    .listRowInsets(EdgeInsets())
+                                    .listRowBackground(Color.clear)
+                            }
+                        }
+                        .pickListStyle()
+                        .onScrollPhaseChange { _, phase in matchArrivals.scrolling = phase.isScrolling }
+                        .onDisappear { matchArrivals.scrolling = false }
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 8, pinnedViews: [.sectionHeaders]) {
+                                Section {
                                     if !feed.filter.isNarrowed || feed.filter.sport != nil && !feed.filter.needsMatchingPick && feed.filter.normalizedQuery.isEmpty {
                                         toolBanners
                                     }
                                     matchupsContent
-                                }
+                                } header: { feedHeader }
                             }
-                        } header: {
-                            HomeFeedHeader(
-                                feed: feed,
-                                agentCount: agentsStore?.agents.count ?? 0,
-                                gameSports: sportsWithGames,
-                                onSort: { showSortSheet = true },
-                                searchFocused: $searchFocused
-                            )
+                            .id("home.top")
                         }
                     }
-                    .id("home.top")
                 }
                 .scrollDismissesKeyboard(.immediately)
                 .onChange(of: tabStore.scrollToTopTrigger) { _, _ in
@@ -480,7 +482,7 @@ struct GamesView: View {
             input.mlbProps = propsStore.matchups
             input.nflPropPlayers = propsStore.nflPlayers
             input.nflSpotlight = nflBoard.spotlight
-            input.nflBoard = NflPropBoardList.rows(pages: nflBoard.pages, spotlight: nflBoard.spotlight, books: nflBoard.books, rail: "all", query: "")
+            input.nflBoard = nflBoard.homeRows
             input.nbaProps = nbaBoard.rows
             input.nbaPropDefs = nbaBoard.defs
         }
@@ -489,50 +491,57 @@ struct GamesView: View {
 
     // MARK: - Picks
 
+    private var feedHeader: some View {
+        HomeFeedHeader(
+            feed: feed,
+            agentCount: agentsStore?.agents.count ?? 0,
+            gameSports: sportsWithGames,
+            onSort: { showSortSheet = true },
+            searchFocused: $searchFocused
+        )
+    }
+
+    private func pickRow(_ pick: HomePick) -> some View {
+        HomePickRow(pick: pick, isActive: isOnScreen && openMatchupId == nil) { openPick(pick) }
+            .matchedTransitionSource(id: "pick-\(pick.id)", in: cardTransition)
+            .modifier(WatchlistSwipe(pick: pick))
+    }
+
     @ViewBuilder
     private var picksContent: some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            introRow
-            if let staleNote {
-                Label(staleNote, systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+        introRow.padding(.top, 8).id("home.top")
+        if let staleNote {
+            Label(staleNote, systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.appTextSecondary)
+                .padding(.vertical, 6)
+        }
+        if feed.filter.kind == .prop, !canSeeProps, !proAccess.isLoading {
+            propsGate
+        } else if !feed.visible.isEmpty || !feed.otherProps.isEmpty {
+            if showsPropTools {
+                HomePropTools(
+                    sports: propToolSports, nflBoard: nflBoard, bestPicks: bestPicksStore, parlays: parlayGodStore,
+                    onOpenBestPicks: { showBestPicks = true }
+                )
+            }
+            ForEach(feed.visible) { pickRow($0) }
+            if !feed.otherProps.isEmpty {
+                otherPropsHeader
+                ForEach(feed.otherProps) { pickRow($0) }
+            }
+            if feed.filter.kind == .prop, let note = propsError ?? unmatchedNote {
+                Text(note)
                     .font(.system(size: 12))
                     .foregroundStyle(Color.appTextSecondary)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 14)
             }
-            if feed.filter.kind == .prop, !canSeeProps, !proAccess.isLoading {
-                propsGate
-            } else if !feed.visible.isEmpty || !feed.otherProps.isEmpty {
-                if showsPropTools {
-                    HomePropTools(
-                        sports: propToolSports, nflBoard: nflBoard, bestPicks: bestPicksStore, parlays: parlayGodStore,
-                        onOpenBestPicks: { showBestPicks = true }
-                    )
-                }
-                ForEach(feed.visible) { pick in
-                    HomePickRow(pick: pick, isActive: isOnScreen && openMatchupId == nil) { openPick(pick) }
-                        .matchedTransitionSource(id: "pick-\(pick.id)", in: cardTransition)
-                }
-                if !feed.otherProps.isEmpty {
-                    otherPropsHeader
-                    ForEach(feed.otherProps) { pick in
-                        HomePickRow(pick: pick, isActive: isOnScreen && openMatchupId == nil) { openPick(pick) }
-                            .matchedTransitionSource(id: "pick-\(pick.id)", in: cardTransition)
-                    }
-                }
-                if feed.filter.kind == .prop, let note = propsError ?? unmatchedNote {
-                    Text(note)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.appTextSecondary)
-                        .padding(.vertical, 14)
-                }
-            } else if isLoadingPicks {
-                ForEach(0..<6, id: \.self) { _ in HomePickSkeleton() }
-            } else {
-                emptyPicks
-            }
+        } else if isLoadingPicks {
+            ForEach(0..<6, id: \.self) { _ in HomePickSkeleton() }
+        } else {
+            emptyPicks
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 24)
+        Color.clear.frame(height: 24)
     }
 
     private var introRow: some View {
@@ -763,6 +772,7 @@ struct GamesView: View {
     private var mainToolbar: some ToolbarContent {
         WagerProofLeadingToolbarItem(isActive: tabStore.selected == .games)
         ToolbarItemGroup(placement: .topBarTrailing) {
+            WatchlistToolbarButton(auth: auth)
             SettingsToolbarButton(tabStore: tabStore)
         }
     }

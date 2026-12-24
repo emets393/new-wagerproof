@@ -121,12 +121,12 @@ struct SettingsView: View {
         // is the system back button, which clears `isSettingsPresented`.
         .toolbar(.hidden, for: .tabBar)
         .task {
-            await settings.refreshNotificationPermission()
+            await settings.refreshNotificationPermission(userId: currentUserId)
         }
         .onAppear {
             // System Settings may have changed permissions while the app was
             // backgrounded — re-poll on every appear.
-            Task { await settings.refreshNotificationPermission() }
+            Task { await settings.refreshNotificationPermission(userId: currentUserId) }
         }
         // Single `.sheet(item:)` powers Discord / iOS Widget / Delete
         // Account modals so SwiftUI only mounts one at a time. The
@@ -266,6 +266,13 @@ struct SettingsView: View {
             // See ThemeStore (default `.dark`).
             pushNotificationsRow
             rowDivider
+            // Draws its own divider, and nothing at all until alerts are live.
+            AgentWinAlertsRow(
+                userId: currentUserId,
+                notificationsAllowed: settings.notificationPermission.isEnabled,
+                onPermissionDenied: { notificationDeniedAlert = true },
+                onSaved: { Task { await settings.refreshNotificationPermission(userId: currentUserId) } }
+            )
             preferredSportsbookRow
             rowDivider
             ProfileRow(

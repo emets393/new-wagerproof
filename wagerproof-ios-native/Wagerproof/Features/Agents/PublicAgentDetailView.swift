@@ -107,6 +107,7 @@ struct PublicAgentDetailView: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(AgentProfileSharing(store: store, owner: isOwnAgent, canSeePicks: canSeePicks))
         .refreshable { await refresh() }
         .onChange(of: currentUserId) { followOverride = nil }
         .task(id: historyReloadKey) {

@@ -19,7 +19,7 @@ public actor NflPropBoardService {
 
     public func load() async throws -> NflPropBoardPayload {
         let cfb = await CFBSupabase.shared.client
-        guard let slate = await FootballSlateAnchor.currentWeek(cfb, table: "nfl_prop_player_pages") else {
+        guard let slate = try await FootballSlateAnchor.propWeek(cfb) else {
             return NflPropBoardPayload(season: 0, week: 0, pages: [], spotlight: [], ledger: [], books: [], slate: [], cheat: [])
         }
         async let pages = fetchPages(cfb, season: slate.season, week: slate.week)

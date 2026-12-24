@@ -198,6 +198,7 @@ struct MainTabView: View {
         .environment(propsStore)
         .environment(nflPropBoardStore)
         .environment(nbaPropBoardStore)
+        .modifier(PicksWidgetSync(feed: homeFeedStore, games: gamesStore, agents: agentsStore))
         .environment(homeFeedStore)
         .environment(mlbTrendsStore)
         .environment(mlbF5Store)
@@ -283,6 +284,10 @@ struct MainTabView: View {
         .onChange(of: tabStore.selected) { _, _ in
             Task { await achievements.refresh() }
         }
+        // Newly settled picks since the last visit. Waits its turn behind medals.
+        .agentResultsRecap(userId: currentUserId, agents: agentsStore, tabs: tabStore)
+        // Saved picks. Opened by the bookmark on Picks and Agents.
+        .watchlistSheet(auth: auth, feed: homeFeedStore, games: gamesStore)
         // B21 — global Learn WagerProof walkthrough sheet.
         .sheet(item: Bindable(learnStore).activeTopic) { _ in
             LearnWagerProofBottomSheet(store: learnStore)
