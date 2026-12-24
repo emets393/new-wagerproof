@@ -41,7 +41,7 @@ feature set on both stores. Bump the marketing version on both platforms togethe
 `versionCode` starts from the iOS `CURRENT_PROJECT_VERSION` but is allowed to drift above it.
 Play rejects any `versionCode` that is not strictly greater than the live one, so an
 Android-only respin of the same marketing version has to increment even though iOS did not.
-Current state: `3.5.9`, iOS build 91, Android `versionCode` 92 (the launcher-icon respin).
+The December integration branch tracks `3.6.4`. Its development `versionCode` remains 95. Check the latest Play build and increment before publishing.
 
 One more trap: iOS build numbers are incremented **server-side by Xcode Cloud**, so the
 number in the repo can lag what actually shipped. Read the real iOS build number from App
@@ -76,4 +76,4 @@ already exists on Play, so this is satisfied.
 
 ## Achievement release 3.6.2
 
-The native collection, 3D medals, unlock confetti, sharing, onboarding and third paywall slide are described in [the achievement implementation notes](docs/achievements/README.md). This PR advances Android to 3.6.2, versionCode 95; older version examples above are historical.
+The native collection, 3D medals, unlock confetti, sharing, onboarding and third paywall slide are described in [the achievement implementation notes](docs/achievements/README.md). The 3.6.2 release introduced the account collection. Agent medals are a separate collection in each agent’s Performance tab.

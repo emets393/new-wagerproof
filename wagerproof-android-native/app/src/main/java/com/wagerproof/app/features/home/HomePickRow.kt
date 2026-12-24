@@ -54,7 +54,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.agents.AgentMascot
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
+import com.wagerproof.app.features.shared.InitialsDisc
+import com.wagerproof.app.features.shared.RemoteImage
 import com.wagerproof.app.features.gamecards.GameCardTeamAvatar
 import com.wagerproof.app.features.gamecards.defaultColors
 import com.wagerproof.app.features.gamecards.resolveLogo
@@ -91,31 +97,42 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
     ) {
         Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             HomeTeamPair(pick)
+            val hasAgents = pick.agents.isNotEmpty()
+            val largeText = LocalDensity.current.fontScale >= 1.3f
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HomeMarketMark(pick, Modifier.padding(top = 2.dp))
-                    Text(pick.title, color = AppColors.appTextPrimary, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+                    Text(pick.title, color = AppColors.appTextPrimary, fontSize = 16.sp, lineHeight = 21.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (hasAgents) pick.price?.let { Odds(it, 16) }
                 }
-                Text(
-                    listOf(pick.matchup, pick.sport.label, pick.timeLabel).filter { it.isNotEmpty() }.joinToString(" · "),
-                    color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
-                if (pick.reasons.isNotEmpty()) ReasonLine(pick.reasons, seed = pick.id, modifier = Modifier.padding(top = 6.dp))
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                pick.price?.let {
-                    Text(HomeFeedFormat.price(it), color = AppColors.appTextPrimary, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, style = TabularFigures)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            listOf(pick.matchup, pick.sport.label, pick.timeLabel.replace(" ", "\u00a0")).filter { it.isNotEmpty() }.joinToString(" · "),
+                            color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
+                            maxLines = if (largeText) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                        if (pick.reasons.isNotEmpty()) ReasonLine(pick.reasons, seed = pick.id, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    if (hasAgents && !largeText) AgentStack(pick)
                 }
-                if (pick.agents.isNotEmpty()) AgentStack(pick.agents)
+                if (hasAgents && largeText) AgentStack(pick, Modifier.align(Alignment.End))
             }
-            // Keep the disclosure centered independently of price and row height.
-            if (pick.agents.isEmpty()) {
+            if (!hasAgents) {
+                pick.price?.let { Odds(it, 14) }
                 Icon(AppIcon.CHEVRON_RIGHT.imageVector, contentDescription = null, tint = AppColors.appTextMuted, modifier = Modifier.size(18.dp))
             }
         }
         HorizontalDivider(color = AppColors.appBorder, thickness = 0.5.dp)
     }
+}
+
+@Composable
+private fun Odds(price: Int, size: Int) {
+    Text(HomeFeedFormat.price(price), color = AppColors.appTextPrimary, fontSize = size.sp,
+        lineHeight = (size + 4).sp, fontWeight = FontWeight.Medium, style = TabularFigures)
 }
 
 private val TabularFigures = TextStyle(fontFeatureSettings = "tnum")
@@ -124,8 +141,22 @@ private val TabularFigures = TextStyle(fontFeatureSettings = "tnum")
 @Composable
 internal fun HomeTeamPair(pick: HomePick, modifier: Modifier = Modifier, size: Dp = 30.dp) {
     Box(modifier.size(width = size * 4 / 3, height = size * 5 / 3)) {
-        TeamBadge(pick, pick.away, size)
-        TeamBadge(pick, pick.home, size, Modifier.offset(x = size / 3, y = size * 2 / 3))
+        val prop = pick.prop
+        if (prop == null) {
+            TeamBadge(pick, pick.away, size)
+            TeamBadge(pick, pick.home, size, Modifier.offset(x = size / 3, y = size * 2 / 3))
+        } else {
+            val diameter = size * 1.23f
+            val initials = prop.playerName.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString("").uppercase()
+            RemoteImage(
+                url = prop.headshotUrl, contentDescription = prop.playerName,
+                modifier = Modifier.size(diameter).clip(CircleShape).background(AppColors.appSurfaceMuted),
+                contentScale = ContentScale.Crop,
+                loading = { InitialsDisc(initials, diameter) },
+                error = { InitialsDisc(initials, diameter) },
+            )
+            prop.team?.let { TeamBadge(pick, it, size * .73f, Modifier.offset(x = size * .60f, y = size * .88f)) }
+        }
     }
 }
 
@@ -182,18 +213,21 @@ internal fun HomeMarketMark(pick: HomePick, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AgentStack(agents: List<HomePick.AgentRef>) {
-    val crowns = appGraph().agentsLeaderboard.crownRanks
-    Row(horizontalArrangement = Arrangement.spacedBy((-5).dp), verticalAlignment = Alignment.CenterVertically) {
-        // A still face. Dozens of these can be on screen at once.
-        agents.take(MAX_FACES).forEach { agent ->
-            AgentMascot(
-                sprite = agent.spriteIndex, avatarColor = agent.color, diameter = 24.dp, identity = agent.id, static = true,
-                crownRank = crowns[agent.id.lowercase()],
-            )
+private fun AgentStack(pick: HomePick, modifier: Modifier = Modifier) {
+    val graph = appGraph()
+    val crowns = graph.agentsLeaderboard.crownRanks
+    val working = graph.agentActivity.activeIds
+    val agents = pick.agents
+    Row(modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp), verticalAlignment = Alignment.CenterVertically) {
+        agents.take(MAX_FACES).forEachIndexed { index, agent ->
+            key(agent.id) {
+                MatchPortrait(pick, agent, crowns[agent.id.lowercase()], index, agent.id.lowercase() in working,
+                    Modifier.zIndex((MAX_FACES - index).toFloat()))
+            }
         }
         if (agents.size > MAX_FACES) {
-            Text("+${agents.size - MAX_FACES}", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 9.dp))
+            Text("+${agents.size - MAX_FACES}", color = AppColors.appTextSecondary, fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
         }
     }
 }
@@ -237,7 +271,7 @@ private fun ReasonLine(reasons: List<HomePick.Reason>, seed: String, modifier: M
                 withStyle(SpanStyle(color = AppColors.appPrimary, fontWeight = FontWeight.Medium)) { append(reason.highlight) }
                 append("  ${reason.detail}")
             },
-            color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TabularFigures,
+            color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 17.sp, maxLines = if (LocalDensity.current.fontScale >= 1.3f) 4 else 2, overflow = TextOverflow.Ellipsis, style = TabularFigures,
         )
     }
 }

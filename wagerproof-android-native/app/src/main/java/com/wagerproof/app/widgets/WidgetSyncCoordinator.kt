@@ -15,6 +15,10 @@ import com.wagerproof.core.services.OutliersWidgetService
 import com.wagerproof.core.services.SupabaseClients
 import com.wagerproof.core.services.TopAgentsWidgetService
 import com.wagerproof.core.services.runCatchingCancellable
+import com.wagerproof.core.models.PicksWidgetSnapshot
+import com.wagerproof.core.models.WidgetAccess
+import com.wagerproof.widgets.PicksFeedWidgetReceiver
+import com.wagerproof.widgets.WidgetFeedCache
 import com.wagerproof.widgets.AgentMonitorWidgetReceiver
 import com.wagerproof.widgets.TopOutliersWidgetReceiver
 import com.wagerproof.widgets.WagerproofWidgets
@@ -47,15 +51,17 @@ object WidgetSyncCoordinator {
     internal data class InstalledDomains(
         val agents: Boolean,
         val outliers: Boolean,
+        val picks: Boolean = false,
     ) {
-        val any: Boolean get() = agents || outliers
+        val any: Boolean get() = agents || outliers || picks
 
         fun covers(required: InstalledDomains): Boolean =
-            (!required.agents || agents) && (!required.outliers || outliers)
+            (!required.agents || agents) && (!required.outliers || outliers) && (!required.picks || picks)
 
         operator fun plus(other: InstalledDomains): InstalledDomains = InstalledDomains(
             agents = agents || other.agents,
             outliers = outliers || other.outliers,
+            picks = picks || other.picks,
         )
     }
 
@@ -113,7 +119,7 @@ object WidgetSyncCoordinator {
 
     private suspend fun performSync(context: Context, userId: String, agentsOnly: Boolean) {
         val installed = installedDomains(context)
-        val domains = if (agentsOnly) installed.copy(outliers = false) else installed
+        val domains = if (agentsOnly) installed.copy(outliers = false, picks = false) else installed
         if (!domains.any) return
 
         val now = SystemClock.elapsedRealtime()
@@ -139,6 +145,7 @@ object WidgetSyncCoordinator {
             InstalledDomains(
                 agents = agents?.await()?.isSuccess == true,
                 outliers = outliers?.await()?.isSuccess == true,
+                picks = domains.picks,
             )
         }
 
@@ -173,8 +180,22 @@ object WidgetSyncCoordinator {
             lastSyncedUserId = null
             lastSyncElapsedMs = 0L
             lastSyncedDomains = InstalledDomains(agents = false, outliers = false)
+            WidgetFeedCache.reset()
             TopAgentsWidgetService.clearCached()
             if (installedDomains(context).any) WagerproofWidgets.updateAll(context)
+        }
+    }
+
+    /** A late publication from a previous account must not restore its data. */
+    internal suspend fun publishFeed(
+        context: Context, owner: String, access: WidgetAccess, snapshot: PicksWidgetSnapshot?,
+    ) {
+        val generation = authorizeSync(owner, allowInitialIdentity = true) ?: return
+        syncMutex.withLock {
+            if (!isAuthorized(owner, generation)) return@withLock
+            if (WidgetFeedCache.publish(owner, access, snapshot) && installedDomains(context).any) {
+                WagerproofWidgets.updateAll(context)
+            }
         }
     }
 
@@ -204,6 +225,7 @@ object WidgetSyncCoordinator {
         return InstalledDomains(
             agents = has(AgentMonitorWidgetReceiver::class.java),
             outliers = has(TopOutliersWidgetReceiver::class.java),
+            picks = has(PicksFeedWidgetReceiver::class.java),
         )
     }
 }

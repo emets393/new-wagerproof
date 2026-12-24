@@ -51,7 +51,6 @@ import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.app.features.agents.AgentTrendChart
 import com.wagerproof.app.features.agents.LocalAgentForms
 import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.app.features.agents.sportSummary
 import com.wagerproof.core.design.components.SkeletonBlock
 import com.wagerproof.core.design.components.SkeletonCircle
 import com.wagerproof.core.design.components.shimmering
@@ -83,6 +82,8 @@ fun AgentLeaderboard(
     store: LeaderboardStore,
     entitlements: AgentEntitlementsStore,
     showsFilters: Boolean = true,
+    /** Narrows the loaded board. Matches keep their place on the full ranking. */
+    query: String = "",
     pinnedHeader: @Composable () -> Unit = {},
     onRowTap: (AgentLeaderboardEntry) -> Unit,
 ) {
@@ -95,6 +96,7 @@ fun AgentLeaderboard(
 
     val listState = rememberLazyListState()
     val entries = store.entries
+    val ranked = remember(entries, query) { rankedEntries(entries, query) }
     val loadState = store.loadState
 
     // iOS puts `.refreshable` on the leaderboard scroll view too
@@ -127,14 +129,14 @@ fun AgentLeaderboard(
                     if (entries.isEmpty()) {
                         items(6) { SkeletonRow() }
                     } else {
-                        leaderboardRows(entries, store, entitlements, onRowTap)
+                        leaderboardRows(ranked, query, store, entitlements, onRowTap)
                     }
                 }
                 is LoadState.Loaded -> {
                     if (entries.isEmpty()) {
                         item(key = "empty") { EmptyState() }
                     } else {
-                        leaderboardRows(entries, store, entitlements, onRowTap)
+                        leaderboardRows(ranked, query, store, entitlements, onRowTap)
                     }
                 }
                 is LoadState.Failed -> {
@@ -147,19 +149,36 @@ fun AgentLeaderboard(
     }
 }
 
+/** Entries matching a name or sport, each with its 1-based place on the whole board. */
+internal fun rankedEntries(entries: List<AgentLeaderboardEntry>, query: String): List<Pair<Int, AgentLeaderboardEntry>> {
+    val term = query.trim()
+    return entries.mapIndexed { index, entry -> index + 1 to entry }.filter { (_, entry) ->
+        entry.name.contains(term, ignoreCase = true) || entry.preferredSports.any { it.label.contains(term, ignoreCase = true) }
+    }
+}
+
 /** Shared row emission used by both the loaded and stale-loading branches. */
 private fun LazyListScope.leaderboardRows(
-    entries: List<AgentLeaderboardEntry>,
+    ranked: List<Pair<Int, AgentLeaderboardEntry>>,
+    query: String,
     store: LeaderboardStore,
     entitlements: AgentEntitlementsStore,
     onRowTap: (AgentLeaderboardEntry) -> Unit,
 ) {
     // LazyListScope.items(count) member overload — keyed on the stable entry id.
-    items(count = entries.size, key = { entries[it].id }) { idx ->
-        val entry = entries[idx]
+    if (ranked.isEmpty()) {
+        item(key = "no-match") {
+            Text(
+                "No agents match “${query.trim()}”.", color = AppColors.appTextSecondary, fontSize = 15.sp,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
+            )
+        }
+    }
+    items(count = ranked.size, key = { ranked[it].second.id }) { idx ->
+        val (rank, entry) = ranked[idx]
         LeaderboardRow(
             entry = entry,
-            rank = idx + 1,
+            rank = rank,
             lockStats = !entitlements.canViewAgentPicks,
             isEntitlementsLoading = entitlements.isLoading,
             isBottomMode = store.isBottomMode,
@@ -263,7 +282,7 @@ private fun FilterPill(
 // MARK: - Row
 
 @Composable
-private fun LeaderboardRow(
+internal fun LeaderboardRow(
     entry: AgentLeaderboardEntry,
     rank: Int,
     lockStats: Boolean,
@@ -272,15 +291,20 @@ private fun LeaderboardRow(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sprite = LocalAgentForms.current[entry.id]?.spriteIndex ?: entry.spriteIndex
+    val selection = com.wagerproof.app.features.agents.LocalAgentHero.current?.selection
+    val source = "rank:${entry.avatarId}"
     Row(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onTap).heightIn(min = 82.dp)
+        modifier = modifier.fillMaxWidth().clickable {
+            selection?.select(entry.avatarId, source, sprite, entry.avatarColor)
+            onTap()
+        }.heightIn(min = 82.dp)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val sprite = LocalAgentForms.current[entry.id]?.spriteIndex ?: entry.spriteIndex
         AgentMascot(
-            sprite, entry.avatarColor, 52.dp, identity = entry.id,
+            sprite, entry.avatarColor, 52.dp, identity = entry.id, heroId = source,
             crownRank = rank.takeIf { !isBottomMode && it <= 3 },
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -356,7 +380,11 @@ private fun StatsSection(
             entry.winRate?.let { String.format(Locale.US, "%.1f%%", it * 100) } ?: "—",
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
-            color = if (isBottomMode) AppColors.appLoss else AppColors.appTextPrimary,
+            color = when {
+                !isBottomMode -> AppColors.appTextPrimary
+                entry.winRate?.let { it < 0.35 } == true -> AppColors.appLoss
+                else -> Color(0xFFF97316)
+            },
         )
         Box(contentAlignment = Alignment.Center) {
             if (isEntitlementsLoading) {

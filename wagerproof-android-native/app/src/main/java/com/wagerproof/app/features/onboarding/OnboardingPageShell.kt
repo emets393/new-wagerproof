@@ -10,6 +10,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import com.wagerproof.app.features.agents.creation.LocalAgentDock
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -131,11 +133,12 @@ private fun ChromeBand(
         // Centered fixed-width progress bar — reads as one stable element across
         // pages regardless of chevron visibility.
         if (progress != null) {
+            val docked = LocalAgentDock.current?.progress ?: 0f
             OnboardingProgressBar(
                 value = progress,
                 trackColor = Color.White.copy(alpha = 0.12f),
                 fillColor = ctaTint.copy(alpha = 0.9f),
-                modifier = Modifier.width(174.dp),
+                modifier = Modifier.width(174.dp - 54.dp * docked).offset(y = 18.dp * docked),
             )
         }
 

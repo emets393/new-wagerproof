@@ -1,6 +1,9 @@
 package com.wagerproof.app.features.agents
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.offset
+import com.wagerproof.app.features.agents.components.AgentGradeStamp
+import com.wagerproof.app.features.home.AgentThinkingBubble
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +39,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.wagerproof.core.design.components.SkeletonBlock
 import com.wagerproof.core.design.components.SkeletonCircle
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.AgentPerformance
 import com.wagerproof.core.models.AgentSport
 import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.stores.FollowedAgentsStore
@@ -57,6 +62,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal data class AgentRoster(
@@ -65,27 +71,40 @@ internal data class AgentRoster(
     val following: List<FollowedAgentsStore.FollowedAgent>,
 )
 
-/** The search field being open (even before typing) puts every match in the list. */
+/**
+ * A non-null [search] or any [filter] but All narrows the roster to a flat result
+ * list, which then includes the pinned agents too.
+ */
 internal fun agentRoster(
     sorted: List<AgentWithPerformance>,
     follows: List<FollowedAgentsStore.FollowedAgent>,
     listOnly: Boolean,
     search: String?,
     pins: List<String> = sorted.take(3).map { it.id },
+    filter: RosterFilter = RosterFilter.All,
 ): AgentRoster {
     val query = search.orEmpty().trim()
     fun matches(name: String, sports: List<AgentSport>) =
         name.contains(query, ignoreCase = true) || sports.any { it.label.contains(query, ignoreCase = true) }
 
-    val owned = sorted.filter { matches(it.agent.name, it.agent.preferredSports) }
-    val featured = if (listOnly || search != null) emptyList() else pins.distinct().mapNotNull { id ->
+    val owned = sorted.filter { row ->
+        val listed = when (filter) {
+            RosterFilter.All -> true
+            RosterFilter.Active -> row.agent.isActive
+            RosterFilter.Paused -> !row.agent.isActive
+            RosterFilter.Following -> false
+        }
+        listed && matches(row.agent.name, row.agent.preferredSports)
+    }
+    val showsFollows = filter == RosterFilter.All || filter == RosterFilter.Following
+    val featured = if (listOnly || search != null || filter != RosterFilter.All) emptyList() else pins.distinct().mapNotNull { id ->
         owned.find { it.id == id } ?: follows.find { it.avatarId == id }?.agentWithPerformance
-    }.take(6)
+    }.take(MAX_PINS)
     val visible = featured.map { it.id }.toSet()
     return AgentRoster(
         featured = featured,
         rows = owned.filterNot { it.id in visible },
-        following = follows.filter { it.avatarId !in visible && matches(it.name, it.preferredSports) },
+        following = follows.filter { showsFollows && it.avatarId !in visible && matches(it.name, it.preferredSports) },
     )
 }
 
@@ -98,8 +117,20 @@ internal fun movePinned(ids: List<String>, id: String, delta: Int): List<String>
     }
 }
 
-internal fun weeklyRate(wins: Int, losses: Int): String =
-    if (wins + losses == 0) "—" else ((100.0 * wins / (wins + losses)).roundToInt().toString() + "%")
+/** Null until something was graded, so a quiet week never reads as 0%. */
+internal fun weeklyRate(wins: Int, losses: Int): String? =
+    if (wins + losses == 0) null else "${(100.0 * wins / (wins + losses)).roundToInt()}%"
+
+/**
+ * What stands in for the weekly rate when there is none. `lastGeneratedAt` can be
+ * a run that picked nothing, so only a real open ticket counts as pending.
+ */
+internal fun weeklyStatus(performance: AgentPerformance?, latestPick: String?, hasForm: Boolean): String = when {
+    latestPick != null || (performance?.pending ?: 0) > 0 -> "Pending"
+    performance?.totalPicks == 0 -> "No picks yet"
+    !hasForm -> "No trend yet"
+    else -> "No grades in 7d"
+}
 
 @Composable
 private fun FollowMark() {
@@ -114,9 +145,14 @@ private fun FollowMark() {
     }
 }
 
-internal fun AgentWithPerformance.rosterSummary(sortOption: AgentSortOption = AgentSortOption.WinRate): String {
+internal fun AgentWithPerformance.rosterSummary(
+    sortOption: AgentSortOption = AgentSortOption.WinRate,
+    latestPick: String? = null,
+    /** List rows show the streak in their own column. */
+    showsStreak: Boolean = true,
+): String {
     if (!agent.isActive) return "Paused"
-    val p = performance ?: return if (agent.lastGeneratedAt.isNullOrBlank()) "No record yet" else "Picks available"
+    val p = performance ?: return if (latestPick == null) "No record yet" else "Picks available"
     val settled = p.wins + p.losses
     if (settled <= 0) {
         return when {
@@ -127,7 +163,11 @@ internal fun AgentWithPerformance.rosterSummary(sortOption: AgentSortOption = Ag
     }
     val metric = when (sortOption) {
         AgentSortOption.Units -> p.netUnitsLabel
-        AgentSortOption.Streak -> if (p.currentStreak == 0) "—" else p.currentStreakLabel
+        AgentSortOption.Streak -> when {
+            !showsStreak -> return p.recordLabel
+            p.currentStreak == 0 -> "—"
+            else -> p.currentStreakLabel
+        }
         else -> return p.recordLabel
     }
     return "${p.recordLabel} · $metric"
@@ -171,18 +211,21 @@ internal fun RosterAgent(
     done: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
+    val agent = row.agent
+    val sprite = LocalAgentForms.current[agent.id]?.spriteIndex ?: agent.spriteIndex
+    val selection = LocalAgentHero.current?.selection
     val clickable = if (onTap == null) modifier else modifier
         .background(AppColors.appSurface)
         .combinedClickable(
             role = Role.Button,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                selection?.select(agent.id, agent.id, sprite, agent.avatarColor)
                 onTap()
             },
             onLongClickLabel = if (onLongPress == null) null else "Manage agent",
             onLongClick = onLongPress,
         )
-    val agent = row.agent
     val visibleSince = remember(agent.id) { System.currentTimeMillis() }
     val nod = remember(agent.id) { mutableStateOf(false) }
     val clock = LocalAgentClock.current
@@ -196,18 +239,28 @@ internal fun RosterAgent(
         }
     }
     val crown = appGraph().agentsLeaderboard.crownRanks[agent.id.lowercase()]
-    val sprite = LocalAgentForms.current[agent.id]?.spriteIndex ?: agent.spriteIndex
+    val working = agent.id.lowercase() in appGraph().agentActivity.activeIds
+    @Composable
+    fun Face() {
+        val diameter = if (!featured) 52.dp else if (compactPins) 68.dp else 84.dp
+        Box {
+            AgentMascot(
+                sprite, agent.avatarColor, diameter, pinned && !featured, unread && !working,
+                crownRank = crown, paused = !agent.isActive, working = working,
+                action = if (nod.value && agent.isActive && !working) AgentAction.Nod else null,
+                identity = agent.id, heroId = agent.id.takeIf { onTap != null }, floating = featured, done = done,
+            )
+            if (working) AgentThinkingBubble(Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
+            if (featured) AgentGradeStamp(row.performance, Modifier.align(Alignment.BottomEnd).offset(x = 7.dp, y = 2.dp), 24.dp)
+        }
+    }
     if (featured) {
         Column(
-            clickable.padding(horizontal = 2.dp, vertical = 8.dp),
+            clickable.padding(horizontal = 2.dp, vertical = if (compactPins) 4.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AgentMascot(
-                sprite, agent.avatarColor, if (compactPins) 68.dp else 84.dp, false, unread,
-                crownRank = crown, paused = !agent.isActive, action = if (nod.value && agent.isActive) AgentAction.Nod else null,
-                identity = agent.id, floating = true, done = done,
-            )
-            Spacer(Modifier.height(12.dp))
+            Face()
+            Spacer(Modifier.height(if (compactPins) 8.dp else 12.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (followed) FollowMark()
                     Text(
@@ -216,8 +269,8 @@ internal fun RosterAgent(
             )
                 }
             Text(
-                row.rosterSummary(sortOption), modifier = Modifier.padding(top = 3.dp), fontSize = 13.sp, lineHeight = 18.sp,
-                color = AppColors.appTextSecondary, textAlign = TextAlign.Center,
+                row.rosterSummary(sortOption, latestPick), modifier = Modifier.padding(top = 3.dp), fontSize = 13.sp, lineHeight = 18.sp,
+                color = AppColors.appTextSecondary, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     } else {
@@ -226,28 +279,47 @@ internal fun RosterAgent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            AgentMascot(
-                sprite, agent.avatarColor, 52.dp, pinned, unread,
-                crownRank = crown, paused = !agent.isActive, action = if (nod.value && agent.isActive) AgentAction.Nod else null,
-                identity = agent.id, done = done,
-            )
+            Face()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (followed) FollowMark()
                     Text(
-                    agent.name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
-                    color = AppColors.appTextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+                        agent.name, modifier = Modifier.weight(1f, fill = false), fontSize = 17.sp,
+                        lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = AppColors.appTextPrimary,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    AgentGradeStamp(row.performance, size = 24.dp)
                 }
-                AgentRecord(agent.preferredSports, row.rosterSummary(sortOption))
+                AgentRecord(agent.preferredSports, row.rosterSummary(sortOption, latestPick, showsStreak = false))
             }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val days = LocalAgentForms.current[agent.id]?.days.orEmpty()
-                val rate = weeklyRate(days.sumOf { it.wins }, days.sumOf { it.losses })
-                Text("L7D $rate", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                AgentTrendChart(agent.id)
-            }
+            // Large type needs the full width for the name and the record.
+            if (LocalDensity.current.fontScale < 1.2f) WeeklyForm(row, latestPick)
         }
+    }
+}
+
+/** Current run, then the last seven days as a rate and a line. */
+@Composable
+private fun WeeklyForm(row: AgentWithPerformance, latestPick: String?) {
+    val form = LocalAgentForms.current[row.id]
+    val days = form?.days.orEmpty()
+    val rate = weeklyRate(days.sumOf { it.wins }, days.sumOf { it.losses })
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        row.performance?.takeIf { it.currentStreak != 0 }?.let { record ->
+            val winning = record.currentStreak > 0
+            Text(
+                record.currentStreakLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                color = if (winning) AppColors.appWin else AppColors.appLoss,
+                modifier = Modifier.semantics {
+                    contentDescription = "${abs(record.currentStreak)} in a row, ${if (winning) "winning" else "losing"} streak"
+                },
+            )
+        }
+        Text(
+            if (rate == null) weeklyStatus(row.performance, latestPick, form != null) else "L7D $rate",
+            color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+        )
+        if (rate != null) AgentTrendChart(days)
     }
 }
 

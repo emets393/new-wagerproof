@@ -9,6 +9,10 @@ import androidx.compose.runtime.setValue
 import com.wagerproof.core.models.MLBPropMatchup
 import com.wagerproof.core.models.MLBPropsInsight
 import com.wagerproof.core.models.NFLPropPlayer
+import com.wagerproof.core.models.NflCheatEntry
+import com.wagerproof.core.models.NflSpotlight
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.wagerproof.core.models.NFLPropsInsight
 import com.wagerproof.core.models.NFLPropsInsightSummary
 import com.wagerproof.core.models.NFLTeams
@@ -17,6 +21,8 @@ import com.wagerproof.core.services.MLBPlayerPropsService
 import com.wagerproof.core.services.NFLPlayerPropsService
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The MLB and NFL player-prop slates, shared by Home, Search and the matchup pages.
@@ -149,8 +155,11 @@ class PropsStore(
 
     // MARK: - Fetch
 
+    private val mlbMutex = Mutex()
+    private val nflMutex = Mutex()
+
     /** Loads the MLB slate unless a fresh one is cached. */
-    suspend fun refreshMLB(force: Boolean = false) {
+    suspend fun refreshMLB(force: Boolean = false): Unit = mlbMutex.withLock {
         val last = lastFetched[Sport.MLB]
         if (!force && loadState[Sport.MLB] is LoadState.Loaded && last != null &&
             System.currentTimeMillis() - last < ttlMs
@@ -172,7 +181,7 @@ class PropsStore(
     }
 
     /** NFL-specific hydrate for search — mirrors [refreshMLB]. */
-    suspend fun refreshNFL(force: Boolean = false) {
+    suspend fun refreshNFL(force: Boolean = false): Unit = nflMutex.withLock {
         val last = lastFetched[Sport.NFL]
         if (!force && loadState[Sport.NFL] is LoadState.Loaded && last != null &&
             System.currentTimeMillis() - last < ttlMs
@@ -182,6 +191,8 @@ class PropsStore(
         if (nflPlayers.isEmpty()) loadState[Sport.NFL] = LoadState.Loading
         try {
             nflPlayers = nflService.fetchPlayers()
+            val first = nflPlayers.firstOrNull()
+            if (first?.season != reportsWeek?.first || first?.week != reportsWeek?.second) nflCheat = emptyList()
             lastFetched[Sport.NFL] = System.currentTimeMillis()
             loadState[Sport.NFL] = LoadState.Loaded
         } catch (cancellation: CancellationException) {
@@ -190,6 +201,34 @@ class PropsStore(
         } catch (e: Exception) {
             loadState[Sport.NFL] =
                 if (nflPlayers.isEmpty()) LoadState.Failed(friendlyError(e)) else LoadState.Loaded
+        }
+    }
+
+    var nflCheat by mutableStateOf<List<NflCheatEntry>>(emptyList()); private set
+    var nflRecord by mutableStateOf<List<NflSpotlight>>(emptyList()); private set
+    private val reportsMutex = Mutex()
+    private var reportsTime = 0L
+    private var reportsWeek: Pair<Int, Int>? = null
+
+    /** These larger reports are needed only while browsing the props filter. */
+    suspend fun refreshNFLReports(force: Boolean = false): Unit = reportsMutex.withLock {
+        val player = nflPlayers.firstOrNull() ?: return
+        val season = player.season ?: return
+        val week = player.week ?: return
+        val key = season to week
+        if (!force && reportsWeek == key && System.currentTimeMillis() - reportsTime < ttlMs) return
+        if (reportsWeek != key) nflCheat = emptyList()
+        coroutineScope {
+            val record = async { nflService.spotlightHistory() }
+            val sheet = async { nflService.cheatSheet(season, week) }
+            val history = record.await().filter { it.graded }
+            val cheat = sheet.await()
+            // A refresh can move to the next week while this report is in flight.
+            if (nflPlayers.firstOrNull()?.let { it.season == season && it.week == week } != true) return@coroutineScope
+            nflRecord = history
+            nflCheat = cheat
+            reportsWeek = key
+            reportsTime = if (nflRecord.isNotEmpty() && nflCheat.isNotEmpty()) System.currentTimeMillis() else 0L
         }
     }
 

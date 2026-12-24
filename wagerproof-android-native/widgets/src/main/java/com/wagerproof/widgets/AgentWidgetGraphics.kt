@@ -26,8 +26,8 @@ import com.wagerproof.core.design.agents.drawStaticAgentMascot
 internal object AgentWidgetGraphics {
 
     /** Render the same static silhouette as the app. RemoteViews keeps this bitmap after process death. */
-    fun sprite(spriteIndex: Int, color: Color): Bitmap {
-        val bitmap = createBitmap(160, 160)
+    fun sprite(spriteIndex: Int, color: Color, pixels: Int = 160): Bitmap {
+        val bitmap = createBitmap(pixels, pixels)
         CanvasDrawScope().draw(
             Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(Canvas(bitmap)),
             Size(bitmap.width.toFloat(), bitmap.height.toFloat()),

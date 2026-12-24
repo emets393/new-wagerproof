@@ -26,6 +26,19 @@
                 android:resource="@xml/top_outliers_widget_info" />
         </receiver>
 
+        <!-- Picks home-screen widget (Glance). Merged into :app. -->
+        <receiver
+            android:name="com.wagerproof.widgets.PicksFeedWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_picks_feed_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/picks_feed_widget_info" />
+        </receiver>
+
         <!-- Agent Monitor home-screen widget (Glance). Merged into :app. -->
         <receiver
             android:name="com.wagerproof.widgets.AgentMonitorWidgetReceiver"

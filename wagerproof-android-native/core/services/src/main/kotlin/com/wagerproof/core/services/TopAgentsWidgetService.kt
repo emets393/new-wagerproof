@@ -95,16 +95,13 @@ object TopAgentsWidgetService {
             .decodeList<WidgetAgentRow>()
         if (agentRows.isEmpty()) return emptyList()
 
-        // 2) Performance cache for every agent. Failure is tolerated: we still
-        //    surface agents with zeroed stats (matches RN).
-        val perfByAgent: Map<String, AgentPerformance> = runCatchingCancellable {
-            main.from("avatar_performance_cache")
+        // A failed read must leave the previous records intact, not turn wins into zero.
+        val perfByAgent: Map<String, AgentPerformance> = main.from("avatar_performance_cache")
                 .select(Columns.raw("avatar_id, wins, losses, pushes, total_picks, win_rate, net_units, current_streak, best_streak")) {
                     filter { isIn("avatar_id", agentRows.map { it.id }) }
                 }
                 .decodeList<AgentPerformance>()
                 .associateBy { it.avatarId }
-        }.getOrDefault(emptyMap())
 
         // 3) Favorites first, each cohort sorted by perf.
         val byPerformanceDesc =
@@ -138,11 +135,9 @@ object TopAgentsWidgetService {
                 .groupBy { it.avatarId }
         }.getOrDefault(emptyMap())
 
-        // Use the roster's seven local slate dates, including whole parlays. Only the
-        // first agent appears in the small widget, the sole consumer of this line.
-        val first = selectedIds.first()
-        val form = AgentTrendService.batches(setOf(first), LocalDate.now())
-            .firstOrNull()?.get(first)?.days.orEmpty()
+        // One batch for every row. Parlays count once, exactly as in the roster.
+        val forms = AgentTrendService.batches(selectedIds.toSet(), LocalDate.now()).firstOrNull().orEmpty()
+        val updated = System.currentTimeMillis()
 
         return selected.map { (row, perf) ->
             TopAgentWidgetData(
@@ -158,7 +153,8 @@ object TopAgentsWidgetService {
                 record = formatRecord(perf),
                 picks = selectPicks(picksByAgent[row.id].orEmpty()),
                 spriteIndex = row.spriteIndex,
-                form = if (row.id == first) weeklyAgentCloses(form).map(Int::toDouble) else emptyList(),
+                form = weeklyAgentCloses(forms[row.id]?.days.orEmpty()).map(Int::toDouble),
+                updatedAt = updated,
             )
         }
     }
@@ -197,29 +193,14 @@ object TopAgentsWidgetService {
         return if (pushes > 0) "$wins-$losses-$pushes" else "$wins-$losses"
     }
 
-    /**
-     * Pick selection: prefer today's picks, fall back to historical. Mirrors
-     * `selectPicksForAgent` in the RN service.
-     */
+    /** Upcoming recommendations first. Keep a settled result for when the day rolls over. */
     private fun selectPicks(allPicks: List<AgentPick>): List<AgentPickForWidget> {
-        val todayStr = ServiceDates.todayLocal()
-        // createdAt compares lexicographically — ISO timestamps sort correctly.
-        val todays = allPicks.filter { it.gameDate == todayStr }.sortedByDescending { it.createdAt }
-        val historical = allPicks.filter { it.gameDate != todayStr }.sortedByDescending { it.createdAt }
-        val selected = mutableListOf<AgentPick>()
-        val seen = mutableSetOf<String>()
-        for (p in todays) {
-            if (selected.size >= PICKS_PER_AGENT) break
-            selected += p
-            seen += p.id
-        }
-        for (p in historical) {
-            if (selected.size >= PICKS_PER_AGENT) break
-            if (p.id in seen) continue
-            selected += p
-            seen += p.id
-        }
-        return selected.map { toWidget(it) }
+        val today = ServiceDates.todayET()
+        val pending = allPicks.filter { it.result == AgentPick.PickResultStatus.PENDING && it.gameDate.take(10) >= today }
+            .sortedWith(compareBy<AgentPick> { it.gameDate }.thenByDescending { it.createdAt })
+        val recent = allPicks.filter { it.result != AgentPick.PickResultStatus.PENDING }
+            .sortedWith(compareByDescending<AgentPick> { it.gameDate }.thenByDescending { it.createdAt })
+        return (pending.take(PICKS_PER_AGENT) + recent.take(1)).distinctBy { it.id }.map(::toWidget)
     }
 
     private fun toWidget(pick: AgentPick): AgentPickForWidget = AgentPickForWidget(

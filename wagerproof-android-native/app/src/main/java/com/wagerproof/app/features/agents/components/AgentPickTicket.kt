@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,20 +33,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +85,8 @@ import com.wagerproof.core.models.CFBTeamAssets
 import com.wagerproof.core.models.MLBTeams
 import com.wagerproof.core.models.NCAABTeamAssets
 import com.wagerproof.core.models.NFLTeamAssets
+import com.wagerproof.core.models.PickFactor
+import com.wagerproof.core.models.PickReasoning
 import com.wagerproof.core.services.CFBTeamsService
 import com.wagerproof.core.services.NCAABTeamIdentityService
 import com.wagerproof.core.services.NFLTeamsService
@@ -282,107 +298,206 @@ private fun PickTicketBottomStub(
 
 // MARK: - Expanded pass
 
-/**
- * The full pick "pass" shown when a ticket is tapped open. Bigger route header,
- * a ghosted sport glyph in the cardstock, and a detail grid. [onAudit] surfaces
- * the raw data-trace audit; [showsBranding] renders the WagerProof wordmark and
- * trims the long folder "tail" padding.
- */
+/** Single picks and parlays use this layout on screen and in shared images. */
 @Composable
-fun ExpandedAgentPickTicket(
-    pick: AgentPick,
+internal fun AgentPlayTicket(
+    title: String,
+    subtitle: String,
+    result: AgentPick.PickResultStatus,
+    odds: String?,
+    stake: Double,
+    confidence: Int,
+    reasoning: PickReasoning,
+    agent: TicketAgent,
+    /** Draws the matching ball behind the header. Null when legs mix sports. */
+    sport: AgentSport?,
     modifier: Modifier = Modifier,
-    accent: Color = AppColors.appPrimary,
     showsBranding: Boolean = false,
+    /** A shared image keeps the reasons but drops every control. */
+    forSharing: Boolean = false,
+    onFactor: ((PickFactor) -> Unit)? = null,
     onAudit: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    ExpandedTicketSurface(
-        title = pick.pickSelection.ifBlank { PickTicketFormat.market(pick) },
-        subtitle = listOf(pick.sport.label, PickTicketFormat.market(pick), PickTicketFormat.gameDate(pick.gameDate)).joinToString(" · "),
-        result = pick.result, modifier = modifier, showsBranding = showsBranding,
+    val ball = sport?.let { rememberVectorPainter(it.iconVector()) }
+    val large = usesLargeText()
+    Column(
+        // The tear-line notches are punched out of this layer, so the sheet, or
+        // nothing at all in a shared image, shows through them.
+        modifier.fillMaxWidth()
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                shape = RoundedCornerShape(24.dp)
+                clip = true
+            }
+            .background(TicketCard),
     ) {
-        PickRouteLineRow(pick, codeSize = 34.dp, modifier = Modifier.fillMaxWidth())
-        Text(pick.matchup, Modifier.fillMaxWidth(), color = AppColors.appTextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
-        TicketNumbers(pick.odds, pick.units, pick.confidence)
-        TicketResearch(pick.reasoningText, pick.keyFactors, accent)
-        if (onAudit != null) {
-            Row(
-                Modifier.fillMaxWidth().clip(CircleShape).background(Color.White.copy(alpha = .065f))
-                    .clickable(role = Role.Button, onClick = onAudit).heightIn(min = 48.dp).padding(horizontal = 15.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-            ) {
-                Icon(Icons.Outlined.Analytics, null, tint = AppColors.appTextPrimary, modifier = Modifier.size(17.dp))
-                Text("View data audit", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Column(
+            Modifier.fillMaxWidth().clipToBounds()
+                .background(Brush.linearGradient(listOf(AppColors.appPrimary.copy(alpha = 0.09f), Color.Transparent)))
+                .drawBehind {
+                    if (ball == null) return@drawBehind
+                    val side = (size.width * 0.58f).coerceIn(175.dp.toPx(), 245.dp.toPx())
+                    translate(size.width * 1.13f - side, 78.dp.toPx() - side / 2) {
+                        with(ball) { draw(Size(side, side), alpha = 0.088f, colorFilter = ColorFilter.tint(Color(0xFFD0F9E0))) }
+                    }
+                }
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    subtitle, Modifier.weight(1f), color = AppColors.appTextSecondary,
+                    fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(6.dp).background(result.ticketColor, CircleShape))
+                    Text(
+                        result.ticketLabel.lowercase().replaceFirstChar { it.uppercase() }, color = result.ticketColor,
+                        fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                    )
+                }
             }
-        }
-    }
-}
-
-/** Both the live ticket and share renderer use this layout. The perforation follows
- * the measured heading so long selections and larger font settings can wrap. */
-@Composable
-internal fun ExpandedTicketSurface(
-    title: String, subtitle: String, result: AgentPick.PickResultStatus, modifier: Modifier,
-    showsBranding: Boolean, content: @Composable ColumnScope.() -> Unit,
-) {
-    val density = LocalDensity.current
-    var headingHeight by remember { mutableIntStateOf(0) }
-    val notch = if (headingHeight == 0) 90.dp else with(density) { headingHeight.toDp() }
-    Column(modifier.fillMaxWidth().clip(pickTicketShape(notch)).background(Color(0xFF181819))) {
-        Column(Modifier.fillMaxWidth().onSizeChanged { headingHeight = it.height }.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(subtitle, Modifier.weight(1f), fontSize = 14.sp, color = AppColors.appTextSecondary)
-                Text(result.ticketLabel, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = result.ticketColor)
-            }
-            Text(title, color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold, fontSize = 25.sp, lineHeight = 30.sp)
-        }
-        DashLine(Color.White.copy(alpha = .18f), floatArrayOf(6f, 6f),
-            Modifier.fillMaxWidth().padding(horizontal = 17.dp).height(1.dp))
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
+            Text(
+                title, Modifier.semantics { heading() }, color = AppColors.appTextPrimary,
+                fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold,
+            )
             content()
-            if (showsBranding) WagerproofTicketFooter(Modifier.align(Alignment.CenterHorizontally))
-        }
-    }
-}
-
-@Composable
-internal fun TicketNumbers(odds: String?, units: Double, confidence: Int, combined: Boolean = false) {
-    val fields = listOf(
-        (if (combined) "Combined odds" else "Odds") to (odds?.takeIf(String::isNotBlank) ?: "—"),
-        "Stake" to PickTicketFormat.units(units),
-        "Confidence" to "$confidence/5",
-    )
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        fields.forEach { (name, value) ->
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(value, color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Text(name, color = AppColors.appTextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+            HorizontalDivider(color = TicketDivider)
+            val metrics: List<@Composable (Modifier) -> Unit> = listOf(
+                { TicketMetric("Odds", odds?.takeIf { value -> value.isNotBlank() } ?: "—", large, it) },
+                { TicketMetric("Rec. stake", PickTicketFormat.units(stake), large, it, AppColors.appPrimary, "Recommended stake") },
+                { TicketMetric("Confidence", null, large, it, confidence = confidence) },
+            )
+            if (large) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { metrics.forEach { it(Modifier) } }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    metrics.forEach { it(Modifier.weight(1f)) }
+                }
             }
         }
-    }
-}
-
-@Composable
-internal fun TicketResearch(summary: String, factors: List<String>?, accent: Color) {
-    if (summary.isNotBlank()) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Summary", color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Text(summary, color = AppColors.appTextSecondary, fontSize = 15.sp, lineHeight = 22.sp)
-        }
-    }
-    if (!factors.isNullOrEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("Key factors", color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            factors.forEach { factor ->
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Box(Modifier.padding(top = 8.dp).size(5.dp).background(accent, CircleShape))
-                    Text(factor, color = AppColors.appTextSecondary, fontSize = 15.sp, lineHeight = 21.sp)
+        // The notches stay on the tear line even when a pick wraps or a parlay has
+        // many legs. Sharing renders the same variable-height ticket.
+        DashLine(
+            color = Color.White.copy(alpha = 0.23f), dash = floatArrayOf(4f, 5f),
+            modifier = Modifier.fillMaxWidth().height(1.dp)
+                .drawWithContent {
+                    inset(horizontal = 17.dp.toPx(), vertical = 0f) { this@drawWithContent.drawContent() }
+                    val middle = size.height / 2
+                    drawCircle(Color.Black, 9.dp.toPx(), Offset(0f, middle), blendMode = BlendMode.Clear)
+                    drawCircle(Color.Black, 9.dp.toPx(), Offset(size.width, middle), blendMode = BlendMode.Clear)
+                },
+        )
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = if (onAudit == null) 20.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            TicketReasons(reasoning, agent, forSharing = forSharing, onFactor = onFactor)
+            if (showsBranding || onAudit != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (showsBranding) WagerproofTicketFooter()
+                    Spacer(Modifier.weight(1f))
+                    if (onAudit != null) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onAudit).heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Outlined.Analytics, null, Modifier.size(16.dp), tint = AppColors.appTextSecondary)
+                            Text("Data audit", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TicketMetric(
+    label: String,
+    value: String?,
+    large: Boolean,
+    modifier: Modifier,
+    tint: Color = AppColors.appTextPrimary,
+    spoken: String = label,
+    confidence: Int = 0,
+) {
+    Column(
+        modifier.semantics(mergeDescendants = true) {},
+        horizontalAlignment = if (large) Alignment.Start else Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val line = with(LocalDensity.current) { 25.sp.toDp() }
+        // The stars share the other values' line height, so the labels line up.
+        Box(Modifier.heightIn(min = line), contentAlignment = Alignment.Center) {
+            if (value == null) {
+                ConfidenceStars(confidence)
+            } else {
+                Text(
+                    value, color = tint, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, style = TabularFigures,
+                )
+            }
+        }
+        Text(
+            label, Modifier.semantics { contentDescription = spoken }, color = AppColors.appTextSecondary,
+            fontSize = 12.sp, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The full ticket shown when a pick is tapped. */
+@Composable
+internal fun ExpandedAgentPickTicket(
+    pick: AgentPick,
+    reasoning: PickReasoning,
+    agent: TicketAgent,
+    modifier: Modifier = Modifier,
+    showsBranding: Boolean = false,
+    forSharing: Boolean = false,
+    onFactor: ((PickFactor) -> Unit)? = null,
+    onAudit: (() -> Unit)? = null,
+) {
+    AgentPlayTicket(
+        title = pick.pickSelection.ifBlank { PickTicketFormat.market(pick) },
+        subtitle = "${pick.sport.label} · ${PickTicketFormat.market(pick)} · ${PickTicketFormat.gameDate(pick.gameDate)}",
+        result = pick.result, odds = pick.odds, stake = pick.units, confidence = pick.confidence,
+        reasoning = reasoning, agent = agent, sport = pick.sport, modifier = modifier,
+        showsBranding = showsBranding, forSharing = forSharing, onFactor = onFactor, onAudit = onAudit,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pick.awayHomeNames()?.let { (away, home) ->
+                    val epoch = rememberTeamIdentityEpoch()
+                    val visuals = remember(away, home, pick.sport, epoch) {
+                        PickTicketFormat.teamVisual(away, pick.sport) to PickTicketFormat.teamVisual(home, pick.sport)
+                    }
+                    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
+                        PickTeamAvatar(visuals.first, 34.dp)
+                        PickTeamAvatar(visuals.second, 34.dp)
+                    }
+                }
+                Text(pick.matchup, color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+            }
+            pick.actualResult?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+/** Changes once the college and NFL team tables load, so a logo can replace initials. */
+@Composable
+internal fun rememberTeamIdentityEpoch(): Int {
+    var epoch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        CFBTeamsService.ensureLoaded()
+        NCAABTeamIdentityService.ensureLoaded()
+        NFLTeamsService.ensureLoaded()
+        epoch += 1
+    }
+    return epoch
 }
 
 // MARK: - Branding footer
@@ -435,13 +550,7 @@ fun PickRouteLineRow(
 ) {
     val dotColor = pick.result.ticketColor
     val names = pick.awayHomeNames()
-    var identityEpoch by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        CFBTeamsService.ensureLoaded()
-        NCAABTeamIdentityService.ensureLoaded()
-        NFLTeamsService.ensureLoaded()
-        identityEpoch += 1
-    }
+    val identityEpoch = rememberTeamIdentityEpoch()
     val away = remember(names, pick.sport, identityEpoch) {
         PickTicketFormat.teamVisual(names?.first ?: pick.matchup, pick.sport)
     }
@@ -751,7 +860,7 @@ fun pickTicketShape(
     notchRadius: Dp = 9.dp,
 ): Shape = object : Shape {
     override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
+        size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {

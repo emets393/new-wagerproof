@@ -6,14 +6,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.key
-import androidx.compose.ui.zIndex
 import com.wagerproof.app.features.navigation.WagerProofWordmark
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -30,26 +25,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,19 +63,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -103,7 +95,6 @@ import com.wagerproof.app.BuildConfig
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.components.AgencyStatsPill
 import com.wagerproof.app.features.agents.components.AgentLeaderboard
-import com.wagerproof.app.features.agents.components.AgentsOfficeHero
 import com.wagerproof.app.features.agents.components.RowSwipeAction
 import com.wagerproof.app.features.agents.components.TopAgentPicksFeed
 import com.wagerproof.app.features.agents.creation.AgentBuilderScreen
@@ -113,13 +104,11 @@ import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.nav.LocalAppNavigator
 import com.wagerproof.core.design.components.liquidGlassBackground
-import com.wagerproof.core.design.pixeloffice.pixelOfficeIsNight
-import com.wagerproof.core.design.pixeloffice.rememberPixelOfficeTimeMode
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.models.SubscriptionTier
 import com.wagerproof.core.services.AgentChatService
-import com.wagerproof.core.services.AgentPerformanceService
 import com.wagerproof.core.services.runCatchingCancellable
 import com.wagerproof.core.stores.AgentCreationStore
 import com.wagerproof.core.stores.AgentEntitlementsStore
@@ -127,12 +116,14 @@ import com.wagerproof.core.stores.AgentPicksSeenStore
 import com.wagerproof.core.stores.AgentsStore
 import com.wagerproof.core.stores.AuthStore
 import com.wagerproof.core.stores.FollowedAgentsStore
-import com.wagerproof.core.stores.LeaderboardStore
 import com.wagerproof.core.stores.LoadState
 import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.StorePrefs
-import com.wagerproof.core.stores.TopAgentPicksFeedStore
+import com.wagerproof.core.stores.homefeed.HomeFeedFormat
+import com.wagerproof.core.stores.homefeed.RosterSelections
+import java.time.Instant
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** Sort orders for the My Agents list and featured shortcuts. */
@@ -169,32 +160,35 @@ internal object AgentCopyBuildPresentation {
     }
 }
 
-/** The shell owns deep links. All three tabs share the same toolbar and contextual filter. */
+/** The shell owns deep links. All three views share the toolbar and the search and filter header. */
 @Composable
 fun AgentsScreen(modifier: Modifier = Modifier) {
     TieredAccessGate(SubscriptionTier.PRO, "AI Agents & Leaderboard") {
-        val visible = appGraph().mainTab.selected == MainTabStore.Tab.Agents
+        val graph = appGraph()
+        val visible = graph.mainTab.selected == MainTabStore.Tab.Agents
+        val viewer = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
         AgentMotionProvider(enabled = visible && !LocalFeatureGatePreview.current) {
-            AgentFormProvider { AgentsScreenContent(modifier) }
+            // Another account starts clean: no search, open menu or ticket carries over.
+            AgentFormProvider { key(viewer) { AgentsScreenContent(viewer, modifier) } }
         }
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** A message with nothing to decide. */
+private data class RosterNotice(val title: String, val message: String)
+
 @Composable
-private fun AgentsScreenContent(modifier: Modifier = Modifier) {
+private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Modifier) {
     val featurePreview = LocalFeatureGatePreview.current
     val graph = appGraph()
-    val auth = graph.auth
     val proAccess = graph.proAccess
     val nav = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val focus = LocalFocusManager.current
 
-    // Pause the office while the shell animates this tab away.
     val animationsActive = graph.mainTab.selected == MainTabStore.Tab.Agents
 
-    val currentUserId = (auth.phase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
     // Per-render facade — reads live ProAccessStore state (matches iOS).
     val entitlements = AgentEntitlementsStore(proAccess)
 
@@ -209,20 +203,30 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
     // Same instance PublicAgentDetailScreen's Follow toggle writes to, so a
     // follow/unfollow there is reflected in this section without a manual refresh.
     val followedAgents = graph.followedAgents
+    // Fixture hosts and gate previews draw what is already in memory.
+    val canLoad = currentUserId != null && !featurePreview && !graph.homeFeed.isFixture
 
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(RosterFilter.All) }
     var sortOption by rememberSaveable { mutableStateOf(AgentSortOption.WinRate) }
     var listOnly by remember { mutableStateOf(StorePrefs.standard.getBoolean(LIST_ONLY_KEY, false)) }
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
     var pendingLongPress by remember { mutableStateOf<AgentWithPerformance?>(null) }
-    var activeCapAlert by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<RosterNotice?>(null) }
+    var ticket by remember { mutableStateOf<RosterTicket?>(null) }
     var unreadRefreshToken by remember { mutableIntStateOf(0) }
-    var followingActionError by remember { mutableStateOf<String?>(null) }
+    var isPullRefreshing by remember { mutableStateOf(false) }
     var copyBuildDraft by remember { mutableStateOf<AgentCreationStore.Draft?>(null) }
     var copyBuildPreflightBusy by remember { mutableStateOf(false) }
+    // A pushed page replaces this screen, so the return is only visible as a new
+    // composition. Saved, to tell it apart from an ordinary tab switch.
+    var leftForPage by rememberSaveable { mutableStateOf(false) }
 
-    var reordering by remember(currentUserId, store.activeTab, animationsActive) { mutableStateOf(false) }
+    fun fail(message: String) { notice = RosterNotice("Couldn't complete action", message) }
+
+    var reordering by remember(store.activeTab, animationsActive) { mutableStateOf(false) }
     var gridBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    var rootOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var rootOffset by remember { mutableStateOf(Offset.Zero) }
     BackHandler(enabled = reordering) { reordering = false }
     val pinKey = "$PINNED_IDS_KEY.$currentUserId"
     var savedPins by remember(pinKey) {
@@ -232,40 +236,90 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
     fun savePins(ids: List<String>) {
         val value = ids.joinToString(",")
         savedPins = value
-        StorePrefs.standard.edit { putString(pinKey, value) }
+        if (currentUserId != null) StorePrefs.standard.edit { putString(pinKey, value) }
     }
     val available = store.agents.map { it.id }.toSet() + followedAgents.follows.map { it.avatarId }
     val rawPins = savedPins?.split(",")?.filter { it.isNotBlank() }?.distinct()
         ?: sortedAgents(store.agents, AgentSortOption.WinRate, emptySet()).take(3).map { it.id }
-    LaunchedEffect(currentUserId, store.agents) {
+    LaunchedEffect(store.agents) {
         if (savedPins == null && store.userId == currentUserId && rawPins.isNotEmpty()) savePins(rawPins)
     }
-    val pinnedIds = rawPins.filter { it in available }.take(6).toSet()
+    val pinnedIds = rawPins.filter { it in available }.take(MAX_PINS)
+    // Keep a pinned follow whose row hasn't loaded yet.
     val editable = if (followedAgents.loadState is LoadState.Loaded && store.loadState is LoadState.Loaded)
-        pinnedIds.toList() else rawPins.take(6)
+        pinnedIds else rawPins.take(MAX_PINS)
     fun togglePin(id: String) {
         if (id in editable) savePins(editable - id)
-        else if (editable.size < 6) savePins(editable + id)
-        else followingActionError = "Unpin one of your six pinned agents to make room for another."
+        else if (editable.size < MAX_PINS) savePins(editable + id)
+        else notice = RosterNotice("Six agents pinned", "Unpin an agent to make room for another.")
     }
 
-    // Bind + first refresh; rebind whenever the signed-in user changes. The
-    // guard matters now that the store outlives this screen: without it every
-    // return to the tab refetched a list we already have. `bind` resets to Idle
-    // on a user change, so a real account switch still refreshes — and
-    // `needsInitialLoad` also retries a store the shell prefetch left Failed.
-    LaunchedEffect(currentUserId) {
+    /** Clears whatever narrowed the view being left, so each one opens on its full list. */
+    fun selectTab(tab: AgentsStore.InnerTab) {
+        if (tab == store.activeTab) return
+        focus.clearFocus()
+        if (store.activeTab == AgentsStore.InnerTab.TopPicks) {
+            topPicksStore.searchText = ""
+            if (canLoad) scope.launch { topPicksStore.applySearchText("") }
+        }
+        query = ""
+        filter = RosterFilter.All
+        reordering = false
+        store.activeTab = tab
+    }
+
+    /** Singles are shared with the Home feed. It drops them if the account differs. */
+    suspend fun reloadOwnedPicks() {
+        if (store.userId == currentUserId && store.agents.isNotEmpty()) {
+            graph.homeFeed.refreshAgentPicks(currentUserId, store.agents.map { it.id })
+        }
+    }
+
+    // Bind + first load. The stores outlive this screen, so returning to the tab
+    // must not refetch lists that are already here; `needsInitialLoad` also
+    // retries one the shell prefetch left Failed.
+    LaunchedEffect(Unit) {
         if (featurePreview) return@LaunchedEffect
         store.bind(currentUserId)
-        if (store.loadState.needsInitialLoad) store.refresh()
         topPicksStore.bind(currentUserId)
         followedAgents.bind(currentUserId)
-        // Unconditional, unlike the agents list above: the rail has to pick up a
-        // follow/unfollow made on a public detail page, and iOS refreshes it on
-        // every appear for the same reason. The store coalesces concurrent calls.
-        followedAgents.refresh()
         unreadRefreshToken += 1
+        if (!canLoad) return@LaunchedEffect
+        // Edit, generate and copy happen on other pages and can change both the
+        // roster and its tickets.
+        val returned = leftForPage
+        leftForPage = false
+        launch {
+            if (store.loadState.needsInitialLoad || (returned && !store.isLoading)) store.refresh()
+            if (returned) reloadOwnedPicks()
+        }
+        // Unconditional: a follow made on a public page has to show up here. The
+        // store coalesces concurrent calls.
+        launch { followedAgents.refresh() }
+        launch { if (leaderboardStore.loadState.needsInitialLoad) leaderboardStore.refresh() }
+        launch { if (topPicksStore.loadState.needsInitialLoad) topPicksStore.refresh() }
     }
+    LaunchedEffect(store.lastRefreshedAt) {
+        if (canLoad && store.userId == currentUserId && store.lastRefreshedAt != null) store.refreshParlays()
+    }
+
+    fun refreshAll() {
+        if (isPullRefreshing || !canLoad) return
+        scope.launch {
+            isPullRefreshing = true
+            try {
+                coroutineScope {
+                    launch { store.refresh(); reloadOwnedPicks() }
+                    launch { followedAgents.refresh() }
+                    launch { leaderboardStore.refresh() }
+                    launch { topPicksStore.refresh() }
+                }
+            } finally {
+                isPullRefreshing = false
+            }
+        }
+    }
+
     // DEBUG-only forced inner tab so a screenshot harness can land straight on a
     // branch — Android equivalent of iOS's `-agentsTab` launch argument
     // (AgentsView.swift:167-182), read from the launching Intent.
@@ -282,22 +336,16 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
         }
     }
 
-    // Lazily refresh the Top Picks feed the first time that tab is opened.
-    LaunchedEffect(store.activeTab) {
-        if (featurePreview) return@LaunchedEffect
-        if (store.activeTab == AgentsStore.InnerTab.TopPicks &&
-            topPicksStore.loadState is LoadState.Idle
-        ) {
-            topPicksStore.refresh()
-        }
-    }
-
     val canCreate = entitlements.canCreateAnotherAgent(store.activeCount, store.totalCount)
 
     fun toggleActive(row: AgentWithPerformance) {
         val willActivate = !row.agent.isActive
         if (willActivate && store.activeCount >= AgentEntitlementsStore.MAX_CONCURRENT_ACTIVE_AGENTS) {
-            activeCapAlert = true
+            notice = RosterNotice(
+                "Active limit reached",
+                "You can have up to ${AgentEntitlementsStore.MAX_CONCURRENT_ACTIVE_AGENTS} " +
+                    "agents active at once. Pause one to activate another.",
+            )
             return
         }
         scope.launch { store.setActive(row.id, willActivate) }
@@ -306,7 +354,7 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
     fun unfollowAgent(agentId: String) {
         val userId = currentUserId
         if (userId == null) {
-            followingActionError = "Sign in to unfollow agents."
+            fail("Sign in to unfollow agents.")
             return
         }
         scope.launch {
@@ -314,7 +362,7 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
             // refresh below is the authority if the call fails.
             followedAgents.removeLocally(agentId)
             runCatchingCancellable { AgentChatService.setFollow(userId, agentId, follow = false) }
-                .onFailure { followingActionError = it.message ?: "Couldn't unfollow that agent." }
+                .onFailure { fail(it.message ?: "Couldn't unfollow that agent.") }
             followedAgents.refresh()
         }
     }
@@ -327,7 +375,7 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
                 when (val preflight = runAgentCreationPreflight(currentUserId, store, entitlements)) {
                     AgentCreationPreflight.Allowed -> Unit
                     is AgentCreationPreflight.Blocked -> {
-                        followingActionError = preflight.message
+                        fail(preflight.message)
                         return@launch
                     }
                 }
@@ -337,7 +385,7 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
                 if (detail.snapshot?.agent == null) detail.refreshSnapshot()
                 val source = detail.snapshot?.agent
                 if (source == null) {
-                    followingActionError = "That agent's build couldn't be loaded."
+                    fail("That agent's build couldn't be loaded.")
                     return@launch
                 }
                 copyBuildDraft = AgentCreationStore.Draft.copying(fromPublicAgent = source)
@@ -347,19 +395,65 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
         }
     }
 
+    fun openAgent(id: String, isPublic: Boolean) {
+        leftForPage = true
+        nav.openAgentDetail(id, isPublic = isPublic)
+    }
+
+    fun startReordering() {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        reordering = true
+    }
+
     fun leadingActions(row: AgentWithPerformance) = leadingSwipeActions(
         row = row,
         isPinned = row.id in pinnedIds,
         onToggleActive = { toggleActive(row) },
         onTogglePin = { togglePin(row.id) },
-        onEdit = { nav.openAgentEdit(row.id) },
-        onDetails = { nav.openAgentDetail(row.id, isPublic = false) },
+        onEdit = { leftForPage = true; nav.openAgentEdit(row.id) },
+        onDetails = { openAgent(row.id, isPublic = false) },
     )
 
+    fun pinAction(id: String) = RowSwipeAction(
+        "pin", if (id in pinnedIds) "Unpin" else "Pin", "pin.fill", Color(0xFFEAB308),
+    ) { togglePin(id) }
+
+    fun unfollowAction(id: String) =
+        RowSwipeAction("unfollow", "Unfollow", "person.badge.minus", AppColors.appLoss) { unfollowAgent(id) }
+
+    fun followedActions(id: String) = listOf(
+        pinAction(id),
+        RowSwipeAction("details", "Details", "info.circle", AppColors.appPrimary) { openAgent(id, isPublic = true) },
+        RowSwipeAction("copy", "Copy", "doc.on.doc", AppColors.appPrimary) { copyFollowedAgent(id) },
+        unfollowAction(id),
+    )
+
+    fun toggleAutopilot(row: AgentWithPerformance) {
+        scope.launch { store.setAutoGenerate(row.id, !row.agent.autoGenerate) }
+    }
+
+    fun deleteAction(row: AgentWithPerformance) =
+        RowSwipeAction("delete", "Delete", "trash.fill", AppColors.appLoss) { pendingDeleteId = row.id }
+
     fun createAgent() {
-        if (!canCreate) return
+        if (!canCreate) {
+            notice = RosterNotice("Agent limit reached", "Your current plan has no open agent slots.")
+            return
+        }
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        leftForPage = true
         nav.openAgentCreate()
+    }
+
+    // Scrolling the list puts the keyboard away. Only an actual drag does.
+    var searchFocused by remember { mutableStateOf(false) }
+    val dismissKeyboard = remember(focus) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (searchFocused && source == NestedScrollSource.UserInput && available.y != 0f) focus.clearFocus()
+                return Offset.Zero
+            }
+        }
     }
 
     // Box, not a bare Column: the copy-build builder renders as a full-screen
@@ -383,88 +477,95 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
             ) {
                 Box(Modifier.weight(1f)) { WagerProofWordmark() }
                 Text("Agents", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppColors.appTextPrimary)
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                     if (reordering) {
                         TextButton(onClick = { reordering = false }) { Text("Done") }
                     } else {
-                    ToolbarButton(Icons.Outlined.Settings, "Settings") { graph.mainTab.isSettingsPresented = true }
-                    ToolbarButton(Icons.Filled.Add, "Create new agent") {
-                        if (canCreate) createAgent() else followingActionError = "Your current plan has no open agent slots."
-                    }
+                        com.wagerproof.app.features.watchlist.WatchlistButton()
+                        ToolbarButton(Icons.Outlined.Settings, "Settings") { graph.mainTab.isSettingsPresented = true }
+                        ToolbarButton(Icons.Filled.Add, "Create new agent", onClick = ::createAgent)
                     }
                 }
             }
-            TabPicker(
-                selected = store.activeTab,
-                onSelect = {
-                    store.activeTab = it
+            RosterFeedHeader(
+                tab = store.activeTab, onTab = ::selectTab,
+                query = query, onQuery = { query = it },
+                filter = filter, onFilter = { filter = it },
+                sortOption = sortOption, onSortOption = { sortOption = it },
+                listOnly = listOnly,
+                onListOnly = {
+                    listOnly = it
+                    StorePrefs.standard.edit { putBoolean(LIST_ONLY_KEY, it) }
                 },
-            ) { onClose ->
-                FilterMenuContent(
-                    tab = store.activeTab,
-                    sortOption = sortOption,
-                    onSortOption = { sortOption = it },
-                    listOnly = listOnly,
-                    onListOnly = {
-                        listOnly = it
-                        StorePrefs.standard.edit { putBoolean(LIST_ONLY_KEY, it) }
-                    },
-                    leaderboardStore = leaderboardStore,
-                    topPicksStore = topPicksStore,
-                    onClose = onClose,
-                )
-            }
+                leaderboard = leaderboardStore, topPicks = topPicksStore,
+                modifier = Modifier.onFocusChanged { searchFocused = it.hasFocus },
+            )
 
-            when (store.activeTab) {
-                AgentsStore.InnerTab.MyAgents -> MyAgentsBody(
-                    store = store,
-                    sortedAgents = sortedAgents(store.agents, sortOption, pinnedIds),
-                    sortOption = sortOption,
-                    listOnly = listOnly,
-                    animationsActive = animationsActive,
-                    pinnedIds = pinnedIds,
-                    unreadToken = unreadRefreshToken,
-                    follows = followedAgents.follows,
-                    reordering = reordering,
-                    reportBounds = { gridBounds = it },
-                    onMove = { id, delta -> savePins(movePinned(editable, id, delta)) },
-                    onOpenFollowed = { nav.openAgentDetail(it, isPublic = true) },
-                    onOpenDetail = { nav.openAgentDetail(it, isPublic = false) },
-                    onLongPress = { pendingLongPress = it },
-                    onCreate = ::createAgent,
-                    onRetry = { scope.launch { store.refresh() } },
-                    onRefresh = {
-                        scope.launch { store.refresh() }
-                        scope.launch { followedAgents.refresh() }
-                    },
-                    leadingActions = ::leadingActions,
-                    trailingActions = { row ->
-                        listOf(
-                            RowSwipeAction(
-                                id = "delete", title = "Delete", systemImage = "trash.fill",
-                                tint = AppColors.appLoss,
-                            ) { pendingDeleteId = row.id },
+            Box(Modifier.weight(1f).imePadding().nestedScroll(dismissKeyboard)) {
+                when (store.activeTab) {
+                    AgentsStore.InnerTab.MyAgents -> MyAgentsBody(
+                        store = store,
+                        follows = followedAgents.follows,
+                        followsLoaded = followedAgents.loadState is LoadState.Loaded,
+                        tickets = graph.homeFeed.agentPicks,
+                        sortOption = sortOption, listOnly = listOnly,
+                        query = query.trim(), filter = filter,
+                        pinnedIds = pinnedIds,
+                        unreadToken = unreadRefreshToken,
+                        reordering = reordering,
+                        onReorder = ::startReordering,
+                        onStopReordering = { reordering = false },
+                        reportBounds = { gridBounds = it },
+                        onMovePin = { id, delta -> savePins(movePinned(editable, id, delta)) },
+                        onTogglePin = ::togglePin,
+                        onOpen = ::openAgent,
+                        onOpenTicket = { ticket = it },
+                        onLongPress = { pendingLongPress = it },
+                        onCreate = ::createAgent,
+                        onRetry = { scope.launch { store.refresh() } },
+                        isRefreshing = isPullRefreshing,
+                        onRefresh = ::refreshAll,
+                        leadingActions = ::leadingActions,
+                        deleteAction = ::deleteAction,
+                        pinAction = ::pinAction,
+                        unfollowAction = ::unfollowAction,
+                        pinMenu = { row, followed ->
+                            if (followed) followedActions(row.id) else leadingActions(row) + RowSwipeAction(
+                                "autopilot", if (row.agent.autoGenerate) "Turn Autopilot Off" else "Turn Autopilot On", "bolt.fill", AppColors.appPrimary,
+                            ) { toggleAutopilot(row) } + deleteAction(row)
+                        },
+                    ) {
+                        rosterDiscovery(
+                            leaderboard = leaderboardStore, topPicks = topPicksStore, favorites = topPicksFavorites, entitlements = entitlements,
+                            onOpenTab = ::selectTab,
+                            onOpenAgent = { openAgent(it, isPublic = true) },
+                            onRetryBoard = { scope.launch { leaderboardStore.refresh() } },
+                            onRetryPicks = { scope.launch { topPicksStore.refresh() } },
                         )
-                    },
-                )
+                    }
 
-                AgentsStore.InnerTab.Leaderboard -> AgentLeaderboard(
-                    store = leaderboardStore,
-                    entitlements = entitlements,
-                    showsFilters = false,
-                    onRowTap = { entry -> nav.openAgentDetail(entry.avatarId, isPublic = true) },
-                )
+                    AgentsStore.InnerTab.Leaderboard -> AgentLeaderboard(
+                        store = leaderboardStore,
+                        entitlements = entitlements,
+                        showsFilters = false,
+                        query = query,
+                        onRowTap = { entry -> openAgent(entry.avatarId, isPublic = true) },
+                    )
 
-                AgentsStore.InnerTab.TopPicks -> TopAgentPicksFeed(
-                    store = topPicksStore,
-                    favorites = topPicksFavorites,
-                    showsFilters = false,
-                    onAgentTap = { id -> nav.openAgentDetail(id, isPublic = true) },
-                    // No public pick-detail sheet yet — open the picking agent.
-                    onPickTap = { row -> nav.openAgentDetail(row.avatarId, isPublic = true) },
-                )
+                    AgentsStore.InnerTab.TopPicks -> TopAgentPicksFeed(
+                        store = topPicksStore,
+                        favorites = topPicksFavorites,
+                        showsFilters = false,
+                        onAgentTap = { id -> openAgent(id, isPublic = true) },
+                        // No public pick-detail sheet yet — open the picking agent.
+                        onPickTap = { row -> openAgent(row.avatarId, isPublic = true) },
+                    )
+                }
             }
         }
+
+        // Inside this Box for the same reason as the builder below.
+        ticket?.let { RosterTicketDrawer(it) { ticket = null } }
 
         // Copy build renders full-screen over the tab (same treatment as public
         // detail) because the builder owns its own chrome + pixelwave background.
@@ -481,19 +582,19 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
                 initialDraft = seed,
                 onCreated = { created ->
                     copyBuildDraft = null
-                    nav.openAgentDetail(created.id, isPublic = false)
+                    openAgent(created.id, isPublic = false)
                 },
                 onCancel = { copyBuildDraft = null },
             )
         }
     }
 
-    followingActionError?.let { message ->
+    notice?.let { shown ->
         AlertDialog(
-            onDismissRequest = { followingActionError = null },
-            title = { Text("Error") },
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = { followingActionError = null }) { Text("OK") } },
+            onDismissRequest = { notice = null },
+            title = { Text(shown.title) },
+            text = { Text(shown.message) },
+            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } },
             containerColor = AppColors.appSurfaceElevated,
         )
     }
@@ -505,18 +606,9 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
         LongPressActionSheet(
             agent = row,
             owned = owned,
-            actions = listOfNotNull(
-                if (!listOnly && row.id in pinnedIds && pinnedIds.size > 1)
-                    RowSwipeAction("reorder", "Reorder", "arrow.up.arrow.down", AppColors.appPrimary) { reordering = true }
-                else null
-            ) + if (owned) leadingActions(row) else listOf(
-                RowSwipeAction("pin", if (row.id in pinnedIds) "Unpin" else "Pin", "pin", AppColors.appPrimary) { togglePin(row.id) },
-                RowSwipeAction("details", "Details", "info.circle", AppColors.appPrimary) { nav.openAgentDetail(row.id, isPublic = true) },
-                RowSwipeAction("copy", "Copy", "doc.on.doc", AppColors.appPrimary) { copyFollowedAgent(row.id) },
-                RowSwipeAction("unfollow", "Unfollow", "person.badge.minus", AppColors.appLoss) { unfollowAgent(row.id) },
-            ),
+            actions = if (owned) leadingActions(row) else followedActions(row.id),
             onToggleAutopilot = {
-                scope.launch { store.setAutoGenerate(row.id, !row.agent.autoGenerate) }
+                toggleAutopilot(row)
                 pendingLongPress = null
             },
             onDelete = {
@@ -545,25 +637,10 @@ private fun AgentsScreenContent(modifier: Modifier = Modifier) {
             containerColor = AppColors.appSurfaceElevated,
         )
     }
-
-    if (activeCapAlert) {
-        AlertDialog(
-            onDismissRequest = { activeCapAlert = false },
-            title = { Text("Active limit reached") },
-            text = {
-                Text(
-                    "You can have up to ${AgentEntitlementsStore.MAX_CONCURRENT_ACTIVE_AGENTS} " +
-                        "agents active at once. Pause one to activate another.",
-                )
-            },
-            confirmButton = { TextButton(onClick = { activeCapAlert = false }) { Text("OK") } },
-            containerColor = AppColors.appSurfaceElevated,
-        )
-    }
 }
 
 // ---------------------------------------------------------------------------
-// Tab picker + filter menu
+// Toolbar
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -579,132 +656,6 @@ private fun ToolbarButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, label, tint = if (enabled) AppColors.appTextPrimary else AppColors.appTextMuted)
-        }
-    }
-}
-
-@Composable
-private fun TabPicker(
-    selected: AgentsStore.InnerTab,
-    onSelect: (AgentsStore.InnerTab) -> Unit,
-    filterMenuContent: @Composable (onClose: () -> Unit) -> Unit,
-) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Let larger type scroll horizontally without splitting a tab label.
-        BoxWithConstraints(Modifier.weight(1f)) {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).selectableGroup(),
-                horizontalArrangement = Arrangement.SpaceAround,
-            ) {
-                AgentsStore.InnerTab.entries.forEach { tab ->
-                    val active = tab == selected
-                    val requester = remember { BringIntoViewRequester() }
-                    LaunchedEffect(active) { if (active) requester.bringIntoView() }
-                    Box(
-                        Modifier.bringIntoViewRequester(requester)
-                            .selectable(active, role = Role.Tab, onClick = {
-                                if (!active) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(tab)
-                            })
-                            .heightIn(min = 48.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            tab.label,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                            color = if (active) AppColors.appTextPrimary else AppColors.appTextSecondary,
-                            fontSize = 15.sp, lineHeight = 20.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (active) {
-                            Spacer(Modifier.align(Alignment.BottomCenter).size(24.dp, 2.dp)
-                                .background(AppColors.appTextPrimary, CircleShape))
-                        }
-                    }
-                }
-            }
-        }
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Filled.FilterList, contentDescription = "Filter", tint = AppColors.appTextPrimary)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                filterMenuContent { menuOpen = false }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FilterMenuContent(
-    tab: AgentsStore.InnerTab,
-    sortOption: AgentSortOption,
-    onSortOption: (AgentSortOption) -> Unit,
-    listOnly: Boolean,
-    onListOnly: (Boolean) -> Unit,
-    leaderboardStore: LeaderboardStore,
-    topPicksStore: TopAgentPicksFeedStore,
-    onClose: () -> Unit,
-) {
-    when (tab) {
-        AgentsStore.InnerTab.MyAgents -> {
-            AgentSortOption.entries.forEach { opt ->
-                DropdownMenuItem(
-                    text = { Text(opt.label) },
-                    leadingIcon = { Icon(agentSymbol(opt.icon), contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = { if (opt == sortOption) Icon(agentSymbol("checkmark"), contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    onClick = { onSortOption(opt); onClose() },
-                )
-            }
-            HorizontalDivider(color = AppColors.appBorder)
-            DropdownMenuItem(
-                text = { Text("List only") },
-                trailingIcon = { Checkbox(checked = listOnly, onCheckedChange = null) },
-                onClick = { onListOnly(!listOnly); onClose() },
-            )
-        }
-        AgentsStore.InnerTab.Leaderboard -> {
-            AgentPerformanceService.LeaderboardSortMode.entries.forEach { mode ->
-                DropdownMenuItem(
-                    text = { Text(mode.label) },
-                    trailingIcon = { if (mode == leaderboardStore.sortMode) Icon(agentSymbol("checkmark"), contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    onClick = { leaderboardStore.setSortMode(mode); onClose() },
-                )
-            }
-            HorizontalDivider(color = AppColors.appBorder)
-            AgentPerformanceService.LeaderboardTimeframe.entries.forEach { tf ->
-                DropdownMenuItem(
-                    text = { Text(tf.label) },
-                    trailingIcon = { if (tf == leaderboardStore.timeframe) Icon(agentSymbol("checkmark"), contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    onClick = { leaderboardStore.setTimeframe(tf); onClose() },
-                )
-            }
-            HorizontalDivider(color = AppColors.appBorder)
-            DropdownMenuItem(
-                text = { Text("10+ picks only") },
-                trailingIcon = {
-                    Checkbox(
-                        checked = leaderboardStore.excludeUnder10Picks,
-                        onCheckedChange = null,
-                    )
-                },
-                onClick = { leaderboardStore.setExcludeUnder10Picks(!leaderboardStore.excludeUnder10Picks) },
-            )
-        }
-        AgentsStore.InnerTab.TopPicks -> {
-            TopAgentPicksFeedStore.FilterMode.entries.forEach { mode ->
-                DropdownMenuItem(
-                    text = { Text(mode.label) },
-                    trailingIcon = { if (mode == topPicksStore.filterMode) Icon(agentSymbol("checkmark"), contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    onClick = { topPicksStore.filterMode = mode; onClose() },
-                )
-            }
         }
     }
 }
@@ -738,28 +689,43 @@ internal fun myAgentsBodyMode(
     else -> MyAgentsBodyMode.OWNED_AGENTS
 }
 
+/**
+ * With no search or filter this is the overview: pins, both groups and the public
+ * previews. Narrowed, it is one flat list of matches, whatever is collapsed or
+ * pinned. Clearing the search brings the overview back as it was.
+ */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun MyAgentsBody(
     store: AgentsStore,
-    sortedAgents: List<AgentWithPerformance>,
+    follows: List<FollowedAgentsStore.FollowedAgent>,
+    followsLoaded: Boolean,
+    tickets: List<AgentPick>,
     sortOption: AgentSortOption,
     listOnly: Boolean,
-    animationsActive: Boolean,
-    pinnedIds: Set<String>,
+    query: String,
+    filter: RosterFilter,
+    pinnedIds: List<String>,
     unreadToken: Int,
-    follows: List<FollowedAgentsStore.FollowedAgent>,
     reordering: Boolean,
+    onReorder: () -> Unit,
+    onStopReordering: () -> Unit,
     reportBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
-    onMove: (String, Int) -> Unit,
-    onOpenFollowed: (String) -> Unit,
-    onOpenDetail: (String) -> Unit,
+    onMovePin: (String, Int) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onOpen: (id: String, isPublic: Boolean) -> Unit,
+    onOpenTicket: (RosterTicket) -> Unit,
     onLongPress: (AgentWithPerformance) -> Unit,
     onCreate: () -> Unit,
     onRetry: () -> Unit,
+    isRefreshing: Boolean,
     onRefresh: () -> Unit,
     leadingActions: (AgentWithPerformance) -> List<RowSwipeAction>,
-    trailingActions: (AgentWithPerformance) -> List<RowSwipeAction>,
+    deleteAction: (AgentWithPerformance) -> RowSwipeAction,
+    pinAction: (String) -> RowSwipeAction,
+    unfollowAction: (String) -> RowSwipeAction,
+    pinMenu: (row: AgentWithPerformance, followed: Boolean) -> List<RowSwipeAction>,
+    discovery: LazyListScope.() -> Unit,
 ) {
     val state = store.loadState
     val empty = store.agents.isEmpty()
@@ -771,32 +737,44 @@ private fun MyAgentsBody(
 
     // Large font sizes need full-width labels instead of three narrow columns.
     val useRows = listOnly || LocalDensity.current.fontScale >= 1.3f
-    val roster = agentRoster(sortedAgents, follows, useRows, null, pinnedIds.toList())
+    val overview = filter == RosterFilter.All && query.isEmpty()
+    val sorted = remember(store.agents, sortOption, pinnedIds) { sortedAgents(store.agents, sortOption, pinnedIds.toSet()) }
+    val followedRows = remember(follows) { follows.map { it.agentWithPerformance } }
+    val ownedIds = remember(store.agents) { store.agents.mapTo(HashSet()) { it.id } }
+    val roster = agentRoster(sorted, follows, useRows, query.ifEmpty { null }, pinnedIds, filter)
     var mineOpen by rememberSaveable { mutableStateOf(true) }
     var followingOpen by rememberSaveable { mutableStateOf(true) }
+
     val listState = rememberLazyListState()
     LaunchedEffect(reordering) { if (reordering) listState.scrollToItem(0) }
-    var officeExpanded by rememberSaveable { mutableStateOf(false) }
+    val canReorder = roster.featured.size > 1
+    LaunchedEffect(canReorder) { if (!canReorder) onStopReordering() }
+    // Results start at the top. Not on first composition, which restores a position.
+    var shownSearch by remember { mutableStateOf(query to filter) }
+    LaunchedEffect(query, filter) {
+        if (shownSearch != query to filter) {
+            shownSearch = query to filter
+            listState.scrollToItem(0)
+        }
+    }
+
     // Seen state lives in SharedPreferences. Re-read after a detail visit.
-    val unread = remember(sortedAgents, unreadToken) {
-        sortedAgents.filter { AgentPicksSeenStore.hasUnread(it.id, it.agent.lastGeneratedAt) }
-            .mapTo(mutableSetOf()) { it.id }
+    val unread = remember(store.agents, followedRows, unreadToken) {
+        (store.agents + followedRows).filter { AgentPicksSeenStore.hasUnread(it.id, it.agent.lastGeneratedAt) }
+            .mapTo(HashSet()) { it.id }
     }
+    val slate = HomeFeedFormat.dateKey(Instant.now())
+    // Group once here instead of scanning the feed again inside every row.
+    val upcoming = remember(tickets, store.parlays, slate) { RosterSelections(tickets, store.parlays) }
     val pull = rememberPullToRefreshState()
-    val tickets = appGraph().homeFeed.agentPicks
-    val latestPicks = remember(tickets) {
-        tickets.filter { it.result == com.wagerproof.core.models.AgentPick.PickResultStatus.PENDING }
-            .groupBy { it.avatarId.lowercase() }.mapValues { (_, picks) -> picks.maxOf { it.createdAt } }
-    }
-    val refreshing = state is LoadState.Loading && !empty
     PullToRefreshBox(
-        isRefreshing = refreshing,
+        isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         state = pull,
-        modifier = Modifier.fillMaxSize().imePadding(),
+        modifier = Modifier.fillMaxSize(),
         indicator = {
             // Keep drag feedback native. Once released, leave every face visible.
-            if (refreshing) {
+            if (isRefreshing) {
                 AgentThinkingDots(Modifier.align(Alignment.TopCenter).size(36.dp, 18.dp))
             } else {
                 PullToRefreshDefaults.Indicator(
@@ -809,176 +787,123 @@ private fun MyAgentsBody(
             Modifier.fillMaxSize(),
             state = listState,
             userScrollEnabled = !reordering,
-            contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
         ) {
-            when (bodyMode) {
-                MyAgentsBodyMode.INITIAL_LOADING, MyAgentsBodyMode.FAILED_EMPTY -> {
-                    item("roster-status") {
-                        Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            AgentStatusGlyph(blocked = bodyMode == MyAgentsBodyMode.FAILED_EMPTY)
-                            if (state is LoadState.Failed) ErrorState(message = state.message, onRetry = onRetry)
-                            else AgentRosterShimmer(showFeatured = !useRows)
-                        }
+            if (bodyMode == MyAgentsBodyMode.INITIAL_LOADING || bodyMode == MyAgentsBodyMode.FAILED_EMPTY) {
+                item("roster-status") {
+                    Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        AgentStatusGlyph(blocked = bodyMode == MyAgentsBodyMode.FAILED_EMPTY)
+                        if (state is LoadState.Failed) ErrorState(message = state.message, onRetry = onRetry)
+                        else AgentRosterShimmer(showFeatured = !useRows)
                     }
                 }
-                else -> {
-                    if (roster.featured.isNotEmpty()) {
-                        item("featured") {
-                            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-                                .onGloballyPositioned { reportBounds(it.boundsInRoot()) }) {
-                                val columns = if (maxWidth >= 700.dp) 6 else 3
-                                val width = maxWidth / columns
-                                val height = if (roster.featured.size > 3) 136.dp else 156.dp
-                                val rowCount = (roster.featured.size + columns - 1) / columns
-                                Spacer(Modifier.height(height * rowCount))
-                                roster.featured.forEachIndexed { index, row ->
-                                    key(row.id) {
-                                        val follow = follows.find { it.avatarId == row.id }
-                                        var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                                        val pinClock = LocalAgentClock.current
-                                        val move by androidx.compose.runtime.rememberUpdatedState(onMove)
-                                        RosterAgent(
-                                            row = row, unread = follow?.let { hasUnreadPicks(it, unreadToken) } ?: (row.id in unread),
-                                            followed = follow != null, compactPins = roster.featured.size > 3,
-                                            sortOption = sortOption, featured = true, latestPick = latestPicks[row.id.lowercase()],
-                                            onTap = if (reordering) null else { { if (follow == null) onOpenDetail(row.id) else onOpenFollowed(row.id) } },
-                                            onLongPress = { onLongPress(row) },
-                                            modifier = Modifier.width(width).height(height)
-                                                .zIndex(if (drag == androidx.compose.ui.geometry.Offset.Zero) 0f else 1f)
-                                                .offset(width * (index % columns), height * (index / columns))
-                                                .offset { androidx.compose.ui.unit.IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) }
-                                                .graphicsLayer {
-                                                    val t = if (reordering) pinClock.time.longValue else -1L
-                                                    rotationZ = if (t < 0 || drag != androidx.compose.ui.geometry.Offset.Zero) 0f
-                                                        else 2.2f * kotlin.math.sin(t / 1000f * (26 + index % 3) + index * 2.1f)
-                                                }
-                                                .pointerInput(row.id, index, columns, rowCount, reordering) {
-                                                    if (!reordering) return@pointerInput
-                                                    detectDragGestures(
-                                                        onDragCancel = { drag = androidx.compose.ui.geometry.Offset.Zero },
-                                                        onDragEnd = {
-                                                            val col = (index % columns + (drag.x / size.width).roundToInt()).coerceIn(0, columns - 1)
-                                                            val targetRow = (index / columns + (drag.y / size.height).roundToInt()).coerceIn(0, rowCount - 1)
-                                                            move(row.id, targetRow * columns + col - index)
-                                                            drag = androidx.compose.ui.geometry.Offset.Zero
-                                                        },
-                                                    ) { change, amount -> change.consume(); drag += amount }
-                                                },
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                return@LazyColumn
+            }
+
+            // --- Pins, then the open tickets of the pinned agents that are the user's own ---
+            if (roster.featured.isNotEmpty()) {
+                item("featured") {
+                    RosterPinGrid(
+                        pins = roster.featured, reordering = reordering,
+                        owned = store.agents.filter { it.id !in pinnedIds },
+                        followed = followedRows.filter { it.id !in pinnedIds && it.id !in ownedIds },
+                        actions = { row -> pinMenu(row, row.id !in ownedIds) },
+                        onMove = onMovePin, onTogglePin = onTogglePin, onReorder = onReorder, reportBounds = reportBounds,
+                    ) { row, compact, onTileLongPress, tileModifier ->
+                        val followed = row.id !in ownedIds
+                        RosterAgent(
+                            row = row, unread = row.id in unread, followed = followed, compactPins = compact, featured = true,
+                            sortOption = sortOption, latestPick = if (followed) null else upcoming.latest[row.id.lowercase()],
+                            onTap = if (reordering) null else ({ onOpen(row.id, followed) }),
+                            onLongPress = onTileLongPress, modifier = tileModifier,
+                        )
                     }
-                    item("mine-header") { RosterHeader("My Agents", roster.rows.size, mineOpen) { mineOpen = !mineOpen } }
-                    if (mineOpen) items(roster.rows, key = { it.id }) { row ->
+                }
+                if (!reordering) roster.featured.filter { it.id in ownedIds }.forEach { row ->
+                    rosterRail(row, upcoming, named = true, onOpenTicket)
+                }
+            }
+
+            // --- My Agents ---
+            if (overview) item("mine-header") { RosterHeader("My Agents", roster.rows.size, mineOpen) { mineOpen = !mineOpen } }
+            if (!overview || mineOpen) {
+                if (overview && empty) item("mine-empty") { EmptyState(onCreate = onCreate) }
+                roster.rows.forEach { row ->
+                    item(row.id) {
                         AgentSwipeRow(
                             leadingActions = leadingActions(row),
-                            trailingActions = trailingActions(row),
+                            trailingActions = listOf(deleteAction(row)),
                             modifier = Modifier.animateItem().padding(horizontal = 18.dp),
                         ) {
                             RosterAgent(
                                 row = row, unread = row.id in unread, pinned = row.id in pinnedIds, sortOption = sortOption,
-                                latestPick = latestPicks[row.id.lowercase()],
-                                onTap = { onOpenDetail(row.id) }, onLongPress = { onLongPress(row) },
+                                latestPick = upcoming.latest[row.id.lowercase()],
+                                onTap = { onOpen(row.id, false) }, onLongPress = { onLongPress(row) },
                             )
                         }
                     }
-                    if (mineOpen && empty) item { EmptyState(onCreate = onCreate) }
-                    item("following-header") {
-                        RosterHeader("Following", roster.following.size, followingOpen) { followingOpen = !followingOpen }
-                    }
-                    if (followingOpen) {
-                        if (follows.isEmpty()) item {
-                            Text("Follow agents on the leaderboard to see them here.", color = AppColors.appTextSecondary,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
-                        }
-                        items(roster.following, key = { "follow-" + it.avatarId }) { follow ->
-                            RosterAgent(
-                                row = follow.agentWithPerformance, followed = true, pinned = follow.avatarId in pinnedIds,
-                                unread = hasUnreadPicks(follow, unreadToken), modifier = Modifier.padding(horizontal = 18.dp),
-                                onTap = { onOpenFollowed(follow.avatarId) },
-                                onLongPress = { onLongPress(follow.agentWithPerformance) },
-                            )
-                        }
-                    }
-                    if (!empty) {
-                        item("office") {
-                            OfficeDisclosure(
-                                agents = store.agents, animationsActive = animationsActive,
-                                expanded = officeExpanded, onToggle = { officeExpanded = !officeExpanded },
-                            )
-                        }
+                    rosterRail(row, upcoming, named = false, onOpenTicket)
+                }
+            }
+
+            // --- Following ---
+            if (overview) item("following-header") {
+                RosterHeader("Following", roster.following.size, followingOpen) { followingOpen = !followingOpen }
+            }
+            if (!overview || followingOpen) {
+                if (overview && follows.isEmpty() && followsLoaded) item("following-empty") {
+                    RosterMessage("Follow agents on the leaderboard to see them here.")
+                }
+                items(roster.following, key = { "follow-" + it.avatarId }) { follow ->
+                    val row = follow.agentWithPerformance
+                    AgentSwipeRow(
+                        leadingActions = listOf(pinAction(row.id)),
+                        trailingActions = listOf(unfollowAction(row.id)),
+                        // Unfollowing asks nothing first, so it takes a deliberate tap.
+                        fullSwipe = false,
+                        modifier = Modifier.animateItem().padding(horizontal = 18.dp),
+                    ) {
+                        RosterAgent(
+                            row = row, followed = true, pinned = row.id in pinnedIds, unread = row.id in unread, sortOption = sortOption,
+                            onTap = { onOpen(row.id, true) }, onLongPress = { onLongPress(row) },
+                        )
                     }
                 }
             }
+
+            if (!overview) {
+                // Not while follows are still on their way: that would read as having none.
+                val settled = followsLoaded || filter == RosterFilter.Active || filter == RosterFilter.Paused
+                if (settled && roster.rows.isEmpty() && roster.following.isEmpty()) item("no-match") {
+                    RosterMessage(
+                        when {
+                            query.isNotEmpty() -> "No agents match “$query”."
+                            filter == RosterFilter.Following -> "You aren’t following any agents yet."
+                            filter == RosterFilter.Active -> "No active agents."
+                            else -> "No paused agents."
+                        },
+                    )
+                }
+                return@LazyColumn
+            }
+
+            discovery()
         }
     }
 }
 
-@Composable
-private fun OfficeDisclosure(
-    agents: List<AgentWithPerformance>,
-    animationsActive: Boolean,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    Column(Modifier.padding(horizontal = 18.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle)
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                .padding(vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(Icons.Outlined.Business, null, Modifier.size(20.dp), tint = AppColors.appTextSecondary)
-            Text("Agent HQ", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = AppColors.appTextSecondary)
-            Spacer(Modifier.weight(1f))
-            Text("${agents.count { it.agent.isActive }} active", fontSize = 14.sp, color = AppColors.appTextSecondary)
-            Icon(
-                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                contentDescription = null, tint = AppColors.appTextSecondary,
-            )
-        }
-        if (expanded) {
-            val requester = remember { BringIntoViewRequester() }
-            Box(Modifier.bringIntoViewRequester(requester)) { OfficeHero(agents, animationsActive) }
-            LaunchedEffect(requester) { requester.bringIntoView() }
-        }
-    }
+/** An agent's open tickets, directly below it. Nothing when it has none. */
+private fun LazyListScope.rosterRail(row: AgentWithPerformance, upcoming: RosterSelections, named: Boolean, onOpen: (RosterTicket) -> Unit) {
+    val items = upcoming.byAgent[row.id.lowercase()] ?: return
+    item("picks-${row.id}") { RosterPicks(row.agent, items, named, onOpen, Modifier.animateItem()) }
 }
 
 @Composable
-private fun OfficeHero(agents: List<AgentWithPerformance>, isActive: Boolean) {
-    Box {
-        AgentsOfficeHero(agents = agents, isActive = isActive, modifier = Modifier.fillMaxWidth())
-        AgentHQStatusPill(Modifier.align(Alignment.TopStart).padding(10.dp))
-        AgencyStatsPill(agents = agents, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
-    }
-}
-
-@Composable
-private fun AgentHQStatusPill(modifier: Modifier = Modifier) {
-    // Reads the office's OWN persisted toggle through the shared observable, so
-    // tapping its Auto/Day/Night chip flips this label too. A keyless `remember`
-    // over a different prefs file used to latch whatever was true at first
-    // composition (iOS reads the same @AppStorage per render — AgentsView:929-954).
-    val night = pixelOfficeIsNight(rememberPixelOfficeTimeMode())
-    Row(
-        modifier
-            .liquidGlassBackground(CircleShape)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF22C55E)))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            "Agent HQ — ${if (night) "Night Shift" else "Live"}",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-        )
-    }
+private fun RosterMessage(text: String) {
+    Text(
+        text, color = AppColors.appTextSecondary, fontSize = 15.sp, lineHeight = 20.sp,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -988,7 +913,7 @@ private fun AgentHQStatusPill(modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyState(onCreate: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 96.dp, bottom = 36.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -1122,13 +1047,14 @@ internal val SWIPE_BUTTON_WIDTH = 76.dp
  * and — on the trailing edge — a hard swipe past [FULL_SWIPE_FRACTION] of the
  * row fires the first action outright, which is iOS's `allowsFullSwipe: true`
  * (AgentsView.swift:603-610). The action itself still routes through whatever
- * confirmation the caller wired up.
+ * confirmation the caller wired up. [fullSwipe] off stops at the buttons.
  */
 @Composable
 internal fun AgentSwipeRow(
     leadingActions: List<RowSwipeAction>,
     trailingActions: List<RowSwipeAction>,
     modifier: Modifier = Modifier,
+    fullSwipe: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1139,7 +1065,7 @@ internal fun AgentSwipeRow(
     val trailingWidthPx = with(density) { (SWIPE_BUTTON_WIDTH * trailingActions.size).toPx() }
     // Trailing drags run past the button strip so a full swipe is reachable;
     // leading ones stop at the strip (iOS uses allowsFullSwipe: false there).
-    val maxTrailingPx = if (trailingActions.isEmpty()) 0f else maxOf(trailingWidthPx, rowWidthPx)
+    val maxTrailingPx = if (trailingActions.isEmpty()) 0f else if (fullSwipe) maxOf(trailingWidthPx, rowWidthPx) else trailingWidthPx
 
     fun reset() {
         scope.launch { offsetX.animateTo(0f) }
@@ -1189,12 +1115,12 @@ internal fun AgentSwipeRow(
                         },
                         onDragEnd = {
                             val v = offsetX.value
-                            val fullSwipe = rowWidthPx > 0f &&
+                            val swipedAway = fullSwipe && rowWidthPx > 0f &&
                                 trailingActions.isNotEmpty() &&
                                 v <= -rowWidthPx * FULL_SWIPE_FRACTION
                             scope.launch {
                                 when {
-                                    fullSwipe -> {
+                                    swipedAway -> {
                                         offsetX.animateTo(-rowWidthPx)
                                         trailingActions.first().action()
                                         // Snap home: the action opens a confirm
@@ -1261,7 +1187,7 @@ private fun leadingSwipeActions(
         RowSwipeAction(
             id = "pin",
             title = if (isPinned) "Unpin" else "Pin",
-            systemImage = if (isPinned) "pin.slash.fill" else "pin.fill",
+            systemImage = "pin.fill",
             tint = Color(0xFFEAB308),
         ) { onTogglePin() },
         RowSwipeAction(

@@ -79,7 +79,7 @@ The tab indicator and individual roster and profile bubbles share the current se
 
 An agent on an exact game pick with normalized strength 1 wears animated flames. This is the full-strength model threshold for the specific market. Other markets on the same matchup, player props, agreement counts and start times cannot light it. Fire temporarily replaces the crown. The flames curl upward, shed embers and light the top of the face. Translucent tips overlap the bottom of the odds. Reduce Motion keeps them still. The screenshot harness accepts `-homeFire` alongside `-uiScreenshotMode homeFeed -offlineBackend` to exercise single and stacked flames.
 
-The Picks list uses native iOS swipe actions. A short left swipe exposes Save or Unsave and a full swipe commits it. The toolbar count reflects upcoming saved picks. See the [Watchlist](35_watchlist.md) for pricing and sharing. Keep button styles on row content because a list-wide button style suppresses the system actions.
+The Android Picks list uses Material swipe actions. The iOS Picks list uses native swipe actions. A short left swipe exposes Save or Unsave and a full swipe commits it. The toolbar count reflects upcoming saved picks. See the [Watchlist](35_watchlist.md) for pricing and sharing. Keep button styles on row content because a list-wide button style suppresses the system actions.
 
 ## Roster motion
 
@@ -138,6 +138,8 @@ AgentBuilderView supplies an AgentSetupDock to the shared setup pages during cre
 - iOS: `-uiScreenshotMode homeFeed -offlineBackend`, plus `-agentsThinking`, `-homeEmpty`, `-homeFailed`, `-homeLoading` or `-homeProps "wagerproof://props?sport=nfl"`. For the gate: `-uiScreenshotMode propsLoaded -tieredTestAccess standard`.
 - Android: `VisualRegressionActivity` with `--es scenario home-loaded` (also `home-thinking`, `home-empty`, `home-failed`, `home-loading`, `props-loaded`, `props-locked`). Add `--es props "wagerproof://props?sport=nfl"` to open a link.
 
-## Known difference
+## Android
 
-iOS also lists the NFL board's Spotlight picks and unanimous leans, and has the cheat sheet and Spotlight record tools. That board has no Android port yet.
+The native NFL board includes Spotlight, unanimous leans, the cheat sheet and Spotlight record. `HomeMatchPortrait` draws a still face until the row is visible and scrolling settles. It staggers active faces so a batch of arriving recommendations does not start every animation together.
+
+Use `home-loaded` to tap through Picks, Watchlist and Agents. `home-recap` opens an offline results sheet. `agent-owner-detail`, `agent-public-detail`, `agent-owner-working`, `agent-owner-empty`, `agent-first-picks`, `agent-create`, `agent-settings` and `widget-gallery` exercise individual views. These scenarios are debug-only.

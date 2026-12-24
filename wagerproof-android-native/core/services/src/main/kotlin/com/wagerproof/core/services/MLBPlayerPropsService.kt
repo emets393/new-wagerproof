@@ -13,7 +13,10 @@ import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
@@ -197,12 +200,18 @@ class MLBPlayerPropsService {
     /** Fan the RPC out per game; a failed game yields no props rather than failing the feed. */
     private suspend fun fetchAllProps(gamePks: List<Int>): Map<Int, List<MLBPlayerPropRow>> =
         coroutineScope {
-            gamePks
-                .map { pk ->
-                    async { pk to runCatching { fetchProps(pk) }.getOrDefault(emptyList()) }
+            // Bound RPC pressure. An outage across the whole slate is a failed
+            // refresh, so PropsStore keeps the most recent successful data.
+            val slots = Semaphore(4)
+            val results = gamePks.distinct().map { pk ->
+                async {
+                    val result = runCatching { slots.withPermit { fetchProps(pk) } }
+                    result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                    pk to result
                 }
-                .awaitAll()
-                .toMap()
+            }.awaitAll()
+            if (results.isNotEmpty() && results.all { it.second.isFailure }) results.first().second.getOrThrow()
+            results.associate { (pk, result) -> pk to result.getOrDefault(emptyList()) }
         }
 
     companion object {

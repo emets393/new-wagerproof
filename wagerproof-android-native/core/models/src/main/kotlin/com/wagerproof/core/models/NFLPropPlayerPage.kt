@@ -463,6 +463,7 @@ data class NFLPropPlayerPageRow(
     val projection: JsonElement? = null,
     val research: JsonElement? = null,
     val highlights: JsonElement? = null,
+    @SerialName("fp_cards") val fpCards: JsonElement? = null,
 ) {
     fun toPage(): NFLPropPlayerPage = NFLPropPlayerPage(
         playerId = playerId,

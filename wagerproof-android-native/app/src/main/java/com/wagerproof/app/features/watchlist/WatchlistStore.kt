@@ -1,0 +1,82 @@
+package com.wagerproof.app.features.watchlist
+
+import android.content.Context
+import androidx.core.content.edit
+import androidx.compose.runtime.*
+import com.wagerproof.app.AppGraph
+import com.wagerproof.core.stores.homefeed.SavedPick
+import com.wagerproof.core.stores.homefeed.WatchlistEstimate
+import com.wagerproof.core.stores.homefeed.choose
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.Instant
+
+/** Each authenticated account has a separate file. Switching accounts also discards transient UI. */
+class WatchlistStore(context: Context, owner: String) {
+    private val prefs = context.getSharedPreferences("watchlist.v1.$owner", Context.MODE_PRIVATE)
+    private val codec = Json { ignoreUnknownKeys = true }
+    var saved by mutableStateOf(runCatching {
+        codec.decodeFromString<List<SavedPick>>(prefs.getString("picks", null) ?: "[]")
+    }.getOrDefault(emptyList()))
+        private set
+    var presented by mutableStateOf(false)
+    var undo by mutableStateOf<List<SavedPick>?>(null)
+        private set
+    var wager by mutableIntStateOf(prefs.getInt("wager", 25).takeIf { it in WatchlistEstimate.stops } ?: 25)
+        private set
+
+    fun stake(amount: Int) {
+        wager = amount
+        prefs.edit { putInt("wager", amount) }
+    }
+
+    private fun write(next: List<SavedPick>) {
+        if (next == saved) return
+        saved = next
+        prefs.edit { putString("picks", codec.encodeToString(next)) }
+    }
+
+    fun contains(legs: List<SavedPick>) = legs.isNotEmpty() && legs.all { leg -> saved.any { it.id == leg.id } }
+
+    fun toggle(legs: List<SavedPick>) {
+        val eligible = legs.filter { it.upcoming(Instant.now()) }
+        if (eligible.isEmpty()) return
+        undo = null
+        if (contains(eligible)) remove(eligible, allowUndo = false)
+        else write((saved + eligible).distinctBy { it.id })
+    }
+
+    fun remove(legs: List<SavedPick>, allowUndo: Boolean = true) {
+        val ids = legs.mapTo(hashSetOf()) { it.id }
+        undo = saved.takeIf { allowUndo }
+        write(saved.filterNot { it.id in ids })
+    }
+
+    fun finishRemoval(restore: Boolean) {
+        if (restore) undo?.let(::write)
+        undo = null
+    }
+
+    fun choose(pick: SavedPick, include: Boolean) {
+        undo = null
+        write(saved.choose(pick, include))
+    }
+
+    /** The start belongs to the game. Only an exact selection, including its line, can change a price. */
+    fun sync(graph: AppGraph) {
+        if (saved.isEmpty()) return
+        val feed = graph.homeFeed
+        val games = saved.mapTo(hashSetOf()) { it.game }
+        val rows = (feed.picks.asSequence() + feed.visible + feed.otherProps)
+            .filter { it.gameKey in games }
+            .map { SavedPick.from(it, graph.games.lastFetched[it.sport]) }.distinctBy { it.id }.toList()
+        val starts = rows.filter { it.start != null }.associate { it.game to it.start }
+        val live = rows.associateBy { it.id }
+        val now = Instant.now()
+        write(saved.map { old ->
+            val p = old.copy(start = starts[old.game] ?: old.start)
+            val quote = live[p.id]
+            if (p.upcoming(now) && quote?.price != null) p.copy(price = quote.price, quotedAt = quote.quotedAt) else p
+        })
+    }
+}

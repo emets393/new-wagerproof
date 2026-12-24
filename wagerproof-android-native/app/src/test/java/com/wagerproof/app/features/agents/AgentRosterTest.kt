@@ -41,7 +41,7 @@ class AgentRosterTest {
         assertEquals("id3", movePinned(pinned, "id3", -9).first())
         assertEquals(following, agentRoster(owned, following, false, null, emptyList()).following)
         assertEquals("67%", weeklyRate(2, 1))
-        assertEquals("—", weeklyRate(0, 0))
+        assertNull(weeklyRate(0, 0))
         assertEquals("0%", weeklyRate(0, 2))
     }
 
@@ -80,7 +80,9 @@ class AgentRosterTest {
     fun statsExcludePushesFromWinRateAndExplainAbsentDecisions() {
         val row = owned.first()
         assertEquals("No record yet", row.rosterSummary())
-        assertEquals("Picks available", row.copy(agent = row.agent.copy(lastGeneratedAt = "2026-06-07T12:00:00Z")).rosterSummary())
+        // A run can finish without picking anything, so only an open ticket counts.
+        assertEquals("No record yet", row.copy(agent = row.agent.copy(lastGeneratedAt = "2026-06-07T12:00:00Z")).rosterSummary())
+        assertEquals("Picks available", row.rosterSummary(latestPick = "2026-06-07T12:00:00Z"))
         val pending = AgentPerformance(row.id, totalPicks = 4, pending = 4)
         assertEquals("No decisions yet", row.copy(performance = pending).rosterSummary())
         val graded = pending.copy(wins = 2, losses = 1, pushes = 1, pending = 0)
@@ -96,6 +98,34 @@ class AgentRosterTest {
         assertEquals("24-16 · +4.25u", row.rosterSummary(AgentSortOption.Units))
         assertEquals("24-16 · L2", row.rosterSummary(AgentSortOption.Streak))
         assertEquals("24-16", row.rosterSummary(AgentSortOption.Newest))
+        assertEquals("24-16", row.rosterSummary(AgentSortOption.Streak, showsStreak = false))
+    }
+
+    @Test
+    fun filtersNarrowTheRosterAndIncludePinnedAgents() {
+        val paused = owned[1].copy(agent = owned[1].agent.copy(isActive = false))
+        val agents = listOf(owned[0], paused, owned[2])
+        fun roster(filter: RosterFilter, search: String? = null) =
+            agentRoster(agents, following, false, search, listOf("id0", "id1", "followed"), filter)
+
+        assertEquals(3, roster(RosterFilter.All).featured.size)
+        val active = roster(RosterFilter.Active)
+        assertTrue(active.featured.isEmpty() && active.following.isEmpty())
+        assertEquals(listOf("id0", "id2"), active.rows.map { it.id })
+        assertEquals(listOf("id1"), roster(RosterFilter.Paused).rows.map { it.id })
+        assertEquals(following, roster(RosterFilter.Following).following)
+        assertTrue(roster(RosterFilter.Following).rows.isEmpty())
+        assertTrue(roster(RosterFilter.Paused, "hawk").rows.isEmpty())
+    }
+
+    @Test
+    fun aMissingWeeklyRateSaysWhy() {
+        val quiet = AgentPerformance("id0", totalPicks = 3, wins = 2, losses = 1)
+        assertEquals("Pending", weeklyStatus(null, "2026-12-24T12:00:00Z", hasForm = true))
+        assertEquals("Pending", weeklyStatus(quiet.copy(pending = 1), null, hasForm = true))
+        assertEquals("No picks yet", weeklyStatus(AgentPerformance("id0"), null, hasForm = true))
+        assertEquals("No trend yet", weeklyStatus(quiet, null, hasForm = false))
+        assertEquals("No grades in 7d", weeklyStatus(quiet, null, hasForm = true))
     }
 
     @Test

@@ -130,6 +130,12 @@ class HomeFeedBuilder(private val input: Input) {
             ).forEach { putIfAbsent(HomeFeedStore.gameKey(it.sport, it.id), it) }
     }
 
+    // Index the deduplicated games once per slate. Doubleheaders keep both starts.
+    private val gamesByTeams by lazy(LazyThreadSafetyMode.NONE) {
+        games.values.filter { it.sport == Sport.mlb || it.sport == Sport.nfl || it.sport == Sport.nba }
+            .groupBy { it.sport to setOf(code(it.away.abbr, it.sport), code(it.home.abbr, it.sport)) }
+    }
+
     private fun day(raw: String): String = HomeFeedFormat.instant(raw)?.let(HomeFeedFormat::dateKey) ?: raw.take(10)
 
     private fun nfl(game: NFLPrediction): Game {
@@ -449,7 +455,7 @@ class HomeFeedBuilder(private val input: Input) {
     private fun resolveGame(sport: Sport, teamA: String, teamB: String, dateKey: String, start: Instant?): Game? {
         val wanted = setOf(code(teamA, sport), code(teamB, sport))
         if (wanted.size != 2) return null
-        val candidates = games.values.filter { it.sport == sport && setOf(code(it.away.abbr, sport), code(it.home.abbr, sport)) == wanted }
+        val candidates = gamesByTeams[sport to wanted] ?: return null
         val sameDay = candidates.filter { it.dateKey == dateKey }
         sameDay.singleOrNull()?.let { return it }
         val pool = sameDay.ifEmpty { candidates }
@@ -479,6 +485,14 @@ class HomeFeedBuilder(private val input: Input) {
         return resolveGame(Sport.nba, away, home, row.gameDate.orEmpty().take(10), HomeFeedFormat.instant(row.commenceTime))
     }
 
+    private fun playerTeam(team: String?, game: Game?): Team? {
+        if (game == null || team.isNullOrBlank()) return null
+        val key = code(team, game.sport)
+        return listOf(game.away, game.home).singleOrNull {
+            it.name.equals(team, ignoreCase = true) || code(it.abbr, game.sport) == key
+        }
+    }
+
     // MARK: - Baseball
 
     /** Rows by player and role. Home run lines are in the feed but not posted. */
@@ -490,6 +504,9 @@ class HomeFeedBuilder(private val input: Input) {
         if (scope.signalsOnly) return emptyList()
         return input.mlbProps.flatMap { matchup ->
             val game = mlbGame(matchup) ?: return@flatMap emptyList()
+            // Only use this game's starters and lineup. A player's team can change mid-season.
+            val awayIds = matchup.awayLineup.mapTo(HashSet()) { it.playerId }.apply { add(matchup.awayStarter.pitcherId) }
+            val homeIds = matchup.homeLineup.mapTo(HashSet()) { it.playerId }.apply { add(matchup.homeStarter.pitcherId) }
             // One headline per player and role.
             mlbPlayers(matchup).mapNotNull player@{ rows ->
                 val headline = (
@@ -510,7 +527,15 @@ class HomeFeedBuilder(private val input: Input) {
                 fun reason(split: MLBPropHitSplit?, label: String): Reason? =
                     split?.takeIf { it.games >= 3 }?.let { Reason(split(it.over, it.games, side), label) }
                 propPick(
-                    game, HomePick.Prop(row.playerId.toString(), row.playerName, row.market, MLBPlayerProps.marketLabel(row.market)),
+                    game, HomePick.Prop(
+                        row.playerId.toString(), row.playerName, row.market, MLBPlayerProps.marketLabel(row.market),
+                        team = when {
+                            row.playerId <= 0 || (row.playerId in awayIds) == (row.playerId in homeIds) -> null
+                            row.playerId in awayIds -> game.away
+                            else -> game.home
+                        },
+                        headshotUrl = row.playerId.takeIf { it > 0 }?.let(MLBPlayerProps::headshotURL),
+                    ),
                     side, at.line, price, lean?.strength ?: 0.0,
                     listOf(
                         if (at.l10.games > 0) {
@@ -532,7 +557,35 @@ class HomeFeedBuilder(private val input: Input) {
 
     // iOS also lists the NFL board's Spotlight picks and unanimous leans. That
     // board has no Android port yet, so Android lists the record-based props.
-    private fun nflPropPicks(scope: Scope): List<HomePick> = input.nflPropPlayers.mapNotNull { player ->
+    private fun nflPropPicks(scope: Scope): List<HomePick> {
+        // A published side outranks form on the same market. Preserve a distinct
+        // trend for the player on another market, as the iOS board does.
+        val published = input.nflPropPlayers.mapNotNull { player ->
+            val signal = player.boardSide ?: return@mapNotNull null
+            if (scope.market != null && scope.market != signal.market) return@mapNotNull null
+            val market = player.markets.firstOrNull { it.market == signal.market } ?: return@mapNotNull null
+            val game = nflGame(player) ?: return@mapNotNull null
+            val quote = if (signal.over) market.bestOver else market.bestUnder
+            val line = quote.line ?: market.closeLine
+            if (line == null && !market.isYesNo) return@mapNotNull null
+            val price = quote.price ?: if (signal.over) market.overPrice else market.underPrice
+            val side = if (signal.over) Side.OVER else Side.UNDER
+            val why = if (signal.spotlight) {
+                Reason("Spotlight pick", signal.factors?.let { "$it factors for it" } ?: "WagerProof pick")
+            } else Reason("Lean", "every factor agrees")
+            propPick(
+                game, HomePick.Prop(
+                    player.playerId ?: player.playerName, player.playerName, market.market, market.label,
+                    hasSignal = true, team = playerTeam(player.team, game),
+                    headshotUrl = player.headshotUrl ?: NFLTeams.headshotUrl(player.playerId),
+                ),
+                side, line, price, if (signal.spotlight) .9 else .6, listOf(why) + nflReasons(market, side), market.isYesNo,
+            )
+        }
+        return (published + nflTrends(scope)).distinctBy { it.gameKey to (it.prop?.playerId to it.prop?.marketKey) }
+    }
+
+    private fun nflTrends(scope: Scope): List<HomePick> = input.nflPropPlayers.mapNotNull { player ->
         val markets = player.markets.filter { (scope.market == null || it.market == scope.market) && (!scope.signalsOnly || it.flags.isNotEmpty()) }
         // The strongest market on its posted-price record.
         val leaning = markets.mapNotNull { market ->
@@ -544,9 +597,14 @@ class HomeFeedBuilder(private val input: Input) {
             ?: return@mapNotNull null
         val quote = if (lean.side == Side.UNDER) market.bestUnder else market.bestOver
         val posted = if (lean.side == Side.UNDER) market.underPrice else market.overPrice
+        val game = nflGame(player)
         propPick(
-            nflGame(player),
-            HomePick.Prop(player.playerId ?: player.playerName, player.playerName, market.market, market.label, hasSignal = market.flags.isNotEmpty()),
+            game,
+            HomePick.Prop(
+                player.playerId ?: player.playerName, player.playerName, market.market, market.label,
+                hasSignal = market.flags.isNotEmpty(), team = playerTeam(player.team, game),
+                headshotUrl = player.headshotUrl ?: NFLTeams.headshotUrl(player.playerId),
+            ),
             lean.side,
             if (lean.side == Side.UNDECIDED || quote.price == null) market.closeLine else quote.line ?: market.closeLine,
             // An anytime touchdown has one price. A line with no side has two.
@@ -600,9 +658,13 @@ class HomeFeedBuilder(private val input: Input) {
                 Side.UNDER -> row.underPrice
                 else -> null
             }
+            val game = nbaGame(row)
             propPick(
-                nbaGame(row),
-                HomePick.Prop(row.athleteId.orEmpty(), row.playerName.orEmpty(), market, row.marketLabel ?: market, row.id, hasSignal = row.flagKeys().isNotEmpty()),
+                game,
+                HomePick.Prop(
+                    row.athleteId.orEmpty(), row.playerName.orEmpty(), market, row.marketLabel ?: market, row.id,
+                    hasSignal = row.flagKeys().isNotEmpty(), team = playerTeam(row.team, game), headshotUrl = row.headshotUrl,
+                ),
                 best.side, row.line, price?.roundToInt(), best.strength,
                 listOf(
                     if (best.form.games > 0) {
@@ -646,7 +708,7 @@ class HomeFeedBuilder(private val input: Input) {
             }
         }
         for (player in input.nflPropPlayers) {
-            add(Sport.nfl, nflGame(player), player.gameDate.take(10), HomeFeedFormat.instant(player.kickoff), player.markets.map { it.market to it.label }, player.allFlags.isNotEmpty())
+            add(Sport.nfl, nflGame(player), player.gameDate.take(10), HomeFeedFormat.instant(player.kickoff), player.markets.map { it.market to it.label }, player.allFlags.isNotEmpty() || player.boardSide != null)
         }
         for (rows in nbaPlayers(nbaPosted)) {
             val first = rows.first()
@@ -697,9 +759,12 @@ class HomeFeedBuilder(private val input: Input) {
             row.agent.id.lowercase() to HomePick.AgentRef(row.agent.id, row.agent.name, row.agent.avatarColor, row.agent.spriteIndex)
         }
 
-        fun attach(agent: HomePick.AgentRef, id: String) {
+        fun attach(agent: HomePick.AgentRef, id: String, odds: Int?) {
             val pick = rows[id] ?: return
-            if (pick.agents.none { it.id == agent.id }) rows[id] = pick.copy(agents = pick.agents + agent)
+            // Recorded ticket odds only fill an exact match without a live quote.
+            if (pick.agents.none { it.id == agent.id }) {
+                rows[id] = pick.copy(agents = pick.agents + agent, price = pick.price ?: odds)
+            }
         }
 
         for (pick in input.agentPicks) {
@@ -722,7 +787,7 @@ class HomeFeedBuilder(private val input: Input) {
                 val row = rows[current]
                 if (row != null) {
                     if (row.line == parsed.line) {
-                        attach(agent, current)
+                        attach(agent, current, odds)
                     } else if (parsed.line != null) {
                         // Same side at an older number. Say so instead of showing
                         // the agent's face on a pick it did not make.
@@ -741,13 +806,13 @@ class HomeFeedBuilder(private val input: Input) {
                 idSuffix = if (parsed == null) "|${HomeFeedFormat.fold(pick.pickSelection)}" else "",
             )
             rows.putIfAbsent(row.id, row)
-            attach(agent, row.id)
+            attach(agent, row.id, odds)
         }
     }
 
     private fun attachProp(
         pick: AgentPick, agent: HomePick.AgentRef, game: Game, confidence: Reason, odds: Int?,
-        rows: LinkedHashMap<String, HomePick>, attach: (HomePick.AgentRef, String) -> Unit,
+        rows: LinkedHashMap<String, HomePick>, attach: (HomePick.AgentRef, String, Int?) -> Unit,
     ) {
         if (!input.includesProps) return
         val player = pick.propPlayer ?: return
@@ -758,26 +823,26 @@ class HomeFeedBuilder(private val input: Input) {
             row.sport == game.sport && row.gameId == game.id && row.prop?.marketKey == market && row.side == side && row.line == line &&
                 HomeFeedFormat.fold(row.prop.playerName) == HomeFeedFormat.fold(player)
         }
-        if (same != null) return attach(agent, same.id)
-        val prop = propSource(game.sport, player, market, game.dateKey) ?: return
+        if (same != null) return attach(agent, same.id, odds)
+        val prop = propSource(game, player, market) ?: return
         val row = propPick(game, prop, side, line, odds, Scale.MINIMUM, listOf(confidence)) ?: return
         rows.putIfAbsent(row.id, row)
-        attach(agent, row.id)
+        attach(agent, row.id, odds)
     }
 
     /**
      * The board entry an agent's prop refers to. Without one there is no prop
      * page to open, so the row would be a dead end.
      */
-    private fun propSource(sport: Sport, player: String, market: String, dateKey: String): HomePick.Prop? {
+    private fun propSource(game: Game, player: String, market: String): HomePick.Prop? {
         val name = HomeFeedFormat.fold(player)
-        return when (sport) {
-            Sport.nfl -> input.nflPropPlayers.firstOrNull { HomeFeedFormat.fold(it.playerName) == name }?.let { match ->
-                match.markets.firstOrNull { it.market == market }?.let { HomePick.Prop(match.playerId ?: match.playerName, match.playerName, market, it.label) }
+        return when (game.sport) {
+            Sport.nfl -> input.nflPropPlayers.firstOrNull { HomeFeedFormat.fold(it.playerName) == name && nflGame(it)?.id == game.id }?.let { match ->
+                match.markets.firstOrNull { it.market == market }?.let { HomePick.Prop(match.playerId ?: match.playerName, match.playerName, market, it.label, team = playerTeam(match.team, game), headshotUrl = match.headshotUrl ?: NFLTeams.headshotUrl(match.playerId)) }
             }
             Sport.nba -> input.nbaProps.firstOrNull {
-                it.market == market && HomeFeedFormat.fold(it.playerName.orEmpty()) == name && nbaGame(it)?.dateKey == dateKey
-            }?.let { HomePick.Prop(it.athleteId.orEmpty(), it.playerName ?: player, market, it.marketLabel ?: market, it.id) }
+                it.market == market && HomeFeedFormat.fold(it.playerName.orEmpty()) == name && nbaGame(it)?.id == game.id
+            }?.let { HomePick.Prop(it.athleteId.orEmpty(), it.playerName ?: player, market, it.marketLabel ?: market, it.id, team = playerTeam(it.team, game), headshotUrl = it.headshotUrl) }
             else -> null
         }
     }

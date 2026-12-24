@@ -111,9 +111,24 @@ class TopAgentPicksFeedStore {
 
     // MARK: - Lifecycle
 
+    /**
+     * Bumped by every page-1 load and account change. The feed is read by both the
+     * Top Picks tab and the My Agents preview, so a slow response for an older
+     * filter, search or account must never replace the current one.
+     */
+    private var pageRevision = 0
+
     fun bind(viewerUserId: String?) {
         if (viewerUserId == this.viewerUserId) return
+        if (this.viewerUserId != null) {
+            // A different account starts from the default feed, not the last user's search.
+            searchText = ""
+            appliedSearchText = ""
+            _filterMode = FilterMode.Top10
+        }
         this.viewerUserId = viewerUserId
+        pageRevision++
+        loadMoreState = LoadState.Idle
         items = emptyList()
         cursor = null
         hasMore = false
@@ -137,21 +152,25 @@ class TopAgentPicksFeedStore {
      * page 1.
      */
     suspend fun refresh() {
+        val revision = ++pageRevision
+        loadMoreState = LoadState.Idle
         loadState = LoadState.Loading
         cursor = null
         hasMore = false
         items = emptyList()
         try {
             val page = fetchPage(cursor = null)
+            if (revision != pageRevision) return
             items = filterLocally(page)
             cursor = nextCursor(page)
             hasMore = page.isNotEmpty() && page.size >= pageSize
             loadState = LoadState.Loaded
             lastRefreshedAt = System.currentTimeMillis()
         } catch (cancellation: CancellationException) {
-            loadState = LoadState.Idle
+            if (revision == pageRevision) loadState = LoadState.Idle
             throw cancellation
         } catch (t: Throwable) {
+            if (revision != pageRevision) return
             loadState = LoadState.Failed(t.message ?: "Unknown error")
         }
     }
@@ -164,9 +183,11 @@ class TopAgentPicksFeedStore {
     suspend fun loadMore() {
         if (!hasMore) return
         if (loadMoreState is LoadState.Loading) return
+        val revision = pageRevision
         loadMoreState = LoadState.Loading
         try {
             val page = fetchPage(cursor = cursor)
+            if (revision != pageRevision) return
             val filtered = filterLocally(page)
             // Dedupe — the RPC's cursor is created_at-based and could overlap
             // on identical timestamps across pages.
@@ -177,9 +198,10 @@ class TopAgentPicksFeedStore {
             hasMore = page.isNotEmpty() && page.size >= pageSize
             loadMoreState = LoadState.Loaded
         } catch (cancellation: CancellationException) {
-            loadMoreState = LoadState.Idle
+            if (revision == pageRevision) loadMoreState = LoadState.Idle
             throw cancellation
         } catch (t: Throwable) {
+            if (revision != pageRevision) return
             loadMoreState = LoadState.Failed(t.message ?: "Unknown error")
         }
     }

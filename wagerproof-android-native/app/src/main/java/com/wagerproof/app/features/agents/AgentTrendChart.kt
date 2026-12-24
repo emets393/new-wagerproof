@@ -41,7 +41,11 @@ internal fun AgentFormProvider(content: @Composable () -> Unit) {
     val tab = agents.activeTab
     val today = LocalDate.now()
     val publicIds = when (tab) {
-        AgentsStore.InnerTab.MyAgents -> graph.followedAgents.follows.mapTo(linkedSetOf()) { it.avatarId }
+        // Follows, plus the few public agents in the previews below the roster.
+        AgentsStore.InnerTab.MyAgents -> graph.followedAgents.follows.mapTo(linkedSetOf()) { it.avatarId }.apply {
+            graph.agentsLeaderboard.entries.take(BOARD_PREVIEW).mapTo(this) { it.id }
+            graph.topAgentPicks.sections.take(PICKS_PREVIEW).mapTo(this) { it.agentId }
+        }
         AgentsStore.InnerTab.Leaderboard -> graph.agentsLeaderboard.entries.mapTo(linkedSetOf()) { it.id }
         AgentsStore.InnerTab.TopPicks -> graph.topAgentPicks.items.mapTo(linkedSetOf()) { it.avatarId }
     }

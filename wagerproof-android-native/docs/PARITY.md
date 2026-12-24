@@ -4,6 +4,19 @@ Status of the Android port vs the iOS source of truth. One row per iOS area; a r
 the Android implementation, navigation, loading/error/empty states, and iOS-aligned presentation
 have been audited. Backend-dependent launch gates are listed separately below.
 
+## December 24 integration branch
+
+- The [unified feed](../../.claude/docs/34_home_feed.md) combines games and props, with the matchup view in the same filter row. It includes the NFL cheat sheet and Spotlight history. Agent faces load in visible rows and react as checks finish.
+- [Watchlist](../../.claude/docs/35_watchlist.md) uses Material swipe actions, per-account local storage, exact-line price matching, one included leg per game, a stake slider and the Android share chooser. The private iOS debug sportsbook experiment is outside this port.
+- My Agents and Following support six shared pins, reordering and discovery previews. The builder suggests names locally using sport, style and risk. It keeps the reacting face visible while editing strategy.
+- Agent profiles share one page for owners and followers: a hero that folds into the top bar, pinned Picks, Performance and Activity tabs, seven days of tickets, full history, and share cards. Owners can pause an agent, expand Check again above existing picks and swipe to delete pending tickets. Opening Check again never starts a job. A second swipe confirms a manual review. The roster and profile use the same ten-agent activation limit as the builder. The activity log reads `agent_generation_runs` for owners only. Speech bubbles use fixed lines, without an on-device model.
+- Grades use settled picks and parlays. The 44 agent achievements appear separately from account achievements. [Return recaps and grouped alerts](../../.claude/docs/agents/26_RESULTS_RECAP_AND_WIN_ALERTS.md) have distinct availability checks. Android alert enrollment requires the server to advertise Android and a registered FCM token.
+- Picks, Agents and Outliers have Glance widgets and a size-aware in-app gallery. The Picks widget reads the latest unfiltered snapshot published by the app.
+
+Use `./gradlew :core:models:test testDebugUnitTest :app:lintDebug :app:assembleDebug :app:lintRelease :app:bundleRelease` for the model, Android and release checks. Debug fixture commands are in the feed notes. They do not establish that a paid agent job, live push delivery or the Play upload works.
+
+## Earlier audits
+
 Legend: ⬜ not started · 🔨 in progress · ✅ source-complete/validated · 🧪 physical-device evidence pending · 🎫 waiver(s) attached
 
 | Area | iOS files | Inventory doc | Status |
@@ -40,7 +53,7 @@ Legend: ⬜ not started · 🔨 in progress · ✅ source-complete/validated · 
 | FeatureRequests (4) | 4 | 08 | ✅ compiles |
 | Roast (6) | 6 | 08 | ✅ compiles (🎫 #061 mic seam carried) |
 | Navigation components (5) | 5 | 08 | ✅ compiles |
-| Widgets ×2 (Glance) | 8 | 08 | ✅ Agent Monitor + per-instance configurable Top Outliers markets; installed-domain sync + Pro-safe Parlay cache/render gate (🎫 #210 gradient, #211 symbols) |
+| Earlier widgets audit (Glance) | 8 | 08 | ✅ Agent Monitor + per-instance configurable Top Outliers markets; installed-domain sync + Pro-safe Parlay cache/render gate (🎫 #210 gradient, #211 symbols) |
 | Visual regression matrix | 40 scenarios | [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) | 🧪 harness exists; Wave 2 captures not run because no Android device is connected |
 | Play-Store build readiness (release bundle, R8 rules, icon, signing docs) | — | — | ✅ locally verifiable; production credentials and store configuration remain launch gates |
 

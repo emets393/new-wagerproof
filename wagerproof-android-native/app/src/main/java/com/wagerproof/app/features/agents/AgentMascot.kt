@@ -75,6 +75,7 @@ internal fun AgentMascot(
     continuous: Boolean = false,
     /** Leaderboard place. Gold, silver and bronze, then a quiet circlet. */
     crownRank: Int? = null,
+    heroId: String? = null,
 ) {
     val color = remember(avatarColor) { agentMascotColor(AgentColorPalette.primary(avatarColor)) }
     val metal = remember(crownRank, color) { CrownMetal.forRank(crownRank, color) }
@@ -93,7 +94,7 @@ internal fun AgentMascot(
         else -> AgentAction.Idle
     }
     val trailColor = AppColors.appTextPrimary
-    Box(Modifier.size(diameter)) {
+    Box(Modifier.agentHero(heroId).size(diameter)) {
         val label = if (metal == null) Modifier else {
             Modifier.semantics { contentDescription = "Leaderboard rank $crownRank" }
         }

@@ -58,7 +58,10 @@ import com.wagerproof.app.features.games.tools.ToolBannerCard
 import com.wagerproof.app.features.games.tools.ToolRouter
 import com.wagerproof.app.features.home.HomeBestPicks
 import com.wagerproof.app.features.home.HomeFeedHeader
+import com.wagerproof.app.features.home.HomeMatchMotion
 import com.wagerproof.app.features.home.HomePickRow
+import com.wagerproof.app.features.watchlist.WatchSwipe
+import com.wagerproof.app.features.watchlist.WatchlistButton
 import com.wagerproof.app.features.home.HomePickSkeleton
 import com.wagerproof.app.features.home.HomePropTools
 import com.wagerproof.app.features.home.HomeSortSheet
@@ -154,7 +157,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     }
     val isBrowsingProps = feed.filter.kind == HomePick.Kind.PROP
     val leagues = propSports(feed)
-    LaunchedEffect(canSeeProps, leagues, isBrowsingProps) { if (canSeeProps && !feed.isFixture) loadProps(graph, bestPicks, force = false) }
+    LaunchedEffect(canSeeProps, leagues, isBrowsingProps, feed.filter.sport) { if (canSeeProps && !feed.isFixture) loadProps(graph, bestPicks, force = false) }
     // A props link lands on the list, not under a tool that was left open.
     LaunchedEffect(feed.openedLinks) {
         selectedTool = null
@@ -189,7 +192,10 @@ fun GamesScreen(modifier: Modifier = Modifier) {
         ) {
             Box(Modifier.weight(1f)) { WagerProofWordmark() }
             Text("Picks", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { SettingsToolbarButton(graph.mainTab) }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                WatchlistButton()
+                SettingsToolbarButton(graph.mainTab)
+            }
         }
         HomeFeedHeader(feed, graph.agents.agents.size, sportsWithGames, onSort = { showSortSheet = true })
 
@@ -216,24 +222,28 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                 if (graph.mainTab.selected == MainTabStore.Tab.Games) (if (isMatchups) matchupsState else picksState).scrollToItem(0)
             }
             LaunchedEffect(feed.filter) { picksState.scrollToItem(0) }
-            LazyColumn(
-                Modifier.fillMaxSize().testTag(if (isMatchups) "home.matchups" else "home.picks"),
-                state = if (isMatchups) matchupsState else picksState,
-                contentPadding = PaddingValues(bottom = 32.dp),
+            HomeMatchMotion(picksState, feed.picks, graph.agents.userId,
+                showing = !isMatchups && !showSortSheet && !showBestPicks && selectedTool == null,
             ) {
-                staleNote(store)?.let { note -> item(key = "stale") { StaleNote(note) } }
-                if (isMatchups) {
-                    val tools = matchupSports.flatMap { SportTool.tools(it) }.filter {
-                        it.category != com.wagerproof.core.stores.OutliersStore.Category.ncaabAccuracy || ncaabAccuracy.games.isNotEmpty()
+                LazyColumn(
+                    Modifier.fillMaxSize().testTag(if (isMatchups) "home.matchups" else "home.picks"),
+                    state = if (isMatchups) matchupsState else picksState,
+                    contentPadding = PaddingValues(bottom = 32.dp),
+                ) {
+                    staleNote(store)?.let { note -> item(key = "stale") { StaleNote(note) } }
+                    if (isMatchups) {
+                        val tools = matchupSports.flatMap { SportTool.tools(it) }.filter {
+                            it.category != com.wagerproof.core.stores.OutliersStore.Category.ncaabAccuracy || ncaabAccuracy.games.isNotEmpty()
+                        }
+                        // Tools are slate-wide shortcuts, not games. Above a short
+                        // filtered result they would read as noise.
+                        if (tools.isNotEmpty() && !feed.filter.needsMatchingPick && feed.filter.normalizedQuery.isEmpty()) {
+                            item(key = "tools") { ToolBanners(tools) { selectedTool = it } }
+                        }
+                        matchups(graph, nav, matchupSports, canSeeProps, onRetry = { scope.launch { store.refreshAll(force = true) } })
+                    } else {
+                        picks(graph, nav, canSeeProps, bestPicks, onOpenBestPicks = { showBestPicks = true }, onRetry = { scope.launch { refreshEverything(graph, bestPicks, canSeeProps) } })
                     }
-                    // Tools are slate-wide shortcuts, not games. Above a short
-                    // filtered result they would read as noise.
-                    if (tools.isNotEmpty() && !feed.filter.needsMatchingPick && feed.filter.normalizedQuery.isEmpty()) {
-                        item(key = "tools") { ToolBanners(tools) { selectedTool = it } }
-                    }
-                    matchups(graph, nav, matchupSports, canSeeProps, onRetry = { scope.launch { store.refreshAll(force = true) } })
-                } else {
-                    picks(graph, nav, canSeeProps, bestPicks, onOpenBestPicks = { showBestPicks = true }, onRetry = { scope.launch { refreshEverything(graph, bestPicks, canSeeProps) } })
                 }
             }
         }
@@ -298,7 +308,12 @@ private fun propSports(feed: HomeFeedStore): List<GamesStore.Sport> =
 private suspend fun loadProps(graph: AppGraph, bestPicks: MLBPlayerPropPicksStore, force: Boolean) = coroutineScope {
     val sports = propSports(graph.homeFeed)
     if (GamesStore.Sport.mlb in sports) launch { graph.props.refreshMLB(force) }
-    if (GamesStore.Sport.nfl in sports) launch { graph.props.refreshNFL(force) }
+    if (GamesStore.Sport.nfl in sports) launch {
+        graph.props.refreshNFL(force)
+        if (graph.homeFeed.filter.kind == HomePick.Kind.PROP && graph.homeFeed.filter.sport in listOf(null, GamesStore.Sport.nfl)) {
+            graph.props.refreshNFLReports(force)
+        }
+    }
     if (GamesStore.Sport.nba in sports) launch { graph.homeFeed.refreshNba(force) }
     // The tools above the list, only once someone is looking at props.
     if (graph.homeFeed.filter.kind == HomePick.Kind.PROP) {
@@ -351,10 +366,14 @@ private fun LazyListScope.picks(
             if (feed.isPlainPropsView) item(key = "props-tools") {
                 HomePropTools(feed.filter.sport?.let(::listOf) ?: feed.sports.filter { it in feed.propSlate.sports }, bestPicks, onOpenBestPicks)
             }
-            items(feed.visible, key = { it.id }) { pick -> HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+            items(feed.visible, key = { it.id }) { pick ->
+                WatchSwipe(pick) { HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+            }
             if (feed.otherProps.isNotEmpty()) {
                 item(key = "other-props") { OtherPropsHeader(isOnlySection = feed.visible.isEmpty(), count = feed.otherProps.size) }
-                items(feed.otherProps, key = { it.id }) { pick -> HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+                items(feed.otherProps, key = { it.id }) { pick ->
+                    WatchSwipe(pick) { HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+                }
             }
             if (wantsProps) (propsError(graph) ?: unmatchedNote(feed))?.let { note -> item(key = "props-note") { StaleNote(note) } }
         }

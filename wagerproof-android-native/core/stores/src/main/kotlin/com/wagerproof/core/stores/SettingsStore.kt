@@ -35,10 +35,12 @@ class SettingsStore {
     var isCheckingNotificationPermission by mutableStateOf(true); private set
 
     /** Refresh the permission cache. Called when the settings view appears. */
-    suspend fun refreshNotificationPermission() {
+    suspend fun refreshNotificationPermission(userId: String? = null) {
         isCheckingNotificationPermission = true
         val status = NotificationService.permissionStatus()
-        notificationPermission = NotificationPermission.from(status)
+        notificationPermission = if (userId != null && NotificationService.pushDisabled(userId)) {
+            NotificationPermission.Denied
+        } else NotificationPermission.from(status)
         isCheckingNotificationPermission = false
     }
 
@@ -56,6 +58,7 @@ class SettingsStore {
         return when (current) {
             NotificationService.PermissionStatus.GRANTED -> {
                 notificationPermission = NotificationPermission.Granted
+                NotificationService.setPushDisabled(userId, false)
                 NotificationService.registerPushToken(userId)
                 notificationPermission
             }
@@ -66,10 +69,11 @@ class SettingsStore {
         }
     }
 
-    /** User flipped the toggle OFF — deactivate every push token row for this user. */
+    /** User flipped the toggle OFF — deactivate this device without muting other phones. */
     suspend fun disableNotifications(userId: String) {
         notificationPermission = NotificationPermission.Denied
-        NotificationService.deactivatePushTokens(userId)
+        NotificationService.setPushDisabled(userId, true)
+        NotificationService.deactivateThisDevice(userId)
     }
 
     // MARK: - DEBUG

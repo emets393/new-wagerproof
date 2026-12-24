@@ -1,274 +1,185 @@
 package com.wagerproof.app.features.settings
 
-import com.wagerproof.app.features.agents.AgentMascot
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.core.design.icons.AppIcon
+import androidx.compose.ui.viewinterop.AndroidView
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.AppTypography
-import com.wagerproof.core.design.tokens.Spacing
+import com.wagerproof.widgets.GalleryPreview
+import com.wagerproof.widgets.WidgetKind
+import com.wagerproof.widgets.preview
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
-/** Home Screen Widget walkthrough, adapted to Android launchers. */
+private enum class Format(val label: String, val size: DpSize) {
+    SMALL("Small", DpSize(148.dp, 148.dp)),
+    MEDIUM("Medium", DpSize(320.dp, 148.dp)),
+    LARGE("Large", DpSize(320.dp, 304.dp)),
+}
+
+private val WidgetKind.subtitle: String
+    get() = when (this) {
+        WidgetKind.PICKS -> "Follow the top game picks and player props from For you. Tap a prop to find that player."
+        WidgetKind.AGENTS -> "Keep an eye on your agents’ picks, results and seven-day form. Favorites appear first."
+        WidgetKind.OUTLIERS -> "Track trends in a single market. Choose a different market for each widget."
+    }
+
 @Composable
 fun WidgetHelpScreen(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    var selected by remember { mutableStateOf(WidgetKind.Outliers) }
     BackHandler(onBack = onDismiss)
+    val pager = rememberPagerState { WidgetKind.entries.size }
+    val scope = rememberCoroutineScope()
+    var size by rememberSaveable { mutableStateOf(Format.MEDIUM) }
+    val context = LocalContext.current
+    val manager = remember(context) { AppWidgetManager.getInstance(context) }
+    val kind = WidgetKind.entries[pager.currentPage]
+    var showSteps by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(AppColors.appSurface)
-            .padding(top = Spacing.sm),
-    ) {
+    Column(modifier.fillMaxSize().background(AppColors.appSurface).padding(top = 8.dp)) {
         SettingsSubScreenBar(title = "Widgets", onDismiss = onDismiss)
-
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = Spacing.lg),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Intro
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
+            Picker(WidgetKind.entries.map { it.title }, pager.currentPage) { page ->
+                scope.launch { pager.animateScrollToPage(page) }
+            }
+            HorizontalPager(
+                state = pager, modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) { page ->
+                val widget = WidgetKind.entries[page]
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(widget.title, style = AppTypography.display, color = AppColors.appTextPrimary)
+                    Text(widget.subtitle, style = AppTypography.body, color = AppColors.appTextSecondary, textAlign = TextAlign.Center)
+                    key(widget, size) { WidgetPreview(widget, size) }
+                }
+            }
+            Picker(Format.entries.map { it.label }, size.ordinal) { size = Format.entries[it] }
+            if (manager.isRequestPinAppWidgetSupported) {
                 Box(
-                    modifier = Modifier.size(80.dp).background(green.copy(alpha = 0.15f), CircleShape),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(50))
+                        .background(AppColors.appPrimary)
+                        .clickable {
+                            // Pinning requires launcher confirmation. The launcher sets the initial size.
+                            val requested = runCatching {
+                                manager.requestPinAppWidget(ComponentName(context, kind.receiver), null, null)
+                            }.getOrDefault(false)
+                            showSteps = !requested
+                        }.padding(15.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = AppIcon.RECTANGLE_STACK_FILL.imageVector,
-                        contentDescription = null,
-                        tint = green,
-                        modifier = Modifier.size(38.dp),
-                    )
-                }
-                Text(
-                    text = "WagerProof Widgets",
-                    style = AppTypography.display,
-                    color = AppColors.appTextPrimary,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = "Add Top Outliers and Agent Monitor to your Home Screen for instant access to today's sharpest signals and your agents' latest picks.",
-                    style = AppTypography.body,
-                    color = AppColors.appTextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = Spacing.lg),
-                )
-            }
-
-            // Segmented selector
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                WidgetKind.entries.forEach { kind ->
-                    val isSel = kind == selected
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (isSel) green else AppColors.appSurfaceMuted)
-                            .clickable { selected = kind }
-                            .padding(horizontal = Spacing.md, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = kind.icon,
-                            contentDescription = null,
-                            tint = if (isSel) Color.White else AppColors.appTextSecondary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = kind.label,
-                            style = AppTypography.captionEmphasized,
-                            color = if (isSel) Color.White else AppColors.appTextSecondary,
-                        )
-                    }
+                    Text("Add ${kind.title} to Home screen", fontWeight = FontWeight.Bold, color = Color.Black)
                 }
             }
-
-            // Widget preview mock (always dark, like the iOS mock)
-            WidgetPreviewMock(selected)
-
-            // Instructions
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg)
-                    .background(AppColors.appSurfaceElevated, RoundedCornerShape(16.dp))
-                    .padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                Text("How to Add a Widget", style = AppTypography.headline, color = AppColors.appTextPrimary)
-                Step(1, "Long-press an empty spot on your Home Screen, then tap Widgets")
-                Step(2, "Scroll to (or search for) WagerProof")
-                Step(3, "Pick \"Top Outliers\" or \"Agent Monitor\"")
-                Step(4, "Drag the size you want onto the Home Screen")
-                Step(5, "Repeat to add the other widget — each lives independently")
-            }
-
-            // Info note
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg)
-                    .background(green.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                    .padding(Spacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) {
-                Icon(
-                    imageVector = AppIcon.INFO_CIRCLE_FILL.imageVector,
-                    contentDescription = null,
-                    tint = green,
-                )
-                Text(
-                    text = "Widgets sync automatically when you open the app and refresh roughly every 60 minutes in the background.",
-                    style = AppTypography.body,
-                    color = AppColors.appTextSecondary,
-                )
-            }
+            Text(
+                if (showSteps || !manager.isRequestPinAppWidgetSupported)
+                    "Hold an empty spot on your Home screen, choose Widgets, then WagerProof. Drag ${kind.title} into place."
+                else "Hold the widget on your Home screen to resize it. Your launcher chooses the initial size.",
+                style = AppTypography.body, textAlign = TextAlign.Center, color = AppColors.appTextSecondary,
+            )
+            Text(
+                when (kind) {
+                    WidgetKind.PICKS -> "Picks refresh when you open WagerProof. Games drop off at the next widget refresh after they start."
+                    WidgetKind.AGENTS -> "Your launcher may show agent names and records to anyone who can see your Home screen."
+                    WidgetKind.OUTLIERS -> "To switch markets, hold the widget and choose its settings. If your launcher skips setup, add it through the Widgets menu."
+                },
+                style = AppTypography.captionEmphasized, textAlign = TextAlign.Center, color = AppColors.appTextSecondary,
+            )
         }
     }
 }
 
-private val green = Color(0xFF22C55E)
-
-private enum class WidgetKind(val title: String, val label: String, val icon: ImageVector) {
-    Outliers("Top Outliers", "Outliers", AppIcon.BELL_BADGE_FILL.imageVector),
-    Agents("Agent Monitor", "Agents", AppIcon.BRAIN_HEAD_PROFILE.imageVector),
-}
-
 @Composable
-private fun Step(index: Int, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        Box(
-            modifier = Modifier.size(24.dp).background(green, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("$index", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        }
-        Text(text = text, style = AppTypography.body, color = AppColors.appTextSecondary)
-    }
-}
-
-private data class WidgetSampleRow(
-    val sport: String,
-    val matchup: String,
-    val line: String,
-    val trailing: String,
-    val color: Color,
-    val avatar: Pair<Int, String>? = null,
-)
-
-@Composable
-private fun WidgetPreviewMock(kind: WidgetKind) {
-    val rows = when (kind) {
-        WidgetKind.Outliers -> listOf(
-            WidgetSampleRow("NFL", "49ers @ Cowboys", "Fade to Cowboys", "85%", Color(0xFF013369)),
-            WidgetSampleRow("NBA", "Warriors @ Suns", "Fade to Suns", "11pt", Color(0xFF1D428A)),
-            WidgetSampleRow("CFB", "Alabama @ Georgia", "Over value", "62%", Color(0xFF8B0000)),
-            WidgetSampleRow("NCAAB", "Kansas @ Kentucky", "Fade to Kansas", "7pt", Color(0xFFFF6600)),
-        )
-        WidgetKind.Agents -> listOf(
-            WidgetSampleRow("", "Sharp Edge — 28-18", "Ravens @ Chiefs — Ravens -3.5", "+8.4u", green, 2 to "#22c55e"),
-            WidgetSampleRow("", "Line Hunter — 24-18", "Alabama @ Georgia — Georgia -7", "+6.1u", Color(0xFF3B82F6), 1 to "#3b82f6"),
-            WidgetSampleRow("", "Market Fade — 20-17", "Duke @ UNC — Duke +2.5", "+4.2u", Color(0xFFF59E0B), 6 to "#f59e0b"),
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+private fun Picker(labels: List<String>, choice: Int, onChoose: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(AppColors.appSurfaceMuted, RoundedCornerShape(24.dp)).padding(4.dp),
     ) {
-        Text(
-            text = "WIDGET PREVIEW",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = AppColors.appTextSecondary,
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF0A0A0A), RoundedCornerShape(24.dp))
-                .padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = kind.icon,
-                    contentDescription = null,
-                    tint = green,
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.size(6.dp))
-                Text(kind.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.weight(1f))
-                Text("WagerProof", fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Color(0xFF9CA3AF))
-            }
-            rows.forEach { row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    if (row.avatar != null) {
-                        AgentMascot(row.avatar.first, row.avatar.second, 24.dp, static = true)
-                    } else Text(
-                        text = row.sport,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White,
-                        modifier = Modifier
-                            .background(row.color, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(row.matchup, fontSize = 9.sp, color = Color(0xFF9CA3AF))
-                        Text(row.line, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                    }
-                    Text(row.trailing, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = green)
-                }
+        labels.forEachIndexed { index, label ->
+            val active = choice == index
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(20.dp))
+                    .background(if (active) AppColors.appSurfaceElevated else Color.Transparent)
+                    .semantics { selected = active }.clickable { onChoose(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (active) AppColors.appTextPrimary else AppColors.appTextSecondary)
             }
         }
     }
+}
+
+@Composable
+private fun WidgetPreview(kind: WidgetKind, size: Format) {
+    val context = LocalContext.current
+    var preview by remember { mutableStateOf<GalleryPreview?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(kind, size, context) {
+        try {
+            preview = kind.preview(context, size.size)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    val content = preview
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 196.dp).background(AppColors.appSurfaceMuted, RoundedCornerShape(28.dp))
+            .padding(14.dp), contentAlignment = Alignment.Center,
+    ) {
+        val frame = Modifier.size(size.size).clip(RoundedCornerShape(22.dp))
+        when {
+            failed -> Text("Preview unavailable", color = AppColors.appTextSecondary)
+            content == null -> CircularProgressIndicator(color = AppColors.appPrimary)
+            else -> AndroidView(
+                modifier = frame,
+                factory = { ctx ->
+                    FrameLayout(ctx).apply {
+                        addView(content.content.apply(ctx, this), FrameLayout.LayoutParams(-1, -1))
+                    }
+                },
+            )
+        }
+    }
+    Text(
+        when {
+            content == null -> ""
+            content.isSample -> "Example data · ${size.label}"
+            else -> "From your account · ${size.label}"
+        },
+        color = AppColors.appTextSecondary, style = AppTypography.captionEmphasized,
+    )
 }

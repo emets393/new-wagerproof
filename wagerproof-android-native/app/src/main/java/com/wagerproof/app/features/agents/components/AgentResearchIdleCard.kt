@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,11 +86,11 @@ private class SwipePillHaptics(context: Context) {
 
 /** Recolor the label inside the same coordinate system as the advancing thumb. */
 @Composable
-private fun SwipeLabel(title: String, fillWidthPx: Float, confirmed: Boolean, modifier: Modifier = Modifier) {
-    if (confirmed) return
-    Box(modifier, contentAlignment = Alignment.Center) {
-        val text = Modifier.fillMaxWidth().padding(horizontal = 56.dp)
-        Text(title, text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+private fun SwipeLabel(title: String, fillWidthPx: Float, confirmed: Boolean, filled: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.alpha(if (confirmed) 0f else 1f), contentAlignment = Alignment.Center) {
+        val text = Modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 8.dp)
+        Text(title, text, color = if (filled) Color(0xFF052617) else Color.White,
+            fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
         Text(title, Modifier.drawWithContent {
             clipRect(right = fillWidthPx) { this@drawWithContent.drawContent() }
         }.then(text), color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
@@ -128,6 +130,7 @@ fun SwipeToGeneratePill(
     onCommit: () -> Unit,
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
+    filled: Boolean = false,
 ) {
     if (!isEnabled) {
         LockedPill(title = title, modifier = modifier)
@@ -157,19 +160,21 @@ fun SwipeToGeneratePill(
 
     // Shared by the drag gesture's success path and the accessibility action below —
     // TalkBack users can't perform the swipe gesture, so onClick must do the same thing.
+    val latestCommit by rememberUpdatedState(onCommit)
     fun commit() {
+        if (confirmed) return
+        confirmed = true
         scope.launch {
-            confirmed = true
             dragProgress.animateTo(1f, tween(180))
             haptics.commit()
-            onCommit()
+            latestCommit()
         }
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = height)
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             // iOS adds .isButton + accessibilityAction { onCommit() } here (AgentResearchIdleCard.swift:295-299) —
             // without it, TalkBack users have no way to generate picks.
@@ -181,7 +186,7 @@ fun SwipeToGeneratePill(
                     true
                 }
             }
-            .background(Color.White.copy(alpha = 0.08f), CircleShape)
+            .background(if (filled) Color(0xFF6AEAA4) else Color.White.copy(alpha = 0.08f), CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
             .clip(CircleShape),
     ) {
@@ -192,11 +197,13 @@ fun SwipeToGeneratePill(
         val fillWidthPx = p * maxDragPx + thumbPx + insetPx * 2
 
         // Follow thumb travel with a single solid fill.
-        Box(Modifier.width(with(density) { fillWidthPx.toDp() }).fillMaxHeight()
-            .background(Color.White.copy(alpha = (p / .1f).coerceIn(0f, 1f)), CircleShape))
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.width(with(density) { fillWidthPx.toDp() }).fillMaxHeight()
+                .background(Color.White.copy(alpha = (p / .1f).coerceIn(0f, 1f)), CircleShape))
+        }
 
         // 3. Centered recoloring label.
-        SwipeLabel(title = title, fillWidthPx = fillWidthPx, confirmed = confirmed, modifier = Modifier.matchParentSize())
+        SwipeLabel(title = title, fillWidthPx = fillWidthPx, confirmed = confirmed, filled = filled, modifier = Modifier.align(Alignment.Center))
 
         // 4. Draggable thumb.
         val thumbOffset = with(density) { (p * maxDragPx).toDp() } + thumbInset
@@ -205,8 +212,8 @@ fun SwipeToGeneratePill(
                 .align(Alignment.CenterStart)
                 .offset(x = thumbOffset)
                 .size(thumbSize)
-                .background(Color.White, CircleShape)
-                .pointerInput(trackWidthPx) {
+                .background(if (filled) Color(0xFF0D392A) else Color.White, CircleShape)
+                .pointerInput(trackWidthPx, title) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             if (dragProgress.value > 0.9f) {
@@ -217,6 +224,12 @@ fun SwipeToGeneratePill(
                                     dragProgress.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
                                     haptics.reject()
                                 }
+                            }
+                        },
+                        onDragCancel = {
+                            if (!confirmed) scope.launch {
+                                lastNotch = 0
+                                dragProgress.animateTo(0f, spring(stiffness = Spring.StiffnessMedium))
                             }
                         },
                         onHorizontalDrag = { change, amount ->
@@ -242,7 +255,7 @@ fun SwipeToGeneratePill(
             Icon(
                 agentSymbol(if (confirmed) "sparkles" else "chevron.right"),
                 contentDescription = null,
-                tint = AppColors.appSurface,
+                tint = if (filled) Color.White else AppColors.appSurface,
                 modifier = Modifier.size(17.dp),
             )
         }
