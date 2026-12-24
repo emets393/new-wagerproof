@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.app.features.agents.components.SwipeToGeneratePill
 import com.wagerproof.app.features.agents.creation.inputs.AgentTimezoneOption
 import com.wagerproof.app.features.agents.creation.inputs.TimePickerModal
 import com.wagerproof.core.design.tokens.AppColors
@@ -50,143 +49,6 @@ import com.wagerproof.core.models.AgentGenerationRunSummary
 import com.wagerproof.core.models.AgentPick
 import java.time.LocalDate
 import kotlinx.coroutines.launch
-
-// MARK: - Regenerate sheet
-
-/**
- * Explains the daily regeneration quota + logic, then hosts the swipe pill that
- * actually requests a fresh run.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun RegenerateBottomSheet(
-    remaining: Int,
-    maxDaily: Int,
-    accent: Color,
-    canRegenerate: Boolean,
-    onRequest: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = AppColors.appSurface,
-    ) {
-        SheetTitleBar(title = "Regenerate", onDismiss = onDismiss)
-
-        // weight(1f, fill = false) — not fillMaxHeight — so the body only claims
-        // scroll space when it's actually taller than the sheet, letting a short
-        // screen's content settle at its natural height above the pinned pill
-        // (iOS `.safeAreaInset(edge: .bottom)`, AgentGenerationControlSheets.swift:128-139).
-        Column(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            RegenHeader(accent)
-            QuotaCard(remaining = remaining, maxDaily = maxDaily, accent = accent)
-            LogicCard(maxDaily = maxDaily, accent = accent)
-        }
-
-        // Swipe-to-request pill pinned at the bottom of the sheet.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(AppColors.appSurface)
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 20.dp),
-        ) {
-            SwipeToGeneratePill(
-                title = if (canRegenerate) "Swipe to request picks" else "Daily limit reached",
-                accent = accent,
-                isEnabled = canRegenerate,
-                onCommit = {
-                    onRequest()
-                    onDismiss()
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RegenHeader(accent: Color) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(44.dp).background(accent.copy(alpha = 0.18f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(agentSymbol("arrow.clockwise"), contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
-            Text("New picks for today", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("Re-run the agent against the current slate.", color = AppColors.appTextSecondary, fontSize = 14.sp)
-        }
-    }
-}
-
-/** Runs-left pip row — one filled pip per remaining run, hollow for spent. */
-@Composable
-private fun QuotaCard(remaining: Int, maxDaily: Int, accent: Color) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Runs left today", color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "$remaining/$maxDaily",
-                color = if (remaining > 0) accent else AppColors.appLoss,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            for (i in 0 until maxDaily) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                        .background(if (i < remaining) accent else Color.White.copy(alpha = 0.10f), CircleShape),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogicCard(maxDaily: Int, accent: Color) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("How it works", color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        LogicBullet("gauge.with.dots.needle.67percent", "Each agent gets $maxDaily generations per day.", accent)
-        LogicBullet("sparkles", "Each run reviews today’s games again. Earlier picks stay in your list until you delete them.", accent)
-        LogicBullet("bolt.badge.automatic", "Autopilot runs count toward the same $maxDaily-per-day limit.", accent)
-        LogicBullet("clock.arrow.circlepath", "The quota resets at midnight in your local time.", accent)
-    }
-}
-
-@Composable
-private fun LogicBullet(icon: String, text: String, accent: Color) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-        Icon(agentSymbol(icon), contentDescription = null, tint = accent, modifier = Modifier.size(20.dp).padding(top = 1.dp))
-        Text(text, color = AppColors.appTextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-    }
-}
-
-// The swipe control now reuses the shared iOS-parity `SwipeToGeneratePill`
-// (heat-up fill, per-notch haptics, locked state) from
-// `components/AgentResearchIdleCard.kt` instead of a hand-rolled 70%-drag
-// thumb — see AgentGenerationGlyphLoader.swift's `SwipeToGeneratePill`.
-// (Was FIDELITY-WAIVER #305 — resolved, see docs/waivers/README.md.)
 
 // MARK: - AutoPilot sheet
 
@@ -201,7 +63,7 @@ fun AutoPilotBottomSheet(
     agentName: String,
     accent: Color,
     canUseAutopilot: Boolean,
-    remaining: Int,
+    remaining: Int?,
     maxDaily: Int,
     initialAutoOn: Boolean,
     initialTime: String,
@@ -214,6 +76,7 @@ fun AutoPilotBottomSheet(
     /** Request/enable push notifications — the host owns the permission flow. */
     onEnableNotifications: suspend () -> Unit,
     onDismiss: () -> Unit,
+    isPaused: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -261,7 +124,7 @@ fun AutoPilotBottomSheet(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            AutoHeader(agentName = agentName, accent = accent)
+            AutoHeader(agentName = agentName, accent = accent, autoOn = autoOn, isPaused = isPaused)
 
             ToggleCard(
                 autoOn = autoOn,
@@ -327,7 +190,7 @@ fun AutoPilotBottomSheet(
 }
 
 @Composable
-private fun AutoHeader(agentName: String, accent: Color) {
+private fun AutoHeader(agentName: String, accent: Color, autoOn: Boolean, isPaused: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier.size(44.dp).background(accent.copy(alpha = 0.18f), CircleShape),
@@ -337,7 +200,11 @@ private fun AutoHeader(agentName: String, accent: Color) {
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
             Text("Autopilot", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text("Let $agentName generate picks for you daily.", color = AppColors.appTextSecondary, fontSize = 14.sp)
+            Text(when {
+                isPaused -> "$agentName is paused. Resume it to allow automatic checks."
+                autoOn -> "$agentName checks when you open the app. If you haven’t opened it by the time below, it checks in the background and can notify you when it finds picks."
+                else -> "$agentName checks when you open the app. Add a backup time for days you open it later."
+            }, color = AppColors.appTextSecondary, fontSize = 14.sp)
         }
     }
 }
@@ -358,9 +225,9 @@ private fun ToggleCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Auto-generate picks", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Use a backup time", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    if (autoOn) "On — runs automatically each day" else "Off — you generate manually",
+                    if (autoOn) "Background checks pause after five days away." else "No scheduled background checks",
                     color = AppColors.appTextSecondary,
                     fontSize = 14.sp,
                 )
@@ -399,8 +266,8 @@ private fun ScheduleCard(displayTime: String, zoneAbbr: String, accent: Color, o
     ) {
         Icon(agentSymbol("clock"), contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Preferred time", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text("Runs shortly after this each day.", color = AppColors.appTextSecondary, fontSize = 14.sp)
+            Text("Backup time", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Used if you haven’t opened the app yet.", color = AppColors.appTextSecondary, fontSize = 14.sp)
         }
         Text(
             "$displayTime $zoneAbbr",
@@ -409,7 +276,7 @@ private fun ScheduleCard(displayTime: String, zoneAbbr: String, accent: Color, o
             fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
         )
-        Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = AppColors.appTextSecondary, modifier = Modifier.size(18.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = AppColors.appTextSecondary, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -455,12 +322,12 @@ private fun NotificationsCard(enabled: Boolean, busy: Boolean, accent: Color, on
 }
 
 @Composable
-private fun RunsSection(recentRuns: List<AgentRunSummaryRow>, remaining: Int, maxDaily: Int, accent: Color) {
+private fun RunsSection(recentRuns: List<AgentRunSummaryRow>, remaining: Int?, maxDaily: Int, accent: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Recent runs", color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            Text(
+            if (remaining != null) Text(
                 "$remaining/$maxDaily left today",
                 color = AppColors.appTextSecondary,
                 fontSize = 11.sp,

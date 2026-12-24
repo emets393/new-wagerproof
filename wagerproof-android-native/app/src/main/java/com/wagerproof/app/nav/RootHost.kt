@@ -75,6 +75,7 @@ fun RootHost(modifier: Modifier = Modifier) {
     val activity = LocalActivity.current
     val router = graph.rootRouter
     val authPhase = graph.auth.phase
+    com.wagerproof.app.widgets.SyncFeedWidgets(graph)
     val onboardingComplete = graph.onboarding.isComplete
     val revenueCatEntitlementStatus = graph.revenueCat.entitlementStatus
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,6 +100,11 @@ fun RootHost(modifier: Modifier = Modifier) {
     // OnboardingView never flashes: attach/detach the per-user onboarding cache
     // synchronously, then resolve, then the async RC/admin work.
     LaunchedEffect(authPhase) {
+        val accountId = (authPhase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
+        graph.homeFeed.bindUser(accountId)
+        graph.bindWatchlist(accountId)
+        com.wagerproof.core.stores.AgentGradeStore.shared.bind(accountId)
+        com.wagerproof.core.stores.AgentMedalStore.shared.bind(accountId)
         when (val phase = authPhase) {
             is AuthStore.Phase.Authenticated -> {
                 val identityChanged = graph.revenueCat.prepareUserIdentity(phase.userId)
@@ -299,6 +305,12 @@ fun RootHost(modifier: Modifier = Modifier) {
             }
         }
 
+        com.wagerproof.app.features.agentresults.AgentResultsRecapHost(
+            userId = (authPhase as? AuthStore.Phase.Authenticated)?.userId,
+            blocked = shouldPresentPaywall || requiresSubscriptionResolution || resetPasswordPresented ||
+                graph.mainTab.isSettingsPresented || graph.mainTab.isChatPresented ||
+                graph.mainTab.isSideMenuPresented || graph.mainTab.isFeatureRequestsPresented,
+        )
         if (!shouldPresentPaywall && router.phase == RootRouter.Phase.Ready && !resetPasswordPresented) {
             graph.achievements.pending.firstOrNull()?.let { id ->
                 graph.achievements.achievements.firstOrNull { it.id == id }?.let { item ->

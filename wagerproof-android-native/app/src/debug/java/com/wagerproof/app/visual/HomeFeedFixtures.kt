@@ -26,18 +26,18 @@ internal object HomeFeedFixtures {
             scenario.slug == "home-failed" -> graph.games.debugSet(sport = GamesStore.Sport.nfl, state = LoadState.Failed("Failed to fetch games"))
             scenario.state == VisualState.Loading -> graph.games.debugSet(sport = GamesStore.Sport.nfl, state = LoadState.Loading)
             scenario.state == VisualState.Empty -> graph.games.debugSet(sport = GamesStore.Sport.nfl)
-            else -> seedLoaded(graph, isThinking = scenario.slug == "home-thinking")
+            else -> seedLoaded(graph, isThinking = scenario.slug == "home-thinking", arrival = scenario.slug == "home-arrival")
         }
     }
 
-    private fun seedLoaded(graph: AppGraph, isThinking: Boolean) {
+    private fun seedLoaded(graph: AppGraph, isThinking: Boolean, arrival: Boolean) {
         graph.games.debugSet(
             nfl = listOf(
                 nfl("sf-lar", "San Francisco 49ers", "Los Angeles Rams", 30, -2.5, -5.0, 46.5, 45.8, 125, -145),
                 nfl("kc-buf", "Kansas City Chiefs", "Buffalo Bills", 5, -1.5, -1.0, 47.5, 51.2, 105, -125),
             ),
             nba = listOf(
-                nba(1, "Boston Celtics", "BOS", "Miami Heat", "MIA", 4, 3.5, 7.0, 218.5, 219.0, -165, 140, 0.38),
+                nba(1, "Boston Celtics", "BOS", "Miami Heat", "MIA", 4, 3.5, if (arrival) 10.5 else 7.0, 218.5, 219.0, -165, 140, 0.38),
                 nba(2, "New York Knicks", "NYK", "Cleveland Cavaliers", "CLE", 5, -2.5, -1.5, 221.0, 222.0, 125, -145, 0.47),
                 nba(3, "Denver Nuggets", "DEN", "Los Angeles Lakers", "LAL", 8, 1.5, 2.0, 229.5, 224.0, -120, 100, 0.48),
             ),
@@ -54,22 +54,40 @@ internal object HomeFeedFixtures {
                 player("Jordan Love", "4036378", "GB", "DET", false, "player_pass_yds", 239.5, listOf(260, 281, 244, 250, 301, 255, 230, 262, 247, 270), 260.0),
             ),
         )
-        graph.agents.debugSet(VisualFixtures.agents.take(4))
+        graph.agents.debugSet(VisualFixtures.agents.take(4).map { row ->
+            val id = "visual-${row.id}"
+            row.copy(agent = row.agent.copy(id = id), performance = row.performance?.copy(avatarId = id))
+        })
         graph.homeFeed.debugSet(
             listOf(
+                pick("a1", AgentSport.NBA, "2", "moneyline", "New York Knicks ML", "+125"),
                 pick("a1", AgentSport.NBA, "1", "spread", "Boston Celtics -3.5", "-110"),
                 pick("a2", AgentSport.NBA, "1", "spread", "Celtics -3.5", "-110"),
                 pick("a3", AgentSport.NBA, "2", "moneyline", "New York Knicks ML", "+125"),
                 pick("a4", AgentSport.NFL, "kc-buf", "spread", "Buffalo Bills -1.5", "-112"),
             ),
         )
-        if (isThinking) graph.agentActivity.setFollowing(true, "a1")
+        if (isThinking) graph.agentActivity.setFollowing(true, "visual-a1")
     }
 
     private fun inHours(hours: Long): String = Instant.now().plus(hours, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString()
 
     private fun pick(agent: String, sport: AgentSport, game: String, type: String, selection: String, odds: String) =
-        AgentPick(id = "$agent-$selection", avatarId = agent, gameId = game, sport = sport, betType = type, pickSelection = selection, odds = odds, confidence = 4)
+        AgentPick(
+            id = "$agent-$selection", avatarId = "visual-$agent", gameId = game, sport = sport,
+            gameDate = HomeFeedFormat.dateKey(Instant.now().plus(if (game == "1") 4 else 5, ChronoUnit.HOURS)),
+            matchup = when (game) {
+                "1" -> "Boston Celtics @ Miami Heat"
+                "2" -> "New York Knicks @ Cleveland Cavaliers"
+                else -> "Kansas City Chiefs @ Buffalo Bills"
+            },
+            betType = type, pickSelection = selection, odds = odds, confidence = 4,
+            createdAt = inHours(-1), reasoningText = when (game) {
+                "1" -> "The model makes Boston a seven-point favorite."
+                "2" -> "The Knicks are getting plus money in a close matchup."
+                else -> "The Bills have the home advantage."
+            },
+        )
 
     private fun nfl(
         id: String, away: String, home: String, hours: Long, spread: Double, fair: Double, total: Double, fairTotal: Double, awayMl: Int, homeMl: Int,

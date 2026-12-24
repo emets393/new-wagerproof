@@ -70,7 +70,11 @@ class VisualRegressionActivity : ComponentActivity() {
         VisualFixtureSeeder.seed(graph, scenario, intent.getStringExtra(EXTRA_PROPS))
 
         setContent {
-            CompositionLocalProvider(LocalAppGraph provides graph) {
+            CompositionLocalProvider(
+                LocalAppGraph provides graph,
+                com.wagerproof.app.features.agents.components.LocalPreviewResearch provides
+                    androidx.compose.runtime.remember { previewResearch() },
+            ) {
                 WagerproofTheme {
                     VisualScenarioHost(scenario)
                 }
@@ -103,7 +107,24 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
         ) {
             when (scenario.surface) {
                 VisualSurface.Auth -> AuthGateScreen()
-                VisualSurface.Home, VisualSurface.Props -> com.wagerproof.app.nav.MainScaffold()
+                VisualSurface.Home, VisualSurface.Props -> {
+                    com.wagerproof.app.nav.MainScaffold()
+                    if (scenario.slug == "home-recap") RecapFixture(graph)
+                    if (scenario.slug == "home-arrival") {
+                        // A delayed batch exercises the same join and animation as an
+                        // app-open completion, without invoking the generation endpoint.
+                        androidx.compose.runtime.LaunchedEffect(Unit) {
+                            val tickets = graph.homeFeed.agentPicks
+                            graph.homeFeed.debugSet(emptyList())
+                            graph.agentActivity.setFollowing(true, "visual-a1")
+                            kotlinx.coroutines.delay(4500)
+                            graph.agentActivity.setFollowing(false, "visual-a1")
+                            graph.homeFeed.debugSet(tickets.map {
+                                if (it.gameId == "1") it.copy(reasoningText = "The model makes Boston a 10.5-point favorite.") else it
+                            })
+                        }
+                    }
+                }
                 VisualSurface.Games -> GamesScreen()
                 VisualSurface.Agents -> CompositionLocalProvider(LocalAgentForms provides VisualFixtures.forms) {
                     AgentsScreen(Modifier.safeDrawingPadding())
@@ -151,7 +172,11 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
                 VisualSurface.AgentCreate -> AgentCreateScreen()
                 VisualSurface.AgentSettings -> AgentSettingsScreen("visual-owner-agent")
                 VisualSurface.Chat -> WagerBotChatScreen(onDismiss = {}, onOpenSettings = {})
-                VisualSurface.Settings -> SettingsScreen(onDismiss = {})
+                VisualSurface.Settings -> if (scenario.slug == "widget-export") {
+                    WidgetPreviewExport()
+                } else if (scenario.slug == "widget-gallery") {
+                    com.wagerproof.app.features.settings.WidgetHelpScreen(onDismiss = {}, modifier = Modifier.safeDrawingPadding())
+                } else SettingsScreen(onDismiss = {})
                 VisualSurface.Paywall -> PaywallScreen(onDismiss = {})
             }
         }
@@ -173,6 +198,12 @@ private object VisualFixtureSeeder {
                 // Only tiered plans gate props; the legacy free plan never did.
                 if (scenario.locked) graph.proAccess.previewMode = com.wagerproof.core.models.EntitlementPreview.STANDARD
                 HomeFeedFixtures.seed(graph, scenario)
+                // Let the full navigation host exercise the roster-to-detail transition offline.
+                graph.agentsLeaderboard.debugSet(VisualFixtures.leaderboard)
+                graph.topAgentPicks.debugSet(VisualFixtures.topPicks)
+                graph.agents.agents.forEach { row ->
+                    seedAgentDetail(graph, public = false, working = false, empty = false, rosterId = row.id)
+                }
                 // A real link, parsed the way MainActivity does it.
                 val link = props ?: if (scenario.surface == VisualSurface.Props) "wagerproof://props" else null
                 link?.let { DeepLinkRoute.fromUri(Uri.parse(it)) }?.let(graph.mainTab::apply)

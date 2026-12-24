@@ -39,6 +39,8 @@ import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentParlayLeg
 import com.wagerproof.core.models.AgentParlaySport
 import com.wagerproof.core.models.AgentPick
+import com.wagerproof.core.models.PickFactor
+import com.wagerproof.core.models.PickReasoning
 
 // =====================================================================
 // AgentParlayTicket — a multi-leg parlay in the same boarding-pass
@@ -217,42 +219,51 @@ private fun ParlayLegRow(
 // MARK: - Expanded pass
 
 @Composable
-fun ExpandedAgentParlayTicket(
+internal fun ExpandedAgentParlayTicket(
     parlay: AgentParlay,
+    reasoning: PickReasoning,
+    agent: TicketAgent,
     modifier: Modifier = Modifier,
-    accent: Color = AppColors.appPrimary,
     showsBranding: Boolean = false,
+    forSharing: Boolean = false,
+    onFactor: ((PickFactor) -> Unit)? = null,
 ) {
-    ExpandedTicketSurface(
-        title = (if (parlay.isWeekly) "Weekly · " else "") + "${parlay.displayLegsCount}-leg parlay",
-        subtitle = "${parlay.sport.ticketSubtitle} · ${PickTicketFormat.gameDate(parlay.displayDate)}",
-        result = parlay.result, modifier = modifier, showsBranding = showsBranding,
+    AgentPlayTicket(
+        title = "${parlay.displayLegsCount}-leg ${if (parlay.isWeekly) "weekly " else ""}parlay",
+        subtitle = "${parlay.sport.label} · ${PickTicketFormat.gameDate(parlay.displayDate)}",
+        result = parlay.result, odds = parlay.combinedOdds, stake = parlay.units, confidence = parlay.confidence,
+        reasoning = reasoning, agent = agent,
+        // A ticket labeled "multi" can still hold legs from one sport.
+        sport = parlay.sport.asAgentSport ?: parlay.legs.map { it.sport }.distinct().singleOrNull(),
+        modifier = modifier, showsBranding = showsBranding, forSharing = forSharing, onFactor = onFactor,
     ) {
-        TicketNumbers(parlay.combinedOdds, parlay.units, parlay.confidence, combined = true)
-        parlay.actualResult?.takeIf { it.isNotBlank() }?.let { result ->
-            Text(result, color = parlay.result.ticketColor, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-        }
         parlay.legs.forEachIndexed { index, leg ->
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(27.dp).background(leg.legResult.ticketColor.copy(alpha = .13f), CircleShape),
-                    contentAlignment = Alignment.Center) {
-                    Text("${index + 1}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = leg.legResult.ticketColor)
+            val tint = leg.legResult.ticketColor
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(22.dp).background(tint.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("${index + 1}", color = tint, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(leg.pickSelection, color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Text(leg.matchup, color = AppColors.appTextSecondary, fontSize = 14.sp)
-                    Text("${parlayLegMarket(leg)} · ${PickTicketFormat.gameDate(leg.gameDate)}",
-                        color = AppColors.appTextSecondary, fontSize = 13.sp)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(leg.odds ?: "—", color = AppColors.appTextPrimary, fontSize = 15.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            leg.pickSelection, Modifier.weight(1f), color = AppColors.appTextPrimary,
+                            fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(leg.odds ?: "—", color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, style = TabularFigures)
+                    }
+                    Text(
+                        "${parlayLegMarket(leg)} · ${leg.matchup} · ${PickTicketFormat.gameDate(leg.gameDate)}",
+                        color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+                    )
                     if (leg.legResult != AgentPick.PickResultStatus.PENDING) {
-                        Text(leg.legResult.ticketLabel, fontSize = 13.sp, color = leg.legResult.ticketColor)
+                        Text(leg.legResult.raw.replaceFirstChar { it.uppercase() }, color = tint, fontSize = 12.sp)
                     }
                 }
             }
         }
-        TicketResearch(parlay.reasoningText, parlay.keyFactors, accent)
+        parlay.actualResult?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }
 

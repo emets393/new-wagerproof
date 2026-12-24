@@ -61,6 +61,14 @@ object NotificationService {
         cachedDeviceToken = token
     }
 
+    // Android permission can outlive the user's in-app opt-out. Keep it across
+    // token rotation, app resumes and sign-ins without blocking other accounts.
+    private val pushPrefs get() = AppGroup.context.getSharedPreferences("push", Context.MODE_PRIVATE)
+    fun pushDisabled(userId: String) = pushPrefs.getBoolean("disabled.${userId.lowercase()}", false)
+    fun setPushDisabled(userId: String, disabled: Boolean) {
+        pushPrefs.edit().putBoolean("disabled.${userId.lowercase()}", disabled).apply()
+    }
+
     /** Cached FCM token — for the secret-settings push diagnostics action. */
     fun currentDeviceToken(): String? = cachedDeviceToken
 
@@ -93,10 +101,14 @@ object NotificationService {
      * yet (best-effort — retried on the next call). Mirrors the RN upsert
      * byte-for-byte; all failures are non-fatal (retried next foreground).
      */
-    suspend fun registerPushToken(userId: String) {
-        val token = cachedDeviceToken ?: return
+    suspend fun registerPushToken(userId: String): Boolean {
+        val token = cachedDeviceToken ?: return false
+        if (pushDisabled(userId)) {
+            deactivateThisDevice(userId, token)
+            return false
+        }
         val now = Instant.now().toString()
-        runCatching {
+        return runCatching {
             SupabaseClients.main.from("user_push_tokens").upsert(
                 TokenUpsert(
                     user_id = userId,
@@ -111,6 +123,11 @@ object NotificationService {
                 onConflict = "user_id,expo_push_token"
             }
 
+            if (pushDisabled(userId)) {
+                deactivateThisDevice(userId, token)
+                return false
+            }
+
             // Ensure a notification-preferences row exists. ignoreDuplicates +
             // swallowed failure — the row may already exist (matches RN).
             runCatching {
@@ -119,6 +136,23 @@ object NotificationService {
                 ) {
                     onConflict = "user_id"
                     ignoreDuplicates = true
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /** The in-app toggle belongs to this installation, unlike account sign-out. */
+    suspend fun deactivateThisDevice(userId: String, token: String? = cachedDeviceToken) {
+        if (token.isNullOrBlank()) return
+        runCatchingCancellable {
+            SupabaseClients.main.from("user_push_tokens").update(
+                { set("is_active", false) },
+            ) {
+                filter {
+                    eq("user_id", userId)
+                    eq("platform", "android")
+                    eq("expo_push_token", token)
                 }
             }
         }

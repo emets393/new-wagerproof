@@ -1,10 +1,12 @@
-# Watchlist (iOS)
+# Watchlist (iOS and Android)
 
 Saved picks, kept on the device under the account that saved them. The bookmark on Picks and Agents opens one sheet with the upcoming picks, a combined estimate and a wager slider.
 
 Code: `wagerproof-ios-native/Wagerproof/Features/Watchlist/`. `WatchlistPick.swift` holds the numbers and the shared text and imports only Foundation. `WatchlistSheet.swift` draws them.
 
 Tests: `wagerproof-ios-native/scripts/test-watchlist.sh`. It needs no app build, simulator or network.
+
+Android uses Material swipe actions, a modal sheet and the system share chooser. `features/watchlist/WatchlistStore.kt` keeps the saved selections and slider value in preferences scoped to the account. `core/stores` contains the pricing and ticket conversion rules in `homefeed/Watchlist.kt`. Run `./gradlew :core:stores:testDebugUnitTest --tests "*WatchlistTest"` from the Android project.
 
 ## Estimate
 
@@ -18,7 +20,7 @@ Tests: `wagerproof-ios-native/scripts/test-watchlist.sh`. It needs no app build,
 
 The share button and Copy list use the same text (`WatchlistShare`): each bet, its price, matchup and day, then the combined odds, wager, profit and implied chance. Picks outside the estimate are listed separately. Started picks are left out. The text contains no account, agent or saved time.
 
-## Sportsbook handoff in Debug builds
+## Sportsbook handoff in iOS Debug builds
 
 Open Watchlist and tap the hammer to try two upcoming home moneylines without changing saved picks. With at least two counted picks, tap **Review in a sportsbook (test)** to inspect those picks instead. The sheet uses DraftKings by default unless FanDuel is the only one of those two in the user’s preferences. Switch books to compare prices.
 

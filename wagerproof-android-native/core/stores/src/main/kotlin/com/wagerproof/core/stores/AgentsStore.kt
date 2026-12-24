@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import com.wagerproof.core.models.Agent
+import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.models.TopAgentPickFeedRow
 import com.wagerproof.core.services.AgentAuthorizedActionsService
@@ -69,6 +70,13 @@ class AgentsStore internal constructor(
     var topPicksLoadState by mutableStateOf<LoadState>(LoadState.Idle); private set
     var lastRefreshedAt by mutableStateOf<Long?>(null); private set
 
+    /**
+     * Open parlay tickets of the owned agents. Singles come from `HomeFeedStore`;
+     * these live in their own table. Held here so the rows keep their height when
+     * the screen is rebuilt after a detail page.
+     */
+    var parlays by mutableStateOf<List<AgentParlay>>(emptyList()); private set
+
     var activeTab by mutableStateOf(InnerTab.MyAgents)
 
     var userId by mutableStateOf<String?>(null); private set
@@ -85,9 +93,12 @@ class AgentsStore internal constructor(
      */
     fun bind(userId: String?) {
         if (userId == this.userId) return
+        // Another account starts on its own roster, not the tab the last one left open.
+        if (this.userId != null) activeTab = InnerTab.MyAgents
         this.userId = userId
         lastRefreshedAt = null
         agents = emptyList()
+        parlays = emptyList()
         topPicks = emptyList()
         loadState = LoadState.Idle
         topPicksLoadState = LoadState.Idle
@@ -128,6 +139,22 @@ class AgentsStore internal constructor(
         } catch (t: Throwable) {
             if (uid == userId) loadState = LoadState.Failed(message(t))
         }
+    }
+
+    /**
+     * One request for the whole roster. Every owned agent is asked, because the
+     * list projection leaves out `personality_params`: a filter on parlay settings
+     * would read defaults and find nobody. A failed read keeps what is on screen.
+     */
+    suspend fun refreshParlays() {
+        val uid = userId ?: return
+        val ids = agents.map { it.id }
+        if (ids.isEmpty()) {
+            parlays = emptyList()
+            return
+        }
+        val loaded = runCatchingCancellable { AgentPicksService.fetchUpcomingParlaysFeed(ids, limit = 200) }.getOrNull() ?: return
+        if (uid == userId) parlays = loaded
     }
 
     /**

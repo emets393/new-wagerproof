@@ -13,6 +13,12 @@ import com.wagerproof.core.models.MLBPropStarter
 import com.wagerproof.core.models.NBAGame
 import com.wagerproof.core.models.NFLPrediction
 import com.wagerproof.core.models.NFLPropMarket
+import com.wagerproof.core.models.NflBoardSide
+import com.wagerproof.core.models.NflBoardLean
+import com.wagerproof.core.models.NFLPropPlayerPage
+import com.wagerproof.core.models.NFLPropPageMarket
+import com.wagerproof.core.models.NFLPropProjection
+import kotlinx.serialization.json.Json
 import com.wagerproof.core.models.NFLPropPlayer
 import com.wagerproof.core.models.NFLPropRecentGame
 import com.wagerproof.core.models.NbaSlateProp
@@ -108,6 +114,45 @@ class HomeFeedTest {
         assertEquals(listOf("Atlas"), picks[1].agents.map { it.name })
     }
 
+    @Test fun onlyExactAgentMatchesCanSupplyAMissingPrice() {
+        val agents = listOf(agent("a", "Line Hawk"))
+        val exact = build(listOf(nba()), listOf(pick("a", "Celtics -3.5", odds = "−114")), agents)
+        assertEquals(-114, exact.first().price)
+        val moved = build(listOf(nba()), listOf(pick("a", "Celtics -2.5", odds = "−114")), agents)
+        assertNull(moved.first().price)
+        val quoted = build(
+            listOf(nba(fair = null, fairTotal = null, homeML = 125, awayML = -145, homeProb = 0.51)),
+            listOf(pick("a", "Heat ML", type = "moneyline", odds = "+120")), agents,
+        )
+        assertEquals(125, quoted.first().price)
+        assertEquals(1, quoted.first().agents.size)
+    }
+
+    @Test fun massiveSignalsRequireAFullStrengthGame() {
+        assertTrue(build(listOf(nba(fair = 9.5))).first().hasMassiveSignal)
+        assertFalse(build(listOf(nba())).first().hasMassiveSignal)
+        assertFalse(buildProps(nflPlayer(hits = 10)).first().hasMassiveSignal)
+    }
+
+    @Test fun changingAccountsImmediatelyDropsPrivateRows() = runBlocking {
+        val store = HomeFeedStore(fetchAgentPicks = { listOf(pick("a", "Celtics -3.5")) })
+        store.refreshAgentPicks("u", listOf("a"))
+        store.rebuild(HomeFeedBuilder.Input(games = GamesStore.SportFeed(nba = listOf(nba())), agents = listOf(agent("a", "Scout")), now = now))
+        store.openedPick = store.picks.single()
+        assertEquals(1, store.openedPick?.agents?.size)
+        store.bindUser("new")
+        assertTrue(store.agentPicks.isEmpty())
+        assertTrue(store.visible.isEmpty())
+        assertNull(store.openedPick)
+    }
+
+    @Test fun anotherLeaguesMarketsDoNotCancelAnUnloadedPropLink() {
+        val store = emptyStore()
+        store.open(HomePropsLink(sport = "nba", market = "player_points"))
+        store.rebuild(propInput(listOf(nflPlayer())))
+        assertEquals(HomeFeedFilter.MarketFilter.Prop("player_points"), store.filter.market)
+    }
+
     @Test fun agentPickWithoutARowGetsItsOwn() {
         val picks = build(listOf(nba(fair = 3.5)), listOf(pick("a", "Over 224.5", "total", odds = "+100")), listOf(agent("a", "Line Hawk")))
         assertEquals(listOf("Over 224.5"), picks.map { it.title })
@@ -182,11 +227,40 @@ class HomeFeedTest {
         assertEquals(listOf("Love Over 239.5 pass yards"), over.map { it.title })
         assertEquals(-115, over[0].price)
         assertEquals("gb-det", over[0].gameId)
+        assertEquals("GB", over[0].prop?.team?.abbr)
         assertEquals(listOf(Reason("7/10 over", "261 avg"), Reason("Last 5", "274 avg")), over[0].reasons)
         val under = buildProps(nflPlayer(hits = 2))
         assertEquals(Side.UNDER, under[0].side)
         assertEquals(-105, under[0].price)
         assertEquals(Reason("8/10 under", "261 avg"), under[0].reasons.first())
+    }
+
+    @Test fun unanimousLeanRequiresFourRealVotes() {
+        val market = "player_pass_yds"
+        val page = NFLPropPlayerPage(
+            playerId = "00-1", season = 2026, week = 16, playerName = "Jordan Love",
+            markets = listOf(NFLPropPageMarket(market, "Pass yards", 200.0, -110, -110, "posted")),
+            projection = mapOf(market to NFLPropProjection.Point(230.0, "ready", "test")),
+        )
+        val cards = Json.parseToJsonElement(
+            """{"matchup":{"vs_position":{"pass_yds_actual":225,"pass_yds_league":201}},
+            "throw_depth":{"by":{"deep":{"attempts":9,"def_yards_per_attempt":11,"def_yards_per_attempt_league":10}}}}""",
+        )
+        val baseline = Json.parseToJsonElement("""{"pass_yds":225}""")
+        assertEquals(NflBoardSide(market, true, false, 4), NflBoardLean.best(page, baseline, cards))
+        assertNull(NflBoardLean.best(page, null, cards))
+        assertNull(NflBoardLean.best(page, Json.parseToJsonElement("""{"pass_yds":170}"""), cards))
+    }
+
+    @Test fun spotlightTakesPrecedenceOverTheOppositeTrendOnTheSameMarket() {
+        val player = nflPlayer(hits = 8).copy(boardSide = NflBoardSide("player_pass_yds", false, true, 4))
+        val row = buildProps(player).single()
+        assertEquals(Side.UNDER, row.side)
+        assertEquals(-105, row.price)
+        assertEquals(Reason("Spotlight pick", "4 factors for it"), row.reasons.first())
+        assertTrue(row.prop?.hasSignal == true)
+        assertTrue(HomeFeedBuilder(propInput(listOf(player))).propSlate().hasSignals)
+        assertTrue(buildProps(player, allowed = false).isEmpty())
     }
 
     @Test fun propsNeedALeanEnoughGamesAndAccess() {
@@ -233,7 +307,7 @@ class HomeFeedTest {
             HomeFeedBuilder.Input(
                 games = GamesStore.SportFeed(nba = listOf(nba(fair = null, fairTotal = null), warriors)), now = now,
                 nbaProps = listOf(
-                    nbaProp("Jalen Brunson", "7", "player_points", hits = 8, away = "GS", home = "NY"),
+                    nbaProp("Jalen Brunson", "7", "player_points", hits = 8, away = "GS", home = "NY").copy(team = "NY", headshotUrl = "portrait"),
                     nbaProp("Jalen Brunson", "7", "player_assists", hits = 5, away = "GS", home = "NY"),
                     nbaProp("Jayson Tatum", "8", "player_points", hits = 5, flags = listOf("nba_player_ref_over")),
                     nbaProp("Nobody Listed", "9", "player_points", hits = 9, away = "UTA", home = "POR"),
@@ -244,6 +318,8 @@ class HomeFeedTest {
         assertEquals(setOf("Brunson Over 26.5 points", "Tatum Over 26.5 points"), picks.map { it.title }.toSet())
         val brunson = picks.first { it.prop?.playerId == "7" }
         assertEquals("2", brunson.gameId)
+        assertEquals("NYK", brunson.prop?.team?.abbr)
+        assertEquals("portrait", brunson.prop?.headshotUrl)
         assertEquals(-105, brunson.price)
         assertEquals(Reason("8/10 over", "29.4 avg"), brunson.reasons.first())
         assertEquals(true, picks.first { it.prop?.playerId == "8" }.prop?.hasSignal)
@@ -273,6 +349,8 @@ class HomeFeedTest {
         val direct = builder(listOf(game(100, early), game(101, late)), matchup(101, late))
         assertEquals(listOf("Judge Over 1.5 total bases"), direct.build().map { it.title })
         assertEquals("101", direct.build().first().gameId)
+        assertNull(direct.build().first().prop?.team)
+        assertTrue(direct.build().first().prop?.headshotUrl.orEmpty().contains("people/9/"))
         assertEquals(listOf("Rafael Devers"), direct.propBoard(null, signalsOnly = false).filter { it.side == Side.UNDECIDED }.mapNotNull { it.prop?.playerName })
         assertEquals(listOf("batter_total_bases"), direct.propSlate().markets.map { it.key }, "Home runs are not a posted market")
         // The prop feed's game id is unknown, but the teams and start are not.

@@ -21,8 +21,8 @@ class AgentEntitlementsStore(
         const val FREE_LEADERBOARD_MIN_RANK = 6
         const val FREE_LEADERBOARD_MAX_RANK = 10
 
-        /** Hard cap on concurrently-active agents for any tier ("8 desks"). */
-        const val MAX_CONCURRENT_ACTIVE_AGENTS = 8
+        /** The roster and detail screens must enforce the same activation ceiling. */
+        const val MAX_CONCURRENT_ACTIVE_AGENTS = PRO_MAX_ACTIVE_AGENTS
     }
 
     val isPro: Boolean get() = proAccess.isPro

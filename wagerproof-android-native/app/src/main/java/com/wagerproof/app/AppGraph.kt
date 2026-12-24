@@ -112,8 +112,22 @@ class AppGraph(val application: Application) {
 
     val props = PropsStore()
 
-    // Home's filters and built feed. In the graph so a deep link or a tab switch
-    // never resets what the user was looking at.
+    // Drop the prior account's open sheet and undo state even if the next
+    // login belongs to the same user. Saved picks remain in private storage.
+    private var listOwner: String? = null
+    private var listStore: com.wagerproof.app.features.watchlist.WatchlistStore? = null
+    fun bindWatchlist(owner: String?) {
+        if (owner == listOwner) return
+        listOwner = owner
+        listStore = null
+    }
+
+    fun watchlist(owner: String): com.wagerproof.app.features.watchlist.WatchlistStore {
+        bindWatchlist(owner)
+        return listStore ?: com.wagerproof.app.features.watchlist.WatchlistStore(application, owner).also { listStore = it }
+    }
+
+    // Home's filters and built feed survive a deep link or a tab switch.
     val homeFeed = com.wagerproof.core.stores.homefeed.HomeFeedStore()
     val agentActivity = com.wagerproof.core.stores.homefeed.AgentActivityStore.shared
     val liveScores = LiveScoresStore()

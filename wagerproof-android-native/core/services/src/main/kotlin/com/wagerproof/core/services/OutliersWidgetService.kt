@@ -1,5 +1,6 @@
 package com.wagerproof.core.services
 
+import com.wagerproof.core.models.WidgetClock
 import com.wagerproof.core.models.MLBTrendsSlateBundle
 import com.wagerproof.core.models.NFLTrendsSlateBundle
 import com.wagerproof.core.models.OutlierAlertForWidget
@@ -56,6 +57,7 @@ object OutliersWidgetService {
         val mlbBundle: MLBTrendsSlateBundle? = null,
         val nflBundle: NFLTrendsSlateBundle? = null,
         val succeeded: Boolean,
+        val kickoffs: Map<String, String?> = emptyMap(),
     )
 
     private data class MarketAccumulator(
@@ -145,11 +147,15 @@ object OutliersWidgetService {
         val mlbTask = async { fetchMLBSource() }
         val nflTask = async { fetchNFLSource() }
         val ncaafTask = async { fetchPrecomputedSource(OutliersTrendsSport.NCAAF) }
+        val nbaTask = async { fetchPrecomputedSource(OutliersTrendsSport.NBA) }
+        val ncaabTask = async { fetchPrecomputedSource(OutliersTrendsSport.NCAAB) }
         val mlb = mlbTask.await()
         val nfl = nflTask.await()
         val ncaaf = ncaafTask.await()
 
-        check(mlb.succeeded || nfl.succeeded || ncaaf.succeeded) {
+        val sources = listOf(nfl, ncaaf, nbaTask.await(), ncaabTask.await(), mlb)
+        val now = System.currentTimeMillis()
+        check(sources.any { it.succeeded }) {
             "No Outliers widget market source was available"
         }
 
@@ -170,22 +176,23 @@ object OutliersWidgetService {
             val teamLegs = mlb.mlbBundle?.let(ParlayGodEngine::teamLegs).orEmpty() +
                 nfl.nflBundle?.let { ParlayGodEngine.nflTeamLegs(it, nflOdds) }.orEmpty()
             val tickets = ParlayGodEngine.slateTickets(teamLegs)
-            val parlayItems = tickets.mapNotNull(::parlayWidgetItem)
+            val parlayItems = tickets.mapNotNull(::parlayWidgetItem).filter { (it.expiresAt ?: Long.MAX_VALUE) > now }
             if (parlayItems.isNotEmpty()) {
                 groups["parlay-god"] = MarketAccumulator(
                     id = "parlay-god",
                     title = "Parlay God",
                     symbolName = "bolt.fill",
                     items = parlayItems.toMutableList(),
-                    totalCount = tickets.size,
+                    totalCount = parlayItems.size,
                 )
             }
         }
 
-        for (source in listOf(nfl, ncaaf, mlb).filter { it.succeeded }) {
+        for (source in sources.filter { it.succeeded }) {
             for (section in source.sections) {
                 val identity = canonicalMarketIdentity(section)
-                val mapped = section.cards.mapNotNull { trendWidgetItem(it, source.sport) }
+                val mapped = section.cards.mapNotNull { trendWidgetItem(it, source.sport, source.kickoffs[it.gameId]) }
+                    .filter { (it.expiresAt ?: Long.MAX_VALUE) > now }
                 if (mapped.isEmpty()) continue
                 val group = groups.getOrPut(identity.id) {
                     MarketAccumulator(
@@ -208,9 +215,10 @@ object OutliersWidgetService {
                 symbolName = group.symbolName,
                 items = group.items.sortedWith(::compareStrongest).take(MAX_WIDGET_ITEMS_PER_MARKET),
                 totalCount = group.totalCount,
+                updatedAt = now,
             )
         }
-        val succeededSports = listOf(mlb, nfl, ncaaf)
+        val succeededSports = sources
             .filter { it.succeeded }
             .mapTo(mutableSetOf()) { it.sport.raw }
         mergeMarketsWithLastKnownGood(
@@ -236,6 +244,7 @@ object OutliersWidgetService {
                 sport = OutliersTrendsSport.MLB,
                 sections = OutliersTrendsMarketSection.sections(cards, Int.MAX_VALUE),
                 mlbBundle = bundle,
+                kickoffs = bundle.games.associate { it.id to it.kickoff },
                 succeeded = true,
             )
         }.getOrElse {
@@ -272,6 +281,7 @@ object OutliersWidgetService {
                 sport = OutliersTrendsSport.NFL,
                 sections = OutliersTrendsMarketSection.sections(cards, Int.MAX_VALUE),
                 nflBundle = bundle,
+                kickoffs = bundle.games.associate { it.id to it.kickoff },
                 succeeded = true,
             )
         }.getOrElse {
@@ -301,6 +311,7 @@ object OutliersWidgetService {
             )
             TrendMarketSource(
                 sport = sport,
+                kickoffs = games.associate { it.id to it.kickoff },
                 sections = OutliersTrendsMarketSection.sections(cards, Int.MAX_VALUE),
                 succeeded = true,
             )
@@ -367,6 +378,7 @@ object OutliersWidgetService {
     internal fun trendWidgetItem(
         card: OutliersTrendsCard,
         sport: OutliersTrendsSport,
+        kickoff: String? = null,
     ): OutliersWidgetItem? {
         val strongest = card.rows.asSequence()
             .filter { it.sampleN > 0 }
@@ -374,10 +386,15 @@ object OutliersWidgetService {
             compareBy<com.wagerproof.core.models.OutliersTrendsCardRow> { it.dominantPct }
                 .thenBy { it.sampleN },
         ) ?: return null
-        val line = card.teamAbbr?.let { team ->
-            card.bettingLines.firstOrNull { it.teamAbbr == team }
-        } ?: card.bettingLines.firstOrNull()
-        val selection = line?.lineText ?: card.lineContext ?: card.betTypeLabel
+        val trend = strongest.text.replace(Regex(""" \(\d{1,3}%\)$"""), "")
+        val direction = Regex("""\b(over|under)\b""", RegexOption.IGNORE_CASE).find(trend)?.value
+        // A totals card has both sides. Never pair an Under trend with the Over price.
+        val line = if (direction != null) {
+            card.bettingLines.firstOrNull { "${it.label} ${it.lineText}".contains(direction, ignoreCase = true) }
+        } else {
+            card.bettingLines.firstOrNull { it.teamAbbr != null && it.teamAbbr == card.teamAbbr } ?: card.bettingLines.firstOrNull()
+        }
+        val selection = line?.lineText ?: card.lineContext?.takeIf { direction == null } ?: card.betTypeLabel
         val hits = (strongest.dominantPct * strongest.sampleN)
             .roundToInt()
             .coerceIn(0, strongest.sampleN)
@@ -387,6 +404,8 @@ object OutliersWidgetService {
             matchup = card.matchupLabel,
             subject = card.subjectName,
             selection = selection,
+            trendText = trend,
+            expiresAt = WidgetClock.expiry(kickoff),
             oddsText = line?.oddsText,
             hitCount = hits,
             sampleSize = strongest.sampleN,
@@ -403,6 +422,9 @@ object OutliersWidgetService {
             subject = ticket.category.title,
             selection = "${topLeg.subject} ${topLeg.betText}",
             oddsText = ticket.combinedOddsText,
+            trendText = topLeg.evidence,
+            legCount = ticket.legs.size,
+            expiresAt = ticket.legs.mapNotNull { WidgetClock.expiry(it.gameTimeEt) }.minOrNull(),
             hitCount = topLeg.streakN,
             sampleSize = topLeg.streakN,
             additionalTrendCount = (ticket.legs.size - 1).coerceAtLeast(0),

@@ -264,6 +264,7 @@ fun AgentBuilderScreen(
 
     CompositionLocalProvider(
         LocalOnboardingReduceMotion provides reduceMotion,
+        LocalAgentDock provides remember(step) { AgentSetupDock() },
         LocalHazeState provides hazeState,
     ) {
         Box(modifier.fillMaxSize().liquidGlassSource(hazeState)) {
@@ -302,29 +303,33 @@ fun AgentBuilderScreen(
                         label = "agentBuilderCarousel",
                     ) { page ->
                         AgentDestination(page == step) {
-                            when (page) {
-                                BuilderStep.Sports -> OnboardingBuilderSportsPage(creation)
-                                BuilderStep.Archetype -> {
-                                    val copiedDraft = initialDraft
-                                    val source = copiedDraft?.copySource
-                                    if (copiedDraft != null && source != null) {
-                                        CopyBuildStartingPointPage(
-                                            creation = creation,
-                                            copiedDraft = copiedDraft,
-                                            source = source,
-                                            isCopySelected = isCopyStartingPointSelected,
-                                            onCopySelectionChanged = { isCopyStartingPointSelected = it },
-                                        )
-                                    } else {
-                                        OnboardingBuilderArchetypePage(creation)
+                            // An outgoing page stays composed during the slide. Only the incoming
+                            // scroll position should move the progress bar.
+                            CompositionLocalProvider(LocalAgentDock provides LocalAgentDock.current.takeIf { page == step }) {
+                                when (page) {
+                                    BuilderStep.Sports -> OnboardingBuilderSportsPage(creation)
+                                    BuilderStep.Archetype -> {
+                                        val copiedDraft = initialDraft
+                                        val source = copiedDraft?.copySource
+                                        if (copiedDraft != null && source != null) {
+                                            CopyBuildStartingPointPage(
+                                                creation = creation,
+                                                copiedDraft = copiedDraft,
+                                                source = source,
+                                                isCopySelected = isCopyStartingPointSelected,
+                                                onCopySelectionChanged = { isCopyStartingPointSelected = it },
+                                            )
+                                        } else {
+                                            OnboardingBuilderArchetypePage(creation)
+                                        }
                                     }
+                                    BuilderStep.Mindset -> OnboardingBuilderMindsetPage(creation)
+                                    BuilderStep.BetStyle -> OnboardingBuilderBetStylePage(creation)
+                                    BuilderStep.DataTrust -> OnboardingBuilderDataTrustPage(creation)
+                                    BuilderStep.SportRules -> OnboardingBuilderSportRulesPage(creation)
+                                    BuilderStep.Insights -> OnboardingBuilderInsightsPage(creation)
+                                    BuilderStep.Identity -> AgentBuilderIdentityPage(creation)
                                 }
-                                BuilderStep.Mindset -> OnboardingBuilderMindsetPage(creation)
-                                BuilderStep.BetStyle -> OnboardingBuilderBetStylePage(creation)
-                                BuilderStep.DataTrust -> OnboardingBuilderDataTrustPage(creation)
-                                BuilderStep.SportRules -> OnboardingBuilderSportRulesPage(creation)
-                                BuilderStep.Insights -> OnboardingBuilderInsightsPage(creation)
-                                BuilderStep.Identity -> AgentBuilderIdentityPage(creation)
                             }
                         }
                     }

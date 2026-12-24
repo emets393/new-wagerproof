@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import com.wagerproof.core.services.AgentHomeOpenService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.time.Instant
 
 /**
@@ -29,6 +31,7 @@ class AgentActivityStore(
     val activeIds: Set<String> get() = serverActiveIds + followedRunIds
     val isActive: Boolean get() = serverActiveIds.isNotEmpty() || followedRunIds.isNotEmpty()
 
+    private var request = 0L
     private var openedKey: String? = null
     private var userId: String? = null
 
@@ -41,6 +44,7 @@ class AgentActivityStore(
      * failure, including an endpoint that is not deployed, ends quietly.
      */
     suspend fun appOpened(userId: String?, now: Instant = Instant.now()) {
+        val session = ++request
         if (this.userId != userId) {
             this.userId = userId
             serverActiveIds = emptySet()
@@ -48,19 +52,31 @@ class AgentActivityStore(
         if (userId == null) return
         val key = "$userId|${HomeFeedFormat.dateKey(now)}"
         try {
-            update(call(openedKey == key).also { openedKey = key }, userId)
+            val active = call(openedKey == key)
+            currentCoroutineContext().ensureActive()
+            if (session != request) return
+            openedKey = key
+            update(active, userId)
             var polls = 0
             while (serverActiveIds.isNotEmpty() && polls < MAX_POLLS) {
                 pause()
-                update(call(true), userId)
+                currentCoroutineContext().ensureActive()
+                if (session != request) return
+                val ids = call(true)
+                currentCoroutineContext().ensureActive()
+                if (session != request) return
+                update(ids, userId)
                 polls++
             }
-            serverActiveIds = emptySet()
+            // Expiry and transient failures must also refresh the feed. A job may
+            // have written its tickets between the last poll and the outage.
+            update(emptyList(), userId)
         } catch (cancellation: CancellationException) {
             // Backgrounded. The next foreground reads status again.
             throw cancellation
-        } catch (_: Throwable) {
-            serverActiveIds = emptySet()
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (session == request) update(emptyList(), userId)
         }
     }
 

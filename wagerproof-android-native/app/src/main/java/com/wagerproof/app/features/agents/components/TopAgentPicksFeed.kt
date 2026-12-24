@@ -203,7 +203,7 @@ private fun FilterRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AgentSectionView(
+internal fun AgentSectionView(
     section: TopAgentPicksFeedStore.AgentSection,
     loadingPickId: String?,
     isFavorite: Boolean,
@@ -213,13 +213,19 @@ private fun AgentSectionView(
 ) {
     val header = section.rows.firstOrNull() ?: return
     val accent = AgentColorPalette.primary(header.agentAvatarColor)
+    val sprite = LocalAgentForms.current[header.avatarId]?.spriteIndex ?: AgentSpriteIndex.forSeed(header.avatarId)
+    val selection = com.wagerproof.app.features.agents.LocalAgentHero.current?.selection
+    fun openAgent() {
+        selection?.select(header.avatarId, "top:${header.id}", sprite, header.agentAvatarColor)
+        onAgentTap()
+    }
     var menuOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Box {
             AgentHeader(
                 section, header,
                 Modifier.fillMaxWidth().combinedClickable(
-                    onClick = onAgentTap,
+                    onClick = ::openAgent,
                     onLongClickLabel = "Agent options",
                     onLongClick = { menuOpen = true },
                 ).padding(horizontal = 18.dp, vertical = 14.dp),
@@ -227,7 +233,7 @@ private fun AgentSectionView(
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("View Agent") },
-                    onClick = { menuOpen = false; onAgentTap() },
+                    onClick = { menuOpen = false; openAgent() },
                     leadingIcon = { Icon(agentSymbol("person.crop.circle"), null) },
                 )
                 DropdownMenuItem(
@@ -265,7 +271,7 @@ private fun AgentHeader(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val sprite = LocalAgentForms.current[header.avatarId]?.spriteIndex ?: AgentSpriteIndex.forSeed(header.avatarId)
-        AgentMascot(sprite, header.agentAvatarColor, 52.dp, identity = header.avatarId, crownRank = header.agentRank)
+        AgentMascot(sprite, header.agentAvatarColor, 52.dp, identity = header.avatarId, heroId = "top:${header.id}", crownRank = header.agentRank)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 header.agentRank?.let { RankLabel(it) }

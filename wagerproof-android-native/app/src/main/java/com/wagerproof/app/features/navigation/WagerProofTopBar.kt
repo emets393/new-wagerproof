@@ -58,32 +58,38 @@ import com.wagerproof.core.stores.MainTabStore
  */
 @Composable
 fun WagerProofWordmark(modifier: Modifier = Modifier) {
-    Row(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .offset(x = (-8).dp)
             .padding(end = 12.dp)
             .semantics { contentDescription = "WagerProof" },
     ) {
-        Text(
-            text = "Wager",
-            color = AppColors.appTextPrimary.copy(alpha = 0.55f),
-            fontSize = 15.sp,
-            lineHeight = 18.sp,
-            letterSpacing = (-0.15).sp,
-            fontWeight = FontWeight.ExtraBold,
-        )
-        Text(
-            text = "Proof",
-            // Translucent base with the shimmer riding on top at full strength —
-            // dimming the whole glyph would wash the shine out, so the alpha lives
-            // on the base color only (matches iOS TextShimmer).
-            color = Color(0xFF00E676).copy(alpha = 0.55f),
-            fontSize = 15.sp,
-            lineHeight = 18.sp,
-            letterSpacing = (-0.15).sp,
-            fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.textShimmerSweep(),
-        )
+        // This is a logo. Fit it on a single line while letting the page title
+        // and action labels keep scaling with accessibility text size.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val size = with(density) { minOf(15f, (maxWidth / 6.2f).toSp().value).coerceAtLeast(1f).sp }
+        Row {
+            Text(
+                text = "Wager", maxLines = 1,
+                color = AppColors.appTextPrimary.copy(alpha = 0.55f),
+                fontSize = size,
+                lineHeight = size * 1.2f,
+                letterSpacing = (-0.15).sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = "Proof", maxLines = 1,
+                // Translucent base with the shimmer riding on top at full strength —
+                // dimming the whole glyph would wash the shine out, so the alpha lives
+                // on the base color only (matches iOS TextShimmer).
+                color = Color(0xFF00E676).copy(alpha = 0.55f),
+                fontSize = size,
+                lineHeight = size * 1.2f,
+                letterSpacing = (-0.15).sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.textShimmerSweep(),
+            )
+        }
     }
 }
 

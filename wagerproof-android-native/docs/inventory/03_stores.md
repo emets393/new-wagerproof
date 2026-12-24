@@ -250,7 +250,7 @@ Private: `streamTask: Task?` → `Job?`, `currentUserId: UUID?`.
 
 **Purpose:** Freemium/Pro gating for agent creation, pick visibility, leaderboard ranks. Backed by `ProAccessStore` (constructor-injected).
 
-**Constants:** `freeAgentLimit=1`, `proMaxActiveAgents=10`, `proMaxTotalAgents=30`, `freeLeaderboardMinRank=6`, `freeLeaderboardMaxRank=10`, `maxConcurrentActiveAgents=8` (hard "8 desks" cap for any tier).
+**Constants:** `freeAgentLimit=1`, `proMaxActiveAgents=10`, `proMaxTotalAgents=30`, `freeLeaderboardMinRank=6`, `freeLeaderboardMaxRank=10`, `maxConcurrentActiveAgents=proMaxActiveAgents` (10 for roster and profile activation).
 
 **All computed:** `isPro/isAdmin/isLoading` (delegate), `canViewAgentPicks = isPro||isAdmin`, `canCreatePublicAgent`, `canUseAutopilot` (same), `maxActiveAgents` (nil for admin; 10 pro / 1 free), `maxTotalAgents` (nil; 30 / 1).
 **Methods:** `canCreateAnotherAgent(activeCount:totalCount:)` — admin always; pro gates on TOTAL < 30; free gates on ACTIVE < 1. `canViewLeaderboardRank(_ rank:)` — pro/admin all; free only ranks 6–10 (the tease window).

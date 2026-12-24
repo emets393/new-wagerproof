@@ -37,7 +37,7 @@ import com.wagerproof.core.stores.MLBPlayerPropPicksStore
 /**
  * The props tools, shown above the list while Home's Props filter is on. Each
  * appears only for a league in view, and only once it has something to open.
- * iOS `HomePropTools`; the NFL cheat sheet and Spotlight record are iOS only.
+ * Mirrors the MLB, NFL and parlay tools in the iOS Home feed.
  */
 @Composable
 internal fun HomePropTools(sports: List<GamesStore.Sport>, bestPicks: MLBPlayerPropPicksStore, onOpenBestPicks: () -> Unit) {
@@ -47,6 +47,9 @@ internal fun HomePropTools(sports: List<GamesStore.Sport>, bestPicks: MLBPlayerP
     val rails = listOf(GamesStore.Sport.nfl to ParlaySport.NFL, GamesStore.Sport.mlb to ParlaySport.MLB)
         .filter { (sport, parlay) -> sport in sports && graph.parlayGod.propsTickets(parlay).isNotEmpty() }
     val hasBestPicks = GamesStore.Sport.mlb in sports
+    if (GamesStore.Sport.nfl in sports && !graph.homeFeed.isFixture && graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)) {
+        NflHomeTools(graph.props.nflCheat, graph.props.nflRecord)
+    }
     if (rails.isNotEmpty() || hasBestPicks) {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (hasBestPicks) MlbBestPicksBanner(store = bestPicks, onTap = onOpenBestPicks, modifier = Modifier.padding(horizontal = 16.dp))

@@ -2,7 +2,7 @@
 
 Two features built on the same settled results:
 
-- **Return recap** (iOS): when an owner comes back to the app, one sheet shows what their agents won, lost and pushed since the last visit, with net units. Each result opens to show details.
+- **Return recap** (iOS and Android): when an owner comes back to the app, one sheet shows what their agents won, lost and pushed since the last visit, with net units. Each result opens to show details.
 - **Win alerts** (push, opt-in): one grouped notification when the owner's agents win.
 
 The recap reads settled tickets directly. For new medals it uses the [agent medal backend](27_AGENT_MEDALS_BACKEND.md). Win alerts are **built but not live**: nothing is deployed, scheduled or sent, and the app hides the setting until the server reports them available.
@@ -48,18 +48,19 @@ The recap reads settled tickets directly. For new medals it uses the [agent meda
 ## Limitations
 
 - Settled ticket history is per device. A second phone or a reinstall starts silently, so an alert opened there may show no recap.
-- Alerts reach native iOS devices only. Expo and Android tokens are ignored, because those apps have no setting for this.
+- With the Android migration installed, native iOS and Android registrations are eligible. The server advertises supported platforms so an older server keeps the Android switch hidden. Expo tokens stay excluded.
 - An alert can't be recalled if a win is corrected after it was sent. The app then shows the correction.
-- iOS decides whether and when to show a delivered push.
+- The operating system decides whether and when to show a delivered push.
 - Tiered customers without Pro can't read their picks, so they get neither feature.
-- Turning Push Notifications off in Settings deactivates the account’s tokens. On this installation the explicit opt-out also blocks foreground registration and APNs token rotation for that account until the user switches push back on. Other installations have separate preferences. The server-side win alert switch remains independent.
+- Turning Push Notifications off in Settings deactivates the account’s tokens. On this installation the explicit opt-out also blocks foreground registration and token rotation for that account until the user switches push back on. Other installations have separate preferences. The server-side win alert switch remains independent.
 
 ## Turning win alerts on
 
 Do these in order. Steps 1, 2, 5 and 6 change production.
 
 1. Apply `20261224160000_agent_win_alerts.sql`. It sends nothing: the switch is off and it creates no cron job.
-2. Deploy only `send-agent-win-alerts`. It uses the existing APNs secrets, `INTERNAL_FUNCTION_SECRET` and the default `verify_jwt`.
+   Apply `20261224190000_agent_win_alerts_android.sql` for Android after configuring `FCM_SERVICE_ACCOUNT_JSON` on the sender and Firebase in the Android build.
+2. Deploy only `send-agent-win-alerts`. It uses the existing APNs secrets, the FCM service account for Android, `INTERNAL_FUNCTION_SECRET` and the default `verify_jwt`.
 3. Opt in one test account that has a native iOS device:
 
    ```sql
@@ -107,5 +108,6 @@ Do these in order. Steps 1, 2, 5 and 6 change production.
 
 ## Tests
 
+- Android tests cover grading, recap reconciliation, account changes, medal acknowledgement, alert opt-in and sender availability. Run `./gradlew :core:models:test testDebugUnitTest` inside `wagerproof-android-native`.
 - Swift: `AgentResultsRecapTests` (models), `AgentResultsRecapStoreTests` and `AgentWinAlertStoreTests` (stores).
 - Backend: `npx vitest run supabase/tests/agentWinAlerts.test.ts` runs the real migration in an in-memory Postgres, plus the sender rules. It needs no network and sends nothing.

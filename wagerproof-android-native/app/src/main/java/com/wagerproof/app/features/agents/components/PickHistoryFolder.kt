@@ -10,21 +10,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.DropdownMenu
@@ -36,10 +34,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,203 +47,122 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.agents.AgentPickPayloadAuditSheet
-import com.wagerproof.app.features.agents.DetailBetRow
 import com.wagerproof.app.features.agents.agentSymbol
 import com.wagerproof.app.features.agents.ticketColor
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentSport
+import com.wagerproof.core.stores.AgentDetailStore
 
-/** Compact entrance to the full history, shared by both detail screens. */
-@Composable
-internal fun AgentHistoryLink(
-    totalCount: Int, loading: Boolean, locked: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier.fillMaxWidth().clickable(enabled = !locked && !loading, role = Role.Button, onClick = onTap)
-            .heightIn(min = 62.dp).padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.History, null, tint = AppColors.appTextSecondary, modifier = Modifier.size(21.dp))
-        Text("Pick history", Modifier.weight(1f), color = AppColors.appTextPrimary, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-        Text(when {
-            locked -> "Locked"
-            loading -> "Loading…"
-            else -> "$totalCount graded"
-        }, color = AppColors.appTextSecondary, fontSize = 14.sp)
-        if (!locked) Icon(agentSymbol("chevron.right"), null, Modifier.size(16.dp), tint = AppColors.appTextSecondary)
+internal enum class PickSort(val label: String) {
+    Newest("Newest"), Oldest("Oldest"), Units("Most Units");
+
+    fun sort(items: List<AgentBetItem>): List<AgentBetItem> {
+        val date = compareBy<AgentBetItem>({ it.gameDate }, { it.createdAt }, { it.id })
+        return when (this) {
+            Newest -> items.sortedWith(date.reversed())
+            Oldest -> items.sortedWith(date)
+            Units -> items.sortedByDescending { it.units }
+        }
     }
 }
 
-// MARK: - Browse sheet
+private val resultFilters = listOf(
+    "All Results" to null,
+    "Wins" to AgentPick.PickResultStatus.WON,
+    "Losses" to AgentPick.PickResultStatus.LOST,
+    "Pending" to AgentPick.PickResultStatus.PENDING,
+    "Pushes" to AgentPick.PickResultStatus.PUSH,
+)
 
-private enum class PickSort(val label: String) { Newest("Newest"), Oldest("Oldest"), Units("Most Units") }
-
+/**
+ * Every ticket the agent has made, with filters. [ownerStore] is null for anyone
+ * but the owner, who can still remove a ticket that has not settled.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PickHistorySheet(
+internal fun PickHistorySheet(
     items: List<AgentBetItem>,
-    agentName: String,
-    agentColor: Color,
+    agent: Agent?,
+    accent: Color,
+    ownerStore: AgentDetailStore?,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppColors.appSurface,
-        // Full-bleed: no drag handle and no top inset, so the list gets the whole
-        // screen. The sheet's own close button handles dismissal (the handle only
-        // bought a few dp of grab target and cost ~40dp of list).
+        // The list gets the whole screen. The close button handles dismissal.
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0) },
     ) {
-        PickHistorySheetContent(items, agentName, agentColor, onDismiss)
+        PickHistoryContent(items, agent, accent, ownerStore, onDismiss)
     }
 }
 
 @Composable
-private fun PickHistorySheetContent(
-    items: List<AgentBetItem>,
-    agentName: String,
-    agentColor: Color,
-    onDismiss: () -> Unit,
+private fun PickHistoryContent(
+    items: List<AgentBetItem>, agent: Agent?, accent: Color, ownerStore: AgentDetailStore?, onDismiss: () -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
-    var statusFilter by remember { mutableStateOf<AgentPick.PickResultStatus?>(null) }
-    var sportFilter by remember { mutableStateOf<AgentSport?>(null) }
-    var sortOrder by remember { mutableStateOf(PickSort.Newest) }
-    var selected by remember { mutableStateOf<AgentBetItem?>(null) }
-
-    val sportsAvailable = remember(items) { items.mapNotNull { it.sportForFilter }.distinct() }
-    val filtered = remember(items, statusFilter, sportFilter, sortOrder) {
-        items
-            .filter { statusFilter == null || it.result == statusFilter }
-            .filter { sportFilter == null || it.sportForFilter == sportFilter }
-            .let { list ->
-                when (sortOrder) {
-                    PickSort.Newest -> list.sortedByDescending { sortKey(it) }
-                    PickSort.Oldest -> list.sortedBy { sortKey(it) }
-                    PickSort.Units -> list.sortedByDescending { it.units }
-                }
-            }
+    var result by rememberSaveable { mutableStateOf<AgentPick.PickResultStatus?>(null) }
+    var sport by rememberSaveable { mutableStateOf<AgentSport?>(null) }
+    var sort by rememberSaveable { mutableStateOf(PickSort.Newest) }
+    // Fixed when a ticket opens, so a refresh can't move the page under the reader.
+    var opened by remember { mutableStateOf<Pair<List<AgentBetItem>, Int>?>(null) }
+    // A multi-sport parlay has no single sport, so it only appears under All Sports.
+    val sports = remember(items) { items.mapNotNull { it.sportForFilter }.distinct() }
+    val shown = remember(items, result, sport, sort) {
+        sort.sort(items.filter { (result == null || it.result == result) && (sport == null || it.sportForFilter == sport) })
     }
+    val list = rememberLazyListState()
+    LaunchedEffect(result, sport, sort) { list.scrollToItem(0) }
+    val deletion = rememberTicketDeletion(ownerStore)
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconButton(onClick = { if (selected != null) selected = null else onDismiss() }) {
-                Icon(
-                    if (selected == null) Icons.Outlined.Close else Icons.AutoMirrored.Rounded.ArrowBack,
-                    if (selected == null) "Close history" else "Back to history", tint = AppColors.appTextPrimary,
-                )
-            }
-            Text("$agentName · History", Modifier.weight(1f), color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold,
-                fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close history", tint = AppColors.appTextPrimary) }
+            Text("${agent?.name ?: "Agent"} · History", Modifier.weight(1f).padding(start = 4.dp, end = 12.dp).semantics { heading() },
+                color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val selectedItem = selected
-        if (selectedItem != null) {
-            ExpandedTicketArea(item = selectedItem, agentColor = agentColor, onCollapse = { selected = null })
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterMenu(
+                resultFilters.first { it.second == result }.first.takeIf { result != null } ?: "Result",
+                isActive = result != null, tint = result?.ticketColor ?: accent, options = resultFilters, selected = result,
+            ) { result = it }
+            FilterMenu(
+                sport?.label ?: "Sport", isActive = sport != null, tint = accent,
+                options = listOf<Pair<String, AgentSport?>>("All Sports" to null) + sports.map { it.label to it }, selected = sport,
+            ) { sport = it }
+            FilterMenu(
+                if (sort == PickSort.Newest) "Sort By" else sort.label, isActive = sort != PickSort.Newest, tint = accent,
+                options = PickSort.entries.map { it.label to it }, selected = sort,
+            ) { sort = it }
+        }
+        if (shown.isEmpty()) {
+            ProfileEmpty(Icons.Outlined.History, if (items.isEmpty()) "No pick history yet" else "No matches")
         } else {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f), state = list,
+                contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             ) {
-                FilterMenu(
-                    text = statusFilter?.let { statusName(it) } ?: "Result",
-                    isActive = statusFilter != null,
-                    tint = statusFilter?.ticketColor ?: agentColor,
-                    options = listOf<Pair<String, AgentPick.PickResultStatus?>>(
-                        "All Results" to null,
-                        "Wins" to AgentPick.PickResultStatus.WON,
-                        "Losses" to AgentPick.PickResultStatus.LOST,
-                        "Pushes" to AgentPick.PickResultStatus.PUSH,
-                    ),
-                    selected = statusFilter,
-                    onSelect = { statusFilter = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                )
-                FilterMenu(
-                    text = sportFilter?.label ?: "Sport",
-                    isActive = sportFilter != null,
-                    tint = agentColor,
-                    options = listOf<Pair<String, AgentSport?>>("All Sports" to null) + sportsAvailable.map { it.label to it },
-                    selected = sportFilter,
-                    onSelect = { sportFilter = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                )
-                FilterMenu(
-                    text = if (sortOrder == PickSort.Newest) "Sort By" else sortOrder.label,
-                    isActive = sortOrder != PickSort.Newest,
-                    tint = agentColor,
-                    options = PickSort.entries.map { it.label to it },
-                    selected = sortOrder,
-                    onSelect = { sortOrder = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                )
-            }
-            if (filtered.isEmpty()) {
-                SheetEmptyState(items.isEmpty())
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(340.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                ) {
-                    items(filtered, key = { it.id }) { item ->
-                        DetailBetRow(item, history = true, onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            selected = item
-                        })
-                    }
+                agentTickets("history", shown, accent, deletion, PaddingValues(horizontal = 20.dp), showDates = true) { tickets, index ->
+                    opened = tickets to index
                 }
             }
         }
-        val audit = appGraph().agentPickAudit
-        // The store is shared app-wide — if the sheet is torn down (e.g. process death,
-        // back gesture) while an audit is open, clear it so a stale pick can't reappear
-        // when the screen-level AuditSheet next reads it.
-        DisposableEffect(audit) {
-            onDispose { audit.dismiss() }
-        }
-        val auditPick = audit.selectedPick
-        if (audit.isPresented && auditPick != null) {
-            AgentPickPayloadAuditSheet(auditPick, audit.payload) { audit.dismiss() }
-        }
     }
-}
-
-// MARK: - Content states (loading shell / expanded ticket / wide grid / rolodex pile)
-
-@Composable
-private fun ExpandedTicketArea(item: AgentBetItem, agentColor: Color, onCollapse: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    // Resolved here (composable scope) — the onAudit callback below runs outside composition.
-    val auditStore = appGraph().agentPickAudit
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 8.dp, bottom = 36.dp)
-            .clickable {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onCollapse()
-            },
-    ) {
-        when (item) {
-            is AgentBetItem.Pick -> ExpandedAgentPickTicket(
-                pick = item.pick, accent = agentColor,
-                onAudit = { auditStore.present(item.pick) },
-            )
-            is AgentBetItem.Parlay -> ExpandedAgentParlayTicket(parlay = item.parlay, accent = agentColor)
-        }
-    }
+    opened?.let { (tickets, index) -> AgentTicketFocus(tickets, index, agent, accent) { opened = null } }
 }
 
 @Composable
@@ -256,57 +174,32 @@ private fun <T> FilterMenu(
     selected: T,
     onSelect: (T) -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .heightIn(min = 44.dp)
-                .clip(CircleShape)
-                .background(AppColors.appSurfaceMuted)
-                .then(if (isActive) Modifier.border(1.dp, tint.copy(alpha = 0.5f), CircleShape) else Modifier)
-                .clickable { open = true }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+            Modifier.heightIn(min = 44.dp).clip(CircleShape).background(Color.White.copy(alpha = .08f))
+                .then(if (isActive) Modifier.border(1.dp, tint.copy(alpha = .5f), CircleShape) else Modifier)
+                .clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(text, color = if (isActive) tint else AppColors.appTextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Icon(agentSymbol("chevron.down"), null, tint = AppColors.appTextSecondary, modifier = Modifier.size(10.dp))
+            Icon(agentSymbol("chevron.down"), null, Modifier.size(12.dp), tint = AppColors.appTextSecondary)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = AppColors.appSurfaceElevated) {
             options.forEach { (label, value) ->
                 DropdownMenuItem(
                     text = { Text(label) },
                     leadingIcon = if (value == selected) {
-                        { Icon(agentSymbol("checkmark"), null, tint = tint, modifier = Modifier.size(16.dp)) }
+                        { Icon(agentSymbol("checkmark"), "Selected", Modifier.size(16.dp), tint = tint) }
                     } else null,
-                    onClick = { open = false; onSelect(value) },
+                    onClick = {
+                        open = false
+                        if (value != selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(value)
+                    },
                 )
             }
         }
     }
-}
-
-@Composable
-private fun SheetEmptyState(noItems: Boolean, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(agentSymbol(if (noItems) "tray" else "line.3.horizontal.decrease.circle"), null, tint = AppColors.appTextSecondary, modifier = Modifier.size(30.dp))
-        Text(if (noItems) "No graded picks yet" else "Nothing matches", color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            if (noItems) "Picks appear here once they're graded." else "No picks match these filters.",
-            color = AppColors.appTextSecondary, fontSize = 13.sp,
-        )
-    }
-}
-
-private fun sortKey(item: AgentBetItem): String = "${item.gameDate}|${item.createdAt}"
-
-private fun statusName(r: AgentPick.PickResultStatus): String = when (r) {
-    AgentPick.PickResultStatus.WON -> "Wins"
-    AgentPick.PickResultStatus.LOST -> "Losses"
-    AgentPick.PickResultStatus.PUSH -> "Pushes"
-    AgentPick.PickResultStatus.PENDING -> "Pending"
 }

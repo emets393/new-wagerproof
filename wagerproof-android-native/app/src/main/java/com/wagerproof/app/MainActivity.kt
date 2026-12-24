@@ -58,6 +58,16 @@ class MainActivity : ComponentActivity() {
 
     /** Route RevenueCat, Supabase recovery, then product ACTION_VIEW intents. */
     private fun handleDeepLink(intent: Intent?) {
+        // FCM background notifications arrive as launcher extras. Accept only
+        // known in-app destinations here, never an arbitrary URL from a push.
+        if (intent?.action == Intent.ACTION_MAIN) {
+            val route = intent.getStringExtra("route")?.trim('/')
+            if (route in setOf("agents", "feed", "outliers")) {
+                intent.removeExtra("route")
+                graph.rootRouter.handle(Uri.parse("wagerproof://$route"))
+            }
+            return
+        }
         val uri: Uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
         lifecycleScope.launch {
             // RevenueCat Web Billing owns its rc-* callback scheme. Only pass

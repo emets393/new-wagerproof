@@ -127,7 +127,7 @@ fun SettingsScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         scope.launch {
-            settings.refreshNotificationPermission()
+            settings.refreshNotificationPermission(userId)
             if (granted && userId != null) {
                 settings.enableNotifications(userId)
             } else if (!granted) {
@@ -136,7 +136,7 @@ fun SettingsScreen(
         }
     }
 
-    LaunchedEffect(Unit) { settings.refreshNotificationPermission() }
+    LaunchedEffect(userId) { settings.refreshNotificationPermission(userId) }
 
     Column(modifier = modifier.fillMaxSize().background(AppColors.appSurface).safeDrawingPadding()) {
         // Top bar — back pops the settings overlay (clears isSettingsPresented).
@@ -237,6 +237,14 @@ fun SettingsScreen(
                     }
                 },
             )
+            if (!proAccess.isPreviewing && !graph.homeFeed.isFixture) {
+                AgentWinAlertsRow(
+                    userId = userId,
+                    notificationsAllowed = settings.notificationPermission.isEnabled,
+                    onPermissionDenied = { notificationDeniedAlert = true },
+                    onSaved = { scope.launch { settings.refreshNotificationPermission(userId) } },
+                )
+            }
             RowDivider()
             ProfileRow(
                 icon = AppIcon.RECTANGLE_STACK_FILL.imageVector,

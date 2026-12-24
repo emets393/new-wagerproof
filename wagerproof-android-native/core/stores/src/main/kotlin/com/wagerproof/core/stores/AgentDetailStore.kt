@@ -12,11 +12,14 @@ import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentDetailSnapshot
 import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.stores.homefeed.AgentActivityStore
+import com.wagerproof.core.services.AgentActivityLedgerRow
+import com.wagerproof.core.services.AgentActivityService
 import com.wagerproof.core.services.AgentAuthorizedActionsService
 import com.wagerproof.core.services.AgentPicksService
 import com.wagerproof.core.services.AgentService
 import com.wagerproof.core.services.BuildFlags
 import com.wagerproof.core.services.NotificationService
+import com.wagerproof.core.services.ServiceDates
 import com.wagerproof.core.services.TriggerRunStatusService
 import com.wagerproof.core.services.TriggerV3RunStatus
 import com.wagerproof.core.services.runCatchingCancellable
@@ -30,12 +33,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.time.LocalDate
-import java.util.Locale
+import java.time.Instant
 
 /**
  * Source of truth for a single agent's detail screen (owner *or* public view).
@@ -61,7 +64,29 @@ import java.util.Locale
  * [AgentDetailStoreRegistry] rather than `remember`ed per composition.
  */
 @Stable
-class AgentDetailStore(agentId: String) {
+class AgentDetailStore internal constructor(agentId: String, private val backend: Backend) {
+    constructor(agentId: String) : this(agentId, Backend())
+
+    /** The server calls behind the snapshot, Activity and activation. Tests replace them. */
+    internal class Backend(
+        val viewerId: suspend () -> String? = { AgentActivityService.currentUserId() },
+        val snapshot: suspend (agentId: String) -> AgentDetailSnapshot = { AgentPicksService.fetchDetailSnapshot(it) },
+        val runs: suspend (agentId: String, ownerId: String, through: String?, limit: Int) -> List<AgentActivityLedgerRow> =
+            { agent, owner, through, limit -> AgentActivityService.fetchRuns(agent, owner, through, limit) },
+        val dailyRuns: suspend (agentId: String, ownerId: String, day: String) -> List<AgentActivityLedgerRow> =
+            { agent, owner, day -> AgentActivityService.fetchDailyRuns(agent, owner, day) },
+        val otherActiveAgents: suspend (ownerId: String, agentId: String) -> Int =
+            { owner, agent -> AgentActivityService.activeAgentCount(owner, excluding = agent) },
+        val setActive: suspend (agentId: String, isActive: Boolean) -> Unit =
+            { agent, active -> AgentService.setActive(agentId = agent, isActive = active) },
+    )
+
+    /**
+     * An empty view is not evidence that the owner needs a new run. A completed
+     * review survives a missing or deleted ticket, and direct history can
+     * provide tickets that the entitlement-filtered snapshot omitted.
+     */
+    enum class DailyReviewState { Loading, Unavailable, Running, Tickets, Passed, Reviewed, Ready }
 
     enum class PickFilter(val raw: String, val label: String) {
         All("all", "All"),
@@ -96,11 +121,35 @@ class AgentDetailStore(agentId: String) {
     var performanceParlays by mutableStateOf<List<AgentParlay>>(emptyList()); private set
     var performanceLoadState by mutableStateOf<LoadState>(LoadState.Idle); private set
 
+    // MARK: - Activity state (owner's run history)
+    /** Newest first. Stays on screen while a refresh or an older page loads, and after either fails. */
+    var activityRuns by mutableStateOf<List<AgentActivityRun>>(emptyList()); private set
+    var activityLoadState by mutableStateOf<LoadState>(LoadState.Idle); private set
+    var hasMoreActivity by mutableStateOf(false); private set
+    private var activityRows: List<AgentActivityLedgerRow> = emptyList()
+    private var activityOwnerId: String? = null
+
+    /** Identifies the newest request. A result from any earlier one is dropped. */
+    private var activityRequest = 0
+
+    private data class ManualBalance(val day: String, val used: Int)
+
+    private var manualBalance by mutableStateOf<ManualBalance?>(null)
+    private var balanceRequest = 0
+
+    // MARK: - Activation state
+    /** Why the last [setActive] returned false. */
+    var lastActivationError by mutableStateOf<String?>(null); private set
+    var isUpdatingActive by mutableStateOf(false); private set
+
     // MARK: - Generation state
     var isGenerating by mutableStateOf(false); private set
     var generatingWindow by mutableStateOf<GenerationWindow?>(null); private set
     var lastGenerationError by mutableStateOf<String?>(null); private set
     var liveRunState by mutableStateOf<TriggerV3RunStatus?>(null); private set
+
+    /** The last run was still going when the app stopped waiting for it. */
+    var lastRunTimedOut by mutableStateOf(false); private set
 
     /**
      * Set the instant a run is REQUESTED, before [isGenerating] flips inside the
@@ -147,9 +196,15 @@ class AgentDetailStore(agentId: String) {
         detail: AgentDetailSnapshot,
         history: List<AgentPick>,
         run: TriggerV3RunStatus? = null,
+        activityRuns: List<AgentActivityRun> = emptyList(),
     ) {
         if (!BuildFlags.isDebugBuild || !agentId.startsWith("visual-")) return
         isVisualFixture = true
+        activityRequest += 1
+        activityRows = emptyList()
+        this.activityRuns = activityRuns
+        activityLoadState = LoadState.Loaded
+        hasMoreActivity = false
         snapshot = detail
         snapshotLoadState = LoadState.Loaded
         pickHistory = history
@@ -178,14 +233,16 @@ class AgentDetailStore(agentId: String) {
 
     val todaysPicks: List<AgentPick>
         get() {
-            val fromSnapshot = (snapshot?.todaysPicks ?: emptyList()).filterNot(::isDeleted)
-            if (fromSnapshot.isNotEmpty()) return fromSnapshot
+            val fromSnapshot = snapshot?.todaysPicks.orEmpty()
+            // Deleting the last ticket leaves an empty day. Falling back here would
+            // bring the deleted slate's stale copy back.
+            if (fromSnapshot.isNotEmpty()) return fromSnapshot.filterNot(::isDeleted)
             // Snapshot only includes today's picks when the server grants Pro
             // entitlement. Owners on the free tier still load history via direct
             // reads — surface today's slice from that cache when available.
             // >= today, not ==: football picks target games days out and the strict
             // match hid them (mirrors get_agent_detail_snapshot_v3's rail).
-            val todayStr = localDateString()
+            val todayStr = slateDate()
             return performancePicks.filter { it.gameDate >= todayStr && !isDeleted(it) }
         }
 
@@ -195,10 +252,9 @@ class AgentDetailStore(agentId: String) {
      */
     val todaysParlays: List<AgentParlay>
         get() {
-            val fromSnapshot = (snapshot?.todaysParlays ?: emptyList())
-                .filter { !it.isWeekly && !isDeleted(it) }
-            if (fromSnapshot.isNotEmpty()) return fromSnapshot
-            val todayStr = localDateString()
+            val fromSnapshot = snapshot?.todaysParlays.orEmpty().filter { !it.isWeekly }
+            if (fromSnapshot.isNotEmpty()) return fromSnapshot.filterNot(::isDeleted)
+            val todayStr = slateDate()
             return performanceParlays.filter { !it.isWeekly && it.displayDate >= todayStr && !isDeleted(it) }
         }
 
@@ -207,7 +263,7 @@ class AgentDetailStore(agentId: String) {
         get() {
             val fromSnapshot = (snapshot?.weeklyParlays ?: emptyList()).filterNot(::isDeleted)
             if (fromSnapshot.isNotEmpty()) return fromSnapshot
-            val todayStr = localDateString()
+            val todayStr = slateDate()
             return performanceParlays.filter {
                 it.isWeekly && !isDeleted(it) &&
                     (it.result == AgentPick.PickResultStatus.PENDING || it.displayDate >= todayStr)
@@ -235,6 +291,27 @@ class AgentDetailStore(agentId: String) {
                 todaysParlays.map { AgentBetItem.Parlay(it) } +
                 weeklyParlays.map { AgentBetItem.Parlay(it) }
             ).sortedByDescending { it.createdAt }
+
+    val dailyReviewState: DailyReviewState
+        get() {
+            if (isGenerating || activeGenerationRun != null) return DailyReviewState.Running
+            if (activeBetItems.isNotEmpty()) return DailyReviewState.Tickets
+            todaysGenerationRun?.let {
+                return if (it.picksGenerated == 0) DailyReviewState.Passed else DailyReviewState.Reviewed
+            }
+            if (snapshotLoadState is LoadState.Failed) return DailyReviewState.Unavailable
+            if (snapshotLoadState != LoadState.Loaded) return DailyReviewState.Loading
+            val agent = snapshot?.agent ?: return DailyReviewState.Unavailable
+            if (!serverCanViewAgentPicks) {
+                if (performanceLoadState is LoadState.Failed) return DailyReviewState.Unavailable
+                if (performanceLoadState != LoadState.Loaded) return DailyReviewState.Loading
+            }
+            return if (agent.lastGenerationDate == slateDate() && agent.dailyGenerationCount > 0) {
+                DailyReviewState.Reviewed
+            } else {
+                DailyReviewState.Ready
+            }
+        }
 
     val todaysGenerationRun: AgentGenerationRunSummary?
         get() = snapshot?.todaysGenerationRun
@@ -275,7 +352,7 @@ class AgentDetailStore(agentId: String) {
      */
     val fullPickHistory: List<AgentPick>
         get() {
-            val todayStr = localDateString()
+            val todayStr = slateDate()
             val graded = performancePicks.filter { isPickHistoryEligible(it, todayStr) && !isDeleted(it) }
             val base = if (graded.isEmpty()) pickHistory.filterNot(::isDeleted) else graded
             return base.sortedWith(
@@ -289,7 +366,7 @@ class AgentDetailStore(agentId: String) {
      */
     val fullBetHistory: List<AgentBetItem>
         get() {
-            val todayStr = localDateString()
+            val todayStr = slateDate()
             val gradedParlays = (if (performanceParlays.isEmpty()) parlayHistory else performanceParlays)
                 .filter { isParlayHistoryEligible(it, todayStr) }
                 .filterNot(::isDeleted)
@@ -300,15 +377,48 @@ class AgentDetailStore(agentId: String) {
             )
         }
 
-    /** Mirrors RN's `regensRemaining` derivation: 3-per-day, reset at midnight. */
-    fun regenerationsRemaining(maxDaily: Int = 3): Int {
-        val agent = snapshot?.agent ?: return maxDaily
-        val todayStr = localDateString()
-        // Reset if the stored date doesn't match today.
-        if (agent.lastGenerationDate != todayStr) return maxDaily
-        return maxOf(0, maxDaily - agent.dailyGenerationCount)
+    /**
+     * Manual checks left today, or null when the balance is unknown. An unknown
+     * balance never displays three unused runs or blocks an entitled owner: the
+     * enqueue RPC still enforces the actual limit.
+     */
+    fun regenerationsRemaining(maxDaily: Int = 3, now: Instant = Instant.now()): Int? {
+        val day = ServiceDates.etDateString(now)
+        if (isVisualFixture) {
+            // Screenshot fixtures carry the simulated balance on the agent.
+            val agent = snapshot?.agent ?: return maxDaily
+            return maxOf(0, maxDaily - if (agent.lastGenerationDate == day) agent.dailyGenerationCount else 0)
+        }
+        return manualBalance?.takeIf { it.day == day }?.let { maxOf(0, maxDaily - it.used) }
     }
 
+    /**
+     * Mirror `enqueue_manual_generation_run_v3_trigger`. A completed pass, queued
+     * run or retry occupies one slot. Terminal failures release it. Never infer
+     * usage from ticket count, profile counters or recent activity.
+     */
+    suspend fun refreshManualBalance(now: Instant = Instant.now()) {
+        if (isVisualFixture) return
+        val request = ++balanceRequest
+        val day = ServiceDates.etDateString(now)
+        val viewer = backend.viewerId()
+        if (request != balanceRequest) return
+        if (viewer == null || snapshot?.agent?.userId?.lowercase() != viewer || !serverCanViewAgentPicks) {
+            manualBalance = null
+            return
+        }
+        val rows = runCatchingCancellable { backend.dailyRuns(agentId, viewer, day) }.getOrNull()
+        if (request != balanceRequest) return
+        manualBalance = rows?.let { all ->
+            val charged = all.filter {
+                it.generationType == "manual" && it.runScope == "daily" && it.targetDate == day &&
+                    it.status != "canceled" && it.status != "failed_terminal"
+            }
+            ManualBalance(day, charged.distinctBy { it.id }.size)
+        }
+    }
+
+    /** Weekly-parlay budget left this football week, computed by the server. */
     fun weeklyGenerationsRemaining(maxWeekly: Int = 3): Int =
         snapshot?.weeklyGenerationsRemaining ?: maxWeekly
 
@@ -317,19 +427,136 @@ class AgentDetailStore(agentId: String) {
 
     // MARK: - Loaders
 
-    /** Refresh the snapshot. Always re-runs; the view drives debouncing. */
+    private var snapshotRequest = 0
+
+    /**
+     * Refresh the snapshot. Always re-runs; the view drives debouncing. An older
+     * request (the initial load) must never overwrite the snapshot fetched when
+     * the home check finished.
+     */
     suspend fun refreshSnapshot() {
         if (isVisualFixture) return
+        val request = ++snapshotRequest
         snapshotLoadState = LoadState.Loading
         try {
-            snapshot = AgentPicksService.fetchDetailSnapshot(agentId = agentId)
+            val fetched = backend.snapshot(agentId)
+            if (request != snapshotRequest) return
+            snapshot = fetched
             snapshotLoadState = LoadState.Loaded
         } catch (cancellation: CancellationException) {
-            snapshotLoadState = LoadState.Idle
+            // Leaving the screen is not a failure. Keep what was already loaded.
+            if (request == snapshotRequest) snapshotLoadState = if (snapshot == null) LoadState.Idle else LoadState.Loaded
             throw cancellation
         } catch (t: Throwable) {
-            snapshotLoadState = LoadState.Failed(message(t))
+            if (request == snapshotRequest) snapshotLoadState = LoadState.Failed(message(t))
         }
+    }
+
+    /** Silent fetch for the run polls, so [snapshotLoadState] doesn't flicker under the card. */
+    private suspend fun fetchSnapshotQuietly(): AgentDetailSnapshot? {
+        val fetched = runCatchingCancellable { backend.snapshot(agentId) }.getOrNull() ?: return null
+        // A slower regular refresh must not put the older snapshot back.
+        snapshotRequest += 1
+        snapshotLoadState = LoadState.Loaded
+        snapshot = fetched
+        return fetched
+    }
+
+    // MARK: - Activity
+
+    /**
+     * Load the signed-in owner's run history. The default call loads or
+     * refreshes the newest page and replaces any request in flight, so a run
+     * that just ended is never missed. [older] appends the next page and does
+     * nothing while a request is running or when no rows remain.
+     */
+    suspend fun loadActivity(older: Boolean = false) {
+        if (isVisualFixture) return
+        if (older && (!hasMoreActivity || activityLoadState == LoadState.Loading)) return
+        val request = ++activityRequest
+        activityLoadState = LoadState.Loading
+        try {
+            val viewerId = backend.viewerId()
+            if (request != activityRequest) return
+            if (viewerId == null) {
+                clearActivity()
+                throw AgentAuthorizedActionsService.ActionException.NoSession()
+            }
+            // Never leave one account's runs on screen for another.
+            if (activityOwnerId != viewerId) {
+                clearActivity()
+                activityOwnerId = viewerId
+            }
+
+            // The snapshot carries the server's entitlement decision. The
+            // ledger's RLS only checks who owns the row.
+            if (snapshot == null) {
+                refreshSnapshot()
+                if (request != activityRequest) return
+                (snapshotLoadState as? LoadState.Failed)?.let {
+                    throw AgentAuthorizedActionsService.ActionException.Server(it.message)
+                }
+            }
+            val current = snapshot
+            if (current == null || !current.canViewAgentPicks || current.agent?.userId?.lowercase() != viewerId) {
+                clearActivity()
+                throw AgentAuthorizedActionsService.ActionException.Server("Activity is only available to this agent's owner.")
+            }
+
+            // One extra row tells us whether another page exists.
+            val through = if (older) activityRows.lastOrNull()?.createdAt else null
+            // The timestamp cursor is inclusive. Reserve room for all repeated
+            // boundary rows so a batch at the same instant cannot stall paging.
+            val overlap = if (through == null) 0 else activityRows.takeLastWhile { it.createdAt == through }.size
+            val limit = ACTIVITY_PAGE_SIZE + overlap
+            val fetched = backend.runs(agentId, viewerId, through, limit + 1)
+            if (request != activityRequest) return
+            currentCoroutineContext().ensureActive()
+            mergeActivity(fetched, isFirstPage = through == null, limit = limit)
+            activityLoadState = LoadState.Loaded
+        } catch (cancellation: CancellationException) {
+            // The user left the tab. The next visit loads again.
+            if (request == activityRequest) {
+                activityLoadState = if (activityRows.isEmpty()) LoadState.Idle else LoadState.Loaded
+            }
+            throw cancellation
+        } catch (t: Throwable) {
+            if (request == activityRequest) activityLoadState = LoadState.Failed(message(t))
+        }
+    }
+
+    private fun mergeActivity(fetched: List<AgentActivityLedgerRow>, isFirstPage: Boolean, limit: Int) {
+        val hasMore = fetched.size > limit
+        val page = fetched.take(limit)
+        if (isFirstPage) {
+            val ids = page.mapTo(mutableSetOf()) { it.id }
+            val oldest = page.lastOrNull()?.createdAt
+            // Older pages stay only if the new first page reaches them. Otherwise
+            // there is a gap, and paging restarts from the top.
+            if (hasMore && oldest != null && activityRows.any { it.id in ids }) {
+                val older = activityRows.filter { it.id !in ids && it.createdAt <= oldest }
+                activityRows = page + older
+                // With no older rows kept, this page alone decides.
+                if (older.isEmpty()) hasMoreActivity = true
+            } else {
+                activityRows = page
+                hasMoreActivity = hasMore
+            }
+        } else {
+            // The cursor is inclusive, so the first rows repeat.
+            val known = activityRows.mapTo(mutableSetOf()) { it.id }
+            val new = page.filter { it.id !in known }
+            activityRows = activityRows + new
+            hasMoreActivity = hasMore && new.isNotEmpty()
+        }
+        activityRuns = activityRows.map(::AgentActivityRun)
+    }
+
+    private fun clearActivity() {
+        activityRows = emptyList()
+        activityRuns = emptyList()
+        activityOwnerId = null
+        hasMoreActivity = false
     }
 
     /**
@@ -471,7 +698,7 @@ class AgentDetailStore(agentId: String) {
     }
 
     private suspend fun loadParlayHistoryPage(limit: Int): List<AgentParlay> {
-        val todayStr = localDateString()
+        val todayStr = slateDate()
         return loadParlaysViaAuthorizedPage()
             .filter { isParlayHistoryEligible(it, todayStr) }
             .take(limit)
@@ -512,6 +739,7 @@ class AgentDetailStore(agentId: String) {
         AgentActivityStore.shared.setFollowing(true, runningAgentId)
         generatingWindow = window
         lastGenerationError = null
+        lastRunTimedOut = false
         liveRunState = null
         try {
             // priorRunId: the last SUCCEEDED run — completion is detected by a
@@ -527,16 +755,19 @@ class AgentDetailStore(agentId: String) {
                         pollUntilGenerationCompletes(priorRunId)
                     }
                 }
-                is TriggerPollOutcome.Failed -> lastGenerationError = outcome.message
-                is TriggerPollOutcome.TimedOutWaiting -> {
-                    runCatchingCancellable { AgentPicksService.fetchDetailSnapshot(agentId = agentId) }
-                        .getOrNull()?.let { snapshot = it }
+                is TriggerPollOutcome.Failed -> {
+                    lastGenerationError = outcome.message
+                    // The snapshot still lists the dead run as live. Trying again
+                    // would rejoin it instead of starting a new one.
+                    fetchSnapshotQuietly()
                 }
+                is TriggerPollOutcome.TimedOutWaiting -> fetchSnapshotQuietly()
             }
             loadHistory(isOwner = true)
             loadPerformancePicks(isOwner = true)
             when (outcome) {
-                is TriggerPollOutcome.Succeeded -> notifyGenerationFinished(succeeded = true)
+                // Without the finished run in hand, neither outcome can be claimed.
+                is TriggerPollOutcome.Succeeded -> if (!lastRunTimedOut) notifyGenerationFinished(succeeded = true)
                 is TriggerPollOutcome.Failed -> notifyGenerationFinished(succeeded = false, note = outcome.message)
                 is TriggerPollOutcome.TimedOutWaiting -> {
                     val succeeded = if (window == GenerationWindow.Week) {
@@ -544,14 +775,7 @@ class AgentDetailStore(agentId: String) {
                     } else {
                         todaysGenerationRun?.id != priorRunId
                     }
-                    if (!succeeded) {
-                        lastGenerationError = if (window == GenerationWindow.Week) {
-                            "This is taking longer than usual — check back in a few minutes for your weekly parlay."
-                        } else {
-                            "This is taking longer than usual — check back in a few minutes for your picks."
-                        }
-                    }
-                    notifyGenerationFinished(succeeded = succeeded, note = lastGenerationError)
+                    if (succeeded) notifyGenerationFinished(succeeded = true) else reportTimeout(window)
                 }
             }
         } catch (cancellation: CancellationException) {
@@ -573,7 +797,9 @@ class AgentDetailStore(agentId: String) {
      * never doubles up with a notification.
      */
     private fun notifyGenerationFinished(succeeded: Boolean, note: String? = null) {
-        val name = snapshot?.agent?.name ?: "Your agent"
+        val owner = snapshot?.agent ?: return
+        if (NotificationService.pushDisabled(owner.userId)) return
+        val name = owner.name
         NotificationService.postGenerationFinishedNotification(
             agentId = agentId,
             agentName = name,
@@ -631,13 +857,22 @@ class AgentDetailStore(agentId: String) {
         }
     }
 
-    private suspend fun runGeneration(window: GenerationWindow): Boolean {
+    /** The run may still finish. Say so on screen, and send no result notification. */
+    private fun reportTimeout(window: GenerationWindow) {
+        lastRunTimedOut = true
+        val what = if (window == GenerationWindow.Week) "weekly parlay" else "picks"
+        lastGenerationError = "This is taking longer than usual — check back in a few minutes for your $what."
+    }
+
+    internal suspend fun runGeneration(window: GenerationWindow): Boolean {
         if (isGenerating) return false
         // A run is already live (e.g. re-entered the page mid-run) — join it
         // rather than triggering a duplicate. The server coalesces too.
-        if (activeGenerationRun?.triggerRunId != null) {
+        activeGenerationRun?.let { active ->
+            // A claim can be visible before dispatch saves its Trigger handle.
+            if (active.triggerRunId == null) return false
             resumeActiveGenerationIfNeeded()
-            return lastGenerationError == null
+            return !lastRunTimedOut && lastGenerationError == null
         }
         isGenerating = true
         // Lights the thinking bubble on the Agents tab for as long as this run is followed.
@@ -645,6 +880,7 @@ class AgentDetailStore(agentId: String) {
         AgentActivityStore.shared.setFollowing(true, runningAgentId)
         generatingWindow = window
         lastGenerationError = null
+        lastRunTimedOut = false
         liveRunState = null
         try {
             // This client is V3-only: generation always runs on the Trigger.dev
@@ -681,8 +917,8 @@ class AgentDetailStore(agentId: String) {
                     }
                     loadHistory(isOwner = true)
                     loadPerformancePicks(isOwner = true)
-                    notifyGenerationFinished(succeeded = true)
-                    true
+                    if (!lastRunTimedOut) notifyGenerationFinished(succeeded = true)
+                    !lastRunTimedOut
                 }
                 is TriggerPollOutcome.Failed -> {
                     // A failed run's ledger row never flips to 'succeeded', so
@@ -698,25 +934,15 @@ class AgentDetailStore(agentId: String) {
                     // Never saw a terminal Trigger.dev status within budget. Do
                     // one quiet snapshot check in case it finished right at the
                     // edge, then give up rather than blocking on a second long poll.
-                    runCatchingCancellable { AgentPicksService.fetchDetailSnapshot(agentId = agentId) }
-                        .getOrNull()?.let { snapshot = it }
+                    fetchSnapshotQuietly()
                     loadHistory(isOwner = true)
                     loadPerformancePicks(isOwner = true)
                     val succeeded = if (window == GenerationWindow.Week) {
-                        if (weeklyParlays.none { it.id !in priorWeeklyIds }) {
-                            lastGenerationError =
-                                "This is taking longer than usual — check back in a few minutes for your weekly parlay."
-                            false
-                        } else true
-                    } else if (todaysGenerationRun?.id == priorRunId) {
-                        lastGenerationError =
-                            "This is taking longer than usual — check back in a few minutes for your picks."
-                        false
-                    } else true
-                    notifyGenerationFinished(
-                        succeeded = succeeded,
-                        note = lastGenerationError,
-                    )
+                        weeklyParlays.any { it.id !in priorWeeklyIds }
+                    } else {
+                        todaysGenerationRun?.id != priorRunId
+                    }
+                    if (succeeded) notifyGenerationFinished(succeeded = true) else reportTimeout(window)
                     succeeded
                 }
             }
@@ -788,29 +1014,73 @@ class AgentDetailStore(agentId: String) {
     private suspend fun pollUntilGenerationCompletes(priorRunId: String?) {
         val maxAttempts = 60
         repeat(maxAttempts) {
-            delay(4_000)
-            val snap = runCatchingCancellable { AgentPicksService.fetchDetailSnapshot(agentId = agentId) }
-                .getOrNull() ?: return@repeat
-            snapshot = snap
-            val cur = snap.todaysGenerationRun?.id
+            val cur = fetchSnapshotQuietly()?.todaysGenerationRun?.id
             if (cur != null && cur != priorRunId) return
+            delay(4_000)
         }
+        // A missing snapshot cannot prove that the agent passed on all picks.
+        reportTimeout(GenerationWindow.Day)
     }
 
     /** Weekly completion is a new ticket, not a daily generation-ledger id. */
     private suspend fun pollUntilWeeklyParlayAppears(priorIds: Set<String>) {
         repeat(15) {
-            val snap = runCatchingCancellable { AgentPicksService.fetchDetailSnapshot(agentId = agentId) }
-                .getOrNull()
-            if (snap != null) {
-                snapshot = snap
-                if (snap.weeklyParlays.any { it.id !in priorIds }) return
-            }
+            if (fetchSnapshotQuietly()?.weeklyParlays?.any { it.id !in priorIds } == true) return
             delay(2_000)
         }
     }
 
     // MARK: - Mutations
+
+    /**
+     * Activate or pause the agent, then refresh the snapshot. Pausing is always
+     * allowed, and activating stops at the plan's cap. RLS enforces the plan's
+     * own limit on the write. On false, [lastActivationError] says why.
+     */
+    suspend fun setActive(value: Boolean): Boolean {
+        if (isVisualFixture) {
+            setActiveLocally(value)
+            return true
+        }
+        if (isUpdatingActive) return false
+        isUpdatingActive = true
+        lastActivationError = null
+        try {
+            if (value && snapshot?.agent?.isActive != true) {
+                val viewer = backend.viewerId() ?: throw AgentAuthorizedActionsService.ActionException.NoSession()
+                val cap = AgentEntitlementsStore.MAX_CONCURRENT_ACTIVE_AGENTS
+                if (backend.otherActiveAgents(viewer, agentId) >= cap) {
+                    lastActivationError = "You can have $cap active agents. Pause one first."
+                    return false
+                }
+            }
+            backend.setActive(agentId, value)
+            refreshSnapshot()
+            if (snapshotLoadState != LoadState.Loaded) {
+                // The write went through and only the re-read failed.
+                setActiveLocally(value)
+                return true
+            }
+            // An update that RLS matches to no row succeeds without changing
+            // anything, so trust the re-read value.
+            if (snapshot?.agent?.isActive != value) {
+                lastActivationError = "The change was not saved. Please try again."
+                return false
+            }
+            return true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (t: Throwable) {
+            lastActivationError = message(t)
+            return false
+        } finally {
+            isUpdatingActive = false
+        }
+    }
+
+    private fun setActiveLocally(value: Boolean) {
+        snapshot = snapshot?.let { it.copy(agent = it.agent?.copy(isActive = value)) }
+    }
 
     /** Toggle autopilot via the granular service. Optimistic — refresh on failure restores truth. */
     suspend fun setAutoGenerate(value: Boolean): Boolean {
@@ -861,7 +1131,11 @@ class AgentDetailStore(agentId: String) {
 
     /** Optimistically delete a pending pick/parlay; server enforces settlement rules. */
     suspend fun deleteBetItem(item: AgentBetItem): Boolean {
-        if (item.id in locallyDeletedItemIds) return false
+        if (item.result != AgentPick.PickResultStatus.PENDING || item.id in locallyDeletedItemIds) return false
+        if (isVisualFixture) {
+            locallyDeletedItemIds = locallyDeletedItemIds + item.id
+            return true
+        }
         locallyDeletedItemIds = locallyDeletedItemIds + item.id
         lastDeleteError = null
         return try {
@@ -881,6 +1155,10 @@ class AgentDetailStore(agentId: String) {
             lastDeleteError = message(t)
             false
         }
+    }
+
+    fun clearDeleteError() {
+        lastDeleteError = null
     }
 
     /**
@@ -933,6 +1211,7 @@ class AgentDetailStore(agentId: String) {
 
     companion object {
         const val pickHistoryPreviewLimit = 7
+        internal const val ACTIVITY_PAGE_SIZE = 30
 
         /** Graded picks from prior game dates only — excludes today and pending rows. */
         fun isPickHistoryEligible(pick: AgentPick, todayStr: String): Boolean {
@@ -958,17 +1237,21 @@ class AgentDetailStore(agentId: String) {
         }
 
         fun filterPickHistoryPreview(picks: List<AgentPick>, limit: Int): List<AgentPick> {
-            val todayStr = localDateString()
+            val todayStr = slateDate()
             return picks.filter { isPickHistoryEligible(it, todayStr) }.take(limit)
         }
 
         private fun message(t: Throwable): String =
             t.message?.takeIf { it.isNotEmpty() } ?: "Unknown error"
 
-        // `%04d-%02d-%02d` from the LOCAL calendar day (Swift gregorian components).
-        private fun localDateString(): String {
-            val now = LocalDate.now()
-            return String.format(Locale.US, "%04d-%02d-%02d", now.year, now.monthValue, now.dayOfMonth)
-        }
+        /** Today's Eastern slate date, the same day the snapshot RPC uses. */
+        private fun slateDate(): String = ServiceDates.todayET()
+
+        /**
+         * When today's manual checks reset. The enqueue RPC uses New York calendar
+         * days, which last 23 or 25 hours when daylight saving changes.
+         */
+        fun nextManualReset(after: Instant): Instant =
+            after.atZone(ServiceDates.ET).toLocalDate().plusDays(1).atStartOfDay(ServiceDates.ET).toInstant()
     }
 }

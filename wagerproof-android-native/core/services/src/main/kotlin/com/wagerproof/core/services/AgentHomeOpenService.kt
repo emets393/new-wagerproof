@@ -8,8 +8,8 @@ import kotlinx.serialization.Serializable
  * Client for the `agent-home-open` edge function. iOS `AgentHomeOpenService`.
  *
  * A normal call tells the server the app was opened. The server starts at most
- * one daily check per active agent per Eastern date, skips agents that run on a
- * schedule or were already checked, and never spends a manual check. A
+ * one daily check per active agent per Eastern date. Schedules use the same
+ * daily ledger as a fallback. No manual check is spent. A
  * `status_only` call reads the same live jobs without starting anything.
  */
 object AgentHomeOpenService {

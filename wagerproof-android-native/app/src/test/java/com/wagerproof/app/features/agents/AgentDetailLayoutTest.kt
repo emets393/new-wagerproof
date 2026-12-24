@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.agents
 
+import com.wagerproof.app.features.agents.components.TicketLabels
+import com.wagerproof.app.features.agents.components.ticketLabels
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentParlayLeg
@@ -16,26 +18,26 @@ class AgentDetailLayoutTest {
             "first", "agent", "game", AgentSport.NFL, "Buffalo Bills @ Kansas City Chiefs",
             pickSelection = "Bills +2.5", odds = "-110",
         )
-        assertEquals(BetRowLabels("Bills +2.5", "NFL · BUF at KC", "-110"), detailBetLabels(AgentBetItem.Pick(pick)))
+        assertEquals(TicketLabels("Bills +2.5", "BUF @ KC · NFL", "-110"), ticketLabels(AgentBetItem.Pick(pick)))
     }
 
     @Test
     fun unstructuredMatchupsAndMissingPricesStayReadable() {
         val pick = AgentPick("first", "agent", "game", AgentSport.NFL, "Opening game", betType = "spread", odds = " ")
-        assertEquals(BetRowLabels("Spread", "NFL · Opening game", "—"), detailBetLabels(AgentBetItem.Pick(pick)))
+        assertEquals(TicketLabels("Spread", "Opening game · NFL", "—"), ticketLabels(AgentBetItem.Pick(pick)))
     }
 
     @Test
-    fun weeklyTicketUsesCombinedOddsAndDeDuplicatesSports() {
+    fun weeklyTicketUsesCombinedOddsAndNamesItsLegs() {
         val ticket = AgentParlay(
             "weekly", "agent", scope = AgentParlayScope.WEEKLY, combinedOdds = "+325",
             legs = listOf(AgentSport.NFL, AgentSport.CFB, AgentSport.NFL).mapIndexed { i, sport ->
-                AgentParlayLeg("leg-$i", sport = sport, odds = "-110")
+                AgentParlayLeg("leg-$i", sport = sport, odds = "-110", pickSelection = listOf("Bills +2.5", "", "Over 47")[i])
             },
         )
         assertEquals(
-            BetRowLabels("Weekly · 3-leg parlay", "NFL · CFB", "+325"),
-            detailBetLabels(AgentBetItem.Parlay(ticket)),
+            TicketLabels("3-leg weekly parlay", "Bills +2.5, Over 47", "+325"),
+            ticketLabels(AgentBetItem.Parlay(ticket)),
         )
     }
 }

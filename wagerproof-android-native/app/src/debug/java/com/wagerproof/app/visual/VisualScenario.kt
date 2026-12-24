@@ -21,6 +21,8 @@ internal data class VisualScenario(
             // The whole tab shell on the Home fixture slate.
             VisualState.entries.forEach { add(VisualScenario("home-${it.name.lowercase()}", VisualSurface.Home, it)) }
             add(VisualScenario("home-thinking", VisualSurface.Home))
+            add(VisualScenario("home-recap", VisualSurface.Home))
+            add(VisualScenario("home-arrival", VisualSurface.Home))
             add(VisualScenario("home-failed", VisualSurface.Home))
             add(VisualScenario("props-locked", VisualSurface.Props, locked = true))
             listOf(VisualSurface.Games, VisualSurface.Props, VisualSurface.Agents, VisualSurface.Outliers, VisualSurface.Search).forEach { surface ->
@@ -59,6 +61,8 @@ internal data class VisualScenario(
             add(VisualScenario("agent-settings", VisualSurface.AgentSettings))
             add(VisualScenario("chat", VisualSurface.Chat))
             add(VisualScenario("settings", VisualSurface.Settings))
+            add(VisualScenario("widget-gallery", VisualSurface.Settings))
+            add(VisualScenario("widget-export", VisualSurface.Settings))
             add(VisualScenario("paywall", VisualSurface.Paywall))
         }
 

@@ -1,57 +1,43 @@
 package com.wagerproof.app.features.agents.components
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.IntentSender
-import android.graphics.Bitmap
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,89 +48,68 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.AgentMascot
-import com.wagerproof.app.features.agents.agentSymbol
+import com.wagerproof.app.features.paywall.isReduceMotionEnabled
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
-import com.wagerproof.core.services.runCatchingCancellable
-import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import com.wagerproof.core.models.PickFactor
+import com.wagerproof.core.models.PickReasoning
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-// =====================================================================
-// AgentPickFocusView — tap-to-focus + "print-then-swipe" presentation of
-// expanded tickets over a darkened backdrop, with a "Play n/N" header + dots.
-// Port of iOS AgentPickFocusView.swift.
-//
-// Share renders the CURRENT ticket alone — no backdrop — to a transparent PNG
-// and hands it to the system chooser, matching iOS's ImageRenderer export.
-//
-// FIDELITY-WAIVER #203: iOS CoreMotion (device attitude) → Android
-// SensorManager TYPE_ACCELEROMETER for the ticket parallax lean.
-private const val CARD_MAX_TILT_DEG = 8f
-private const val MAX_DOTS = 8
+/** iOS renders the share card at 400 pt. */
+private val SHARE_CARD_WIDTH = 400.dp
 
-/** Rest inset of the ticket's top edge — shared by the feed and the pager so the
- *  hand-off between them lands the card in exactly the same place. */
-private val TICKET_TOP_INSET = 6.dp
+/** FIDELITY-WAIVER #203: iOS reads the device attitude, this reads the accelerometer. */
+private const val MAX_TILT_DEGREES = 2f
 
-/** iOS renders the share card at 340 pt. */
-private val SHARE_CARD_WIDTH = 340.dp
-
-/** Frames to wait for the off-screen capture host to draw before giving up. */
-private const val CAPTURE_FRAME_BUDGET = 8
-
-private const val SHARE_RESULT_ACTION = "com.wagerproof.app.action.PLAY_SHARE_RESULT"
-
+/**
+ * A sheet with one vertically scrolling ticket per horizontal page. A reason
+ * opens its own page inside the same sheet. Port of iOS `AgentPickFocusView`.
+ *
+ * The set and its order are fixed when the sheet opens, so a check that adds
+ * tickets underneath never changes the page being read.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentPickFocusView(
     items: List<AgentBetItem>,
     accent: Color,
     agent: Agent?,
     startIndex: Int = 0,
-    printIntro: Boolean = false,
     onAudit: (AgentPick) -> Unit,
-    onDelete: ((AgentBetItem) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
-    if (items.isEmpty()) {
-        // The host's focusStartIndex stays set unless we call onClose — without this the
-        // BackHandler here is gone, finishFocusPresentation() never runs, and the audit
-        // store stays armed (e.g. every ticket was deleted while this overlay was open).
+    val tickets = remember { items }
+    if (tickets.isEmpty()) {
+        // The host still thinks a ticket is open until this is called.
         LaunchedEffect(Unit) { onClose() }
         return
     }
@@ -152,336 +117,204 @@ fun AgentPickFocusView(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val reviewPrompts = appGraph().reviewPrompts
-    val reduceMotion = remember { isReduceMotion(context) }
+    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+    val maker = remember(agent?.id, agent?.name, agent?.avatarColor, agent?.spriteIndex) { TicketAgent.of(agent) }
+    val reasons = remember(maker) { mutableMapOf<String, PickReasoning>() }
+    fun reasoning(item: AgentBetItem) = reasons.getOrPut(item.id) { PickReasoning.of(item, maker.name) }
 
-    val pagerState = rememberPagerState(
-        initialPage = startIndex.coerceIn(0, items.lastIndex),
-        pageCount = { items.size },
-    )
-    val index = pagerState.currentPage
-    val current = items.getOrNull(index)
-
-    var appeared by remember { mutableStateOf(false) }
-    var printed by remember { mutableStateOf(!printIntro) }
-    var skipIntro by remember { mutableStateOf(false) }
-    var printProgress by remember { mutableFloatStateOf(if (printIntro) 0f else 1f) }
-    var introOpacity by remember { mutableFloatStateOf(0f) }
-    var live by remember { mutableStateOf(false) }
-    var shareRequest by remember { mutableStateOf<ShareRequest?>(null) }
+    val pager = rememberPagerState(startIndex.coerceIn(tickets.indices)) { tickets.size }
+    // The page of one factor, over the ticket it belongs to.
+    var factorTicket by rememberSaveable { mutableStateOf<String?>(null) }
+    var factorId by rememberSaveable { mutableIntStateOf(0) }
+    var share by remember { mutableStateOf<AgentBetItem?>(null) }
     var shareToken by remember { mutableIntStateOf(0) }
-
-    // Accelerometer lean (roll = x, pitch = y), normalized [-1,1], smoothed.
     val motion = remember { PickTicketMotionState() }
+    // The ticket can't be seen behind a factor, so it stops leaning there.
+    TicketMotionSensor(motion, active = !reduceMotion && factorTicket == null)
+    // Counts only once a share target is chosen, not when the chooser opens.
+    val shareResult = rememberShareResultSender { reviewPrompts.recordContentShared() }
 
-    // Process lifecycle gate — without this the accelerometer stays registered (and
-    // draining battery) while the app is backgrounded. Mirrors PixelOffice.kt's
-    // DisposableEffect/LifecycleEventObserver gate.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var lifecycleStarted by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> lifecycleStarted = true
-                Lifecycle.Event.ON_STOP -> lifecycleStarted = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     }
 
-    if (live && !reduceMotion && lifecycleStarted) {
-        DisposableEffect(Unit) {
-            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-            val sensor = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-            val listener = object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent) {
-                    motion.apply(event.values[0], event.values[1])
-                }
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-            }
-            if (sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-            onDispose { sm?.unregisterListener(listener) }
-        }
-    }
-
-    val appearedAlpha by animateFloatAsState(if (appeared) 1f else 0f, tween(250, easing = EaseOut), label = "focusAppeared")
-    // Tap-to-focus expands the card in from 0.9 while the rest fades; the print
-    // intro opens on the agent and feed, so it starts at full size.
-    val focusScale by animateFloatAsState(
-        targetValue = if (printIntro || appeared) 1f else 0.9f,
-        animationSpec = tween(250, easing = EaseOut),
-        label = "focusScale",
-    )
-
-    // Only signal that sharing happened once the chooser reports a target was
-    // actually picked — see rememberShareResultSender.
-    val shareResultSender = rememberShareResultSender { reviewPrompts.recordContentShared() }
-
-    LaunchedEffect(skipIntro, reduceMotion) {
-        appeared = true
-        if (!printIntro) {
-            if (!reduceMotion) live = true
-            return@LaunchedEffect
-        }
-        if (reduceMotion || skipIntro || printed) {
-            printProgress = 1f
-            printed = true
-            live = !reduceMotion
-            return@LaunchedEffect
-        }
-        // Keep the celebration interruptible, including while the ticket is feeding in.
-        introOpacity = 1f
-        delay(3500)
-        introOpacity = 0f
-        // Receipt-printer feed: 12 chunks, one per 140ms.
-        val chunks = 12
-        for (i in 1..chunks) {
-            delay(140)
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            printProgress = i.toFloat() / chunks
-        }
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        printed = true
-        live = true
-    }
-
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun close() {
-        live = false
-        appeared = false
-        onClose()
+        scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) onClose() }
     }
-
-    BackHandler(onBack = ::close)
-
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = appearedAlpha }) {
-        // Off-screen ticket render for the share export. First child so it can
-        // never win hit-testing against the real UI stacked above it.
-        shareRequest?.let { request ->
-            key(request.token) {
-                TicketCaptureHost(request, accent) { bitmap ->
-                    shareRequest = null
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = AppColors.appSurface) {
+        BackHandler(enabled = factorTicket != null) { factorTicket = null }
+        share?.let { item ->
+            key(shareToken) {
+                OffscreenCapture(shareToken, SHARE_CARD_WIDTH, onCaptured = { bitmap ->
+                    share = null
                     scope.launch {
-                        val uri = bitmap?.let {
-                            withContext(Dispatchers.IO) {
-                                runCatchingCancellable { writeShareablePng(context, it) }.getOrNull()
+                        // The image says everything. Text is only for a failed render.
+                        shareImage(context, bitmap, "Share ticket", if (bitmap == null) shareFallbackText(item) else null, shareResult())
+                    }
+                }) { TicketView(item, reasoning(item), maker, forSharing = true) }
+            }
+        }
+        AnimatedContent(
+            targetState = factorTicket,
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+            transitionSpec = {
+                if (reduceMotion) return@AnimatedContent fadeIn(snap()) togetherWith fadeOut(snap())
+                val side = if (targetState != null) 1 else -1
+                (slideInHorizontally(tween(260)) { side * it / 4 } + fadeIn(tween(220))) togetherWith
+                    (slideOutHorizontally(tween(260)) { -side * it / 4 } + fadeOut(tween(140)))
+            },
+            label = "ticket-factor",
+        ) { route ->
+            val opened = tickets.firstOrNull { it.id == route }
+            if (opened != null) {
+                val factors = remember(opened.id) { reasoning(opened).factors.filter { it.hasDetail } }
+                TicketFactorDetail(
+                    factors, start = factors.indexOfFirst { it.id == factorId }.coerceAtLeast(0), agent = maker,
+                    selection = opened.ticketTitle,
+                    // Only single picks have an audit.
+                    onAudit = (opened as? AgentBetItem.Pick)?.let { { onAudit(it.pick) } },
+                    onBack = { factorTicket = null },
+                )
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    TicketHeader(
+                        maker, pager.currentPage, tickets.size,
+                        onShare = {
+                            if (share == null) {
+                                shareToken++
+                                share = tickets[pager.currentPage]
+                            }
+                        },
+                        onClose = ::close,
+                    )
+                    if (tickets.size > 1) TicketProgress(pager.currentPage, tickets.size, accent, reduceMotion)
+                    HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), key = { tickets[it].id }) { page ->
+                        val item = tickets[page]
+                        val scroll = rememberScrollState()
+                        val current = page == pager.currentPage
+                        val moving = scroll.isScrollInProgress
+                        // Turning the card at sensor rate while it scrolls reads as jitter.
+                        LaunchedEffect(current, moving) { if (current) motion.setInteractionPaused(moving) }
+                        val lean by animateFloatAsState(if (current && !moving) 1f else 0f, tween(120, easing = EaseOut), label = "tilt")
+                        Column(
+                            Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)
+                                .padding(top = 16.dp, bottom = 24.dp).navigationBarsPadding(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.widthIn(max = 560.dp).graphicsLayer {
+                                    rotationX = motion.pitch * MAX_TILT_DEGREES * lean
+                                    rotationY = -motion.roll * MAX_TILT_DEGREES * lean
+                                },
+                            ) {
+                                TicketView(
+                                    item, reasoning(item), maker, forSharing = false,
+                                    onFactor = {
+                                        factorId = it.id
+                                        factorTicket = item.id
+                                    },
+                                    onAudit = onAudit,
+                                )
                             }
                         }
-                        sharePlay(context, request.item, uri, shareResultSender())
                     }
                 }
             }
         }
+    }
+}
 
-        // Backdrop.
-        Box(Modifier.fillMaxSize().background(AppColors.appSurface).clickable { close() })
+private val AgentBetItem.ticketTitle: String
+    get() = when (this) {
+        is AgentBetItem.Pick -> pick.pickSelection
+        is AgentBetItem.Parlay -> "${parlay.displayLegsCount}-leg parlay"
+    }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = focusScale
-                    scaleY = focusScale
-                }
-                .navigationBarsPadding().padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Spacer(Modifier.windowInsetsPadding(WindowInsets.statusBars).height(56.dp))
-            Header(index, items.size, accent, Modifier.graphicsLayer { alpha = if (printed) 1f else 0f })
-            PrinterRegion(
-                items = items,
-                accent = accent,
-                pagerState = pagerState,
-                printIntro = printIntro,
-                printed = printed,
-                printProgress = printProgress,
-                motion = motion,
-                currentPage = index,
-                onAudit = onAudit,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
-        }
+@Composable
+private fun TicketView(
+    item: AgentBetItem,
+    reasoning: PickReasoning,
+    agent: TicketAgent,
+    forSharing: Boolean,
+    onFactor: ((PickFactor) -> Unit)? = null,
+    onAudit: ((AgentPick) -> Unit)? = null,
+) {
+    when (item) {
+        is AgentBetItem.Pick -> ExpandedAgentPickTicket(
+            item.pick, reasoning, agent, showsBranding = true, forSharing = forSharing,
+            onFactor = onFactor, onAudit = onAudit?.let { audit -> { audit(item.pick) } },
+        )
+        is AgentBetItem.Parlay -> ExpandedAgentParlayTicket(
+            item.parlay, reasoning, agent, showsBranding = true, forSharing = forSharing, onFactor = onFactor,
+        )
+    }
+}
 
-        // Agent celebration while moving into the print UI.
-        if (printIntro && !printed && !reduceMotion) {
-            val introAlpha by animateFloatAsState(introOpacity, label = "agentReveal")
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = introAlpha }, contentAlignment = Alignment.Center) {
-                AgentMascot(
-                    agent?.spriteIndex ?: 0, agent?.avatarColor ?: "#3B82F6", 108.dp,
-                    identity = agent?.id.orEmpty(), done = true, floating = true,
-                )
-            }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            DetailCircleButton("chevron.left", contentDescription = "Close") { close() }
-            if (agent != null && printed) {
-                AgentMascot(agent.spriteIndex, agent.avatarColor, 29.dp, identity = agent.id, paused = !agent.isActive)
-            }
+@Composable
+private fun TicketHeader(agent: TicketAgent, index: Int, count: Int, onShare: () -> Unit, onClose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.clearAndSetSemantics {}) { AgentMascot(agent.sprite, agent.avatarColor, 34.dp, identity = agent.identity) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                agent?.name.orEmpty(), modifier = Modifier.weight(1f), color = AppColors.appTextPrimary,
+                agent.name.replaceFirstChar { it.uppercase() }, Modifier.semantics { heading() }, color = AppColors.appTextPrimary,
                 fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (printIntro && !printed && !reduceMotion) {
-                androidx.compose.material3.TextButton(onClick = { skipIntro = true }) {
-                    Text("Show picks", color = AppColors.appTextPrimary, fontWeight = FontWeight.Medium)
-                }
-            }
-            if (current != null && printed) {
-                DetailCircleButton("square.and.arrow.up", contentDescription = "Share this play") {
-                    shareRequest = ShareRequest(current, shareToken++)
-                }
-                if (onDelete != null) {
-                    DetailCircleButton("trash", "Delete this play", tint = AppColors.appLoss) { onDelete(current) }
-                }
-            }
+            Text("Ticket ${index + 1} of $count", color = AppColors.appTextSecondary, fontSize = 12.sp, style = TabularFigures)
         }
+        SheetTool(Icons.Rounded.Share, "Share ticket", onClick = onShare)
+        SheetTool(Icons.Rounded.Close, "Close ticket", onClick = onClose)
     }
 }
 
-// MARK: - Share as ticket image
-
-private data class ShareRequest(val item: AgentBetItem, val token: Int)
-
-/**
- * Renders the ticket off-screen at [SHARE_CARD_WIDTH] and hands back a bitmap
- * with everything outside the cardstock transparent (iOS: `renderer.isOpaque =
- * false`).
- *
- * The on-screen ticket can't be captured directly the way the trends share sheet
- * does it: here it lives inside a vertical scroller and carries the accelerometer
- * tilt, so a live capture would be clipped to the viewport and skewed. Rendering
- * a second copy is what keeps the export the WHOLE card, flat and unclipped.
- *
- * Rendered at the DEVICE's density, not a forced 3x like iOS's ImageRenderer:
- * the team logo is a Coil AsyncImage sized in dp, so a different density asks
- * Coil for a different pixel size, misses the memory cache the on-screen ticket
- * just warmed, and exports a card with an empty logo disc. Correct content beats
- * the extra pixels — 340 dp at 2.75x is ~935 px, close to iOS's 1020.
- */
 @Composable
-private fun TicketCaptureHost(
-    request: ShareRequest,
-    accent: Color,
-    onCaptured: (Bitmap?) -> Unit,
-) {
-    val layer = rememberGraphicsLayer()
-    val captured by rememberUpdatedState(onCaptured)
-
-    // Reports a zero-size layout so the copy never disturbs the focus layout, and
-    // draws ONLY into the graphics layer (no drawLayer call) so nothing reaches
-    // the screen. Measured unbounded: the export is the ticket's natural height.
-    Layout(
-        content = {
-            Box(
-                Modifier
-                    .width(SHARE_CARD_WIDTH)
-                    .drawWithContent { layer.record { this@drawWithContent.drawContent() } },
-            ) {
-                // No audit affordance — iOS shares the card without it.
-                TicketView(request.item, accent, withAudit = false, onAudit = {})
-            }
-        }
-    ) { measurables, _ ->
-        val placeable = measurables.firstOrNull()?.measure(Constraints())
-        layout(0, 0) { placeable?.place(0, 0) }
-    }
-
-    LaunchedEffect(request.token) {
-        // withFrameNanos resumes at the START of a frame, so the first resume can
-        // still precede this composition's draw pass — poll until the layer has
-        // actually recorded something rather than guessing a delay.
-        var frames = 0
-        while (layer.size.width == 0 && frames < CAPTURE_FRAME_BUDGET) {
-            withFrameNanos { }
-            frames++
-        }
-        captured(runCatchingCancellable { layer.toImageBitmap().asAndroidBitmap() }.getOrNull())
-    }
+private fun TicketProgress(index: Int, count: Int, accent: Color, reduceMotion: Boolean) {
+    val at by animateFloatAsState(index.toFloat(), if (reduceMotion) snap() else tween(240), label = "ticket-progress")
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(3.dp).drawBehind {
+            val radius = CornerRadius(size.height / 2)
+            val step = size.width / count
+            val width = maxOf(5.dp.toPx(), step)
+            drawRoundRect(Color.White.copy(alpha = 0.1f), cornerRadius = radius)
+            drawRoundRect(accent, Offset(minOf(size.width - width, step * at), 0f), Size(width, size.height), radius)
+        },
+    )
 }
 
-/**
- * Writes the rendered card to a PNG in the app's cache and hands back a
- * FileProvider uri. Filename is unique per export: a share target that defers
- * reading the file (e.g. a drafted email) can outlive the next share overwriting
- * a fixed name, so old exports are pruned here instead of reusing one file.
- */
-private fun writeShareablePng(context: Context, bitmap: Bitmap): Uri {
-    val dir = File(context.cacheDir, "shared-plays").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val file = File(dir, "wagerproof-play-${System.currentTimeMillis()}.png")
-    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    // The authority is derived from applicationId so the .debug build doesn't
-    // collide with the Play build — never hardcode it.
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-}
-
-private fun sharePlay(context: Context, item: AgentBetItem, imageUri: Uri?, resultSender: IntentSender?) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        putExtra(Intent.EXTRA_SUBJECT, "WagerProof play")
-        if (imageUri != null) {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, imageUri)
-            // Some targets read the clip rather than the extra; without the
-            // ClipData they hit a SecurityException on the cached file.
-            clipData = ClipData.newRawUri("WagerProof play", imageUri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } else {
-            // Render failed — still get the play out rather than making the
-            // button silently do nothing.
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, shareFallbackText(item))
-        }
-    }
-    runCatching { context.startActivity(Intent.createChooser(send, "Share play", resultSender)) }
-}
-
-/**
- * Registers the chooser's completion callback and returns a factory for the
- * [IntentSender] to hand to [Intent.createChooser].
- *
- * ACTION_SEND alone only proves the chooser OPENED. The chooser's IntentSender is
- * the single signal Android gives that the user committed to a share target,
- * which is the bar `ReviewPromptCoordinator.recordContentShared()` sets.
- */
+/** Samples only while the ticket is on screen and the app is in front. */
 @Composable
-private fun rememberShareResultSender(onShared: () -> Unit): () -> IntentSender? {
+private fun TicketMotionSensor(motion: PickTicketMotionState, active: Boolean) {
     val context = LocalContext.current
-    val callback by rememberUpdatedState(onShared)
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent?.action == SHARE_RESULT_ACTION) callback()
+    val owner = LocalLifecycleOwner.current
+    if (!active) return
+    DisposableEffect(owner) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) = motion.apply(event.values[0], event.values[1])
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        fun start() {
+            motion.reset()
+            if (sensor != null) manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                // Also delivered at once when the owner is already in front.
+                Lifecycle.Event.ON_RESUME -> start()
+                Lifecycle.Event.ON_PAUSE -> manager?.unregisterListener(listener)
+                else -> Unit
             }
         }
-        // NOT_EXPORTED is safe: the chooser fires our own PendingIntent, so the
-        // broadcast arrives with this app's identity.
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(SHARE_RESULT_ACTION),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
-    }
-    return {
-        runCatching {
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                Intent(SHARE_RESULT_ACTION).setPackage(context.packageName),
-                // MUTABLE so the chooser can fill in EXTRA_CHOSEN_COMPONENT —
-                // an immutable sender is rejected outright.
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            ).intentSender
-        }.getOrNull()
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            manager?.unregisterListener(listener)
+            motion.reset()
+        }
     }
 }
 
@@ -510,177 +343,6 @@ private fun shareFallbackText(item: AgentBetItem): String = when (item) {
         if (parlay.reasoningText.isNotBlank()) append(parlay.reasoningText)
     }
 }.trim()
-
-// MARK: - Chrome
-
-@Composable
-private fun Header(index: Int, count: Int, accent: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Tabular figures (iOS `.monospacedDigit()`) keep the label from shifting
-        // width mid-transition as the count rolls.
-        val numerals = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Play",
-                color = AppColors.appTextSecondary, fontSize = 13.sp,
-                fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
-            )
-            Spacer(Modifier.width(4.dp))
-            // iOS uses .contentTransition(.numericText()); a directional roll on
-            // the changed number is the closest Compose equivalent.
-            AnimatedContent(
-                targetState = index + 1,
-                transitionSpec = {
-                    val forward = targetState > initialState
-                    val enter = slideInVertically { h -> if (forward) h else -h } + fadeIn(tween(160))
-                    val exit = slideOutVertically { h -> if (forward) -h else h } + fadeOut(tween(160))
-                    (enter togetherWith exit).using(SizeTransform(clip = false))
-                },
-                label = "playCount",
-            ) { number ->
-                Text(
-                    "$number",
-                    color = AppColors.appTextSecondary, fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, style = numerals,
-                )
-            }
-            Text(
-                "/$count",
-                color = AppColors.appTextSecondary, fontSize = 13.sp,
-                fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, style = numerals,
-            )
-        }
-        if (count in 2..MAX_DOTS) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(count) { i ->
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (i == index) accent else Color.White.copy(alpha = 0.25f)))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrinterRegion(
-    items: List<AgentBetItem>,
-    accent: Color,
-    pagerState: androidx.compose.foundation.pager.PagerState,
-    printIntro: Boolean,
-    printed: Boolean,
-    printProgress: Float,
-    motion: PickTicketMotionState,
-    currentPage: Int,
-    onAudit: (AgentPick) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val density = LocalDensity.current
-    // Measured slot geometry: the feeding card's TOP travels from the slot (the
-    // region's bottom edge) to exactly the pager's rest inset, so the hand-off to
-    // the pager — same width, same top anchor — has no visible jump. Clipping the
-    // region is what lets the tall card keep feeding "into" the slot off-screen.
-    var regionHeightPx by remember { mutableIntStateOf(0) }
-
-    Box(modifier.onSizeChanged { regionHeightPx = it.height }.clipToBounds()) {
-        if (printIntro && !printed) {
-            val progress by animateFloatAsState(printProgress, tween(130, easing = EaseOut), label = "printFeed")
-            val topInsetPx = with(density) { TICKET_TOP_INSET.toPx() }
-            val travel = (regionHeightPx - topInsetPx).coerceAtLeast(0f)
-            Box(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    // Natural (unbounded) height — the card must not be squeezed
-                    // to the region, it overflows and gets clipped.
-                    .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .graphicsLayer { translationY = topInsetPx + travel * (1f - progress) },
-            ) {
-                TicketView(items.first(), accent, withAudit = false, onAudit = onAudit)
-            }
-            // Slot bar pinned to the bottom.
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 4.dp)) {
-                SlotBar()
-            }
-        } else {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                val scrollState = rememberScrollState()
-                val leaning = page == currentPage
-                val scrolling = scrollState.isScrollInProgress
-                // Flatten the lean while the ticket scrolls: rotating the scroll
-                // container at sensor rate while its offset moves reads as
-                // vertical jitter even though each system is smooth on its own.
-                LaunchedEffect(leaning, scrolling) {
-                    if (leaning) motion.setInteractionPaused(scrolling)
-                }
-                val tiltFactor by animateFloatAsState(
-                    targetValue = if (leaning && !scrolling) 1f else 0f,
-                    animationSpec = tween(120, easing = EaseOut),
-                    label = "ticketTilt",
-                )
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .graphicsLayer {
-                            rotationX = motion.pitch * CARD_MAX_TILT_DEG * tiltFactor
-                            rotationY = -motion.roll * CARD_MAX_TILT_DEG * tiltFactor
-                        }
-                        .padding(top = TICKET_TOP_INSET, bottom = 48.dp),
-                ) {
-                    TicketView(items[page], accent, withAudit = true, onAudit = onAudit)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TicketView(
-    item: AgentBetItem,
-    accent: Color,
-    withAudit: Boolean,
-    onAudit: (AgentPick) -> Unit,
-) {
-    when (item) {
-        is AgentBetItem.Pick -> ExpandedAgentPickTicket(
-            pick = item.pick,
-            accent = accent,
-            showsBranding = true,
-            onAudit = if (withAudit) ({ onAudit(item.pick) }) else null,
-        )
-        is AgentBetItem.Parlay -> ExpandedAgentParlayTicket(parlay = item.parlay, accent = accent, showsBranding = true)
-    }
-}
-
-@Composable
-private fun SlotBar() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(7.dp)
-            .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(AppColors.printerSlotTop, AppColors.printerSlotBottom)))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
-    )
-}
-
-@Composable
-private fun DetailCircleButton(
-    icon: String,
-    contentDescription: String,
-    tint: Color = Color.White,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(AppColors.appSurfaceMuted)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(agentSymbol(icon), contentDescription, tint = tint, modifier = Modifier.size(19.dp))
-    }
-}
 
 /**
  * Accelerometer lean state — SensorManager port of iOS PickTicketMotion. Emits a
@@ -717,6 +379,15 @@ private class PickTicketMotionState {
         }
     }
 
+    /** Starts flat, wherever the phone is held. */
+    fun reset() {
+        interactionPaused = false
+        roll = 0f
+        pitch = 0f
+        baselineRoll = null
+        baselinePitch = null
+    }
+
     fun apply(x: Float, y: Float) {
         if (interactionPaused) return
         val bRoll = baselineRoll
@@ -739,9 +410,16 @@ private class PickTicketMotionState {
     private fun clamp(v: Float): Float = v.coerceIn(-maxUnits, maxUnits)
 }
 
-private fun isReduceMotion(context: Context): Boolean =
-    try {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    } catch (_: Throwable) {
-        false
+/**
+ * The ticket pager with its own audit sheet, for a host that only knows which
+ * tickets to show. [tickets] stay fixed while it is open.
+ */
+@Composable
+internal fun AgentTicketFocus(tickets: List<AgentBetItem>, start: Int, agent: Agent?, accent: Color, onClose: () -> Unit) {
+    val audit = remember { com.wagerproof.core.stores.AgentPickAuditStore() }
+    AgentPickFocusView(tickets, accent, agent, start, onAudit = { audit.present(it) }, onClose = onClose)
+    val pick = audit.selectedPick
+    if (audit.isPresented && pick != null) {
+        com.wagerproof.app.features.agents.AgentPickPayloadAuditSheet(pick, audit.payload) { audit.dismiss() }
     }
+}

@@ -2,6 +2,10 @@ package com.wagerproof.app.nav
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import com.wagerproof.app.features.agents.AgentHeroTransition
+import com.wagerproof.app.features.agents.LocalAgentHero
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -301,6 +305,8 @@ fun MainScaffold(modifier: Modifier = Modifier) {
 
     // --- Shell-level modal hosts (single source of truth) --------------------
 
+    com.wagerproof.app.features.watchlist.WatchlistHost()
+
     if (tabStore.isRoastPresented) {
         FullScreenOverlay(onDismiss = { tabStore.isRoastPresented = false }) {
             RoastScreen()
@@ -347,11 +353,17 @@ private fun AgentHomeEffects(graph: AppGraph, currentUserId: String?) {
     }
     val agentIds = remember(agents) { agents.map { it.id }.sorted() }
     val finishedRuns = graph.agentActivity.finishedRuns
-    LaunchedEffect(currentUserId, agentIds, finishedRuns) {
+    // A scheduled run can finish entirely while the app is backgrounded,
+    // leaving no active job to observe on resume.
+    val rosterReady = currentUserId == null || (graph.agents.userId == currentUserId &&
+        (agentIds.isNotEmpty() || graph.agents.loadState is LoadState.Loaded))
+    LaunchedEffect(owner, currentUserId, agentIds, finishedRuns, rosterReady) {
         if (graph.homeFeed.isFixture) return@LaunchedEffect
         // The roster has to be known first: an empty list would read as "no picks".
-        if (currentUserId != null && agentIds.isEmpty() && graph.agents.loadState !is LoadState.Loaded) return@LaunchedEffect
-        graph.homeFeed.refreshAgentPicks(currentUserId, agentIds)
+        if (!rosterReady) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            graph.homeFeed.refreshAgentPicks(currentUserId, agentIds)
+        }
     }
     LaunchedEffect(Unit) {
         snapshotFlow { graph.agentActivity.finishedRuns }.drop(1).collect { graph.agents.refresh() }
@@ -366,8 +378,8 @@ private fun syncSlatePreview(graph: AppGraph) {
 }
 
 /** Renders one tab's back stack, animating push (forward slide) vs pop (back slide). */
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
+@OptIn(ExperimentalAnimationApi::class, ExperimentalSharedTransitionApi::class)
 private fun TabNavHost(
     tab: MainTabStore.Tab,
     backStacks: TabBackStacks,
@@ -388,36 +400,45 @@ private fun TabNavHost(
     val isPush = remember(tab, top, depth) { depth > previousDepth }
     SideEffect { previousDepth = depth }
 
-    AnimatedContent(
-        targetState = top,
-        transitionSpec = {
-            // Capture direction from the depth change. Looking routes up in the
-            // already-mutated stack misclassified every pop as a forward push.
-            val dir = if (isPush) 1 else -1
-            (slideInHorizontally(tween(260)) { w -> dir * w } + fadeIn(tween(260))) togetherWith
-                (slideOutHorizontally(tween(260)) { w -> -dir * w } + fadeOut(tween(260)))
-        },
-        modifier = modifier,
-        label = "tab-nav-$tab",
-    ) { route ->
-        // Only the tab roots get a saved slot: their keys are a closed set,
-        // so nothing accumulates. Detail routes carry an id and would leak an
-        // entry per visited game/agent with no pop hook to release it.
-        val savedKey = route.tabRootStateKey
-        if (savedKey != null) {
-            stateHolder.SaveableStateProvider(savedKey) {
-                RouteContent(
-                    route = route,
-                    isFullScreen = isFullScreen,
-                    onSearchFullScreenChanged = onSearchFullScreenChanged,
-                )
+    val selection = remember(tab) { com.wagerproof.app.features.agents.AgentHeroSelection() }
+    SharedTransitionLayout(modifier = modifier) {
+        val layout = this
+        AnimatedContent(
+            targetState = top,
+            transitionSpec = {
+                // Capture direction from the depth change. Looking routes up in the
+                // already-mutated stack misclassified every pop as a forward push.
+                val dir = if (isPush) 1 else -1
+                (slideInHorizontally(tween(260)) { w -> dir * w } + fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(260)) { w -> -dir * w } + fadeOut(tween(260)))
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "tab-nav-$tab",
+        ) { route ->
+            val hero = remember(layout, this, selection, route) {
+                AgentHeroTransition(layout, this, selection, route is AppRoute.AgentDetail)
             }
-        } else {
-            RouteContent(
-                route = route,
-                isFullScreen = isFullScreen,
-                onSearchFullScreenChanged = onSearchFullScreenChanged,
-            )
+            CompositionLocalProvider(LocalAgentHero provides hero) {
+                // Only the tab roots get a saved slot: their keys are a closed set,
+                // so nothing accumulates. Detail routes carry an id and would leak an
+                // entry per visited game/agent with no pop hook to release it.
+                val savedKey = route.tabRootStateKey
+                if (savedKey != null) {
+                    stateHolder.SaveableStateProvider(savedKey) {
+                        RouteContent(
+                            route = route,
+                            isFullScreen = isFullScreen,
+                            onSearchFullScreenChanged = onSearchFullScreenChanged,
+                        )
+                    }
+                } else {
+                    RouteContent(
+                        route = route,
+                        isFullScreen = isFullScreen,
+                        onSearchFullScreenChanged = onSearchFullScreenChanged,
+                    )
+                }
+            }
         }
     }
 }
@@ -454,7 +475,10 @@ private fun RouteContent(
         AppRoute.Scoreboard -> TabRootContent { ScoreboardScreen() }
         AppRoute.AgentCreate -> AgentCreateScreen()
         is AppRoute.GameDetail -> GameDetailScreen(route.sport, route.gameId)
-        is AppRoute.AgentDetail -> AgentDetailScreen(route.agentId, route.isPublic)
+        is AppRoute.AgentDetail -> Box(Modifier.fillMaxSize()) {
+            AgentDetailScreen(route.agentId, route.isPublic)
+            com.wagerproof.app.features.agents.LoadingAgentFace(route.agentId)
+        }
         is AppRoute.AgentEdit -> AgentSettingsScreen(route.agentId)
         AppRoute.Settings -> SettingsScreen(onDismiss = navigator::popCurrent)
         AppRoute.WagerBotChat -> WagerBotChatScreen(
@@ -541,7 +565,7 @@ private fun WagerBottomBar(tabStore: MainTabStore, isThinking: Boolean) {
                         // matchParentSize keeps the bubble out of the tab's layout; the
                         // Row does not clip, so it may draw above the bar.
                         Box(Modifier.matchParentSize().wrapContentSize(Alignment.TopStart, unbounded = true)) {
-                            AgentThinkingBubble(Modifier.offset(x = 15.dp, y = (-29).dp))
+                            AgentThinkingBubble(Modifier.offset(x = 9.dp, y = (-14).dp))
                         }
                     }
                 }

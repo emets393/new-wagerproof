@@ -57,3 +57,20 @@ RevenueCat dashboard UI, remote logos, and animated pixel-wave surfaces are not
 stable across physical GPUs. CI should first archive the PNG matrix as an
 artifact; promote only stable rows to golden comparison once the reference
 emulator image is pinned.
+
+## Testing an incoming batch
+
+Launch `home-arrival` to see the thinking indicator followed by a delayed batch of recommendations, including a full-strength spread with two matching agents. The delay and slate are local to the debug host. `home-recap` shows a settled batch with a medal and uses the same result calculations as the return sheet.
+
+## Launcher artwork
+
+`widget-export` renders the three small Glance cards with sample data directly into the debug app's cache. Use the standard font size. The export never reads a user's picks. Run these commands from the Android project after installing the debug build.
+
+```bash
+adb shell am start -S -W -n com.wagerproof.mobile.debug/com.wagerproof.app.visual.VisualRegressionActivity --es scenario widget-export
+# Once rendering completes, copy the three PNGs.
+for kind in picks agents outliers; do
+  file="widget_${kind}_preview.png"
+  adb exec-out run-as com.wagerproof.mobile.debug cat "cache/$file" > "widgets/src/main/res/drawable-nodpi/$file"
+done
+```

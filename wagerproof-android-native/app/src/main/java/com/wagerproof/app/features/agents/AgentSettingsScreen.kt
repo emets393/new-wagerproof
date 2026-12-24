@@ -142,6 +142,17 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showTimePicker by remember { mutableStateOf(false) }
 
+    val scroll = rememberScrollState()
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 150.dp.roundToPx() }
+    val showFace by remember(scroll, threshold) {
+        androidx.compose.runtime.derivedStateOf { scroll.value > threshold }
+    }
+    // React to strategy edits, never to typing a name or hydrating the profile.
+    var reaction by remember(agentId) { mutableIntStateOf(0) }
+    LaunchedEffect(sports, personality, autoGenerate, isPublic) {
+        if (hasChanges && showFace) reaction++
+    }
+
     fun mutatePersonality(block: (AgentPersonalityParams) -> AgentPersonalityParams) {
         personality = block(personality)
         hasChanges = true
@@ -168,7 +179,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
         // ALWAYS re-fetch, even when seeded: the cached agent can be stale (the
         // list isn't rewritten after a save from here), which made saved settings
         // look like they reverted on reopen. `hydrate` no-ops once the user edits.
-        store.refreshSnapshot()
+        if (!store.isVisualFixture) store.refreshSnapshot()
         resolveAgent(store.snapshot?.agent)?.let { hydrate(it) }
     }
 
@@ -235,8 +246,18 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
             IconButton(onClick = { nav.popAgents() }) {
                 Icon(agentSymbol("chevron.left"), contentDescription = "Back", tint = AppColors.appTextPrimary)
             }
-            Text("Settings", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
+            if (showFace) {
+                AgentMascot(
+                    spriteIndex, color, 38.dp, identity = agentId, continuous = true,
+                    action = if (reaction > 0) AgentAction.Nod else null, reaction = reaction,
+                )
+            }
+            Text(
+                if (showFace) name.ifBlank { "Settings" } else "Settings",
+                color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(start = if (showFace) 8.dp else 0.dp),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
             TextButton(
                 onClick = { scope.launch { save() } },
                 enabled = hasChanges && !saving,
@@ -249,7 +270,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
         when {
             // Seeded OR fetched — either is enough to paint the form.
             store.snapshot?.agent != null || seedAgent != null -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp),
             ) {
             // Identity
             WizardSectionHeader("Identity")

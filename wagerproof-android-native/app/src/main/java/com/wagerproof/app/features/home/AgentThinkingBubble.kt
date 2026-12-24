@@ -14,7 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -42,14 +42,14 @@ internal fun AgentThinkingBubble(modifier: Modifier = Modifier) {
     // The state is read in the draw phase only, so the tab bar never recomposes.
     Canvas(
         modifier
-            .size(width = 34.dp, height = 31.dp)
+            .size(width = 34.dp, height = 20.dp)
             .testTag("agents.thinking")
             .semantics { contentDescription = "Agents are checking games" },
     ) {
-        val body = Size(size.width, 23.dp.toPx())
-        drawRoundRect(BUBBLE, size = body, cornerRadius = CornerRadius(body.height / 2))
-        drawCircle(BUBBLE, radius = 3.dp.toPx(), center = Offset(7.dp.toPx(), 23.dp.toPx()))
-        drawCircle(BUBBLE, radius = 1.5.dp.toPx(), center = Offset(2.dp.toPx(), 28.5.dp.toPx()))
+        val body = size
+        val radius = CornerRadius(body.height / 2)
+        drawRoundRect(BUBBLE, cornerRadius = radius)
+        drawRoundRect(Color.White.copy(alpha = .52f), cornerRadius = radius, style = Stroke(.8.dp.toPx()))
         repeat(3) { index ->
             // Each dot runs 0.16 s behind the one before it.
             val local = phase?.let { (it.value - index * 0.145f + 1f) % 1f } ?: 0f
@@ -62,5 +62,5 @@ internal fun AgentThinkingBubble(modifier: Modifier = Modifier) {
     }
 }
 
-private val BUBBLE = Color(0xFFE6FFF4)
+private val BUBBLE = Color(0xEEE6FFF4)
 private val DOT = Color(0xFF142C22)

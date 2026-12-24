@@ -1,5 +1,12 @@
 package com.wagerproof.app.features.onboarding.pages
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalDensity
+import com.wagerproof.app.features.agents.creation.AgentNameSuggestions
+import com.wagerproof.app.features.agents.creation.LocalAgentDock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -179,7 +186,7 @@ internal fun AgentSetupPage(
     BoxWithConstraints(modifier.widthIn(max = 580.dp).fillMaxWidth()) {
         val size = if (title == null) (maxHeight * .18f).coerceIn(44.dp, 116.dp)
                    else (maxHeight * .145f).coerceIn(44.dp, 96.dp)
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        @Composable fun face(diameter: androidx.compose.ui.unit.Dp, offset: androidx.compose.ui.unit.Dp) {
             AgentMotionProvider(enabled = active) {
                 val play = if (active) {
                     Modifier.semantics { contentDescription = "Agent preview" }
@@ -190,11 +197,11 @@ internal fun AgentSetupPage(
                         }
                 } else Modifier
                 Box(
-                    Modifier.padding(vertical = 6.dp).size(size * 1.32f).then(play),
+                    Modifier.offset(y = offset).size(diameter * 1.32f).then(play),
                     contentAlignment = Alignment.Center,
                 ) {
                     PageAgent(
-                        draft.spriteIndex ?: 0, draft.avatarColor, size, identity = "builder",
+                        draft.spriteIndex ?: 0, draft.avatarColor, diameter, identity = "builder",
                         floating = true, reaction = sequence,
                         action = reaction ?: when {
                             scroll.isScrollInProgress -> AgentAction.WatchControls
@@ -204,11 +211,17 @@ internal fun AgentSetupPage(
                     )
                 }
             }
+        }
+        val space = size * 1.32f + 12.dp
+        val dock = LocalAgentDock.current
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (dock == null) Box(Modifier.height(space), contentAlignment = Alignment.Center) { face(size, 0.dp) }
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll)
                     .onFocusChanged { focused = it.hasFocus }.focusGroup(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (dock != null) Spacer(Modifier.height(space))
                 if (title != null && subtitle != null) {
                     Box(Modifier.padding(horizontal = 24.dp).pageEntrance(0)) {
                         SetupHeading(title, subtitle)
@@ -216,6 +229,18 @@ internal fun AgentSetupPage(
                 }
                 // Partial odds are local input until they are valid.
                 CompositionLocalProvider(LocalOddsEdit provides { type() }) { content() }
+            }
+        }
+        if (dock != null) {
+            // The form's spacer stays full height. Moving only the staged preview
+            // prevents the scroll range changing as the face shrinks.
+            val offset = with(LocalDensity.current) { scroll.value.toDp() }
+            val fraction = if (LocalOnboardingReduceMotion.current) {
+                if (offset > 16.dp) 1f else 0f
+            } else (offset / space).coerceIn(0f, 1f)
+            SideEffect { dock.progress = fraction }
+            Box(Modifier.fillMaxWidth().height(space), contentAlignment = Alignment.Center) {
+                face(size + (40.dp - size) * fraction, -(space / 2f + 30.dp) * fraction)
             }
         }
     }
@@ -398,6 +423,7 @@ fun OnboardingBuilderIdentityPage(creation: AgentCreationStore, modifier: Modifi
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Agent name" },
                     )
                 }
+                AgentNameSuggestions(creation)
                 if (tooLong) Text("Name must be 50 characters or less", color = AppColors.appAccentRed, fontSize = 13.sp)
             }
         }

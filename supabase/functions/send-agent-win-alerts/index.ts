@@ -4,7 +4,7 @@
 // is due (claim), rechecks each alert (prepare) and records it (finish).
 //
 // Auth: x-internal-secret, or Bearer <SUPABASE_SERVICE_ROLE_KEY>.
-// Needs no new secrets. APNs sending uses ../shared/pushTransport.ts.
+// Needs no new secrets. APNs and FCM delivery use ../shared/pushTransport.ts.
 // Not scheduled anywhere yet. To activate it, see
 // .claude/docs/agents/26_RESULTS_RECAP_AND_WIN_ALERTS.md.
 // =============================================================================

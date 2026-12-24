@@ -25,6 +25,9 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.SportsBasketball
+import androidx.compose.material.icons.rounded.SportsFootball
+import androidx.compose.material.icons.rounded.SportsBaseball
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.runtime.Composable
@@ -63,6 +66,9 @@ fun agentSymbol(systemName: String): ImageVector {
         "circle.hexagongrid.fill" -> Icons.Rounded.GridView
         "moon.zzz", "moon.zzz.fill", "moon", "moon.fill" -> Icons.Rounded.Bedtime
         "sun.max", "sun.max.fill" -> Icons.Rounded.WbSunny
+        "basketball", "basketball.fill" -> Icons.Rounded.SportsBasketball
+        "baseball", "baseball.fill" -> Icons.Rounded.SportsBaseball
+        "football", "football.fill" -> Icons.Rounded.SportsFootball
         "calendar" -> Icons.Filled.CalendarToday
         "star", "star.circle" -> Icons.Filled.StarBorder
         "star.fill" -> Icons.Filled.Star

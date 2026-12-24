@@ -51,6 +51,27 @@ class HomeFeedStore(
 
     private var now by mutableStateOf(Instant.now())
     private var agentPicksOwner: String? = null
+    private var agentRequest = 0L
+
+    /** Discard private content immediately, including derived rows and pending detail state. */
+    fun bindUser(userId: String?) {
+        if (isFixture || agentPicksOwner == userId) return
+        val changingAccount = agentPicksOwner != null
+        agentPicksOwner = userId
+        agentRequest++
+        agentPicks = emptyList()
+        if (changingAccount) {
+            openedPick = null
+            pendingProp = null
+            clearFilters()
+            mode = Mode.PICKS
+            builder = null
+            boards.clear()
+            picks = emptyList()
+            propSlate = HomeFeedBuilder.PropSlate()
+            hasBuilt = false
+        }
+    }
 
     private var builder by mutableStateOf<HomeFeedBuilder?>(null)
 
@@ -120,18 +141,17 @@ class HomeFeedStore(
      * on screen, unless the account changed.
      */
     suspend fun refreshAgentPicks(userId: String?, agentIds: List<String>) {
-        if (agentPicksOwner != userId) {
-            agentPicksOwner = userId
-            agentPicks = emptyList()
-        }
+        if (isFixture) return
+        bindUser(userId)
         if (userId == null) return
+        val request = ++agentRequest
         if (agentIds.isEmpty()) {
             agentPicks = emptyList()
             return
         }
         try {
             val loaded = fetchAgentPicks(agentIds)
-            if (agentPicksOwner == userId) agentPicks = loaded
+            if (agentPicksOwner == userId && request == agentRequest) agentPicks = loaded
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
@@ -172,7 +192,9 @@ class HomeFeedStore(
         // disappears with it, so its filter must not stay on unseen. While no props
         // are loaded at all the filter waits, because a link may have set it.
         val key = filter.propMarketKey
-        if (key != null && hasProps && propSlate.markets.none { it.key == key }) filter = filter.copy(market = null)
+        if (key != null && hasProps && (filter.sport == null || filter.sport in propSlate.sports) &&
+            propSlate.markets.none { it.key == key }
+        ) filter = filter.copy(market = null)
     }
 
     /**

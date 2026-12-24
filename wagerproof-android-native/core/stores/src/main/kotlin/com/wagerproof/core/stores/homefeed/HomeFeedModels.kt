@@ -74,9 +74,13 @@ data class HomePick(
         val sourceRowId: String? = null,
         /** The board published a signal on this market. */
         val hasSignal: Boolean = false,
+        val team: Team? = null,
+        val headshotUrl: String? = null,
     )
 
     val kind: Kind get() = if (prop == null) Kind.GAME else Kind.PROP
+    /** A full-strength game signal is distinct from a perfect prop hit rate. */
+    val hasMassiveSignal: Boolean get() = prop == null && strength >= 1.0
     val matchup: String get() = "${away.abbr} @ ${home.abbr}"
     val gameKey: String get() = HomeFeedStore.gameKey(sport, gameId)
 
@@ -87,6 +91,7 @@ data class HomePick(
             add("${away.name} at ${home.name}")
             if (timeLabel.isNotEmpty()) add(timeLabel)
             reasons.forEach { add(it.spoken) }
+            if (hasMassiveSignal && agents.isNotEmpty()) add("Full-strength model signal")
             if (agents.isNotEmpty()) add("Picked by ${agents.joinToString { it.name }}")
         }.joinToString(". ")
 

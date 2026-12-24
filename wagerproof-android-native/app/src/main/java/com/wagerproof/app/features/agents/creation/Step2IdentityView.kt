@@ -105,6 +105,7 @@ fun Step2IdentityView(store: AgentCreationStore, modifier: Modifier = Modifier) 
             Text("${draft.name.length}/50", color = if (draft.name.length > 50) AppColors.appLoss else AppColors.appTextSecondary, fontSize = 12.sp)
         }
 
+        AgentNameSuggestions(store)
         WizardSectionHeader("SHAPE")
         WizardSectionCard {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

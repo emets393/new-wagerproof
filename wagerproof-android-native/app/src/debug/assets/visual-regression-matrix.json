@@ -16,6 +16,7 @@
     { "slug": "home-empty", "cluster": "root-tabs", "state": "empty", "delay_ms": 450, "stable": false },
     { "slug": "home-loading", "cluster": "root-tabs", "state": "loading", "delay_ms": 180, "stable": false },
     { "slug": "home-thinking", "cluster": "root-tabs", "state": "loaded", "delay_ms": 900, "stable": false },
+    { "slug": "home-recap", "cluster": "root-tabs", "state": "settled", "delay_ms": 1300, "stable": false },
     { "slug": "home-failed", "cluster": "root-tabs", "state": "error", "delay_ms": 450, "stable": false },
     { "slug": "games-loaded", "cluster": "root-tabs", "state": "loaded", "delay_ms": 700, "stable": true },
     { "slug": "games-empty", "cluster": "root-tabs", "state": "empty", "delay_ms": 450, "stable": true },
@@ -53,11 +54,14 @@
     { "slug": "prop-mlb-detail", "cluster": "prop-detail", "state": "loaded", "delay_ms": 500, "stable": true },
     { "slug": "prop-nfl-detail", "cluster": "prop-detail", "state": "loaded", "delay_ms": 500, "stable": true },
     { "slug": "agent-owner-detail", "cluster": "agents", "state": "first-load", "delay_ms": 180, "stable": false },
+    { "slug": "agent-owner-empty", "cluster": "agents", "state": "shortlist", "delay_ms": 1300, "stable": false },
+    { "slug": "agent-owner-working", "cluster": "agents", "state": "review", "delay_ms": 1300, "stable": false },
     { "slug": "agent-public-detail", "cluster": "agents", "state": "first-load", "delay_ms": 180, "stable": false },
     { "slug": "agent-create", "cluster": "agents", "state": "step-1", "delay_ms": 450, "stable": false },
     { "slug": "agent-settings", "cluster": "agents", "state": "first-load", "delay_ms": 180, "stable": false },
     { "slug": "chat", "cluster": "secondary", "state": "welcome", "delay_ms": 450, "stable": false },
     { "slug": "settings", "cluster": "secondary", "state": "loaded-pro", "delay_ms": 450, "stable": false },
+    { "slug": "widget-gallery", "cluster": "secondary", "state": "picks", "delay_ms": 1300, "stable": false },
     { "slug": "paywall", "cluster": "secondary", "state": "loading-or-empty", "delay_ms": 180, "stable": false }
   ]
 }

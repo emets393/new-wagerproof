@@ -8,6 +8,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:configure="com.wagerproof.widgets.TopOutliersWidgetConfigurationActivity"
     android:description="@string/widget_top_outliers_description"
+    android:previewImage="@drawable/widget_outliers_preview"
     android:initialLayout="@layout/glance_default_loading_layout"
     android:minWidth="110dp"
     android:minHeight="110dp"

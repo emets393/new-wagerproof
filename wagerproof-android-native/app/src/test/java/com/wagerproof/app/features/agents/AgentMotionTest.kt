@@ -1,6 +1,7 @@
 package com.wagerproof.app.features.agents
 
 import com.wagerproof.core.services.TriggerV3RunMetadata
+import com.wagerproof.core.services.TriggerV3RunStatus
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 import kotlin.math.cos
@@ -289,13 +290,18 @@ class AgentMotionTest {
     }
 
     @Test
-    fun liveGenerationUsesTheReportedToolAndPhase() {
-        assertEquals(AgentAction.Working, generationActivity(null))
-        val run = TriggerV3RunMetadata(phase = "loading_slate")
-        assertEquals(AgentAction.Searching, generationActivity(run))
-        assertEquals(AgentAction.Reading, generationActivity(run.copy(currentTool = "Reading market odds")))
-        assertEquals(AgentAction.Working, generationActivity(run.copy(currentTool = "Comparing lines")))
-        assertEquals(AgentAction.Streaming, generationActivity(run.copy(phase = "submitting")))
-        assertEquals(AgentAction.Done, generationActivity(run.copy(phase = "done")))
+    fun liveReviewFollowsTheReportedPhase() {
+        fun action(phase: String?, tools: Int? = null, tool: String? = null, status: String = "EXECUTING") =
+            reviewAction(TriggerV3RunStatus("run", status, TriggerV3RunMetadata(phase = phase, toolCalls = tools, currentTool = tool)))
+        assertEquals(AgentAction.Waiting, reviewAction(null))
+        assertEquals(AgentAction.Waiting, action("queued"))
+        assertEquals(AgentAction.Searching, action("loading_slate"))
+        assertEquals(AgentAction.Working, action("analyzing"))
+        assertEquals(AgentAction.Reading, action("analyzing", tools = 3))
+        // The last tool's label outlives its phase.
+        assertEquals(AgentAction.Streaming, action("submitting", tools = 3, tool = "Reading market odds"))
+        assertEquals(AgentAction.Refresh, action("done"))
+        assertEquals(AgentAction.Refresh, action("submitting", status = "COMPLETED"))
+        assertEquals(AgentAction.Blocked, action("analyzing", status = "CRASHED"))
     }
 }
