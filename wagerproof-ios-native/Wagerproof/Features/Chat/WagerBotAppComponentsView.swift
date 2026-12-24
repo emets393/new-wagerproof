@@ -15,6 +15,10 @@ struct WagerBotAppComponentsView: View {
     let ui: WagerBotUiTokens
     var onNav: (WagerBotChatNav) -> Void
 
+    private var agentIDs: [String] {
+        components.filter { $0.type == "agent" }.compactMap { $0.nav?.agentId ?? $0.string("agent_id") }
+    }
+
     /// Fixed card width when horizontally scrolling, sized to peek the next column.
     private var cardWidth: CGFloat { min(290, UIScreen.main.bounds.width * 0.74) }
 
@@ -62,6 +66,7 @@ struct WagerBotAppComponentsView: View {
                 .scrollClipDisabled()
             }
         }
+        .modifier(AgentAppearances(ids: agentIDs))
     }
 }
 
@@ -397,13 +402,16 @@ private struct PropComponentView: View {
 private struct AgentComponentView: View {
     let c: WagerBotAppComponent
     let ui: WagerBotUiTokens
+
     var body: some View {
         let units = c.double("net_units") ?? 0
+        let id = c.nav?.agentId ?? c.string("agent_id") ?? c.componentId
         return HStack(spacing: 10) {
-            Text(c.string("emoji") ?? "🎯")
-                .font(.system(size: 26))
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 10).fill(ui.accent.opacity(0.14)))
+            InlineAgentMascot(
+                id: id, size: 44,
+                color: AgentColorPalette.primary(for: c.string("avatar_color") ?? "#6366f1"),
+                spriteIndex: c.int("sprite_index")
+            )
             VStack(alignment: .leading, spacing: 3) {
                 Text(c.string("name") ?? "Agent")
                     .font(.system(size: 15, weight: .bold))

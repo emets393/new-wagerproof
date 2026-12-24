@@ -14,8 +14,8 @@ import WagerproofModels
 /// byte-for-byte — see `AGENT_LIST_COLUMNS` / `AGENT_DETAIL_COLUMNS`.
 public enum AgentService {
     /// List projection — excludes `personality_params` + `custom_insights` so
-    /// the grid query stays small. Same as `AGENT_LIST_COLUMNS` in RN.
-    private static let listColumns = "id, user_id, name, avatar_emoji, avatar_color, preferred_sports, archetype, is_public, is_active, created_at, updated_at, auto_generate, auto_generate_time, auto_generate_timezone, is_widget_favorite, last_generated_at, last_auto_generated_at, owner_last_active_at, daily_generation_count, last_generation_date"
+    /// the grid query stays small. Include the owner's saved character.
+    private static let listColumns = "id, user_id, name, avatar_emoji, avatar_color, sprite_index, preferred_sports, archetype, is_public, is_active, created_at, updated_at, auto_generate, auto_generate_time, auto_generate_timezone, is_widget_favorite, last_generated_at, last_auto_generated_at, owner_last_active_at, daily_generation_count, last_generation_date"
 
     /// Performance cache projection. Mirrors `PERF_COLUMNS` in RN.
     private static let performanceColumns = "avatar_id, wins, losses, pushes, total_picks, win_rate, net_units, current_streak, best_streak, worst_streak, last_calculated_at"
@@ -53,7 +53,10 @@ public enum AgentService {
             // swallow — agents still render.
         }
 
-        return agents.map { AgentWithPerformance(agent: $0, performance: perfMap[$0.id]) }
+        let resolved = await AgentShapeSync.shared.reconcile(
+            agents, owner: main.auth.currentUser?.id.uuidString ?? ""
+        )
+        return resolved.map { AgentWithPerformance(agent: $0, performance: perfMap[$0.id]) }
     }
 
     /// Fetch a single agent (with all JSONB fields) and its performance row.
@@ -110,6 +113,22 @@ public enum AgentService {
             .execute()
     }
 
+    /// How many of the user's other agents are active. Checked before an
+    /// activation from a screen that has not loaded the full roster.
+    public static func activeAgentCount(userId: String, excluding agentId: String) async throws -> Int {
+        struct Row: Decodable { let id: String }
+        let main = MainSupabase.shared.client
+        let rows: [Row] = try await main
+            .from("avatar_profiles")
+            .select("id")
+            .eq("user_id", value: userId)
+            .eq("is_active", value: true)
+            .neq("id", value: agentId)
+            .execute()
+            .value
+        return rows.count
+    }
+
     /// Toggle `is_public`. Lands properly in B15 (detail/settings) — we expose
     /// it now so the long-press menu on AgentIdCard can flip it.
     public static func setPublic(agentId: String, isPublic: Bool) async throws {
@@ -141,12 +160,16 @@ public enum AgentService {
     /// gating + Zod validation server-side; if the user can't create another
     /// agent (free tier saturated, etc.) it returns a 4xx that surfaces as a
     /// thrown error here.
-    public static func create(input: CreateAgentInput) async throws -> Agent {
+    public static func create(input: CreateAgentInput, spriteIndex: Int? = nil) async throws -> Agent {
         let payload = CreateAgentEdgePayload(
             action: "create_agent",
             data: input
         )
-        return try await invokeAgentAuthorizedAction(payload: payload, fallback: "Failed to create agent")
+        let agent: Agent = try await invokeAgentAuthorizedAction(payload: payload, fallback: "Failed to create agent")
+        guard let spriteIndex, (0...7).contains(spriteIndex), agent.spriteIndexOverride != spriteIndex else {
+            return agent
+        }
+        return await AgentShapeSync.shared.save(spriteIndex, for: agent)
     }
 
     /// Wraps the supabase edge invoke with the explicit bearer header behavior
@@ -257,5 +280,86 @@ public struct CreateAgentInput: Encodable, Sendable {
         case autoGenerate = "auto_generate"
         case autoGenerateTime = "auto_generate_time"
         case autoGenerateTimezone = "auto_generate_timezone"
+    }
+}
+
+/// The create action has no sprite field. Keep the choice across relaunches
+/// until the authorized update is acknowledged. Never retry creation here.
+actor AgentShapeSync {
+    static let shared = AgentShapeSync()
+    private var writes: [String: Task<Void, Never>] = [:]
+    private var editing: Set<String> = []
+    private let write: @Sendable (String, Int) async throws -> Agent
+
+    init(write: @escaping @Sendable (String, Int) async throws -> Agent = { id, index in
+        try await AgentAuthorizedActionsService.performUpdate(
+            agentId: id, payload: ["sprite_index": AnyEncodable(index)]
+        )
+    }) {
+        self.write = write
+    }
+
+    private func key(_ agent: Agent) -> String {
+        "pendingAgentShape.\(agent.userId.lowercased()).\(agent.id.lowercased())"
+    }
+
+    func save(_ index: Int, for agent: Agent) async -> Agent {
+        UserDefaults.standard.set(index, forKey: key(agent))
+        var local = agent
+        local.spriteIndexOverride = index
+        startWrite(for: local)
+        await finishWrite(for: agent.id)
+        return local
+    }
+
+    func finishWrite(for id: String) async {
+        await writes[id.lowercased()]?.value
+    }
+
+    func beginEdit(_ id: String) async {
+        editing.insert(id.lowercased())
+        await finishWrite(for: id)
+    }
+
+    func endEdit(_ id: String, saved: Agent?) {
+        if let saved { confirm(saved) }
+        editing.remove(id.lowercased())
+    }
+
+    private func confirm(_ agent: Agent) {
+        guard agent.spriteIndexOverride != nil else { return }
+        UserDefaults.standard.removeObject(forKey: key(agent))
+    }
+
+    func resolve(_ agent: Agent, owner: String) -> Agent {
+        guard agent.userId.caseInsensitiveCompare(owner) == .orderedSame,
+              let index = UserDefaults.standard.object(forKey: key(agent)) as? Int,
+              (0...7).contains(index) else { return agent }
+        // A saved choice from another device or Settings supersedes a retry.
+        guard agent.spriteIndexOverride == nil else {
+            confirm(agent)
+            return agent
+        }
+        var local = agent
+        local.spriteIndexOverride = index
+        return local
+    }
+
+    func reconcile(_ agents: [Agent], owner: String) -> [Agent] {
+        agents.map { agent in
+            let local = resolve(agent, owner: owner)
+            if local.spriteIndexOverride != agent.spriteIndexOverride { startWrite(for: local) }
+            return local
+        }
+    }
+
+    private func startWrite(for agent: Agent) {
+        let id = agent.id.lowercased()
+        guard let index = agent.spriteIndexOverride, writes[id] == nil, !editing.contains(id) else { return }
+        writes[id] = Task {
+            defer { writes[id] = nil }
+            guard let saved = try? await write(id, index), saved.spriteIndexOverride == index else { return }
+            confirm(saved)
+        }
     }
 }

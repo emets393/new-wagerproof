@@ -1,93 +1,26 @@
 package com.wagerproof.core.services
 
-import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.TopAgentWidgetData
 import com.wagerproof.core.models.serialization.WagerproofJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * The Agent Monitor widget's small tile plots `form` as real recent results, so
- * the series has to be exactly right — a wrong sign or a dropped push reads as a
- * losing agent. Covers `TopAgentsWidgetService.formValues` plus the payload
- * fields the widget added (sprite_index / best_streak / form).
- */
 class TopAgentsWidgetFormTest {
-
-    private var seq = 0
-
-    private fun pick(result: AgentPick.PickResultStatus, createdAt: String) = AgentPick(
-        id = "p${seq++}",
-        avatarId = "a1",
-        gameId = "g1",
-        result = result,
-        createdAt = createdAt,
-    )
-
     @Test
-    fun emptyHistoryDrawsNoLineRatherThanAFakeOne() {
-        assertEquals(emptyList<Double>(), TopAgentsWidgetService.formValues(emptyList()))
+    fun noDecisionsMeansNoChart() {
+        assertEquals(emptyList(), weeklyAgentCloses(List(7) { AgentDay() }))
     }
 
     @Test
-    fun pendingPicksAreExcludedEntirely() {
-        val picks = listOf(
-            pick(AgentPick.PickResultStatus.PENDING, "2026-07-01T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.PENDING, "2026-07-02T00:00:00Z"),
-        )
-        assertEquals(emptyList<Double>(), TopAgentsWidgetService.formValues(picks))
+    fun dailyClosesStartAtZeroAndCarryThroughDaysWithoutDecisions() {
+        val days = listOf(AgentDay(2, 0), AgentDay(), AgentDay(0, 3), AgentDay(2, 1))
+        assertEquals(listOf(0, 2, 2, -1, 0), weeklyAgentCloses(days))
     }
 
     @Test
-    fun seriesStartsAtZeroAndStepsOnePerGradedResult() {
-        val picks = listOf(
-            pick(AgentPick.PickResultStatus.WON, "2026-07-01T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.WON, "2026-07-02T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.LOST, "2026-07-03T00:00:00Z"),
-        )
-        // Leading 0 anchors the line so a single result still draws a segment.
-        assertEquals(listOf(0.0, 1.0, 2.0, 1.0), TopAgentsWidgetService.formValues(picks))
-    }
-
-    @Test
-    fun pushHoldsTheLineInsteadOfVanishing() {
-        val picks = listOf(
-            pick(AgentPick.PickResultStatus.WON, "2026-07-01T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.PUSH, "2026-07-02T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.LOST, "2026-07-03T00:00:00Z"),
-        )
-        // A push must add a FLAT point — dropping it would make the push look
-        // like a bet that never happened.
-        assertEquals(listOf(0.0, 1.0, 1.0, 0.0), TopAgentsWidgetService.formValues(picks))
-    }
-
-    @Test
-    fun seriesIsChronologicalEvenWhenTheQueryReturnsNewestFirst() {
-        // The Supabase query orders created_at DESC; the chart must read L→R in time.
-        val newestFirst = listOf(
-            pick(AgentPick.PickResultStatus.LOST, "2026-07-03T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.WON, "2026-07-02T00:00:00Z"),
-            pick(AgentPick.PickResultStatus.WON, "2026-07-01T00:00:00Z"),
-        )
-        assertEquals(listOf(0.0, 1.0, 2.0, 1.0), TopAgentsWidgetService.formValues(newestFirst))
-    }
-
-    @Test
-    fun onlyTheMostRecentResultsAreKeptWhenOverTheCap() {
-        // 15 graded picks: alternating W/L then a run of wins at the end.
-        val picks = (1..15).map { i ->
-            val day = "%02d".format(i)
-            pick(
-                if (i > 10) AgentPick.PickResultStatus.WON else AgentPick.PickResultStatus.LOST,
-                "2026-07-${day}T00:00:00Z",
-            )
-        }
-        val values = TopAgentsWidgetService.formValues(picks)
-        // cap + 1 for the leading anchor point.
-        assertEquals(TopAgentsWidgetService.FORM_POINT_CAP + 1, values.size)
-        // Window is picks 6..15 → 5 losses then 5 wins, ending back at 0.
-        assertEquals(listOf(0.0, -1.0, -2.0, -3.0, -4.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0), values)
+    fun tiedDaysStillHaveRealObservations() {
+        assertEquals(listOf(0, 0, 0), weeklyAgentCloses(listOf(AgentDay(), AgentDay(1, 1))))
     }
 
     // --- Payload contract ---------------------------------------------------

@@ -1,9 +1,7 @@
 package com.wagerproof.app.features.agents
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -51,7 +48,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.components.SwatchGrid
 import com.wagerproof.app.features.agents.creation.WizardSectionCard
 import com.wagerproof.app.features.agents.creation.WizardSectionFooter
 import com.wagerproof.app.features.agents.creation.WizardSectionHeader
@@ -62,7 +58,6 @@ import com.wagerproof.app.features.agents.creation.inputs.SliderInput
 import com.wagerproof.app.features.agents.creation.inputs.TimePickerModal
 import com.wagerproof.app.features.agents.creation.inputs.ToggleInput
 import com.wagerproof.app.nav.LocalAppNavigator
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentCustomInsights
@@ -89,10 +84,6 @@ private val sensitivityLabels = listOf("Minimal", "Low", "Moderate", "High", "Ma
 private val publicThresholdLabels = listOf("55%", "60%", "65%", "70%", "75%")
 private val homeBoostLabels = listOf("Ignore", "Slight", "Moderate", "Strong", "Maximum")
 private val recentFormLabels = listOf("Ignore", "Light", "Moderate", "Heavy", "Primary")
-private val colorOptions = listOf(
-    "#3b82f6", "#8b5cf6", "#06b6d4", "#10b981", "#f59e0b",
-    "#ef4444", "#ec4899", "#6366f1", "#14b8a6", "#f97316",
-)
 private val betTypes = listOf("any" to "Any", "spread" to "Spread", "moneyline" to "ML", "total" to "Total", "prop" to "Props")
 private val propsEmphasisOptions = listOf("off" to "Off", "allow" to "Allow", "emphasize" to "Emphasize")
 
@@ -124,15 +115,20 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
     // snapshot first, else the My Agents list. The form renders filled on the
     // FIRST frame instead of behind a full-screen spinner; the fetch below still
     // runs and re-hydrates (unless the user already started editing).
-    val seedAgent = remember(agentId) {
-        store.snapshot?.agent
-            ?: agents.agents.firstOrNull { it.agent.id.equals(agentId, ignoreCase = true) }?.agent
+    fun resolveAgent(snapshot: Agent?): Agent? {
+        val local = agents.agents.firstOrNull { it.agent.id.equals(agentId, ignoreCase = true) }?.agent
+        if (snapshot == null) return local
+        if (snapshot.spriteIndexOverride != null || local?.userId != snapshot.userId) return snapshot
+        return snapshot.copy(spriteIndexOverride = local.spriteIndexOverride)
     }
+
+    val seedAgent = remember(agentId) { resolveAgent(store.snapshot?.agent) }
 
     var name by remember(agentId) { mutableStateOf(seedAgent?.name ?: "") }
     var emoji by remember(agentId) { mutableStateOf(seedAgent?.avatarEmoji ?: "🤖") }
     var spriteIndex by remember(agentId) { mutableIntStateOf(seedAgent?.spriteIndex ?: 0) }
     var color by remember(agentId) { mutableStateOf(seedAgent?.avatarColor ?: "#3B82F6") }
+    var originalColor by remember(agentId) { mutableStateOf(seedAgent?.avatarColor) }
     var sports by remember(agentId) { mutableStateOf<Set<AgentSport>>(seedAgent?.preferredSports?.toSet() ?: emptySet()) }
     var personality by remember(agentId) { mutableStateOf(seedAgent?.personalityParams ?: AgentPersonalityParams.default) }
     var customInsights by remember(agentId) { mutableStateOf(seedAgent?.customInsights ?: AgentCustomInsights.empty) }
@@ -157,6 +153,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
         emoji = agent.avatarEmoji
         spriteIndex = agent.spriteIndex
         color = agent.avatarColor
+        originalColor = agent.avatarColor
         sports = agent.preferredSports.toSet()
         personality = agent.personalityParams
         customInsights = agent.customInsights
@@ -172,10 +169,16 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
         // list isn't rewritten after a save from here), which made saved settings
         // look like they reverted on reopen. `hydrate` no-ops once the user edits.
         store.refreshSnapshot()
-        store.snapshot?.agent?.let { hydrate(it) }
+        resolveAgent(store.snapshot?.agent)?.let { hydrate(it) }
     }
 
     suspend fun save() {
+        val edited = (store.snapshot?.agent ?: seedAgent)?.copy(
+            name = name, avatarEmoji = emoji, spriteIndexOverride = spriteIndex, avatarColor = color,
+            preferredSports = sports.toList(), personalityParams = personality, customInsights = customInsights,
+            autoGenerate = autoGenerate, autoGenerateTime = autoGenerateTime,
+            autoGenerateTimezone = autoGenerateTimezone, isPublic = isPublic,
+        ) ?: return
         saving = true
         val payload = buildJsonObject {
             put("name", name)
@@ -190,7 +193,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
             put("auto_generate_timezone", autoGenerateTimezone)
             put("is_public", isPublic)
         }
-        val ok = store.saveSettings(payload)
+        val ok = agents.saveEdits(edited) { store.saveSettings(payload) }
         saving = false
         if (ok) {
             hasChanges = false
@@ -251,31 +254,16 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
             // Identity
             WizardSectionHeader("Identity")
             WizardSectionCard {
-                SettingsTextField(value = name, onValueChange = { name = it; hasChanges = true }, placeholder = "Agent name", singleLine = true)
-                GroupedFormDivider()
-                Text("Character", color = AppColors.appTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (0..7).forEach { idx ->
-                        val selected = spriteIndex == idx
-                        Box(
-                            Modifier
-                                .background(
-                                    if (selected) AppColors.brandGreenBright.copy(alpha = 0.18f) else AppColors.appBorder.copy(alpha = 0.3f),
-                                    RoundedCornerShape(10.dp),
-                                )
-                                .border(if (selected) 2.dp else 0.dp, if (selected) AppColors.brandGreenBright else Color.Transparent, RoundedCornerShape(10.dp))
-                                .clickable { spriteIndex = idx; hasChanges = true }
-                                .padding(horizontal = 7.dp, vertical = 6.dp),
-                        ) {
-                            PixelSpriteAvatar(spriteIndex = idx, animated = selected, modifier = Modifier.width(42.dp).height(56.dp))
-                        }
-                    }
+                AgentIdentityPicker(
+                    sprite = spriteIndex,
+                    avatarColor = color,
+                    originalColor = originalColor,
+                    onShape = { spriteIndex = it; hasChanges = true },
+                    onColor = { color = it; hasChanges = true },
+                ) {
+                    SettingsTextField(value = name, onValueChange = { name = it; hasChanges = true }, placeholder = "Agent name", singleLine = true)
+                    GroupedFormDivider()
                 }
-                GroupedFormDivider()
-                Text("Color", color = AppColors.appTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                ColorPickerGrid(selected = color) { color = it; hasChanges = true }
             }
 
             // Sports
@@ -633,28 +621,6 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
             confirmButton = { TextButton(onClick = { errorMessage = null }) { Text("OK") } },
             containerColor = AppColors.appSurfaceElevated,
         )
-    }
-}
-
-/**
- * All ten swatches as an even 5x2 grid — a horizontal scroll row hid #6-10
- * behind an affordance-less edge (iOS uses an adaptive 44pt LazyVGrid), and a
- * FlowRow wrapped them 6+4 with a ragged left-aligned second row.
- */
-@Composable
-private fun ColorPickerGrid(selected: String, onSelect: (String) -> Unit) {
-    SwatchGrid(items = colorOptions, columns = 5, verticalSpacing = 10.dp) { c ->
-        val isSelected = selected.equals(c, ignoreCase = true)
-        Box(
-            Modifier
-                .size(40.dp)
-                .background(colorFromHexString(c) ?: AppColors.appAccentBlue, CircleShape)
-                .border(if (isSelected) 3.dp else 0.dp, Color.White, CircleShape)
-                .clickable { onSelect(c) },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isSelected) Icon(agentSymbol("checkmark"), contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-        }
     }
 }
 

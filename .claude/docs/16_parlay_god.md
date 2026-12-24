@@ -138,7 +138,7 @@ Combined odds = product of per-leg decimal odds.
 |---|---|---|
 | Parlay God rail | Top of Outliers tab (`OutliersTrendsView`), above the market sections | `slateTickets` (cross-game, **game-market legs only** — mirrors the Outliers page's markets) |
 | Search section | `SearchView` empty state, below Explore | same `slateTickets` |
-| Props Cheats | Top of Props tab MLB feed (`PropsView`), under Best Picks | `propsTickets` (prop legs only — the props counterpart to Parlay God) |
+| Props Cheats | Home with its Props filter on (`HomePropTools`), under Best Picks | `propsTickets` (prop legs only — the props counterpart to Parlay God) |
 | Matchup Parlays | `MLBGameBottomSheet` (after Player Props) and `NFLGameBottomSheet` (after predictions) as a `WidgetCollapsingSection` with a horizontal card scroller | same-game tickets, ≤ 3 cards × ≤ 4 legs |
 
 All surfaces are Pro-gated via `ProContentSection` (blur + tap-to-unlock).

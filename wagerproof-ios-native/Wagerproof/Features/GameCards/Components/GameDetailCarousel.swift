@@ -27,7 +27,11 @@ struct GameDetailCarousel<G: Identifiable, Page: View, Chip: View>: View where G
     @ViewBuilder var chip: (_ game: G, _ isCurrent: Bool) -> Chip
     @ViewBuilder var page: (_ game: G, _ topInset: CGFloat, _ bottomInset: CGFloat) -> Page
 
+    /// Set when the page was opened from one specific pick on Home.
+    @Environment(\.matchupAccessory) private var accessory
     @State private var selection: Int
+    /// The game that was tapped. The accessory belongs to it and to no other.
+    private let initialIndex: Int
     /// Center of the "built pages" window. Follows `selection`, but debounced so
     /// the newly-admitted page is constructed on idle rather than mid-swipe.
     @State private var windowCenter: Int
@@ -57,6 +61,7 @@ struct GameDetailCarousel<G: Identifiable, Page: View, Chip: View>: View where G
         self.chip = chip
         self.page = page
         let idx = games.firstIndex(where: { $0.id == initialGame.id }) ?? 0
+        self.initialIndex = idx
         self._selection = State(initialValue: idx)
         self._windowCenter = State(initialValue: idx)
     }
@@ -138,6 +143,7 @@ struct GameDetailCarousel<G: Identifiable, Page: View, Chip: View>: View where G
                                 max(12, topInset - 36),
                                 // Clear the floating strip + the home indicator.
                                 stripHeight + 24 + bottomInset
+                                    + (idx == initialIndex && accessory != nil ? MatchupAccessory.height : 0)
                             )
                             .tag(idx)
                         } else {
@@ -147,6 +153,17 @@ struct GameDetailCarousel<G: Identifiable, Page: View, Chip: View>: View where G
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .ignoresSafeArea()
+
+                if let accessory, selection == initialIndex {
+                    VStack {
+                        Spacer()
+                        accessory.content
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, (bottomInset > 0 ? bottomInset : 12) + (games.count > 1 ? stripHeight + 8 : 0))
+                    }
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .transition(.opacity)
+                }
 
                 // Floating matchup strip — fixed, never swipes; sits just above
                 // the home indicator over the bled background.

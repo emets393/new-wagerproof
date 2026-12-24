@@ -438,8 +438,7 @@ private fun PillLabel(icon: ImageVector, text: String, onClick: () -> Unit) {
 @Composable
 private fun PillContainer(onClick: () -> Unit, content: @Composable () -> Unit) {
     Row(
-        // Same capsule material as the QuickFilterField pinned directly above —
-        // see PropsScreen.PillContainer, these two rows must stay identical.
+        // Same capsule material as the QuickFilterField pinned directly above.
         Modifier
             .height(36.dp)
             .liquidGlassCapsule(null)

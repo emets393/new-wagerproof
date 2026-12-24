@@ -3,70 +3,6 @@ import SpriteKit
 import UIKit
 import WagerproofDesign
 
-// MARK: - Sprite-sheet frame indices
-//
-// Ported verbatim from `wagerproof-mobile/components/agents/PixelOffice.tsx`
-// (FRAMES dict, ~line 87). Each animation cycles through 4 frames indexed
-// into the 8-col x 9-row sheet. Row 0 = front, Row 2 = left, Row 4 = right,
-// Row 6 = back; rows 8 holds the done-dance + alert-jump specials.
-
-enum PixelAnim: String {
-    case frontIdle = "front_idle"
-    case frontWalk = "front_walk"
-    case frontSitIdle = "front_sit_idle"
-    case frontSitWork = "front_sit_work"
-    case leftIdle = "left_idle"
-    case leftWalk = "left_walk"
-    case leftSitIdle = "left_sit_idle"
-    case leftSitWork = "left_sit_work"
-    case rightIdle = "right_idle"
-    case rightWalk = "right_walk"
-    case rightSitIdle = "right_sit_idle"
-    case rightSitWork = "right_sit_work"
-    case backIdle = "back_idle"
-    case backWalk = "back_walk"
-    case backSitIdle = "back_sit_idle"
-    case backSitWork = "back_sit_work"
-    case frontDoneDance = "front_done_dance"
-    case frontAlertJump = "front_alert_jump"
-
-    /// 4-frame index list into the 8x9 sheet. Indices count left-to-right,
-    /// top-to-bottom: idx 0 = (col 0, row 0), idx 8 = (col 0, row 1), etc.
-    var frameIndices: [Int] {
-        switch self {
-        case .frontIdle: return [0, 1, 2, 3]
-        case .frontWalk: return [4, 5, 6, 7]
-        case .frontSitIdle: return [8, 9, 10, 11]
-        case .frontSitWork: return [12, 13, 14, 15]
-        case .leftIdle: return [16, 17, 18, 19]
-        case .leftWalk: return [20, 21, 22, 23]
-        case .leftSitIdle: return [24, 25, 26, 27]
-        case .leftSitWork: return [28, 29, 30, 31]
-        case .rightIdle: return [32, 33, 34, 35]
-        case .rightWalk: return [36, 37, 38, 39]
-        case .rightSitIdle: return [40, 41, 42, 43]
-        case .rightSitWork: return [44, 45, 46, 47]
-        case .backIdle: return [48, 49, 50, 51]
-        case .backWalk: return [52, 53, 54, 55]
-        case .backSitIdle: return [56, 57, 58, 59]
-        case .backSitWork: return [60, 61, 62, 63]
-        case .frontDoneDance: return [64, 65, 66, 67]
-        case .frontAlertJump: return [68, 69, 70, 71]
-        }
-    }
-
-    /// True for the slow 2fps "asleep" idle cycles (vs the 6fps "alive" ones).
-    var isIdle: Bool {
-        switch self {
-        case .frontIdle, .backIdle, .leftIdle, .rightIdle,
-             .frontSitIdle, .backSitIdle, .leftSitIdle, .rightSitIdle:
-            return true
-        default:
-            return false
-        }
-    }
-}
-
 // MARK: - Geometry constants
 //
 // Mirrors the RN constants block — see PixelOffice.tsx lines 67-84. The
@@ -78,11 +14,7 @@ enum PixelOfficeGeo {
     static let mapHeight: CGFloat = 800
     static let frameWidth: CGFloat = 48
     static let frameHeight: CGFloat = 64
-    static let sheetCols: Int = 8
-    static let sheetRows: Int = 9
     static let walkSpeed: CGFloat = 110  // px/sec in map coords
-    static let animFps: Double = 6
-    static let idleAnimFps: Double = 2
     static let arriveThreshold: CGFloat = 2  // px — "arrived" tolerance
     /// Tile size for the A* pathfinder grid.
     static let tile: CGFloat = 32
@@ -490,7 +422,7 @@ struct PixelOfficeParticle {
 //
 // SpriteKit caches SKTextures aggressively, but each call to
 // `SKTexture(imageNamed:)` still re-hits the image-loading pipeline. We
-// memoize per-frame textures so the loop doesn't allocate. All assets live in
+// memoize room textures so the loop doesn't allocate. All assets live in
 // the WagerproofDesign module bundle (Resources/PixelOffice).
 
 @MainActor
@@ -498,55 +430,7 @@ final class PixelOfficeTextureCache {
     static let shared = PixelOfficeTextureCache()
     private init() {}
 
-    private var sheetCache: [Int: SKTexture] = [:]
-    private var frameCache: [String: SKTexture] = [:]
     private var staticCache: [String: SKTexture] = [:]
-
-    /// Load an avatar sprite sheet (avatar_0 .. avatar_7) as one big SKTexture.
-    /// We rely on SKTexture(rect:in:) to crop frames on demand.
-    func sheet(forAvatarIdx idx: Int) -> SKTexture? {
-        let bounded = max(0, min(7, idx))
-        if let cached = sheetCache[bounded] { return cached }
-        let name = "avatar_\(bounded)"
-        guard let img = UIImage(named: name, in: .designModule, with: nil) else {
-            return nil
-        }
-        let tex = SKTexture(image: img)
-        // Nearest-neighbour preserves the crisp pixel-art look — bilinear
-        // would smear the 48x64 frames into mush at the upscaled display size.
-        tex.filteringMode = .nearest
-        sheetCache[bounded] = tex
-        return tex
-    }
-
-    /// Crop a single 48x64 frame out of a sheet. Frames index left-to-right,
-    /// top-to-bottom across an 8x9 grid.
-    func frame(forAvatarIdx avatarIdx: Int, frameIndex: Int) -> SKTexture? {
-        let key = "\(avatarIdx)_\(frameIndex)"
-        if let cached = frameCache[key] { return cached }
-        guard let sheet = sheet(forAvatarIdx: avatarIdx) else { return nil }
-        let col = frameIndex % PixelOfficeGeo.sheetCols
-        let row = frameIndex / PixelOfficeGeo.sheetCols
-        // SKTexture.rect uses normalized (0..1) coords with origin at the
-        // *bottom-left*. Sprite sheets are laid out top-down so we flip Y.
-        let fw = 1.0 / CGFloat(PixelOfficeGeo.sheetCols)
-        let fh = 1.0 / CGFloat(PixelOfficeGeo.sheetRows)
-        let rect = CGRect(
-            x: CGFloat(col) * fw,
-            y: 1.0 - CGFloat(row + 1) * fh,
-            width: fw,
-            height: fh
-        )
-        let cropped = SKTexture(rect: rect, in: sheet)
-        cropped.filteringMode = .nearest
-        frameCache[key] = cropped
-        return cropped
-    }
-
-    /// 4-frame animation array for a specific avatar + animation key.
-    func frames(forAvatarIdx idx: Int, anim: PixelAnim) -> [SKTexture] {
-        anim.frameIndices.compactMap { frame(forAvatarIdx: idx, frameIndex: $0) }
-    }
 
     /// Generic asset lookup (backgrounds, foregrounds, laptops, floors).
     func staticTexture(named name: String) -> SKTexture? {

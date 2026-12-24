@@ -1,5 +1,6 @@
 import SwiftUI
 import WagerproofDesign
+import WagerproofModels
 
 /// iOS Widget walkthrough — port of `wagerproof-mobile/app/(modals)/ios-widget.tsx`,
 /// updated for the native `WagerProofWidgetExtension` target (see
@@ -139,13 +140,17 @@ struct IosWidgetView: View {
 
                 ForEach(sampleRows(), id: \.self) { sample in
                     HStack(spacing: Spacing.sm) {
-                        Text(sample.sport)
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(sample.color)
-                            .cornerRadius(4)
+                        if let index = sample.agentShape {
+                            AgentPortrait(index: index, color: sample.color, size: 23)
+                        } else {
+                            Text(sample.sport)
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(sample.color)
+                                .cornerRadius(4)
+                        }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(sample.matchup)
                                 .font(.system(size: 9))
@@ -228,7 +233,8 @@ struct IosWidgetView: View {
     // MARK: - Sample data
 
     private struct WidgetSampleRow: Hashable {
-        let sport: String
+        var sport = ""
+        var agentShape: Int? = nil
         let matchup: String
         let line: String
         let trailing: String
@@ -245,11 +251,15 @@ struct IosWidgetView: View {
                 .init(sport: "NCAAB", matchup: "Kansas @ Kentucky", line: "Fade to Kansas", trailing: "7pt", color: Color(hex: 0xFF6600))
             ]
         case .agents:
-            return [
-                .init(sport: "\u{1F3AF}", matchup: "Sharp Edge — 28-18", line: "Ravens @ Chiefs — Ravens -3.5", trailing: "+8.4u", color: Color(hex: 0x22C55E)),
-                .init(sport: "\u{1F9E0}", matchup: "Line Hunter — 24-18", line: "Alabama @ Georgia — Georgia -7", trailing: "+6.1u", color: Color(hex: 0x3B82F6)),
-                .init(sport: "\u{26A1}", matchup: "Market Fade — 20-17", line: "Duke @ UNC — Duke +2.5", trailing: "+4.2u", color: Color(hex: 0xF59E0B))
-            ]
+            return WidgetSampleData.topAgents.map { agent in
+                WidgetSampleRow(
+                    agentShape: agent.spriteIndex,
+                    matchup: "\(agent.agentName) — \(agent.record)",
+                    line: agent.picks.first.map { "\($0.matchup) — \($0.pickSelection)" } ?? "",
+                    trailing: String(format: "%+.1fu", agent.netUnits),
+                    color: AgentColorPalette.primary(for: agent.agentColor)
+                )
+            }
         }
     }
 }

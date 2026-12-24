@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.settings
 
+import com.wagerproof.app.features.agents.AgentMascot
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -189,6 +190,7 @@ private data class WidgetSampleRow(
     val line: String,
     val trailing: String,
     val color: Color,
+    val avatar: Pair<Int, String>? = null,
 )
 
 @Composable
@@ -201,9 +203,9 @@ private fun WidgetPreviewMock(kind: WidgetKind) {
             WidgetSampleRow("NCAAB", "Kansas @ Kentucky", "Fade to Kansas", "7pt", Color(0xFFFF6600)),
         )
         WidgetKind.Agents -> listOf(
-            WidgetSampleRow("🎯", "Sharp Edge — 28-18", "Ravens @ Chiefs — Ravens -3.5", "+8.4u", green),
-            WidgetSampleRow("🧠", "Line Hunter — 24-18", "Alabama @ Georgia — Georgia -7", "+6.1u", Color(0xFF3B82F6)),
-            WidgetSampleRow("⚡", "Market Fade — 20-17", "Duke @ UNC — Duke +2.5", "+4.2u", Color(0xFFF59E0B)),
+            WidgetSampleRow("", "Sharp Edge — 28-18", "Ravens @ Chiefs — Ravens -3.5", "+8.4u", green, 2 to "#22c55e"),
+            WidgetSampleRow("", "Line Hunter — 24-18", "Alabama @ Georgia — Georgia -7", "+6.1u", Color(0xFF3B82F6), 1 to "#3b82f6"),
+            WidgetSampleRow("", "Market Fade — 20-17", "Duke @ UNC — Duke +2.5", "+4.2u", Color(0xFFF59E0B), 6 to "#f59e0b"),
         )
     }
 
@@ -249,7 +251,9 @@ private fun WidgetPreviewMock(kind: WidgetKind) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    Text(
+                    if (row.avatar != null) {
+                        AgentMascot(row.avatar.first, row.avatar.second, 24.dp, static = true)
+                    } else Text(
                         text = row.sport,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,

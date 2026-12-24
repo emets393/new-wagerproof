@@ -3,7 +3,6 @@ package com.wagerproof.app.features.props
 import com.wagerproof.core.models.MLBHeadlineProp
 import com.wagerproof.core.models.MLBLineupRow
 import com.wagerproof.core.models.MLBPlayerPropBestPick
-import com.wagerproof.core.models.MLBPlayerPropMarket
 import com.wagerproof.core.models.MLBPlayerPropPickKind
 import com.wagerproof.core.models.MLBPlayerPropRow
 import com.wagerproof.core.models.MLBPlayerProps
@@ -11,81 +10,17 @@ import com.wagerproof.core.models.MLBPropMatchup
 import com.wagerproof.core.models.MLBPropStarter
 import com.wagerproof.core.models.MLBTeams
 
-// MARK: - MLB feed filters (Props tab only)
+// MARK: - MLB feed filters
 
-/** MLB-only Props tab narrowing — game matchup and/or prop market. */
+/** Narrows MLB prop items by game and/or market. */
 data class MLBPropFeedFilters(
     val gamePk: Int? = null,
     val market: String? = null,
 ) {
     val isDefault: Boolean get() = gamePk == null && market == null
-
-    companion object {
-        /** Home runs excluded — not posted. */
-        private val excludedSheetMarkets = setOf("batter_home_runs")
-
-        val sheetPitcherMarkets: List<String>
-            get() = MLBPlayerPropMarket.entries.map { it.raw }
-                .filter { it.startsWith("pitcher_") && it !in excludedSheetMarkets }
-
-        val sheetBatterMarkets: List<String>
-            get() = MLBPlayerPropMarket.entries.map { it.raw }
-                .filter { it.startsWith("batter_") && it !in excludedSheetMarkets }
-
-        fun marketLabel(market: String?): String =
-            if (market == null) "All Markets" else MLBPlayerProps.marketLabel(market)
-    }
 }
 
-/** One game tile in the matchup filter picker. */
-data class MLBPropGameFilterOption(
-    val gamePk: Int?,
-    val awayAbbr: String,
-    val homeAbbr: String,
-    val awayName: String,
-    val homeName: String,
-    val awayLogoUrl: String?,
-    val homeLogoUrl: String?,
-) {
-    val id: String get() = gamePk?.toString() ?: "all"
-    val isAllGames: Boolean get() = gamePk == null
-}
-
-object MLBPropGameFilterOptions {
-    fun build(matchups: List<MLBPropMatchup>): List<MLBPropGameFilterOption> {
-        val sorted = matchups.sortedWith(
-            compareBy({ it.officialDate }, { it.gameTimeEt ?: "" }),
-        )
-        val options = mutableListOf(
-            MLBPropGameFilterOption(
-                gamePk = null,
-                awayAbbr = "", homeAbbr = "", awayName = "", homeName = "",
-                awayLogoUrl = null, homeLogoUrl = null,
-            ),
-        )
-        for (m in sorted) {
-            options.add(
-                MLBPropGameFilterOption(
-                    gamePk = m.gamePk,
-                    awayAbbr = m.awayAbbr,
-                    homeAbbr = m.homeAbbr,
-                    awayName = m.awayTeamName,
-                    homeName = m.homeTeamName,
-                    awayLogoUrl = m.awayLogoUrl,
-                    homeLogoUrl = m.homeLogoUrl,
-                ),
-            )
-        }
-        return options
-    }
-}
-
-// MARK: - Feed items
-
-/**
- * One player-specific item in the Props feed. Carries the headline prop for the
- * card plus the full [PlayerPropSelection] for the detail push.
- */
+/** One player's prop card: the headline market plus the detail-page payload. */
 data class PlayerPropFeedItem(
     val selection: PlayerPropSelection,
     val headline: MLBHeadlineProp,

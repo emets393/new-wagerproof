@@ -57,6 +57,7 @@ struct SearchView: View {
     // because the concurrent MainTabView refactor controls when stores get
     // lifted to the shell.
     @Environment(GamesStore.self) private var gamesEnv: GamesStore?
+    @Environment(FollowedAgentsStore.self) private var following: FollowedAgentsStore?
     @Environment(AgentsStore.self) private var agentsEnv: AgentsStore?
     @Environment(OutliersTrendsStore.self) private var trendsEnv: OutliersTrendsStore?
 
@@ -112,6 +113,14 @@ struct SearchView: View {
         _store = State(initialValue: seeded)
     }
 
+    private var visibleAgentIDs: [String] {
+        guard searchAnimationsActive, !tierAccess.isTierRestricted(.pro) else { return [] }
+        if !store.debouncedQuery.isEmpty {
+            return showsScope(.agents) ? store.agentResults.map(\.agentId) : []
+        }
+        return store.browseScope == .agents ? store.browseAgentResults.map(\.agentId) : []
+    }
+
     var body: some View {
         @Bindable var binding = store
         NavigationStack {
@@ -136,6 +145,10 @@ struct SearchView: View {
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .background(Color.appSurface)
+            .modifier(RosterTrends(
+                ids: visibleAgentIDs, viewer: agentsEnv?.userId,
+                refreshed: agentsEnv?.lastRefreshedAt, active: searchAnimationsActive
+            ))
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.large)
             .task {
@@ -146,8 +159,11 @@ struct SearchView: View {
                     games: gamesEnv,
                     agents: agentsEnv,
                     trends: trendsEnv,
-                    props: propsEnv
+                    props: propsEnv,
+                    following: following
                 )
+                if let following, following.userId != nil, following.loadState == .idle,
+                   !tierAccess.isTierRestricted(.pro) { await following.refresh() }
                 // A harness-seeded query skips the keystroke hook below, so
                 // kick off the same lazy loads here too.
                 if !store.debouncedQuery.isEmpty {
@@ -601,14 +617,12 @@ struct SearchView: View {
             if !tierAccess.isTierRestricted(.pro) && showsScope(.agents) && !store.agentResults.isEmpty {
                 Section(header: sectionHeader("Agents", icon: "brain.head.profile", count: store.agentResults.count)) {
                     ForEach(store.agentResults) { result in
-                        // The same AgentRowCard the Agents tab renders.
                         AgentRowCard(
                             agent: result.model,
                             animationsActive: searchAnimationsActive,
                             onTap: { openAgent(result) }
                         )
-                            .padding(.vertical, 4)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
@@ -740,8 +754,7 @@ struct SearchView: View {
                             animationsActive: searchAnimationsActive,
                             onTap: { openAgent(result) }
                         )
-                            .padding(.vertical, 4)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
@@ -749,11 +762,19 @@ struct SearchView: View {
             } else if store.isLoadingPublicAgents {
                 Section(header: browseHeader("Agents", icon: "brain.head.profile")) {
                     ForEach(0..<4, id: \.self) { _ in
-                        AgentRowCardShimmer()
-                            .padding(.vertical, 4)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                        HStack(spacing: 14) {
+                            Circle().fill(Color.appSkeleton).frame(width: 52, height: 52)
+                            VStack(alignment: .leading, spacing: 9) {
+                                SkeletonCapsule(width: 136, height: 14)
+                                SkeletonCapsule(width: 180, height: 11)
+                            }
+                        }
+                        .frame(minHeight: 82)
+                        .shimmering(active: searchAnimationsActive)
+                        .accessibilityHidden(true)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
                 }
             } else {

@@ -54,6 +54,23 @@ public final class AgentDetailStore {
     public private(set) var performanceParlays: [AgentParlay] = []
     public private(set) var performanceLoadState: LoadState = .idle
 
+    // MARK: - Activity state (owner's run history)
+    static let activityPageSize = 30
+    /// Newest first. Kept on screen while a refresh or an older page loads, and
+    /// after either one fails.
+    public private(set) var activityRuns: [AgentActivityRun] = []
+    public private(set) var activityLoadState: LoadState = .idle
+    public private(set) var hasMoreActivity: Bool = false
+    @ObservationIgnored private var activityRows: [AgentActivityLedgerRow] = []
+    @ObservationIgnored private var activityOwnerId: String?
+    /// Identifies the newest request. A result from any earlier one is dropped.
+    @ObservationIgnored private var activityRequest = 0
+
+    // MARK: - Activation state
+    /// Why the last `setActive` returned false.
+    public private(set) var lastActivationError: String?
+    @ObservationIgnored private var isUpdatingActive = false
+
     /// Which product a generation run builds: today's picks or the ONE
     /// week-long NFL/CFB parlay (separate server-side budgets).
     public enum GenerationWindow: String, Sendable {
@@ -67,7 +84,13 @@ public final class AgentDetailStore {
     /// live generation card (daily rail vs Week Long Parlays section).
     public private(set) var generatingWindow: GenerationWindow?
     public private(set) var lastGenerationError: String?
-    public private(set) var liveRunState: TriggerV3RunStatus?
+    public private(set) var liveRunState: TriggerV3RunStatus? {
+        didSet { if let liveRunState { reviewProgress.update(liveRunState) } }
+    }
+    /// Steps of the newest run. Kept after it ends so its log stays readable.
+    public private(set) var reviewProgress = AgentReviewProgress()
+    /// The last run was still going when the app stopped waiting for it.
+    public private(set) var lastRunTimedOut = false
 
     // MARK: - Deletion state
     /// Optimistic overlay for swipe-to-trash: `AgentBetItem.id`s removed
@@ -79,8 +102,77 @@ public final class AgentDetailStore {
     // MARK: - View-driven filter (history)
     public var pickFilter: PickFilter = .all
 
-    public init(agentId: String) {
+    #if DEBUG
+    @ObservationIgnored private var isPreview = false
+
+    public func debugSetPreview(
+        snapshot: AgentDetailSnapshot,
+        history: [AgentPick],
+        working: Bool,
+        activityRuns: [AgentActivityRun] = []
+    ) {
+        isPreview = true
+        activityRequest += 1
+        activityRows = []
+        self.activityRuns = activityRuns
+        activityLoadState = .loaded
+        hasMoreActivity = false
+        self.snapshot = snapshot
+        snapshotLoadState = .loaded
+        pickHistory = history
+        performancePicks = history + snapshot.todaysPicks
+        historyLoadState = .loaded
+        performanceLoadState = .loaded
+        isGenerating = working
+        let sample = #"{"id":"fixture","status":"EXECUTING","metadata":{"currentTool":"Comparing lines","currentToolDetail":"NBA","turn":6,"maxTurns":12,"toolCalls":9,"picksAccepted":2}}"#
+        liveRunState = working ? try? JSONDecoder().decode(TriggerV3RunStatus.self, from: Data(sample.utf8)) : nil
+    }
+
+    /// Plays one worker update in a fixture. Pass nil to end the run.
+    public func debugSetRun(_ json: String?, automatic: Bool = false, error: String? = nil) {
+        guard isPreview else { return }
+        lastGenerationError = error
+        guard let json else {
+            isGenerating = false
+            generatingWindow = nil
+            liveRunState = nil
+            return
+        }
+        if !isGenerating {
+            isGenerating = true
+            generatingWindow = .day
+            reviewProgress = AgentReviewProgress(isAutomatic: automatic)
+        }
+        liveRunState = try? JSONDecoder().decode(TriggerV3RunStatus.self, from: Data(json.utf8))
+    }
+    #endif
+
+    /// The server calls behind Activity and activation. Tests replace them.
+    struct Backend: Sendable {
+        var viewerId: @Sendable () async -> String? = { await AgentActivityService.currentUserId() }
+        var snapshot: @Sendable (_ agentId: String) async throws -> AgentDetailSnapshot = {
+            try await AgentPicksService.fetchDetailSnapshot(agentId: $0)
+        }
+        var runs: @Sendable (_ agentId: String, _ ownerId: String, _ through: String?, _ limit: Int) async throws -> [AgentActivityLedgerRow] = {
+            try await AgentActivityService.fetchRuns(agentId: $0, ownerId: $1, through: $2, limit: $3)
+        }
+        var otherActiveAgents: @Sendable (_ ownerId: String, _ agentId: String) async throws -> Int = {
+            try await AgentService.activeAgentCount(userId: $0, excluding: $1)
+        }
+        var setActive: @Sendable (_ agentId: String, _ isActive: Bool) async throws -> Void = {
+            try await AgentService.setActive(agentId: $0, isActive: $1)
+        }
+    }
+
+    @ObservationIgnored private let backend: Backend
+
+    public convenience init(agentId: String) {
+        self.init(agentId: agentId, backend: Backend())
+    }
+
+    init(agentId: String, backend: Backend) {
         self.agentId = agentId
+        self.backend = backend
     }
 
     // MARK: - Derived
@@ -100,7 +192,7 @@ public final class AgentDetailStore {
         // reads — surface today's slice from that cache when available.
         // >= today, not ==: football picks target games days out and the strict
         // match hid them (mirrors get_agent_detail_snapshot_v3's rail).
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         return performancePicks.filter { $0.gameDate >= todayStr && !isDeleted(pickId: $0.id) }
     }
 
@@ -111,7 +203,7 @@ public final class AgentDetailStore {
     public var todaysParlays: [AgentParlay] {
         let fromSnapshot = (snapshot?.todaysParlays ?? []).filter { !$0.isWeekly }
         if !fromSnapshot.isEmpty { return fromSnapshot.filter { !isDeleted(parlayId: $0.id) } }
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         return performanceParlays.filter { !$0.isWeekly && $0.displayDate >= todayStr && !isDeleted(parlayId: $0.id) }
     }
 
@@ -123,7 +215,7 @@ public final class AgentDetailStore {
     public var weeklyParlays: [AgentParlay] {
         let fromSnapshot = (snapshot?.weeklyParlays ?? []).filter { !isDeleted(parlayId: $0.id) }
         if !fromSnapshot.isEmpty { return fromSnapshot }
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         return performanceParlays.filter {
             $0.isWeekly && !isDeleted(parlayId: $0.id)
                 && ($0.result == .pending || $0.displayDate >= todayStr)
@@ -160,6 +252,30 @@ public final class AgentDetailStore {
 
     private func isDeleted(parlayId: String) -> Bool {
         locallyDeletedItemIds.contains("parlay_\(parlayId)")
+    }
+
+    /// An empty view is not evidence that the owner needs a new run. A
+    /// completed review survives a missing/deleted ticket, and direct history
+    /// can provide tickets that the entitlement-filtered snapshot omitted.
+    public enum DailyReviewState: Equatable {
+        case loading, unavailable, running, tickets, passed, reviewed, ready
+    }
+
+    public var dailyReviewState: DailyReviewState {
+        if isGenerating || activeGenerationRun != nil { return .running }
+        if !activeBetItems.isEmpty { return .tickets }
+        if let run = todaysGenerationRun { return run.picksGenerated == 0 ? .passed : .reviewed }
+        if case .failed = snapshotLoadState { return .unavailable }
+        guard snapshotLoadState == .loaded, let agent = snapshot?.agent else {
+            return snapshotLoadState == .loaded ? .unavailable : .loading
+        }
+        if !serverCanViewAgentPicks {
+            if case .failed = performanceLoadState { return .unavailable }
+            guard performanceLoadState == .loaded else { return .loading }
+        }
+        let day = HomeFeedFormat.dateKey(Date())
+        if agent.lastGenerationDate == day && agent.dailyGenerationCount > 0 { return .reviewed }
+        return .ready
     }
 
     public var todaysGenerationRun: AgentGenerationRunSummary? {
@@ -200,7 +316,7 @@ public final class AgentDetailStore {
     /// when performance picks haven't arrived yet, so the folder is never empty
     /// while history exists.
     public var fullPickHistory: [AgentPick] {
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         let graded = performancePicks.filter { Self.isPickHistoryEligible($0, todayStr: todayStr) }
         let base = graded.isEmpty ? pickHistory : graded
         return base.sorted { lhs, rhs in
@@ -212,7 +328,7 @@ public final class AgentDetailStore {
     /// The graded pick history interleaved with graded parlay tickets, newest
     /// first — backs the unified Pick History folder/rolodex.
     public var fullBetHistory: [AgentBetItem] {
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         let gradedParlays = (performanceParlays.isEmpty ? parlayHistory : performanceParlays)
             .filter { Self.isParlayHistoryEligible($0, todayStr: todayStr) }
         let items = fullPickHistory.map(AgentBetItem.pick) + gradedParlays.map(AgentBetItem.parlay)
@@ -243,7 +359,7 @@ public final class AgentDetailStore {
     }
 
     static func filterPickHistoryPreview(_ picks: [AgentPick], limit: Int) -> [AgentPick] {
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         return Array(
             picks
                 .filter { isPickHistoryEligible($0, todayStr: todayStr) }
@@ -251,13 +367,23 @@ public final class AgentDetailStore {
         )
     }
 
-    /// Mirrors RN's `regensRemaining` derivation: 3-per-day, reset at midnight.
+    /// V3 enforces the daily manual allowance in the run ledger. Legacy
+    /// counters can stay at zero even after a successful manual review.
     public func regenerationsRemaining(maxDaily: Int = 3) -> Int {
         guard let agent = snapshot?.agent else { return maxDaily }
-        let todayStr = Self.localDateString(Date())
-        // Reset if the stored date doesn't match today.
-        if agent.lastGenerationDate != todayStr { return maxDaily }
-        return max(0, maxDaily - agent.dailyGenerationCount)
+        let day = HomeFeedFormat.dateKey(Date())
+        let legacy = agent.lastGenerationDate == day ? agent.dailyGenerationCount : 0
+        // Observe the published timeline rather than the private paging cursor.
+        let manual = activityRuns.filter {
+            $0.generationType == "manual" && !$0.isWeekly && $0.targetDate == day &&
+            $0.status != "canceled" && $0.status != "failed_terminal"
+        }
+        var used = Set(manual.map(\.id))
+        if let run = todaysGenerationRun, run.generationType == "manual", run.runScope != "weekly",
+           run.targetDate == nil || run.targetDate == day {
+            used.insert(run.id)
+        }
+        return max(0, maxDaily - max(legacy, used.count))
     }
 
     /// Weekly-parlay budget left this football week. Server-computed in the
@@ -269,14 +395,21 @@ public final class AgentDetailStore {
 
     // MARK: - Loaders
 
-    /// Refresh the snapshot. Always re-runs; the view drives debouncing.
+    @ObservationIgnored private var snapshotRequest = 0
+
+    /// An older request (e.g. the initial detail load) must never overwrite
+    /// the snapshot fetched when the home check finished.
     public func refreshSnapshot() async {
+        snapshotRequest += 1
+        let request = snapshotRequest
         snapshotLoadState = .loading
         do {
-            let snap = try await AgentPicksService.fetchDetailSnapshot(agentId: agentId)
+            let snap = try await backend.snapshot(agentId)
+            guard request == snapshotRequest else { return }
             self.snapshot = snap
             self.snapshotLoadState = .loaded
         } catch {
+            guard request == snapshotRequest else { return }
             self.snapshotLoadState = .failed(Self.message(from: error))
         }
     }
@@ -323,6 +456,108 @@ public final class AgentDetailStore {
         } catch {
             self.performanceLoadState = .failed(Self.message(from: error))
         }
+    }
+
+    // MARK: - Activity
+
+    /// Load the signed-in owner's run history. The default call loads or
+    /// refreshes the newest page and replaces any request in flight, so a run
+    /// that just ended is never missed. `older: true` appends the next page and
+    /// does nothing while a request is running or when no rows remain.
+    public func loadActivity(older: Bool = false) async {
+        #if DEBUG
+        if isPreview { return }
+        #endif
+        if older {
+            guard hasMoreActivity, activityLoadState != .loading else { return }
+        }
+        activityRequest += 1
+        let request = activityRequest
+        activityLoadState = .loading
+        do {
+            guard let viewerId = await backend.viewerId() else {
+                guard request == activityRequest else { return }
+                clearActivity()
+                throw AgentAuthorizedActionsService.ActionError.noSession
+            }
+            guard request == activityRequest else { return }
+            // Never leave one account's runs on screen for another.
+            if activityOwnerId != viewerId {
+                clearActivity()
+                activityOwnerId = viewerId
+            }
+
+            // The snapshot carries the server's entitlement decision. The
+            // ledger's RLS only checks who owns the row.
+            if snapshot == nil {
+                await refreshSnapshot()
+                guard request == activityRequest else { return }
+                try Task.checkCancellation()
+                if case .failed(let message) = snapshotLoadState {
+                    throw AgentAuthorizedActionsService.ActionError.server(message)
+                }
+            }
+            guard let current = snapshot, current.canViewAgentPicks,
+                  current.agent?.userId.lowercased() == viewerId else {
+                clearActivity()
+                throw AgentAuthorizedActionsService.ActionError.server("Activity is only available to this agent's owner.")
+            }
+
+            // One extra row tells us whether another page exists.
+            let through = older ? activityRows.last?.createdAt : nil
+            // The timestamp cursor is inclusive. Reserve room for all repeated
+            // boundary rows so a batch at the same instant cannot stall paging.
+            let overlap = through.map { time in
+                activityRows.reversed().prefix { $0.createdAt == time }.count
+            } ?? 0
+            let limit = Self.activityPageSize + overlap
+            let fetched = try await backend.runs(agentId, viewerId, through, limit + 1)
+            guard request == activityRequest else { return }
+            try Task.checkCancellation()
+            mergeActivity(fetched, isFirstPage: through == nil, limit: limit)
+            activityLoadState = .loaded
+        } catch {
+            guard request == activityRequest else { return }
+            if error is CancellationError || Task.isCancelled {
+                // The user left the tab. The next visit loads again.
+                activityLoadState = activityRows.isEmpty ? .idle : .loaded
+            } else {
+                activityLoadState = .failed(Self.message(from: error))
+            }
+        }
+    }
+
+    private func mergeActivity(_ fetched: [AgentActivityLedgerRow], isFirstPage: Bool, limit: Int) {
+        let hasMore = fetched.count > limit
+        let page = Array(fetched.prefix(limit))
+        if isFirstPage {
+            let ids = Set(page.map(\.id))
+            // Older pages stay only if the new first page reaches them.
+            // Otherwise there is a gap, and paging restarts from the top.
+            if hasMore, let oldest = page.last?.createdAt, activityRows.contains(where: { ids.contains($0.id) }) {
+                let older = activityRows.filter { !ids.contains($0.id) && $0.createdAt <= oldest }
+                activityRows = page + older
+                // With no older rows kept, this page alone decides.
+                if older.isEmpty { hasMoreActivity = true }
+            } else {
+                activityRows = page
+                hasMoreActivity = hasMore
+            }
+        } else {
+            // The cursor is inclusive, so the first rows repeat.
+            let known = Set(activityRows.map(\.id))
+            let new = page.filter { !known.contains($0.id) }
+            activityRows += new
+            hasMoreActivity = hasMore && !new.isEmpty
+        }
+        activityRuns = activityRows.map(AgentActivityRun.init(row:))
+    }
+
+    private func clearActivity() {
+        activityRows = []
+        activityRuns = []
+        activityOwnerId = nil
+        hasMoreActivity = false
     }
 
     private func loadHistoryPreviewPreferringDirectRead() async throws -> [AgentPick] {
@@ -409,7 +644,7 @@ public final class AgentDetailStore {
     }
 
     private func loadParlayHistoryPage(limit: Int) async throws -> [AgentParlay] {
-        let todayStr = Self.localDateString(Date())
+        let todayStr = HomeFeedFormat.dateKey(Date())
         return Array(
             try await loadParlaysViaAuthorizedPage()
                 .filter { Self.isParlayHistoryEligible($0, todayStr: todayStr) }
@@ -454,30 +689,52 @@ public final class AgentDetailStore {
               let runId = active.triggerRunId
         else { return }
         isGenerating = true
+        // Lights the thinking bubble on the Agents tab for as long as this run is followed.
+        let runningAgentId = agentId
+        AgentActivityStore.shared.setFollowing(true, agentId: runningAgentId)
         // Light up the RIGHT section's live card on re-entry: the ledger row
         // carries run_scope, so a weekly run resumes in the weekly section.
         generatingWindow = active.runScope == "weekly" ? .week : .day
         lastGenerationError = nil
+        lastRunTimedOut = false
+        reviewProgress = AgentReviewProgress(isWeekly: generatingWindow == .week,
+                                             isAutomatic: active.generationType.map { $0 != "manual" } ?? false)
         liveRunState = nil
         defer {
             isGenerating = false
+            AgentActivityStore.shared.setFollowing(false, agentId: runningAgentId)
             generatingWindow = nil
             liveRunState = nil
         }
         // priorRunId: the last SUCCEEDED run — completion is detected by a new
         // succeeded id appearing, exactly like a fresh trigger.
         let priorRunId = todaysGenerationRun?.id
+        let priorWeeklyIds = Set(weeklyParlays.map(\.id))
         let outcome = await pollTriggerRunUntilComplete(runId: runId, priorRunId: priorRunId)
+        guard !Task.isCancelled else { return }
         switch outcome {
         case .succeeded:
-            await pollUntilGenerationCompletes(priorRunId: priorRunId)
+            // Weekly tickets never advance the daily ledger. Resume the same
+            // completion check as a fresh run, even after leaving this page.
+            if generatingWindow == .week {
+                await pollUntilWeeklyParlayAppears(priorIds: priorWeeklyIds)
+            } else {
+                await pollUntilGenerationCompletes(priorRunId: priorRunId)
+            }
         case .failed(let reason):
             lastGenerationError = reason
+            // The snapshot still lists the dead run as live. Trying again would
+            // rejoin it instead of starting a new one.
+            if let snap = try? await AgentPicksService.fetchDetailSnapshot(agentId: agentId) {
+                self.snapshot = snap
+            }
         case .timedOutWaiting:
+            lastRunTimedOut = true
             if let snap = try? await AgentPicksService.fetchDetailSnapshot(agentId: agentId) {
                 self.snapshot = snap
             }
         }
+        guard !Task.isCancelled, !lastRunTimedOut else { return }
         await loadHistory(isOwner: true)
         await loadPerformancePicks(isOwner: true)
         switch outcome {
@@ -520,16 +777,24 @@ public final class AgentDetailStore {
         // A run is already live (e.g. re-entered the page mid-run) — join it
         // rather than triggering a duplicate. The server coalesces too; this
         // just keeps the UI on the existing run without a round-trip.
-        if activeGenerationRun?.triggerRunId != nil {
+        if let active = activeGenerationRun {
+            // A claim can be visible before dispatch saves its Trigger handle.
+            guard active.triggerRunId != nil else { return false }
             await resumeActiveGenerationIfNeeded()
-            return lastGenerationError == nil
+            return !Task.isCancelled && !lastRunTimedOut && lastGenerationError == nil
         }
         isGenerating = true
+        // Lights the thinking bubble on the Agents tab for as long as this run is followed.
+        let runningAgentId = agentId
+        AgentActivityStore.shared.setFollowing(true, agentId: runningAgentId)
         generatingWindow = window
         lastGenerationError = nil
+        lastRunTimedOut = false
+        reviewProgress = AgentReviewProgress(isWeekly: window == .week)
         liveRunState = nil
         defer {
             isGenerating = false
+            AgentActivityStore.shared.setFollowing(false, agentId: runningAgentId)
             generatingWindow = nil
             liveRunState = nil
         }
@@ -570,6 +835,7 @@ public final class AgentDetailStore {
                 } else {
                     await pollUntilGenerationCompletes(priorRunId: priorRunId)
                 }
+                guard !Task.isCancelled, !lastRunTimedOut else { return false }
                 await loadHistory(isOwner: true)
                 await loadPerformancePicks(isOwner: true)
                 await notifyGenerationFinished(succeeded: true)
@@ -594,12 +860,14 @@ public final class AgentDetailStore {
                 await loadPerformancePicks(isOwner: true)
                 if window == .week {
                     guard weeklyParlays.contains(where: { !priorWeeklyIds.contains($0.id) }) else {
+                        lastRunTimedOut = true
                         lastGenerationError = "This is taking longer than usual — check back in a few minutes for your weekly parlay."
                         return false
                     }
                     return true
                 }
                 guard todaysGenerationRun?.id != priorRunId else {
+                    lastRunTimedOut = true
                     lastGenerationError = "This is taking longer than usual — check back in a few minutes for your picks."
                     return false
                 }
@@ -652,11 +920,15 @@ public final class AgentDetailStore {
         let maxAttempts = 60
         let intervalNanos: UInt64 = 4_000_000_000 // 4s
         for _ in 0..<maxAttempts {
+            guard !Task.isCancelled else { return }
+            if let snap = try? await AgentPicksService.fetchDetailSnapshot(agentId: agentId) {
+                self.snapshot = snap
+                if let cur = snap.todaysGenerationRun?.id, cur != priorRunId { return }
+            }
             try? await Task.sleep(nanoseconds: intervalNanos)
-            guard let snap = try? await AgentPicksService.fetchDetailSnapshot(agentId: agentId) else { continue }
-            self.snapshot = snap
-            if let cur = snap.todaysGenerationRun?.id, cur != priorRunId { return }
         }
+        // A missing snapshot cannot prove that the agent passed on all picks.
+        lastRunTimedOut = true
     }
 
     /// Weekly analogue of `pollUntilGenerationCompletes`: the snapshot's
@@ -668,6 +940,7 @@ public final class AgentDetailStore {
         let maxAttempts = 15
         let intervalNanos: UInt64 = 2_000_000_000 // 2s
         for _ in 0..<maxAttempts {
+            guard !Task.isCancelled else { return }
             guard let snap = try? await AgentPicksService.fetchDetailSnapshot(agentId: agentId) else {
                 try? await Task.sleep(nanoseconds: intervalNanos)
                 continue
@@ -676,6 +949,53 @@ public final class AgentDetailStore {
             if snap.weeklyParlays.contains(where: { !priorIds.contains($0.id) }) { return }
             try? await Task.sleep(nanoseconds: intervalNanos)
         }
+    }
+
+    /// Activate or pause the agent, then refresh the snapshot. Same rules as the
+    /// Agents list: pausing is always allowed, and activating stops at
+    /// `AgentEntitlementsStore.maxConcurrentActiveAgents`. RLS enforces the
+    /// plan's own limit on the write. On false, `lastActivationError` says why.
+    @discardableResult
+    public func setActive(_ value: Bool) async -> Bool {
+        #if DEBUG
+        if isPreview {
+            snapshot?.agent?.isActive = value
+            return true
+        }
+        #endif
+        guard !isUpdatingActive else { return false }
+        isUpdatingActive = true
+        lastActivationError = nil
+        defer { isUpdatingActive = false }
+        do {
+            if value, snapshot?.agent?.isActive != true {
+                guard let viewerId = await backend.viewerId() else {
+                    throw AgentAuthorizedActionsService.ActionError.noSession
+                }
+                let cap = AgentEntitlementsStore.maxConcurrentActiveAgents
+                guard try await backend.otherActiveAgents(viewerId, agentId) < cap else {
+                    lastActivationError = "You can have \(cap) active agents. Pause one first."
+                    return false
+                }
+            }
+            try await backend.setActive(agentId, value)
+        } catch {
+            lastActivationError = Self.message(from: error)
+            return false
+        }
+        await refreshSnapshot()
+        guard snapshotLoadState == .loaded else {
+            // The write went through and only the re-read failed.
+            snapshot?.agent?.isActive = value
+            return true
+        }
+        // An update that RLS matches to no row succeeds without changing
+        // anything, so trust the re-read value.
+        guard snapshot?.agent?.isActive == value else {
+            lastActivationError = "The change was not saved. Please try again."
+            return false
+        }
+        return true
     }
 
     /// Toggle autopilot via the granular service. Optimistic — refresh on
@@ -726,9 +1046,13 @@ public final class AgentDetailStore {
     /// over; on failure the overlay rolls back and `lastDeleteError` is set.
     @discardableResult
     public func deleteBetItem(_ item: AgentBetItem) async -> Bool {
-        guard !locallyDeletedItemIds.contains(item.id) else { return false }
+        guard item.result == .pending, !locallyDeletedItemIds.contains(item.id) else { return false }
         locallyDeletedItemIds.insert(item.id)
         lastDeleteError = nil
+        #if DEBUG
+        // Fixture deletes exercise the same optimistic UI without writing to a real account.
+        if isPreview { return true }
+        #endif
         do {
             switch item {
             case .pick(let pick):
@@ -764,11 +1088,5 @@ public final class AgentDetailStore {
     private static func message(from error: Error) -> String {
         let raw = (error as NSError).localizedDescription
         return raw.isEmpty ? "Unknown error" : raw
-    }
-
-    private static func localDateString(_ date: Date) -> String {
-        let cal = Calendar(identifier: .gregorian)
-        let comps = cal.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
     }
 }

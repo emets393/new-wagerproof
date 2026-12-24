@@ -9,6 +9,8 @@ import com.wagerproof.core.shared.WidgetPayloadStore
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
+import kotlinx.coroutines.flow.firstOrNull
+import java.time.LocalDate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -34,9 +36,6 @@ object TopAgentsWidgetService {
     // Keep in sync with RN topAgentsWidgetService.ts:5-6.
     private const val MAX_WIDGET_AGENTS = 3
     private const val PICKS_PER_AGENT = 2
-
-    /** Most graded results the small tile's form sparkline plots (iOS `formPointCap`). */
-    internal const val FORM_POINT_CAP = 10
 
     // MARK: - Public entry points
 
@@ -139,24 +138,11 @@ object TopAgentsWidgetService {
                 .groupBy { it.avatarId }
         }.getOrDefault(emptyMap())
 
-        // 5) Compact graded history for the small tile's form sparkline. This is
-        //    a SECOND query on purpose: step 4 is date-windowed (3 days) and
-        //    mostly pending, which would give a flat, useless line. Over-fetch 2x
-        //    the cap so each agent still has ~10 points after the group-by.
-        //    A failure here must not hide otherwise-valid agent data.
-        val formPicksByAgent: Map<String, List<AgentPick>> = runCatchingCancellable {
-            main.from("avatar_picks")
-                .select {
-                    filter {
-                        isIn("avatar_id", selectedIds)
-                        isIn("result", listOf("won", "lost", "push"))
-                    }
-                    order("created_at", Order.DESCENDING)
-                    limit((MAX_WIDGET_AGENTS * FORM_POINT_CAP * 2).toLong())
-                }
-                .decodeList<AgentPick>()
-                .groupBy { it.avatarId }
-        }.getOrDefault(emptyMap())
+        // Use the roster's seven local slate dates, including whole parlays. Only the
+        // first agent appears in the small widget, the sole consumer of this line.
+        val first = selectedIds.first()
+        val form = AgentTrendService.batches(setOf(first), LocalDate.now())
+            .firstOrNull()?.get(first)?.days.orEmpty()
 
         return selected.map { (row, perf) ->
             TopAgentWidgetData(
@@ -172,7 +158,7 @@ object TopAgentsWidgetService {
                 record = formatRecord(perf),
                 picks = selectPicks(picksByAgent[row.id].orEmpty()),
                 spriteIndex = row.spriteIndex,
-                form = formValues(formPicksByAgent[row.id].orEmpty()),
+                form = if (row.id == first) weeklyAgentCloses(form).map(Int::toDouble) else emptyList(),
             )
         }
     }
@@ -209,39 +195,6 @@ object TopAgentsWidgetService {
         val losses = perf?.losses ?: 0
         val pushes = perf?.pushes ?: 0
         return if (pushes > 0) "$wins-$losses-$pushes" else "$wins-$losses"
-    }
-
-    /**
-     * Cumulative W/L form series for the widget sparkline (iOS `formValues`).
-     *
-     * Oldest → newest, capped at [FORM_POINT_CAP] results, seeded with a leading
-     * 0 so a single graded pick still draws a segment. A win steps +1, a loss
-     * −1, and a PUSH deliberately HOLDS the line rather than being dropped —
-     * dropping it would make a push look like a missing bet instead of a
-     * no-move. Returns empty (→ flat baseline) when nothing is graded; the chart
-     * must never invent movement.
-     */
-    internal fun formValues(picks: List<AgentPick>): List<Double> {
-        val recent = picks
-            .filter { it.result != AgentPick.PickResultStatus.PENDING }
-            // createdAt is ISO-8601 — lexicographic order is chronological order.
-            .sortedBy { it.createdAt }
-            .takeLast(FORM_POINT_CAP)
-        if (recent.isEmpty()) return emptyList()
-
-        var score = 0.0
-        val points = mutableListOf(score)
-        for (pick in recent) {
-            when (pick.result) {
-                AgentPick.PickResultStatus.WON -> score += 1.0
-                AgentPick.PickResultStatus.LOST -> score -= 1.0
-                AgentPick.PickResultStatus.PUSH,
-                AgentPick.PickResultStatus.PENDING,
-                -> Unit
-            }
-            points += score
-        }
-        return points
     }
 
     /**

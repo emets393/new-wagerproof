@@ -11,15 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -31,147 +33,175 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wagerproof.app.AppGraph
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.cfb.CFBGameCard
 import com.wagerproof.app.features.components.QuickFilterEmptyState
-import com.wagerproof.app.features.components.QuickFilterField
 import com.wagerproof.app.features.gamecards.GameCardFormatting
 import com.wagerproof.app.features.gamecards.GameCardShimmer
 import com.wagerproof.app.features.games.tools.SportTool
 import com.wagerproof.app.features.games.tools.ToolBannerCard
 import com.wagerproof.app.features.games.tools.ToolRouter
+import com.wagerproof.app.features.home.HomeBestPicks
+import com.wagerproof.app.features.home.HomeFeedHeader
+import com.wagerproof.app.features.home.HomePickRow
+import com.wagerproof.app.features.home.HomePickSkeleton
+import com.wagerproof.app.features.home.HomePropTools
+import com.wagerproof.app.features.home.HomeSortSheet
 import com.wagerproof.app.features.mlb.MLBGameCard
+import com.wagerproof.app.features.navigation.SettingsToolbarButton
+import com.wagerproof.app.features.navigation.WagerProofWordmark
 import com.wagerproof.app.features.nba.NBAGameCard
 import com.wagerproof.app.features.ncaab.NCAABGameCard
 import com.wagerproof.app.features.nfl.NFLGameCard
-import com.wagerproof.app.features.navigation.SettingsToolbarButton
-import com.wagerproof.app.features.navigation.WagerProofWordmark
+import com.wagerproof.app.features.paywall.TieredAccessGate
+import com.wagerproof.app.nav.AppNavigator
 import com.wagerproof.app.nav.LocalAppNavigator
-import com.wagerproof.core.design.components.liquidGlassCapsule
 import com.wagerproof.core.design.components.staggeredAppear
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.SubscriptionTier
 import com.wagerproof.core.stores.GamesStore
+import com.wagerproof.core.stores.LoadState
+import com.wagerproof.core.stores.MLBPlayerPropPicksStore
+import com.wagerproof.core.stores.MainTabStore
+import com.wagerproof.core.stores.PropsStore
 import com.wagerproof.core.stores.SportSeason
+import com.wagerproof.core.stores.homefeed.HomeFeedBuilder
+import com.wagerproof.core.stores.homefeed.HomeFeedFormat
+import com.wagerproof.core.stores.homefeed.HomeFeedStore
+import com.wagerproof.core.stores.homefeed.HomePick
+import java.text.DateFormat
+import java.time.Instant
+import java.util.Date
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
- * Home "Games" tab. iOS `Games/GamesView`. One feed for all 5 sports: segmented
- * sport picker + per-sport sort, swipeable analytics tool banners, per-date
- * sections of sport game cards, pull-to-refresh. Card tap sets the per-sport
- * sheet store's selectedGame and pushes the detail carousel.
+ * The Home tab: one feed of the picks worth looking at, with matchup browsing a
+ * tap away in the same screen. iOS `GamesView`.
  *
- * FIDELITY-WAIVER #231: no native large-title collapse — "Games" is a static
- * header above the picker, matching AgentsScreen.
+ * **Picks** (default) mixes game picks and player props from the slates the app
+ * already loads, ranked by `HomeFeedRanking`. **Matchups** is the full game list
+ * with its cards, tools and sorts. One search field and one row of pills drive
+ * both. Every row opens the existing matchup page; a prop row carries its prop
+ * along (see `GameDetailScreen`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GamesScreen(modifier: Modifier = Modifier) {
     val graph = appGraph()
     val store = graph.games
-    val tabStore = graph.mainTab
+    val feed = graph.homeFeed
     val nav = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
+    val access = graph.proAccess
+    val canSeeProps = !access.isLoading && !access.isTierRestricted(SubscriptionTier.PREMIUM)
     var isPullRefreshing by remember { mutableStateOf(false) }
+    var showSortSheet by remember { mutableStateOf(false) }
 
-    // Model-accuracy reports back the NBA/NCAAB tool banners (hidden when
-    // empty). Shell-scoped: a per-screen `remember` was thrown away on every
-    // tab switch, so the banner vanished and refetched on each return.
+    // The NCAAB model-accuracy report backs a tool banner that hides when empty.
+    // Shell-scoped: a per-screen `remember` was thrown away on every tab switch,
+    // so the banner vanished and refetched on each return.
     val ncaabAccuracy = graph.ncaabModelAccuracy
     var selectedTool by remember { mutableStateOf<SportTool?>(null) }
+    val bestPicks = remember { MLBPlayerPropPicksStore() }
+    var showBestPicks by remember { mutableStateOf(false) }
+
+    val isMatchups = feed.mode == HomeFeedStore.Mode.MATCHUPS
+    val sportsWithGames = GamesStore.Sport.displayOrder().filter { store.games.count(it) > 0 }
+    val matchupSports = feed.filter.sport?.let(::listOf) ?: sportsWithGames
 
     // No refreshAll here — MainScaffold hydrates the slate once at the shell
-    // (iOS deleted GamesView's duplicate `.task` in 7166b538). Running both
-    // fired all five sports' pipelines twice on cold start. Only the sports
-    // that FAILED that hydrate get another try: unforced and empty-handed on
-    // the happy path, but without it one blip at launch hides a sport from
-    // Search/Outliers/WagerBot for the rest of the process.
-    LaunchedEffect(Unit) { store.retryFailed() }
-
-    LaunchedEffect(store.selectedSport) {
-        when (store.selectedSport) {
-            // needsInitialLoad, not `is Idle`: these stores are shell-scoped now,
-            // so one failed fetch would otherwise hide the tool banner for good
-            // (visibleTools drops it when the cache is empty) with no error row
-            // and no retry affordance anywhere.
-            GamesStore.Sport.ncaab -> if (ncaabAccuracy.loadState.needsInitialLoad) ncaabAccuracy.refresh()
-            else -> Unit
-        }
+    // (iOS deleted GamesView's duplicate `.task` in 7166b538). Only the sports
+    // that FAILED that hydrate get another try: without it one blip at launch
+    // hides a sport from Search/Outliers/WagerBot for the rest of the process.
+    LaunchedEffect(Unit) { if (!feed.isFixture) store.retryFailed() }
+    LaunchedEffect(feed.filter.sport) {
+        // Tools and chat open on the league last looked at.
+        feed.filter.sport?.let { store.selectedSport = it }
     }
-
-    val sport = store.selectedSport
-
-    // Quick Filter is per-sport (`GamesStore.searchTexts`), so switching sports
-    // restores whatever that sport was filtered to rather than clearing — same
-    // as iOS, whose binding reads/writes the same keyed map. `activeQuickFilter`
-    // is the trimmed form the store also filters on; the raw value stays in the
-    // field so a trailing space the user just typed isn't eaten.
-    val quickFilter = store.searchTexts[sport] ?: ""
-    val activeQuickFilter = quickFilter.trim()
+    LaunchedEffect(isMatchups, matchupSports) {
+        // needsInitialLoad, not `is Idle`: one failed fetch would otherwise hide
+        // the banner for good, with no error row and no retry anywhere.
+        if (!feed.isFixture && isMatchups && GamesStore.Sport.ncaab in matchupSports && ncaabAccuracy.loadState.needsInitialLoad) ncaabAccuracy.refresh()
+    }
 
     // Agent consensus is fetched ONCE per slate, never per card: the flag
     // threshold scales with the whole day's pick volume, so it can't be derived
     // inside a per-sport adapter. MLB's feed spans today AND tomorrow, so every
     // distinct date goes into the same call or the next day's cards stay bare.
     // See .claude/docs/18_agent_consensus.md.
-    val consensusDates = remember(sport, store.games) { slateDates(store, sport) }
-    LaunchedEffect(sport, consensusDates) { graph.agentConsensus.refresh(sport, consensusDates) }
-    val visibleTools = SportTool.tools(sport).filter { tool ->
-        when (tool.category) {
-            com.wagerproof.core.stores.OutliersStore.Category.ncaabAccuracy -> ncaabAccuracy.games.isNotEmpty()
-            else -> true
+    LaunchedEffect(store.games) {
+        if (feed.isFixture) return@LaunchedEffect
+        sportsWithGames.forEach { graph.agentConsensus.refresh(it, slateDates(store, it)) }
+    }
+    val isBrowsingProps = feed.filter.kind == HomePick.Kind.PROP
+    val leagues = propSports(feed)
+    LaunchedEffect(canSeeProps, leagues, isBrowsingProps) { if (canSeeProps && !feed.isFixture) loadProps(graph, bestPicks, force = false) }
+    // A props link lands on the list, not under a tool that was left open.
+    LaunchedEffect(feed.openedLinks) {
+        selectedTool = null
+        showBestPicks = false
+        showSortSheet = false
+    }
+
+    // Rebuild whenever something the feed is built from changes, and once a
+    // minute so a game leaves Picks when it starts.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            feed.rebuild(feedInput(graph))
         }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { feedInput(graph) to listOf(feed.agentPicks, feed.nbaRows, feed.nbaDefs, consensusRevision(graph, store)) }
+            .conflate()
+            .collect { (input, _) ->
+                feed.rebuild(input)
+                // Several slates land close together on launch. The pause turns
+                // those into one more rebuild instead of one each.
+                delay(150)
+            }
     }
 
     Column(modifier.fillMaxSize().background(AppColors.appSurface)) {
         // Header: wordmark + settings gear (WagerBot hidden here, matching iOS).
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading(); contentDescription = "WagerProof Picks" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WagerProofWordmark(Modifier.weight(1f))
-            SettingsToolbarButton(tabStore)
+            Box(Modifier.weight(1f)) { WagerProofWordmark() }
+            Text("Picks", color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { SettingsToolbarButton(graph.mainTab) }
         }
-        Text(
-            "Games",
-            color = AppColors.appTextPrimary,
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
-        )
-
-        // Quick Filter + sport + sort on ONE row, matching iOS
-        // `GamesView.pickerBar`. The five-way segmented picker used to own a
-        // second row below the field; collapsing the sport into a pull-down icon
-        // menu buys back that row's vertical space on a page where the game
-        // cards are what matter (owner request, 2026-08-17).
-        PickerBar(
-            store = store,
-            quickFilter = quickFilter,
-            sport = sport,
-        )
+        HomeFeedHeader(feed, graph.agents.agents.size, sportsWithGames, onSort = { showSortSheet = true })
 
         PullToRefreshBox(
             // Only a gesture-driven refresh should show Material's pull
-            // indicator. Tying this to the store's background refresh painted
-            // a large spinner over the regression banner on every cold launch.
+            // indicator, never a background one.
             isRefreshing = isPullRefreshing,
             onRefresh = {
                 scope.launch {
                     isPullRefreshing = true
                     try {
-                        store.refresh(sport, force = true)
-                        // Force past the consensus TTL too, and recompute dates
-                        // after the slate refresh so a new day's games are covered.
-                        graph.agentConsensus.refresh(sport, slateDates(store, sport), force = true)
+                        refreshEverything(graph, bestPicks, canSeeProps)
                     } finally {
                         isPullRefreshing = false
                     }
@@ -179,44 +209,41 @@ fun GamesScreen(modifier: Modifier = Modifier) {
             },
             modifier = Modifier.weight(1f),
         ) {
+            // One list state per view, so switching back keeps the place.
+            val picksState = rememberLazyListState()
+            val matchupsState = rememberLazyListState()
+            LaunchedEffect(graph.mainTab.scrollToTopTrigger) {
+                if (graph.mainTab.selected == MainTabStore.Tab.Games) (if (isMatchups) matchupsState else picksState).scrollToItem(0)
+            }
+            LaunchedEffect(feed.filter) { picksState.scrollToItem(0) }
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().testTag(if (isMatchups) "home.matchups" else "home.picks"),
+                state = if (isMatchups) matchupsState else picksState,
                 contentPadding = PaddingValues(bottom = 32.dp),
             ) {
-                // Tool banners are slate-wide shortcuts, not games — they'd sit
-                // above a two-card result and read as noise, so iOS drops them
-                // while a Quick Filter is active (GamesView.swift:158-160).
-                if (visibleTools.isNotEmpty() && activeQuickFilter.isEmpty()) {
-                    item(key = "tools") { ToolBanners(visibleTools) { selectedTool = it } }
-                }
-
-                when {
-                    store.isLoading(sport) && noCachedGames(store, sport) -> item {
-                        Column(
-                            Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) { repeat(5) { GameCardShimmer() } }
+                staleNote(store)?.let { note -> item(key = "stale") { StaleNote(note) } }
+                if (isMatchups) {
+                    val tools = matchupSports.flatMap { SportTool.tools(it) }.filter {
+                        it.category != com.wagerproof.core.stores.OutliersStore.Category.ncaabAccuracy || ncaabAccuracy.games.isNotEmpty()
                     }
-                    store.errorMessage(sport) != null && noCachedGames(store, sport) -> item {
-                        ErrorState(store.errorMessage(sport)!!) {
-                            scope.launch { store.refresh(sport, force = true) }
-                        }
+                    // Tools are slate-wide shortcuts, not games. Above a short
+                    // filtered result they would read as noise.
+                    if (tools.isNotEmpty() && !feed.filter.needsMatchingPick && feed.filter.normalizedQuery.isEmpty()) {
+                        item(key = "tools") { ToolBanners(tools) { selectedTool = it } }
                     }
-                    // Distinct from the season EmptyTile below: the board HAS
-                    // games, the query just excluded them all. Says so, and
-                    // offers the one-tap way back (iOS ContentUnavailableView).
-                    activeQuickFilter.isNotEmpty() && filteredGamesAreEmpty(store, sport) -> item {
-                        QuickFilterEmptyState(
-                            title = "No Matching Games",
-                            message = "No ${sport.label} teams match “$activeQuickFilter”.",
-                            onClear = { store.searchTexts = store.searchTexts + (sport to "") },
-                        )
-                    }
-                    else -> sportDateSections(store, sport, nav, graph)
+                    matchups(graph, nav, matchupSports, canSeeProps, onRetry = { scope.launch { store.refreshAll(force = true) } })
+                } else {
+                    picks(graph, nav, canSeeProps, bestPicks, onOpenBestPicks = { showBestPicks = true }, onRetry = { scope.launch { refreshEverything(graph, bestPicks, canSeeProps) } })
                 }
             }
         }
     }
+
+    if (showSortSheet) {
+        HomeSortSheet(feed, store, onDismiss = { showSortSheet = false })
+    }
+
+    if (showBestPicks) HomeBestPicks(bestPicks, onBack = { showBestPicks = false })
 
     // Tool leaf page as a full-screen overlay (iOS pushes it onto the stack).
     selectedTool?.let { tool ->
@@ -225,6 +252,326 @@ fun GamesScreen(modifier: Modifier = Modifier) {
             ToolRouter.LeafView(tool.category)
         }
     }
+}
+
+// MARK: - Data
+
+private fun GamesStore.SportFeed.count(sport: GamesStore.Sport): Int = when (sport) {
+    GamesStore.Sport.nfl -> nfl.size
+    GamesStore.Sport.cfb -> cfb.size
+    GamesStore.Sport.nba -> nba.size
+    GamesStore.Sport.ncaab -> ncaab.size
+    GamesStore.Sport.mlb -> mlb.size
+}
+
+/** Reads snapshot state, so `snapshotFlow` re-runs it when any slate changes. */
+private fun feedInput(graph: AppGraph): HomeFeedBuilder.Input {
+    val access = graph.proAccess
+    val canSeeProps = !access.isLoading && !access.isTierRestricted(SubscriptionTier.PREMIUM)
+    return HomeFeedBuilder.Input(
+        games = graph.games.games,
+        nbaSignals = { graph.games.nbaSignals(it.gameId, it.gameDate, it.homeAbbr, it.awayAbbr) },
+        consensus = graph.agentConsensus::consensus,
+        mlbProps = if (canSeeProps) graph.props.matchups else emptyList(),
+        nflPropPlayers = if (canSeeProps) graph.props.nflPlayers else emptyList(),
+        agents = graph.agents.agents,
+        includesInsights = access.hasAccess(SubscriptionTier.STANDARD),
+        includesProps = canSeeProps,
+        now = Instant.now(),
+    )
+}
+
+/** Touches the consensus slates the builder reads lazily, so a late one rebuilds the feed. */
+private fun consensusRevision(graph: AppGraph, store: GamesStore): Int =
+    store.games.nfl.count { graph.agentConsensus.consensus(GamesStore.Sport.nfl, GameConsensusKey.of(it)) != null } +
+        store.games.cfb.count { graph.agentConsensus.consensus(GamesStore.Sport.cfb, GameConsensusKey.of(it)) != null } +
+        store.games.nba.count { graph.agentConsensus.consensus(GamesStore.Sport.nba, GameConsensusKey.of(it)) != null } +
+        store.games.ncaab.count { graph.agentConsensus.consensus(GamesStore.Sport.ncaab, GameConsensusKey.of(it)) != null } +
+        store.games.mlb.count { graph.agentConsensus.consensus(GamesStore.Sport.mlb, GameConsensusKey.of(it)) != null }
+
+/** Leagues whose props are loaded: those in season, plus one the user picked. */
+private fun propSports(feed: HomeFeedStore): List<GamesStore.Sport> =
+    listOf(GamesStore.Sport.nfl, GamesStore.Sport.nba, GamesStore.Sport.mlb)
+        .filter { SportSeason.isInSeason(it) || (feed.filter.kind == HomePick.Kind.PROP && feed.filter.sport == it) }
+
+/** Each slate keeps its own 5-minute cache, so returning to Home is free. */
+private suspend fun loadProps(graph: AppGraph, bestPicks: MLBPlayerPropPicksStore, force: Boolean) = coroutineScope {
+    val sports = propSports(graph.homeFeed)
+    if (GamesStore.Sport.mlb in sports) launch { graph.props.refreshMLB(force) }
+    if (GamesStore.Sport.nfl in sports) launch { graph.props.refreshNFL(force) }
+    if (GamesStore.Sport.nba in sports) launch { graph.homeFeed.refreshNba(force) }
+    // The tools above the list, only once someone is looking at props.
+    if (graph.homeFeed.filter.kind == HomePick.Kind.PROP) {
+        if (GamesStore.Sport.mlb in sports) launch { bestPicks.refreshSummaryOnly(force) }
+        launch { graph.parlayGod.refreshIfNeeded(force) }
+    }
+}
+
+private suspend fun refreshEverything(graph: AppGraph, bestPicks: MLBPlayerPropPicksStore, canSeeProps: Boolean) {
+    if (graph.homeFeed.isFixture) return
+    coroutineScope {
+        launch { graph.games.refreshAll(force = true) }
+        if (canSeeProps) launch { loadProps(graph, bestPicks, force = true) }
+        launch { graph.agents.refresh() }
+    }
+    graph.homeFeed.refreshAgentPicks(graph.agents.userId, graph.agents.agents.map { it.id })
+    // Past the consensus TTL too, with dates from the refreshed slate.
+    GamesStore.Sport.entries.forEach { sport ->
+        slateDates(graph.games, sport).takeIf { it.isNotEmpty() }?.let { graph.agentConsensus.refresh(sport, it, force = true) }
+    }
+}
+
+/** Named when a league failed to refresh and its older numbers are showing. */
+private fun staleNote(store: GamesStore): String? {
+    val stale = GamesStore.Sport.displayOrder().filter { store.errorMessage(it) != null && store.games.count(it) > 0 }
+    if (stale.isEmpty()) return null
+    val since = stale.mapNotNull { store.lastFetched[it] }.minOrNull()?.let {
+        " Showing lines from ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}."
+    }.orEmpty()
+    return "Couldn't refresh ${stale.joinToString { it.label }}.$since"
+}
+
+@Composable
+private fun StaleNote(text: String) {
+    Text(text, color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+}
+
+// MARK: - Picks
+
+private fun LazyListScope.picks(
+    graph: AppGraph, nav: AppNavigator, canSeeProps: Boolean, bestPicks: MLBPlayerPropPicksStore, onOpenBestPicks: () -> Unit, onRetry: () -> Unit,
+) {
+    val feed = graph.homeFeed
+    val wantsProps = feed.filter.kind == HomePick.Kind.PROP
+    val isLocked = wantsProps && !canSeeProps && !graph.proAccess.isLoading
+    item(key = "intro") { PicksIntro(graph) }
+    when {
+        isLocked -> propsGate()
+        feed.visible.isNotEmpty() || feed.otherProps.isNotEmpty() -> {
+            if (feed.isPlainPropsView) item(key = "props-tools") {
+                HomePropTools(feed.filter.sport?.let(::listOf) ?: feed.sports.filter { it in feed.propSlate.sports }, bestPicks, onOpenBestPicks)
+            }
+            items(feed.visible, key = { it.id }) { pick -> HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+            if (feed.otherProps.isNotEmpty()) {
+                item(key = "other-props") { OtherPropsHeader(isOnlySection = feed.visible.isEmpty(), count = feed.otherProps.size) }
+                items(feed.otherProps, key = { it.id }) { pick -> HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+            }
+            if (wantsProps) (propsError(graph) ?: unmatchedNote(feed))?.let { note -> item(key = "props-note") { StaleNote(note) } }
+        }
+        isLoadingPicks(graph, canSeeProps) -> items(6) { HomePickSkeleton() }
+        else -> item(key = "empty") { EmptyPicks(graph, onRetry) }
+    }
+}
+
+/** The Premium gate player props have always had, with a real way to unlock. */
+private fun LazyListScope.propsGate() = item(key = "props-gate") {
+    TieredAccessGate(SubscriptionTier.PREMIUM, "Player props") { Column { repeat(3) { HomePickSkeleton() } } }
+}
+
+/** Props with no further filter. Tools are shortcuts, not results, so any filter drops them. */
+private val HomeFeedStore.isPlainPropsView: Boolean
+    get() = filter.kind == HomePick.Kind.PROP && filter.market == null && !filter.signalsOnly && filter.minimumAgents == 0 && filter.normalizedQuery.isEmpty()
+
+@Composable
+private fun OtherPropsHeader(isOnlySection: Boolean, count: Int) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 2.dp).testTag("home.otherProps").semantics(mergeDescendants = true) { heading() }) {
+        Text("${if (isOnlySection) "Posted props" else "More posted props"} ($count)", color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Recent games lean neither way", color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
+/**
+ * Players whose game is not on the board yet. They have no matchup to open, so they
+ * are counted here instead of listed. Under a further filter the count would claim
+ * more than is known.
+ */
+private fun unmatchedNote(feed: HomeFeedStore): String? {
+    val count = feed.propSlate.unmatched.filterKeys { feed.filter.sport == null || feed.filter.sport == it }.values.sum()
+    if (count == 0 || !feed.isPlainPropsView) return null
+    return "$count more ${if (count == 1) "player has props" else "players have props"} posted. They appear here once their matchup loads."
+}
+
+/** Set only when a league in view failed and nothing was loaded for it. */
+private fun propsError(graph: AppGraph): String? {
+    val feed = graph.homeFeed
+    val failed = propSports(feed).filter { feed.filter.sport == null || feed.filter.sport == it }.filter { sport ->
+        when (sport) {
+            GamesStore.Sport.mlb -> graph.props.errorMessage(PropsStore.Sport.MLB) != null
+            GamesStore.Sport.nfl -> graph.props.errorMessage(PropsStore.Sport.NFL) != null
+            else -> feed.nbaError != null && feed.nbaRows.isEmpty()
+        }
+    }
+    if (failed.isEmpty()) return null
+    return "${failed.joinToString(" and ") { it.label }} player props couldn't load. Check your connection and try again."
+}
+
+/**
+ * Opens the existing matchup page for a pick. Rows are only built for loaded games,
+ * so a miss means the slate changed under this tap; the rebuild takes the row away.
+ */
+private fun openPick(graph: AppGraph, nav: AppNavigator, pick: HomePick) {
+    val games = graph.games.games
+    fun matches(key: String) = key.equals(pick.gameId, ignoreCase = true)
+    graph.homeFeed.openedPick = pick
+    when (pick.sport) {
+        GamesStore.Sport.nfl -> games.nfl.firstOrNull { matches(GameConsensusKey.of(it)) }?.let { graph.nflGameSheet.openGameSheet(it); return nav.openGameDetail("nfl", it.id) }
+        GamesStore.Sport.cfb -> games.cfb.firstOrNull { matches(GameConsensusKey.of(it)) }?.let { graph.cfbGameSheet.openGameSheet(it); return nav.openGameDetail("cfb", it.gameId) }
+        GamesStore.Sport.nba -> games.nba.firstOrNull { matches(it.gameId.toString()) }?.let { graph.nbaGameSheet.openGameSheet(it); return nav.openGameDetail("nba", it.id) }
+        GamesStore.Sport.ncaab -> games.ncaab.firstOrNull { matches(it.gameId.toString()) }?.let { graph.ncaabGameSheet.openGameSheet(it); return nav.openGameDetail("ncaab", it.id) }
+        GamesStore.Sport.mlb -> games.mlb.firstOrNull { matches(it.gamePk.toString()) }?.let { graph.mlbGameSheet.openGameSheet(it); return nav.openGameDetail("mlb", it.id) }
+    }
+    graph.homeFeed.openedPick = null
+    graph.homeFeed.rebuild(feedInput(graph))
+}
+
+private fun isLoadingPicks(graph: AppGraph, canSeeProps: Boolean): Boolean {
+    val feed = graph.homeFeed
+    if (!feed.hasBuilt || graph.proAccess.isLoading) return true
+    val props = canSeeProps && (
+        (graph.props.isLoadingMLB && !graph.props.hasLoadedMLB) || (graph.props.isLoadingNFL && !graph.props.hasLoadedNFL) ||
+            (feed.isLoadingNba && feed.nbaRows.isEmpty())
+        )
+    val games = GamesStore.Sport.entries.any { graph.games.isLoading(it) && graph.games.games.count(it) == 0 }
+    return when (feed.filter.kind) {
+        // A prop needs its game too: until both slates are in, it cannot be listed.
+        HomePick.Kind.PROP -> props || games
+        HomePick.Kind.GAME -> games
+        null -> games || props
+    }
+}
+
+@Composable
+private fun PicksIntro(graph: AppGraph) {
+    val feed = graph.homeFeed
+    val count = feed.visible.size
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (count == 0 && feed.filter.kind == HomePick.Kind.PROP) "Player props" else if (feed.filter.isNarrowed && count > 0) "$count ${if (count == 1) "pick" else "picks"}" else "For you",
+            color = AppColors.appTextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
+        )
+        agentStatus(graph)?.let { status ->
+            Row(
+                Modifier.heightIn(min = 40.dp).testTag("home.agentStatus")
+                    .clickable(onClickLabel = "Open your agents", role = Role.Button) { graph.mainTab.select(MainTabStore.Tab.Agents) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val icon = if (graph.agentActivity.isActive) AppIcon.WAVEFORM else AppIcon.CHECKMARK
+                Icon(icon.imageVector, contentDescription = null, tint = AppColors.appPrimary, modifier = Modifier.size(14.dp))
+                Text(status, color = AppColors.appPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Icon(AppIcon.CHEVRON_RIGHT.imageVector, contentDescription = null, tint = AppColors.appPrimary, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+/** Real progress only: jobs running now, or agents that generated today. */
+private fun agentStatus(graph: AppGraph): String? {
+    val agents = graph.agents.agents.map { it.agent }
+    if (agents.isEmpty()) return null
+    val working = agents.count { it.id.lowercase() in graph.agentActivity.activeIds }
+    if (working > 0) return if (working == 1) "1 agent checking" else "$working agents checking"
+    val today = HomeFeedFormat.dateKey(Instant.now())
+    val active = agents.filter { it.isActive }
+    val checked = active.count { HomeFeedFormat.instant(it.lastGeneratedAt)?.let(HomeFeedFormat::dateKey) == today }
+    return when {
+        checked == 0 -> null
+        checked < active.size -> "$checked of ${active.size} checked"
+        checked == 1 -> "Agent checked"
+        else -> "All $checked checked"
+    }
+}
+
+@Composable
+private fun EmptyPicks(graph: AppGraph, onRetry: () -> Unit) {
+    val feed = graph.homeFeed
+    val wantsProps = feed.filter.kind == HomePick.Kind.PROP
+    val propsProblem = if (wantsProps) propsError(graph) ?: unmatchedNote(feed) else null
+    val (message, action, onClick) = when {
+        propsProblem != null -> Triple(propsProblem, "Try again", onRetry)
+        feed.filter.isNarrowed -> Triple(
+            when {
+                feed.filter.minimumAgents > 0 && graph.agentActivity.isActive -> "Your agents are still checking games."
+                wantsProps && !feed.hasProps -> "No player props are posted right now."
+                else -> "No picks match these filters."
+            },
+            "Clear filters", feed::clearFilters,
+        )
+        GamesStore.Sport.entries.all { graph.games.errorMessage(it) != null } ->
+            Triple("Picks couldn't load. Check your connection and try again.", "Try again", onRetry)
+        else -> Triple("Nothing on the board stands out from the market right now.", "Browse matchups") { feed.mode = HomeFeedStore.Mode.MATCHUPS }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(message, color = AppColors.appTextSecondary, fontSize = 14.sp)
+            Box(
+                Modifier.fillMaxWidth().height(48.dp).testTag("home.empty.action").clip(CircleShape).background(AppColors.appTextPrimary)
+                    .clickable(role = Role.Button) { onClick() },
+                contentAlignment = Alignment.Center,
+            ) { Text(action, color = AppColors.appSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+// MARK: - Matchups
+
+/**
+ * A game stays listed when it fits the search text, and when any other pill is
+ * on, only when it has a pick that fits every pill.
+ */
+private fun HomeFeedStore.lists(sport: GamesStore.Sport, id: String, names: List<String?>): Boolean {
+    val hasPick = HomeFeedStore.gameKey(sport, id) in visibleGameKeys
+    if (filter.needsMatchingPick) return hasPick
+    val query = filter.normalizedQuery
+    return query.isEmpty() || hasPick || names.any { query in HomeFeedFormat.fold(it.orEmpty()) }
+}
+
+private fun hasListedGame(graph: AppGraph, sport: GamesStore.Sport): Boolean {
+    val feed = graph.homeFeed
+    val games = graph.games.games
+    return when (sport) {
+        GamesStore.Sport.nfl -> games.nfl.any { feed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam, it.awayAb, it.homeAb)) }
+        GamesStore.Sport.cfb -> games.cfb.any { feed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam)) }
+        GamesStore.Sport.nba -> games.nba.any { feed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam, it.awayAbbr, it.homeAbbr)) }
+        GamesStore.Sport.ncaab -> games.ncaab.any { feed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam, it.awayTeamAbbrev, it.homeTeamAbbrev)) }
+        GamesStore.Sport.mlb -> games.mlb.any { feed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeamName, it.homeTeamName, it.awayAbbr, it.homeAbbr)) }
+    }
+}
+
+private fun LazyListScope.matchups(graph: AppGraph, nav: AppNavigator, sports: List<GamesStore.Sport>, canSeeProps: Boolean, onRetry: () -> Unit) {
+    val store = graph.games
+    if (graph.homeFeed.filter.kind == HomePick.Kind.PROP && !canSeeProps && !graph.proAccess.isLoading) return propsGate()
+    val chosen = graph.homeFeed.filter.sport
+    val isEmpty = sports.none { store.games.count(it) > 0 }
+    // With no league chosen and nothing loaded, every league decides the state.
+    val candidates = chosen?.let(::listOf) ?: GamesStore.Sport.displayOrder()
+    val listed = sports.filter { hasListedGame(graph, it) }
+    when {
+        isEmpty && candidates.any { store.isLoading(it) || store.loadState[it] is LoadState.Idle } -> item(key = "matchups-loading") {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { repeat(5) { GameCardShimmer() } }
+        }
+        isEmpty && candidates.any { store.errorMessage(it) != null } -> item(key = "matchups-error") {
+            ErrorState(candidates.firstNotNullOf { store.errorMessage(it) }, onRetry)
+        }
+        isEmpty -> item(key = "matchups-empty") { (chosen ?: store.selectedSport).let { EmptyTile(it, sportSymbol(it)) } }
+        listed.isEmpty() -> item(key = "matchups-none") {
+            QuickFilterEmptyState(
+                title = "No matching matchups", message = "No games fit your search and filters.", onClear = graph.homeFeed::clearFilters,
+            )
+        }
+        else -> listed.forEach { sport ->
+            if (listed.size > 1) item(key = "${sport.name}-league") { LeagueHeader(sport) }
+            sportDateSections(store, sport, nav, graph)
+        }
+    }
+}
+
+@Composable
+private fun LeagueHeader(sport: GamesStore.Sport) {
+    Text(
+        sport.label, color = AppColors.appTextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp).semantics { heading() },
+    )
 }
 
 /**
@@ -240,170 +587,12 @@ private fun slateDates(store: GamesStore, sport: GamesStore.Sport): List<String>
     GamesStore.Sport.mlb -> store.games.mlb.map { GameDateGrouping.dateKey(it.officialDate) }
 }.filter { it.isNotBlank() }.distinct().sorted()
 
-private fun noCachedGames(store: GamesStore, sport: GamesStore.Sport): Boolean = when (sport) {
-    GamesStore.Sport.nfl -> store.games.nfl.isEmpty()
-    GamesStore.Sport.cfb -> store.games.cfb.isEmpty()
-    GamesStore.Sport.nba -> store.games.nba.isEmpty()
-    GamesStore.Sport.ncaab -> store.games.ncaab.isEmpty()
-    GamesStore.Sport.mlb -> store.games.mlb.isEmpty()
-}
-
-/**
- * True when the sorted+filtered list is empty. Reads the same memoized
- * `sortedX()` the feed renders, so it can't disagree with what's on screen.
- * iOS `GamesView.filteredGamesAreEmpty`.
- */
-private fun filteredGamesAreEmpty(store: GamesStore, sport: GamesStore.Sport): Boolean = when (sport) {
-    GamesStore.Sport.nfl -> store.sortedNFL().isEmpty()
-    GamesStore.Sport.cfb -> store.sortedCFB().isEmpty()
-    GamesStore.Sport.nba -> store.sortedNBA().isEmpty()
-    GamesStore.Sport.ncaab -> store.sortedNCAAB().isEmpty()
-    GamesStore.Sport.mlb -> store.sortedMLB().isEmpty()
-}
-
-/**
- * Inline Quick Filter + sport + sort controls. iOS `GamesView.pickerBar`: the
- * field takes the remaining width and the two pull-down menus sit beside it as
- * fixed 44dp glass circles.
- *
- * The field must stay `weight(1f)` rather than `fillMaxWidth` — it is the only
- * flexible child, and the icons measure at a fixed size, so this is what keeps
- * NCAAB's wider label from pushing the sort menu off-screen.
- */
-@Composable
-private fun PickerBar(store: GamesStore, quickFilter: String, sport: GamesStore.Sport) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        QuickFilterField(
-            value = quickFilter,
-            onValueChange = { store.searchTexts = store.searchTexts + (sport to it) },
-            accessibilityLabel = "Quick filter games",
-            modifier = Modifier.weight(1f),
-        )
-        SportMenu(store)
-        SortMenu(store)
-    }
-}
-
-/**
- * 44dp glass circle wrapping a pull-down menu. Port of iOS `menuIconLabel` —
- * same diameter as [QuickFilterField]'s height so the three controls share one
- * seam, and the same `liquidGlassCapsule` material so they read as one row.
- */
-@Composable
-private fun MenuIconButton(
-    systemName: String,
-    contentDescription: String,
-    isActive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(44.dp)
-            .liquidGlassCapsule(null)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            (AppIcon.fromSystemName(systemName) ?: AppIcon.SPORTSCOURT_FILL).imageVector,
-            contentDescription = contentDescription,
-            tint = if (isActive) AppColors.appPrimary else AppColors.appTextPrimary,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-/**
- * Sport pull-down, replacing the five-way segmented control. Icon reflects the
- * current sport so the row still says which slate you are on without spending a
- * label's worth of width on it.
- */
-@Composable
-private fun SportMenu(store: GamesStore) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        MenuIconButton(
-            systemName = sportSymbol(store.selectedSport),
-            contentDescription = "Choose sport shown",
-        ) { expanded = true }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            GamesStore.Sport.displayOrder().forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    leadingIcon = {
-                        Icon(
-                            (AppIcon.fromSystemName(sportSymbol(option)) ?: AppIcon.SPORTSCOURT_FILL).imageVector,
-                            contentDescription = null,
-                        )
-                    },
-                    trailingIcon = if (option == store.selectedSport) {
-                        { Icon(AppIcon.CHECKMARK.imageVector, contentDescription = null, tint = AppColors.appPrimary) }
-                    } else null,
-                    onClick = { store.selectedSport = option; expanded = false },
-                )
-            }
-        }
-    }
-}
-
 /** Android has no SF Symbol for a generic ball, so each sport carries its own. */
 private fun sportSymbol(sport: GamesStore.Sport): String = when (sport) {
     GamesStore.Sport.mlb -> "baseball"
     GamesStore.Sport.nba, GamesStore.Sport.ncaab -> "basketball"
     GamesStore.Sport.nfl -> "football"
     GamesStore.Sport.cfb -> "graduationcap"
-}
-
-/** Time, then the edges this sport publishes, then signals. Baseball has no spread model. */
-private fun sortChoices(sport: GamesStore.Sport): List<Pair<GamesStore.SortMode, String>> {
-    val choices = mutableListOf(
-        GamesStore.SortMode.TIME to "Sort by Time",
-        GamesStore.SortMode.ML to "Sort by Moneyline",
-    )
-    if (sport != GamesStore.Sport.mlb) {
-        choices += GamesStore.SortMode.SPREAD to "Sort by Spread Value"
-    }
-    choices += GamesStore.SortMode.OU to "Sort by O/U Value"
-    choices += GamesStore.SortMode.SIGNALS to "Sort by Signals"
-    return choices
-}
-
-@Composable
-private fun SortMenu(store: GamesStore) {
-    var expanded by remember { mutableStateOf(false) }
-    val stored = store.sortModes[store.selectedSport] ?: GamesStore.SortMode.TIME
-    val active = if (store.selectedSport == GamesStore.Sport.mlb && stored == GamesStore.SortMode.SPREAD) {
-        GamesStore.SortMode.ML
-    } else {
-        stored
-    }
-    Box {
-        MenuIconButton(
-            systemName = "arrow.up.arrow.down",
-            contentDescription = "Sort games",
-            // Tinted only when sorting differs from the default, so the row
-            // shows at a glance that a non-obvious order is in effect (iOS
-            // sortMenu's `isActive`).
-            isActive = active != GamesStore.SortMode.TIME,
-        ) { expanded = true }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            sortChoices(store.selectedSport).forEach { (mode, label) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    trailingIcon = if (mode == active) {
-                        { Icon(AppIcon.CHECKMARK.imageVector, contentDescription = null, tint = AppColors.appPrimary) }
-                    } else null,
-                    onClick = {
-                        store.sortModes = store.sortModes + (store.selectedSport to mode)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -516,15 +705,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
 ) {
     when (sport) {
         GamesStore.Sport.nfl -> {
-            val games = store.sortedNFL()
-            if (games.isEmpty()) {
-                item { EmptyTile(sport, "football") }
-            } else {
+            val games = store.sortedNFL().filter { graph.homeFeed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam, it.awayAb, it.homeAb)) }
+            if (games.isNotEmpty()) {
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
-                    item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
+                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
                         NFLGameCard(game = game, onPress = {
+                            graph.homeFeed.openedPick = null
                             graph.nflGameSheet.openGameSheet(game)
                             nav.openGameDetail("nfl", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),
@@ -534,15 +722,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
             }
         }
         GamesStore.Sport.cfb -> {
-            val games = store.sortedCFB()
-            if (games.isEmpty()) {
-                item { EmptyTile(sport, "graduationcap") }
-            } else {
+            val games = store.sortedCFB().filter { graph.homeFeed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam)) }
+            if (games.isNotEmpty()) {
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
-                    item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
+                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
                         CFBGameCard(game = game, onPress = {
+                            graph.homeFeed.openedPick = null
                             graph.cfbGameSheet.openGameSheet(game)
                             nav.openGameDetail("cfb", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),
@@ -552,15 +739,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
             }
         }
         GamesStore.Sport.ncaab -> {
-            val games = store.sortedNCAAB()
-            if (games.isEmpty()) {
-                item { EmptyTile(sport, "basketball") }
-            } else {
+            val games = store.sortedNCAAB().filter { graph.homeFeed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam, it.awayTeamAbbrev, it.homeTeamAbbrev)) }
+            if (games.isNotEmpty()) {
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
-                    item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
+                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
                         NCAABGameCard(game = game, onPress = {
+                            graph.homeFeed.openedPick = null
                             graph.ncaabGameSheet.openGameSheet(game)
                             nav.openGameDetail("ncaab", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),
@@ -571,15 +757,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
             }
         }
         GamesStore.Sport.mlb -> {
-            val games = store.sortedMLB()
-            if (games.isEmpty()) {
-                item { EmptyTile(sport, "baseball") }
-            } else {
+            val games = store.sortedMLB().filter { graph.homeFeed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeamName, it.homeTeamName, it.awayAbbr, it.homeAbbr)) }
+            if (games.isNotEmpty()) {
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.officialDate) }, { GameCardFormatting.formatCompactDate(it.officialDate) })
                 sections.forEach { section ->
-                    item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
+                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
                         MLBGameCard(game = game, onPress = {
+                            graph.homeFeed.openedPick = null
                             graph.mlbGameSheet.openGameSheet(game)
                             nav.openGameDetail("mlb", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),
@@ -589,15 +774,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
             }
         }
         GamesStore.Sport.nba -> {
-            val games = store.sortedNBA()
-            if (games.isEmpty()) {
-                item { EmptyTile(sport, "basketball") }
-            } else {
+            val games = store.sortedNBA().filter { graph.homeFeed.lists(sport, GameConsensusKey.of(it), listOf(it.awayTeam, it.homeTeam, it.awayAbbr, it.homeAbbr)) }
+            if (games.isNotEmpty()) {
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
-                    item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
+                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
                         NBAGameCard(game = game, onPress = {
+                            graph.homeFeed.openedPick = null
                             graph.nbaGameSheet.openGameSheet(game)
                             nav.openGameDetail("nba", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),

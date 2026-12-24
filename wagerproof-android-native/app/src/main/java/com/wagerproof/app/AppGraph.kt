@@ -89,7 +89,9 @@ class AppGraph(val application: Application) {
     // that instance's SupervisorJob and refetched from empty on return. The
     // leaderboard / top-picks / favorites siblings are shell-scoped for the same
     // reason — they back the Agents tab's inner tabs.
-    val agents = AgentsStore()
+    val agents = AgentsStore { userId ->
+        com.wagerproof.app.widgets.WidgetSyncCoordinator.agentChanged(application, userId)
+    }
     val agentsLeaderboard = LeaderboardStore()
     val topAgentPicks = TopAgentPicksFeedStore()
     val favoriteAgents = FavoriteAgentsStore()
@@ -109,6 +111,11 @@ class AppGraph(val application: Application) {
     val ncaabModelAccuracy = NCAABModelAccuracyStore()
 
     val props = PropsStore()
+
+    // Home's filters and built feed. In the graph so a deep link or a tab switch
+    // never resets what the user was looking at.
+    val homeFeed = com.wagerproof.core.stores.homefeed.HomeFeedStore()
+    val agentActivity = com.wagerproof.core.stores.homefeed.AgentActivityStore.shared
     val liveScores = LiveScoresStore()
     val outliers = OutliersStore()
     val outliersTrends = OutliersTrendsStore()

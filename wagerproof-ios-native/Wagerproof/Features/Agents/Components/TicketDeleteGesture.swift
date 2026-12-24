@@ -1,26 +1,12 @@
 import SwiftUI
+import WagerproofModels
+import WagerproofStores
 import WagerproofDesign
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// =====================================================================
-// TicketDeleteGesture — long-press-arm → vertical-drag-to-trash for the
-// Week Long Parlays section's parlay cards.
-//
-// NOT used by the Today's Picks rail: even sequenced behind a long press,
-// attaching this via `.gesture()` to a rail item claims the touch on
-// touch-down, which starves the rail's horizontal `ScrollView` of the pan
-// gesture it needs — the rail simply stopped scrolling. That rail's delete
-// affordance is now the trash button in `AgentPickFocusView`'s top bar
-// instead (see `onDelete` there). This gesture is safe on the parlay
-// section because those cards sit in a plain vertical stack with no
-// horizontal scroll to compete with; once armed the ticket lifts, a trash
-// disc fades in beneath it, and dragging up past the threshold asks the
-// host to confirm the delete (the destructive confirmationDialog + store
-// call live on AgentDetailView).
-// =====================================================================
-
+/// Long-press deletion for legacy standalone weekly parlay cards.
 struct TicketDeleteGestureModifier: ViewModifier {
     /// Off (nil-handler call sites) renders the plain content — public agent
     /// views, previews, and the history folder never get the gesture.
@@ -132,5 +118,176 @@ extension View {
     /// `enabled: false` is a no-op passthrough (gesture never attached).
     func deletableTicket(enabled: Bool, onRequestDelete: @escaping () -> Void) -> some View {
         modifier(TicketDeleteGestureModifier(enabled: enabled, onRequestDelete: onRequestDelete))
+    }
+}
+
+extension AgentBetItem {
+    var rowReasons: [HomePick.Reason] {
+        switch self {
+        case .pick(let p):
+            HomeFeedFormat.ticketReasons(factors: p.keyFactors, summary: p.reasoningText, trace: p.aiDecisionTrace)
+        case .parlay(let p):
+            HomeFeedFormat.ticketReasons(factors: p.keyFactors, summary: p.reasoningText, trace: p.aiDecisionTrace)
+        }
+    }
+}
+
+/// The profile and history both use ScrollView, where List's swipeActions
+/// are unavailable. Only claim a horizontal pan, leaving vertical scroll intact.
+private struct TicketPan: UIGestureRecognizerRepresentable {
+    var isOpen: Bool
+    var move: (CGFloat, CGFloat, UIGestureRecognizer.State) -> Void
+
+    final class Delegate: NSObject, UIGestureRecognizerDelegate {
+        var canClose = false
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y) * 1.35 && (canClose || velocity.x < 0)
+        }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Delegate { Delegate() }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.canClose = isOpen
+    }
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        move(pan.translation(in: pan.view).x, pan.velocity(in: pan.view).x, pan.state)
+    }
+}
+
+struct AgentTicketSwipe<Content: View>: View {
+    let item: AgentBetItem
+    let ownerStore: AgentDetailStore?
+    let inHistory: Bool
+    @Binding var openRow: String?
+    let onSelect: () -> Void
+    @ViewBuilder let content: Content
+    @State private var drag: CGFloat = 0
+    @State private var confirm = false
+    @State private var watchlist = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var canDelete: Bool { ownerStore != nil && item.result == .pending }
+    private var width: CGFloat { canDelete ? 160 : 88 }
+    private var opened: Bool { openRow == item.id }
+    private var reveal: CGFloat { min(width, max(0, (opened ? width : 0) - drag)) }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Button {
+                if openRow != nil { setOpen(false) } else { onSelect() }
+            } label: {
+                // Keep the selection identifiable while actions cover the odds.
+                // Reserve the normal row height throughout the horizontal drag.
+                let progress = reveal / width
+                content
+                    .offset(x: -55 * progress)
+                    .opacity(1 - min(1, progress * 2))
+                    .overlay(alignment: .leading) {
+                        if reveal > 0 {
+                            VStack(alignment: .leading, spacing: 4) {
+                                switch item {
+                                case .pick(let pick):
+                                    Text(pick.pickSelection)
+                                    Text(pick.matchup).font(.caption).foregroundStyle(.secondary)
+                                case .parlay(let ticket):
+                                    Text("\(ticket.displayLegsCount)-leg parlay")
+                                    Text(ticket.legs.map(\.pickSelection).joined(separator: ", "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.callout.weight(.semibold))
+                            .multilineTextAlignment(.leading).lineLimit(2)
+                            .padding(.trailing, width + 8)
+                            .opacity(progress).accessibilityHidden(true)
+                        }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier((inHistory ? "history.ticket." : "agent.ticket.") + item.id)
+            .accessibilityAction(named: "Add to Watchlist, coming soon") { showWatchlist() }
+            .accessibilityActions {
+                if canDelete { Button("Delete", role: .destructive) { askToDelete() } }
+            }
+            if reveal > 0 {
+                HStack(spacing: 4) {
+                    action("Watchlist", "bookmark", .blue, width: 84) { showWatchlist() }
+                        .accessibilityLabel("Add to Watchlist, coming soon")
+                    if canDelete {
+                        action("Delete", "trash", .appLoss, width: 68) { askToDelete() }
+                    }
+                }
+                .offset(x: width - reveal)
+                .allowsHitTesting(opened)
+            }
+        }
+        .clipped()
+        .contentShape(Rectangle())
+        .gesture(TicketPan(isOpen: opened) { x, velocity, state in
+            switch state {
+            case .began, .changed: drag = x
+            case .ended: setOpen(reveal - velocity * 0.12 > width * 0.4)
+            default: setOpen(opened)
+            }
+        })
+        .alert("Watchlist is coming soon", isPresented: $watchlist) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("This ticket hasn’t been saved.") }
+        .alert("Delete this ticket?", isPresented: $confirm) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                guard canDelete, let ownerStore else { return }
+                Task { await ownerStore.deleteBetItem(item) }
+            }
+        } message: {
+            switch item {
+            case .pick(let pick): Text("Remove \(pick.pickSelection) from this agent’s picks?")
+            case .parlay(let parlay): Text("Remove this \(parlay.displayLegsCount)-leg parlay from this agent’s picks?")
+            }
+        }
+    }
+
+    private func action(_ name: String, _ icon: String, _ color: Color, width: CGFloat, tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.body.weight(.medium))
+                Text(name).font(.caption2.weight(.semibold)).minimumScaleFactor(0.75)
+            }
+            .frame(width: width, height: 62)
+            .foregroundStyle(color)
+            .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func askToDelete() { setOpen(false); confirm = true }
+    private func showWatchlist() { setOpen(false); watchlist = true }
+    private func setOpen(_ value: Bool) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) {
+            openRow = value ? item.id : nil
+            drag = 0
+        }
+    }
+}
+
+
+/// An optimistic delete can unmount its row. Keep failures on the presenting
+/// surface so rollback and the error message are both visible.
+struct TicketDeleteFailure: ViewModifier {
+    let store: AgentDetailStore?
+    func body(content: Content) -> some View {
+        content.alert("Couldn’t delete ticket", isPresented: Binding(
+            get: { store?.lastDeleteError != nil },
+            set: { if !$0 { store?.lastDeleteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(store?.lastDeleteError ?? "") }
     }
 }

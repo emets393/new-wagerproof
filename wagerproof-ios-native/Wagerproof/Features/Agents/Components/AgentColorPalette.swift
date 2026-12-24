@@ -7,7 +7,7 @@ import UIKit
 /// duplicated across multiple RN components.
 enum AgentColorPalette {
     static func primary(for raw: String) -> Color {
-        Color(hexString: primaryHex(for: raw)) ?? Color(hex: 0x6366F1)
+        Color(hexString: primaryHex(for: raw)) ?? Color(.sRGB, red: 99 / 255, green: 102 / 255, blue: 241 / 255)
     }
 
     static func secondary(for raw: String) -> Color {

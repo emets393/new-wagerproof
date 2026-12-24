@@ -23,7 +23,7 @@ public final class ParlayGodStore {
     public private(set) var loadState: LoadState = .idle
     /// Cross-game category tickets for the Outliers + Search rails.
     public private(set) var slateTickets: [ParlayTicket] = []
-    /// Player-props-only category tickets for the Props tab rail.
+    /// Player-props-only category tickets for the rail under Home's Props filter.
     public private(set) var propsTickets: [ParlayTicket] = []
     public private(set) var lastRefreshedAt: Date?
 

@@ -18,6 +18,9 @@ struct OddsInput: View {
     @State private var text: String = ""
     @State private var validationError: String? = nil
     @FocusState private var isFocused: Bool
+    @Environment(\.agentSetupControls) private var setup
+    @Environment(\.agentSetupKeystrokes) private var keystrokes
+    private var accent: Color { setup ? .primary : Color(hex: 0x00E676) }
 
     private var isFavorite: Bool { type == .favorite }
     private var minValue: Int { isFavorite ? -500 : 100 }
@@ -37,7 +40,7 @@ struct OddsInput: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(setup ? Font.body.weight(.medium) : .system(size: 16, weight: .bold))
                         .foregroundStyle(Color.appTextPrimary)
                     Text(helperText)
                         .font(.system(size: 12))
@@ -52,9 +55,9 @@ struct OddsInput: View {
                     .padding(.vertical, 6)
                     .background(
                         Capsule()
-                            .fill(isNoLimit ? Color.appBorder.opacity(0.5) : Color(hex: 0x3B82F6).opacity(0.22))
+                            .fill(isNoLimit || setup ? Color.appBorder.opacity(0.5) : Color(hex: 0x3B82F6).opacity(0.22))
                     )
-                    .foregroundStyle(isNoLimit ? Color.appTextSecondary : Color(hex: 0xBFDBFE))
+                    .foregroundStyle(isNoLimit || setup ? Color.appTextSecondary : Color(hex: 0xBFDBFE))
             }
 
             HStack(spacing: 12) {
@@ -76,6 +79,7 @@ struct OddsInput: View {
                     )
                     .opacity(isNoLimit ? 0.5 : 1)
                     .onChange(of: text) { _, newValue in
+                        if isFocused { keystrokes?.wrappedValue += 1 }
                         handleTextChange(newValue)
                     }
                     .onChange(of: isFocused) { _, focused in
@@ -89,14 +93,14 @@ struct OddsInput: View {
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .foregroundStyle(isNoLimit ? Color(hex: 0x00E676) : Color.appTextSecondary)
+                        .foregroundStyle(isNoLimit ? accent : Color.appTextSecondary)
                         .background(
                             Capsule()
-                                .fill(isNoLimit ? Color(hex: 0x00E676).opacity(0.15) : Color.clear)
+                                .fill(isNoLimit ? accent.opacity(0.15) : Color.clear)
                         )
                         .overlay(
                             Capsule()
-                                .strokeBorder(isNoLimit ? Color(hex: 0x00E676) : Color.appBorder, lineWidth: 1)
+                                .strokeBorder(isNoLimit ? accent : Color.appBorder, lineWidth: 1)
                         )
                 }
                 .buttonStyle(.plain)

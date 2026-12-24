@@ -11,6 +11,7 @@ import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentDetailSnapshot
 import com.wagerproof.core.models.AgentWithPerformance
+import com.wagerproof.core.stores.homefeed.AgentActivityStore
 import com.wagerproof.core.services.AgentAuthorizedActionsService
 import com.wagerproof.core.services.AgentPicksService
 import com.wagerproof.core.services.AgentService
@@ -138,6 +139,29 @@ class AgentDetailStore(agentId: String) {
     var lastDeleteError by mutableStateOf<String?>(null); private set
 
     // MARK: - View-driven filter (history)
+    /** Offline visual host only. Never start a poll or replace a real agent's state. */
+    var isVisualFixture = false
+        private set
+
+    fun debugSet(
+        detail: AgentDetailSnapshot,
+        history: List<AgentPick>,
+        run: TriggerV3RunStatus? = null,
+    ) {
+        if (!BuildFlags.isDebugBuild || !agentId.startsWith("visual-")) return
+        isVisualFixture = true
+        snapshot = detail
+        snapshotLoadState = LoadState.Loaded
+        pickHistory = history
+        performancePicks = history + detail.todaysPicks
+        performanceParlays = detail.todaysParlays
+        historyLoadState = LoadState.Loaded
+        performanceLoadState = LoadState.Loaded
+        if (isGenerating && run == null) generationCompletions++
+        isGenerating = run != null
+        liveRunState = run
+    }
+
     var pickFilter by mutableStateOf(PickFilter.All)
 
     // MARK: - Derived
@@ -295,6 +319,7 @@ class AgentDetailStore(agentId: String) {
 
     /** Refresh the snapshot. Always re-runs; the view drives debouncing. */
     suspend fun refreshSnapshot() {
+        if (isVisualFixture) return
         snapshotLoadState = LoadState.Loading
         try {
             snapshot = AgentPicksService.fetchDetailSnapshot(agentId = agentId)
@@ -482,6 +507,9 @@ class AgentDetailStore(agentId: String) {
         val runId = active.triggerRunId ?: return
         val window = if (active.runScope == "weekly") GenerationWindow.Week else GenerationWindow.Day
         isGenerating = true
+        // Lights the thinking bubble on the Agents tab for as long as this run is followed.
+        val runningAgentId = agentId
+        AgentActivityStore.shared.setFollowing(true, runningAgentId)
         generatingWindow = window
         lastGenerationError = null
         liveRunState = null
@@ -533,6 +561,7 @@ class AgentDetailStore(agentId: String) {
             notifyGenerationFinished(succeeded = false, note = lastGenerationError)
         } finally {
             isGenerating = false
+            AgentActivityStore.shared.setFollowing(false, runningAgentId)
             generatingWindow = null
             liveRunState = null
         }
@@ -611,6 +640,9 @@ class AgentDetailStore(agentId: String) {
             return lastGenerationError == null
         }
         isGenerating = true
+        // Lights the thinking bubble on the Agents tab for as long as this run is followed.
+        val runningAgentId = agentId
+        AgentActivityStore.shared.setFollowing(true, runningAgentId)
         generatingWindow = window
         lastGenerationError = null
         liveRunState = null
@@ -696,6 +728,7 @@ class AgentDetailStore(agentId: String) {
             return false
         } finally {
             isGenerating = false
+            AgentActivityStore.shared.setFollowing(false, runningAgentId)
             generatingWindow = null
             liveRunState = null
         }
@@ -783,6 +816,7 @@ class AgentDetailStore(agentId: String) {
     suspend fun setAutoGenerate(value: Boolean): Boolean {
         return try {
             AgentService.setAutoGenerate(agentId = agentId, autoGenerate = value)
+            snapshot = snapshot?.let { it.copy(agent = it.agent?.copy(autoGenerate = value)) }
             refreshSnapshot()
             true
         } catch (cancellation: CancellationException) {
@@ -811,7 +845,10 @@ class AgentDetailStore(agentId: String) {
      */
     suspend fun saveSettings(payload: JsonObject): Boolean {
         return try {
-            AgentAuthorizedActionsService.updateAgent(agentId = agentId, payload = payload)
+            val saved = AgentAuthorizedActionsService.updateAgent(agentId = agentId, payload = payload)
+            // The update returns the full profile. Keep that acknowledged edit even
+            // when the subsequent snapshot refresh loses connectivity.
+            snapshot = (snapshot ?: AgentDetailSnapshot()).copy(agent = saved)
             refreshSnapshot()
             true
         } catch (cancellation: CancellationException) {

@@ -158,10 +158,12 @@ struct WagerproofApp: App {
                     Task { await achievementsStore.refresh() }
                     onboardingStore.attachUser(userId: userId.uuidString)
                     followedAgentsStore.bind(userId: userId.uuidString.lowercased())
+                    WidgetSyncCoordinator.bind(userId: userId.uuidString)
                 } else if case .unauthenticated = newPhase {
                     achievementsStore.bind(userId: nil)
                     onboardingStore.detachUser()
                     followedAgentsStore.bind(userId: nil)
+                    WidgetSyncCoordinator.bind(userId: nil)
                 }
                 rootRouter.resolve(
                     authPhase: newPhase,

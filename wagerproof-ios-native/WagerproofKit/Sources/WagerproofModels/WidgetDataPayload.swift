@@ -328,9 +328,9 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
     public let bestStreak: Int
     public let record: String
     public let picks: [AgentPickForWidget]
-    /// Stable character from the agent's selected pixel-office avatar.
+    /// Saved shape, with a stable ID-based fallback for older agents.
     public let spriteIndex: Int
-    /// Cumulative recent graded-pick results used by the widget sparkline.
+    /// Zero followed by seven cumulative daily W−L results, or empty without history.
     public let form: [Double]
 
     public var id: String { agentId }
@@ -361,13 +361,20 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
         self.bestStreak = bestStreak
         self.record = record
         self.picks = picks
-        self.spriteIndex = spriteIndex ?? AgentSpriteIndex.forSeed(agentId)
-        self.form = form
+        self.spriteIndex = Self.shapeIndex(spriteIndex, id: agentId)
+        self.form = form.count == 8 ? form : []
+    }
+
+    private static func shapeIndex(_ saved: Int?, id: String) -> Int {
+        if let saved, (0...7).contains(saved) { return saved }
+        return AgentSpriteIndex.forSeed(id)
     }
 
     enum CodingKeys: String, CodingKey {
         case agentId, agentName, agentEmoji, agentColor, isFavorite, netUnits
-        case winRate, currentStreak, bestStreak, record, picks, spriteIndex, form
+        case winRate, currentStreak, bestStreak, record, picks, spriteIndex
+        // A legacy "form" was per-pick, even when it happened to have eight points.
+        case form = "weeklyForm"
     }
 
     public init(from decoder: Decoder) throws {
@@ -383,8 +390,9 @@ public struct TopAgentWidgetData: Codable, Sendable, Hashable, Identifiable {
         bestStreak = try container.decodeIfPresent(Int.self, forKey: .bestStreak) ?? 0
         record = try container.decodeIfPresent(String.self, forKey: .record) ?? "0-0"
         picks = try container.decodeIfPresent([AgentPickForWidget].self, forKey: .picks) ?? []
-        spriteIndex = try container.decodeIfPresent(Int.self, forKey: .spriteIndex)
-            ?? AgentSpriteIndex.forSeed(agentId)
-        form = try container.decodeIfPresent([Double].self, forKey: .form) ?? []
+        let saved = try container.decodeIfPresent(Int.self, forKey: .spriteIndex)
+        spriteIndex = Self.shapeIndex(saved, id: agentId)
+        let points = try container.decodeIfPresent([Double].self, forKey: .form) ?? []
+        form = points.count == 8 ? points : []
     }
 }

@@ -16,23 +16,3 @@ enum WidgetSportBadge {
         }
     }
 }
-
-extension Color {
-    /// Parses "#RRGGBB" / "RRGGBB" agent avatar colors. Agent colors arrive
-    /// as DB strings, so this is a minimal, widget-local parser rather than
-    /// pulling in the app target's fuller
-    /// `AgentColorPalette` (which also handles `"gradient:a,b"` strings the
-    /// widget doesn't need).
-    init?(widgetHexString hexString: String) {
-        var s = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasPrefix("#") { s.removeFirst() }
-        guard s.count == 6, let value = UInt32(s, radix: 16) else { return nil }
-        self.init(
-            .sRGB,
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255,
-            opacity: 1.0
-        )
-    }
-}

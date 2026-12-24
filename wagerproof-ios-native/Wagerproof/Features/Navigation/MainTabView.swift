@@ -3,13 +3,15 @@ import WagerproofDesign
 import WagerproofStores
 import WagerproofModels
 
-/// The signed-in app's tab shell. Four visible content tabs plus a detached
+/// The signed-in app's tab shell. Three visible content tabs plus a detached
 /// Search role (iOS 18+ — renders as a separate pill outside the bar on
-/// iOS 26, as a fifth tab cell on iOS 18.x):
+/// iOS 26, as another tab cell on iOS 18.x):
 ///
-///     Games · Props · Agents · Outliers       🔍 (detached)
+///     Home · Agents · Outliers       🔍 (detached)
 ///
-/// Props sits second so the player-props surface is one tap from launch.
+/// Home mixes game picks and player props in one feed and holds the matchup
+/// list. Player props have no tab or page of their own: every route to them
+/// opens Home with its Props filter on.
 /// The live Scoreboard tab was removed (the code stays in `Features/Scoreboard/`
 /// for a possible future return).
 ///
@@ -34,6 +36,7 @@ struct MainTabView: View {
     @State private var celebratingId: String?
     @Environment(RootRouter.self) private var rootRouter
     @Environment(AuthStore.self) private var auth
+    @Environment(\.scenePhase) private var scenePhase
     // B21 — the Learn WagerProof walkthrough is presented globally from this
     // shell so any screen can call `learnStore.openSheet(...)` and the sheet
     // mounts in one well-known place.
@@ -41,6 +44,7 @@ struct MainTabView: View {
     @Environment(AdminModeStore.self) private var adminMode
     #if DEBUG
     @Environment(DebugDataModeStore.self) private var debugDataMode
+    @State private var didApplyHarness = false
     #endif
     @State private var tabStore: MainTabStore
     // Per-sport game-detail stores live at the tab shell so every surface
@@ -61,10 +65,18 @@ struct MainTabView: View {
     // search tab itself into the active field. Keeping this inside SearchView
     // forced SwiftUI to render a second field in that page's navigation bar.
     @State private var searchStore = SearchStore()
-    // PropsStore is hoisted to the shell so BOTH the Props tab and the MLB
+    // PropsStore is hoisted to the shell so Home, Search and the MLB
     // game-detail "Player Props" widget read the same player-prop slate (one
     // fetch, shared 5-min cache) and link to the same detail pages.
     @State private var propsStore = PropsStore()
+    @State private var nflPropBoardStore = NflPropBoardStore()
+    @State private var nbaPropBoardStore = NbaPropBoardStore()
+    // Home's filters and built feed. At the shell so a deep link or a tab switch
+    // never resets what the user was looking at.
+    @State private var homeFeedStore = HomeFeedStore()
+    /// Which of the user's agents are working. Shared because agent pages report
+    /// the runs they follow into it.
+    private let agentActivity = AgentActivityStore.shared
     // MLB trends + F5 slates live at the shell so the game-detail widgets and
     // SearchView's insight chips share one fetch. NOT eagerly hydrated —
     // sheets/carousel/search hydrate lazily via TTL-guarded calls.
@@ -78,6 +90,7 @@ struct MainTabView: View {
     // store alive at the shell and prefetch it independently so the first Agents
     // tap only mounts presentation work, and Search can reuse the same owned-agent
     // results without constructing AgentsView first.
+    @State private var rankings = LeaderboardStore()
     @State private var agentsStore = AgentsStore()
     // Parlay God tickets feed four surfaces (Outliers rail, Search rail,
     // Props Cheats, matchup widgets) — one fetch + one leg pool at the shell.
@@ -97,15 +110,9 @@ struct MainTabView: View {
         if openSideMenu { store.isSideMenuPresented = true }
         _tabStore = State(initialValue: store)
         #if DEBUG
-        // Harness hooks: `-propsSport nfl` / `-gamesSport nfl` land the Props
-        // and Games tabs on a specific sport segment (same family as `-tab` /
-        // `-showSideMenu`) — there's no tap automation in the screenshot
-        // pipeline to switch segments post-launch.
+        // Harness hook: `-gamesSport nfl` lands Home's matchups on one league.
+        // `-propsSport nfl` is applied with the other Home arguments below.
         let args = ProcessInfo.processInfo.arguments
-        if let idx = args.firstIndex(of: "-propsSport"), idx + 1 < args.count,
-           let sport = PropsStore.Sport(rawValue: args[idx + 1].lowercased()) {
-            propsStore.selectedSport = sport
-        }
         if let idx = args.firstIndex(of: "-gamesSport"), idx + 1 < args.count,
            let sport = GamesStore.Sport(rawValue: args[idx + 1].lowercased()) {
             gamesStore.selectedSport = sport
@@ -116,12 +123,8 @@ struct MainTabView: View {
     var body: some View {
         @Bindable var binding = tabStore
         TabView(selection: $binding.selected) {
-            Tab("Games", systemImage: "trophy.fill", value: MainTabStore.Tab.games) {
+            Tab("Home", systemImage: "trophy.fill", value: MainTabStore.Tab.games) {
                 gamesTab
-            }
-
-            Tab("Props", systemImage: "figure.basketball", value: MainTabStore.Tab.props) {
-                propsTab
             }
 
             Tab("Agents", systemImage: "brain.head.profile", value: MainTabStore.Tab.agents) {
@@ -183,6 +186,7 @@ struct MainTabView: View {
         // a tab's content, expanding again on scroll up (iOS 26 Liquid Glass
         // behavior). No-op on earlier OSes.
         .tabBarMinimizeOnScroll()
+        .overlay { AgentThinkingBubble(isActive: agentActivity.isActive) }
         // Connectivity is app-shell state, not tab state. One persistent
         // monitor avoids starting/canceling four NWPathMonitor instances while
         // the user hops among retained tabs.
@@ -192,10 +196,21 @@ struct MainTabView: View {
         .environment(tabStore)
         .environment(gamesStore)
         .environment(propsStore)
+        .environment(nflPropBoardStore)
+        .environment(nbaPropBoardStore)
+        .environment(homeFeedStore)
         .environment(mlbTrendsStore)
         .environment(mlbF5Store)
         .environment(outliersTrendsStore)
         .environment(agentsStore)
+        .environment(rankings)
+        .task(id: access.isPro || access.isAdmin ? currentUserId : nil) {
+            guard currentUserId != nil, access.isPro || access.isAdmin else { return }
+            #if DEBUG
+            if ScreenshotHarness.isActive && !ScreenshotHarness.liveAgentRoster { return }
+            #endif
+            await rankings.refreshCrowns()
+        }
         .environment(parlayGodStore)
         .environment(agentConsensusStore)
         .environment(nflSheetStore)
@@ -265,17 +280,8 @@ struct MainTabView: View {
             celebratingId = nil
             celebratedAchievement = nil
         }
-        .onChange(of: tabStore.selected) { _, tab in
+        .onChange(of: tabStore.selected) { _, _ in
             Task { await achievements.refresh() }
-            // Opening Props should land on the sport already open on Games.
-            // Picker changes still mirror the other way; this only runs when
-            // the user actually switches tabs, so a cold start on Games keeps
-            // the seasonal default instead of Props' MLB fallback.
-            guard tab == .props else { return }
-            let matching = PropsStore.Sport.matching(gamesSport: gamesStore.selectedSport)
-            if propsStore.selectedSport != matching {
-                propsStore.selectedSport = matching
-            }
         }
         // B21 — global Learn WagerProof walkthrough sheet.
         .sheet(item: Bindable(learnStore).activeTopic) { _ in
@@ -297,25 +303,27 @@ struct MainTabView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: tabStore.selected)
-        // Keep the two sport pickers aligned when the user changes a picker,
-        // not in the tab-selection transaction. That removes a second observable
-        // mutation (and Props' `.task(id:)` reset work) from the navigation tap.
-        .onChange(of: gamesStore.selectedSport) { _, sport in
-            guard tabStore.selected == .games else { return }
-            let matching = PropsStore.Sport.matching(gamesSport: sport)
-            if propsStore.selectedSport != matching {
-                propsStore.selectedSport = matching
+        #if DEBUG
+        // Not in `init`: that runs inside the parent's body, where writing to a
+        // store the body just read would invalidate it forever.
+        .onAppear {
+            guard !didApplyHarness else { return }
+            didApplyHarness = true
+            if ProcessInfo.processInfo.arguments.contains("-gamesSport") {
+                homeFeedStore.filter.sport = gamesStore.selectedSport
+                homeFeedStore.mode = .matchups
             }
-        }
-        .onChange(of: propsStore.selectedSport) { _, sport in
-            guard tabStore.selected == .props else { return }
-            let matching = sport.gamesSport
-            if gamesStore.selectedSport != matching {
-                gamesStore.selectedSport = matching
+            if HomeFeedFixtures.isRequested {
+                HomeFeedFixtures.seed(games: gamesStore, props: propsStore, agents: agentsStore, feed: homeFeedStore)
             }
+            if let link = HomeFeedFixtures.propsLink { tabStore.openProps(link) }
         }
+        #endif
         .task {
             syncSlatePreviewEnabled()
+            #if DEBUG
+            if HomeFeedFixtures.isRequested { return }
+            #endif
             // Eagerly hydrate GamesStore at the shell so cross-tab surfaces
             // (Outliers matchup taps, SearchView results) can resolve a
             // gameId to a typed game on first interaction — not only after
@@ -329,6 +337,26 @@ struct MainTabView: View {
             // agents request. This prewarms data only; SpriteKit remains lazy.
             await Task.yield()
             await agentsStore.refresh()
+        }
+        // Tells the server the app was opened, then follows the jobs it reports.
+        // Backgrounding cancels the polling; coming back only reads status.
+        .task(id: appOpenKey) {
+            guard appOpenKey.isForeground else { return }
+            await agentActivity.appOpened(userId: checkingUserId)
+        }
+        .task(id: AgentPicksKey(userId: currentUserId, agentIds: ownedAgentIds, finishedRuns: agentActivity.finishedRuns, foreground: scenePhase == .active)) {
+            #if DEBUG
+            // A live roster preview can read existing picks. The separate
+            // checkingUserId guard still prevents automatic generation.
+            if HomeFeedEnvironment.isFixture && !ScreenshotHarness.liveAgentRoster { return }
+            #endif
+            guard scenePhase == .active || currentUserId == nil else { return }
+            // The roster has to be known first: an empty list would read as "no picks".
+            guard currentUserId == nil || !ownedAgentIds.isEmpty || agentsStore.loadState == .loaded else { return }
+            await homeFeedStore.refreshAgentPicks(userId: currentUserId, agentIds: ownedAgentIds)
+        }
+        .onChange(of: agentActivity.finishedRuns) { _, _ in
+            Task { await agentsStore.refresh() }
         }
         .onChange(of: adminMode.adminModeEnabled) { _, _ in
             syncSlatePreviewEnabled()
@@ -377,7 +405,7 @@ struct MainTabView: View {
     /// `NavigationStack`.
     @ViewBuilder
     private var agentsTab: some View {
-        AgentsView(store: agentsStore)
+        AgentsView(store: agentsStore, leaderboard: rankings)
     }
 
     /// Real Outliers tab content (B06). `OutliersView` owns its own
@@ -387,13 +415,42 @@ struct MainTabView: View {
         OutliersView()
     }
 
-    /// Props tab content — MLB player-prop matchups feed. `PropsView` owns
-    /// its own `NavigationStack` + `PropsStore`, and pushes the player-prop
-    /// detail page (trend chart + line slider) from each list-item card.
-    @ViewBuilder
-    private var propsTab: some View {
-        PropsView()
+    // MARK: - Agent checks on app open
+
+    /// Changes whenever the app may owe the server an "opened" call: account,
+    /// access, foreground or the Eastern date.
+    private struct AppOpenKey: Equatable {
+        let userId: String?
+        let isForeground: Bool
+        let day: String
     }
+
+    private var appOpenKey: AppOpenKey {
+        AppOpenKey(userId: checkingUserId, isForeground: scenePhase == .active, day: HomeFeedFormat.dateKey(Date()))
+    }
+
+    /// The account whose agents may be checked, or nil. Fixtures, entitlement
+    /// previews, signed-out sessions, plans without agent picks and accounts
+    /// with no active agent never reach the server.
+    private var checkingUserId: String? {
+        guard rootRouter.phase == .ready, !access.isLoading, !access.isPreviewing, access.isPro || access.isAdmin,
+              agentsStore.userId == currentUserId, agentsStore.agents.contains(where: \.agent.isActive) else { return nil }
+        #if DEBUG
+        if HomeFeedEnvironment.isFixture || debugDataMode.enabled
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || ProcessInfo.processInfo.arguments.contains("-disableHomeOpen") { return nil }
+        #endif
+        return currentUserId
+    }
+
+    private var ownedAgentIds: [String] { agentsStore.agents.map(\.id).sorted() }
+}
+
+private struct AgentPicksKey: Equatable {
+    let userId: String?
+    let agentIds: [String]
+    let finishedRuns: Int
+    let foreground: Bool
 }
 
 private extension View {

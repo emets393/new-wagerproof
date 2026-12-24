@@ -127,7 +127,7 @@ fun SideMenuSheet(modifier: Modifier = Modifier) {
 
         // Navigate
         InsetGroupedSection(title = "Navigate", modifier = Modifier.padding(horizontal = Spacing.lg)) {
-            NavRow("Games", AppIcon.TROPHY_FILL.imageVector, active = tabStore.selected == MainTabStore.Tab.Games) { tabStore.select(MainTabStore.Tab.Games); dismiss() }
+            NavRow("Home", AppIcon.TROPHY_FILL.imageVector, active = tabStore.selected == MainTabStore.Tab.Games) { tabStore.select(MainTabStore.Tab.Games); dismiss() }
             InsetGroupedDivider()
             NavRow("Agents", AppIcon.BRAIN_HEAD_PROFILE.imageVector, active = tabStore.selected == MainTabStore.Tab.Agents) { tabStore.select(MainTabStore.Tab.Agents); dismiss() }
             InsetGroupedDivider()

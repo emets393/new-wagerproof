@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.wagerproof.app.features.agents.AgentStage
+import com.wagerproof.app.features.agents.AgentDestination
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.AgentColorPalette
+import com.wagerproof.app.features.onboarding.AgentSetupBackground
 import com.wagerproof.app.features.onboarding.LocalOnboardingReduceMotion
 import com.wagerproof.app.features.onboarding.OnboardingPageShell
 import com.wagerproof.app.features.onboarding.OnboardingTheme
@@ -52,9 +55,6 @@ import com.wagerproof.app.features.onboarding.pages.OnboardingBuilderInsightsPag
 import com.wagerproof.app.features.onboarding.pages.OnboardingBuilderMindsetPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingBuilderSportRulesPage
 import com.wagerproof.app.features.onboarding.pages.OnboardingBuilderSportsPage
-import com.wagerproof.core.design.backgrounds.GlyphRippleEmitter
-import com.wagerproof.core.design.backgrounds.LocalGlyphRippleEmitter
-import com.wagerproof.core.design.backgrounds.PixelWaveBackground
 import com.wagerproof.core.design.components.LocalHazeState
 import com.wagerproof.core.design.components.liquidGlassSource
 import com.wagerproof.core.design.tokens.AppColors
@@ -68,13 +68,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
 /**
- * The in-app "build an agent" flow, rebuilt on the onboarding pixelwave
- * carousel — port of iOS `AgentBuilderView`.
- *
- * It drives the SAME eight builder pages onboarding uses (sports → archetype →
- * mindset → bet style → data trust → sport rules → insights → identity) through
- * [OnboardingPageShell] over a [PixelWaveBackground], so in-app creation matches
- * onboarding instead of the retired Step 1–6 wizard.
+ * In-app agent creation shares the eight setup screens and backdrop with onboarding.
  *
  * Deliberately DROPS onboarding's post-create stages per product direction: no
  * PREPARING cinematic and no CELEBRATION screen. On "Create my agent" it submits
@@ -109,7 +103,6 @@ fun AgentBuilderScreen(
 
     val creation = remember { AgentCreationStore() }
     val spritePersister = remember { AgentSpritePersister() }
-    val rippleEmitter = remember { GlyphRippleEmitter() }
     val hazeState = remember { HazeState() }
     val reduceMotion = remember {
         runCatching {
@@ -144,7 +137,7 @@ fun AgentBuilderScreen(
     val step = BuilderStep.entries.getOrElse(slot) { BuilderStep.Sports }
     val isLast = slot == BuilderStep.entries.lastIndex
 
-    // Seed once: a stable pixel character so the identity preview doesn't
+    // Seed once: a stable shape so the identity preview doesn't
     // reshuffle per keystroke, plus the copied draft when there is one.
     LaunchedEffect(Unit) {
         onboarding.clearArchetypeChosen()
@@ -231,14 +224,16 @@ fun AgentBuilderScreen(
                         agent.spriteIndexOverride = result.spriteIndex
                     }
                     is AgentSpritePersistenceResult.Failed -> {
+                        agents.rememberCreated(agent, sprite, retryNow = false)
                         errorMessage =
-                            "Your agent was created, but its character wasn't saved. " +
+                            "Your agent was created, but its shape wasn't saved. " +
                                 "Try again to finish setup. (${result.message})"
                         return@launch
                     }
                 }
                 // Pull the new row into the shared list — the Agents tab no
                 // longer rebuilds its store on return, so nothing else would.
+                agents.rememberCreated(agent)
                 runCatchingCancellable { agents.refresh() }
                 graph.reviewPrompts.recordAgentCreated(
                     agentID = agent.id,
@@ -256,7 +251,7 @@ fun AgentBuilderScreen(
         when {
             pendingCreatedAgent != null -> {
                 errorMessage =
-                    "Your agent already exists, but its character still needs to be saved. " +
+                    "Your agent already exists, but its shape still needs to be saved. " +
                         "Retry to finish setup."
             }
             slot > 0 -> { forward = false; slot -= 1 }
@@ -268,29 +263,23 @@ fun AgentBuilderScreen(
     BackHandler(enabled = !isSubmitting) { goBack() }
 
     CompositionLocalProvider(
-        LocalGlyphRippleEmitter provides rippleEmitter,
         LocalOnboardingReduceMotion provides reduceMotion,
         LocalHazeState provides hazeState,
     ) {
         Box(modifier.fillMaxSize().liquidGlassSource(hazeState)) {
-            PixelWaveBackground(
-                accentColor = accent,
-                rippleEmitter = rippleEmitter,
-                reduceMotion = reduceMotion,
-                modifier = Modifier.fillMaxSize(),
-            )
+            AgentSetupBackground(accent)
 
             OnboardingPageShell(
                 progress = (slot + 1).toDouble() / BuilderStep.entries.size,
                 continueTitle = when {
-                    pendingCreatedAgent != null -> "Retry character save"
+                    pendingCreatedAgent != null -> "Retry shape save"
                     isLast -> "Create my agent"
                     else -> "Continue"
                 },
                 isCTAEnabled = effectiveCtaEnabled && !isSubmitting,
                 isCTALoading = isSubmitting,
                 canGoBack = true,
-                ctaTint = accent,
+                ctaTint = AppColors.appTextPrimary,
                 onContinue = {
                     if (effectiveCtaEnabled && !isSubmitting) {
                         if (isLast) submit() else { forward = true; slot += 1 }
@@ -298,42 +287,46 @@ fun AgentBuilderScreen(
                 },
                 onBack = ::goBack,
             ) {
-                AnimatedContent(
-                    targetState = step,
-                    transitionSpec = {
-                        if (reduceMotion) {
-                            fadeIn(tween(120)) togetherWith fadeOut(tween(120))
-                        } else {
-                            val sign = if (forward) 1 else -1
-                            (slideInHorizontally(tween(350)) { it * sign } + fadeIn(tween(180))) togetherWith
-                                (slideOutHorizontally(tween(350)) { -it * sign } + fadeOut(tween(180)))
-                        }
-                    },
-                    label = "agentBuilderCarousel",
-                ) { page ->
-                    when (page) {
-                        BuilderStep.Sports -> OnboardingBuilderSportsPage(creation)
-                        BuilderStep.Archetype -> {
-                            val copiedDraft = initialDraft
-                            val source = copiedDraft?.copySource
-                            if (copiedDraft != null && source != null) {
-                                CopyBuildStartingPointPage(
-                                    creation = creation,
-                                    copiedDraft = copiedDraft,
-                                    source = source,
-                                    isCopySelected = isCopyStartingPointSelected,
-                                    onCopySelectionChanged = { isCopyStartingPointSelected = it },
-                                )
+                AgentStage(reduceMotion) {
+                    AnimatedContent(
+                        targetState = step,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(120)) togetherWith fadeOut(tween(120))
                             } else {
-                                OnboardingBuilderArchetypePage(creation)
+                                val sign = if (forward) 1 else -1
+                                (slideInHorizontally(tween(350)) { it * sign } + fadeIn(tween(180))) togetherWith
+                                    (slideOutHorizontally(tween(350)) { -it * sign } + fadeOut(tween(180)))
+                            }
+                        },
+                        label = "agentBuilderCarousel",
+                    ) { page ->
+                        AgentDestination(page == step) {
+                            when (page) {
+                                BuilderStep.Sports -> OnboardingBuilderSportsPage(creation)
+                                BuilderStep.Archetype -> {
+                                    val copiedDraft = initialDraft
+                                    val source = copiedDraft?.copySource
+                                    if (copiedDraft != null && source != null) {
+                                        CopyBuildStartingPointPage(
+                                            creation = creation,
+                                            copiedDraft = copiedDraft,
+                                            source = source,
+                                            isCopySelected = isCopyStartingPointSelected,
+                                            onCopySelectionChanged = { isCopyStartingPointSelected = it },
+                                        )
+                                    } else {
+                                        OnboardingBuilderArchetypePage(creation)
+                                    }
+                                }
+                                BuilderStep.Mindset -> OnboardingBuilderMindsetPage(creation)
+                                BuilderStep.BetStyle -> OnboardingBuilderBetStylePage(creation)
+                                BuilderStep.DataTrust -> OnboardingBuilderDataTrustPage(creation)
+                                BuilderStep.SportRules -> OnboardingBuilderSportRulesPage(creation)
+                                BuilderStep.Insights -> OnboardingBuilderInsightsPage(creation)
+                                BuilderStep.Identity -> AgentBuilderIdentityPage(creation)
                             }
                         }
-                        BuilderStep.Mindset -> OnboardingBuilderMindsetPage(creation)
-                        BuilderStep.BetStyle -> OnboardingBuilderBetStylePage(creation)
-                        BuilderStep.DataTrust -> OnboardingBuilderDataTrustPage(creation)
-                        BuilderStep.SportRules -> OnboardingBuilderSportRulesPage(creation)
-                        BuilderStep.Insights -> OnboardingBuilderInsightsPage(creation)
-                        BuilderStep.Identity -> AgentBuilderIdentityPage(creation)
                     }
                 }
             }

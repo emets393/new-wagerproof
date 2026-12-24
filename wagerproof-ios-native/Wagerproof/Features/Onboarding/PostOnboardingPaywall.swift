@@ -168,6 +168,7 @@ struct PostOnboardingPaywall: View {
                         accent: .appPrimary,
                         agentName: onboarding.agentDraft.name,
                         spriteIndex: onboarding.agentDraft.spriteIndex ?? 0,
+                        avatarColor: onboarding.agentDraft.avatarColor,
                         researchBucketRaw: onboarding.survey.researchTimeBucket,
                         stakesBucketRaw: onboarding.survey.weeklyStakesBucket,
                         onPurchaseFinalized: { transaction, customerInfo in

@@ -33,7 +33,6 @@ public enum TopAgentsWidgetService {
     /// Per-RN constants. Keep in sync with `topAgentsWidgetService.ts:5-6`.
     private static let maxWidgetAgents = 3
     private static let picksPerAgent = 2
-    private static let formPointCap = 10
 
     // MARK: - Public entry points
 
@@ -131,28 +130,10 @@ public enum TopAgentsWidgetService {
             // the agent shell.
         }
 
-        // The small widget's background chart is real recent form, not a
-        // decorative random line. Fetch a compact graded history and turn W/L
-        // results into a cumulative form series (pushes hold the line).
-        var formPicksByAgent: [String: [AgentPick]] = Dictionary(
-            uniqueKeysWithValues: selectedIds.map { ($0, []) }
-        )
-        do {
-            let graded: [AgentPick] = try await main
-                .from("avatar_picks")
-                .select()
-                .in("avatar_id", values: selectedIds)
-                .in("result", values: ["won", "lost", "push"])
-                .order("created_at", ascending: false)
-                .limit(maxWidgetAgents * formPointCap * 2)
-                .execute()
-                .value
-            for pick in graded {
-                formPicksByAgent[pick.avatarId, default: []].append(pick)
-            }
-        } catch {
-            // A missing history graph must not hide otherwise-valid agent data.
-        }
+        // Each whole ticket counts once, just as on the roster. Missing or
+        // restricted history hides only the line, not the rest of the widget.
+        let trends = try? await AgentService.fetchRosterTrends(agentIDs: selectedIds, includeProfiles: false)
+        try Task.checkCancellation()
 
         return selected.map { entry -> TopAgentWidgetData in
             let row = entry.row
@@ -170,7 +151,7 @@ public enum TopAgentsWidgetService {
                 record: Self.formatRecord(perf),
                 picks: Self.selectPicks(for: picksByAgent[row.id] ?? []),
                 spriteIndex: row.spriteIndex,
-                form: Self.formValues(for: formPicksByAgent[row.id] ?? [])
+                form: trends?[row.id]?.cumulativeForm.map(Double.init) ?? []
             )
         }
     }
@@ -249,26 +230,6 @@ public enum TopAgentsWidgetService {
         let losses = perf?.losses ?? 0
         let pushes = perf?.pushes ?? 0
         return pushes > 0 ? "\(wins)-\(losses)-\(pushes)" : "\(wins)-\(losses)"
-    }
-
-    private static func formValues(for picks: [AgentPick]) -> [Double] {
-        let recent = picks
-            .filter { $0.result != .pending }
-            .sorted { $0.createdAt < $1.createdAt }
-            .suffix(formPointCap)
-        guard !recent.isEmpty else { return [] }
-
-        var score = 0.0
-        var points = [score]
-        for pick in recent {
-            switch pick.result {
-            case .won: score += 1
-            case .lost: score -= 1
-            case .push, .pending: break
-            }
-            points.append(score)
-        }
-        return points
     }
 
     /// Pick selection: prefer today's picks, fall back to historical. Mirrors

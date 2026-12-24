@@ -23,11 +23,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,11 +47,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.wagerproof.app.AppGraph
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.AgentCopyBuildPresentation
@@ -61,10 +66,10 @@ import com.wagerproof.app.features.chat.WagerBotChatScreen
 import com.wagerproof.app.features.featurerequests.FeatureRequestsScreen
 import com.wagerproof.app.features.games.GameDetailScreen
 import com.wagerproof.app.features.games.GamesScreen
+import com.wagerproof.app.features.home.AgentThinkingBubble
 import com.wagerproof.app.features.learn.LearnWagerProofSheet
 import com.wagerproof.app.features.navigation.OfflineBanner
 import com.wagerproof.app.features.outliers.OutliersScreen
-import com.wagerproof.app.features.props.PropsScreen
 import com.wagerproof.app.features.roast.RoastScreen
 import com.wagerproof.app.features.scoreboard.ScoreboardScreen
 import com.wagerproof.app.features.search.SearchScreen
@@ -76,8 +81,9 @@ import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.AppLayout
 import com.wagerproof.core.design.tokens.AppTypography
 import com.wagerproof.core.stores.AuthStore
+import com.wagerproof.core.stores.LoadState
 import com.wagerproof.core.stores.MainTabStore
-import com.wagerproof.core.stores.PropsStore
+import com.wagerproof.core.stores.RootRouter
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.yield
 
@@ -85,8 +91,9 @@ import kotlinx.coroutines.yield
  * Signed-in tab shell — the Android port of iOS `MainTabView` (doc 08 §3.1).
  *
  * Structure:
- * - bottom [NavigationBar]: Games / Props / Agents / Outliers / Search (iOS bar
- *   order + icons, brand-green tint). Scoreboard + Settings are NOT bar tabs.
+ * - bottom [NavigationBar]: Home / Agents / Outliers / Search (iOS bar order +
+ *   icons, brand-green tint). Scoreboard + Settings are NOT bar tabs, and player
+ *   props have no page of their own: every route to them selects Home's Props filter.
  * - the active tab's per-tab back stack ([TabBackStacks]) rendered through an
  *   [AnimatedContent] with push/pop slide animations.
  * - [BackHandler] pops the active tab's stack; at a tab root it falls back to the
@@ -110,10 +117,8 @@ fun MainScaffold(modifier: Modifier = Modifier) {
     // selection on a real tab even while the flag routes elsewhere.
     val visibleTab = if (selectedTab in TabBackStacks.BAR_TABS) selectedTab else MainTabStore.Tab.Games
     val activeRoute = backStacks.top(visibleTab)
-    var propsHasInternalDestination by remember { mutableStateOf(false) }
     var searchHasInternalDestination by remember { mutableStateOf(false) }
     val hasInternalDestination = when (visibleTab) {
-        MainTabStore.Tab.Props -> propsHasInternalDestination
         MainTabStore.Tab.Search -> searchHasInternalDestination
         else -> false
     }
@@ -136,7 +141,7 @@ fun MainScaffold(modifier: Modifier = Modifier) {
     // all five multi-query pipelines.
     LaunchedEffect(Unit) {
         syncSlatePreview(graph)
-        graph.games.refreshAll()
+        if (!graph.homeFeed.isFixture) graph.games.refreshAll()
     }
 
     // force=true belongs to an ACTUAL admin transition — the Secret Settings
@@ -165,42 +170,15 @@ fun MainScaffold(modifier: Modifier = Modifier) {
         graph.agents.refresh()
     }
 
-    // Games and Props mirror their sport selector when the user changes a
-    // PICKER, never on tab selection: a tab-keyed effect fires on first
-    // composition too, which stamped Props' hardcoded MLB over the Games
-    // seasonal default (NFL from Sep 1 to Feb 15) on every cold start.
-    // Port of MainTabView.swift:234-249 — drop(1) gives SwiftUI onChange
-    // semantics (no emission for the value already in place).
-    LaunchedEffect(Unit) {
-        snapshotFlow { graph.games.selectedSport }
-            .drop(1)
-            .collect { sport ->
-                if (tabStore.selected != MainTabStore.Tab.Games) return@collect
-                val matching = PropsStore.Sport.matching(sport)
-                if (graph.props.selectedSport != matching) graph.props.selectedSport = matching
-            }
+    // A props link replaces whatever is open over Home.
+    LaunchedEffect(tabStore.pendingPropsLink) {
+        val link = tabStore.pendingPropsLink ?: return@LaunchedEffect
+        backStacks.popToRoot(MainTabStore.Tab.Games)
+        graph.homeFeed.open(link)
+        tabStore.pendingPropsLink = null
     }
-    LaunchedEffect(Unit) {
-        snapshotFlow { graph.props.selectedSport }
-            .drop(1)
-            .collect { sport ->
-                if (tabStore.selected != MainTabStore.Tab.Props) return@collect
-                val matching = sport.gamesSport
-                if (graph.games.selectedSport != matching) graph.games.selectedSport = matching
-            }
-    }
-    // Opening Props lands on the sport already open on Games. drop(1) skips
-    // the first composition, so this cannot stamp Props' MLB default back
-    // onto the seasonal Games picker at cold start.
-    LaunchedEffect(Unit) {
-        snapshotFlow { tabStore.selected }
-            .drop(1)
-            .collect { tab ->
-                if (tab != MainTabStore.Tab.Props) return@collect
-                val matching = PropsStore.Sport.matching(graph.games.selectedSport)
-                if (graph.props.selectedSport != matching) graph.props.selectedSport = matching
-            }
-    }
+
+    AgentHomeEffects(graph, currentUserId)
 
     // Search → Agents handoff: push the pending agent route, then clear it.
     LaunchedEffect(tabStore.pendingAgentRoute) {
@@ -283,7 +261,7 @@ fun MainScaffold(modifier: Modifier = Modifier) {
                 // the measured bottom-bar height through its content padding.
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    if (!isFullScreenRoute) WagerBottomBar(tabStore)
+                    if (!isFullScreenRoute) WagerBottomBar(tabStore, isThinking = graph.agentActivity.isActive)
                 },
             ) { insets ->
                 // consumeWindowInsets is what makes a nested imePadding() land on
@@ -296,7 +274,6 @@ fun MainScaffold(modifier: Modifier = Modifier) {
                         tab = visibleTab,
                         backStacks = backStacks,
                         isFullScreen = isFullScreenRoute,
-                        onPropsFullScreenChanged = { propsHasInternalDestination = it },
                         onSearchFullScreenChanged = { searchHasInternalDestination = it },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -343,6 +320,44 @@ fun MainScaffold(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Reports app opens and keeps the user's own agent picks current.
+ *
+ * Fixtures, entitlement previews, signed-out sessions, plans without agent picks
+ * and accounts with no active agent never reach the server.
+ */
+@Composable
+private fun AgentHomeEffects(graph: AppGraph, currentUserId: String?) {
+    val access = graph.proAccess
+    val agents = graph.agents.agents
+    LaunchedEffect(currentUserId, access.isPro, access.isAdmin) {
+        if (currentUserId != null && !graph.homeFeed.isFixture && (access.isPro || access.isAdmin)) {
+            graph.agentsLeaderboard.refreshCrowns()
+        }
+    }
+    val checkingUserId = currentUserId?.takeIf {
+        graph.rootRouter.phase == RootRouter.Phase.Ready && !graph.homeFeed.isFixture &&
+            !access.isLoading && !access.isPreviewing && (access.isPro || access.isAdmin) &&
+            graph.agents.userId == it && agents.any { row -> row.agent.isActive }
+    }
+    val owner = LocalLifecycleOwner.current
+    // Leaving the foreground cancels the polling; coming back only reads status.
+    LaunchedEffect(owner, checkingUserId) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { graph.agentActivity.appOpened(checkingUserId) }
+    }
+    val agentIds = remember(agents) { agents.map { it.id }.sorted() }
+    val finishedRuns = graph.agentActivity.finishedRuns
+    LaunchedEffect(currentUserId, agentIds, finishedRuns) {
+        if (graph.homeFeed.isFixture) return@LaunchedEffect
+        // The roster has to be known first: an empty list would read as "no picks".
+        if (currentUserId != null && agentIds.isEmpty() && graph.agents.loadState !is LoadState.Loaded) return@LaunchedEffect
+        graph.homeFeed.refreshAgentPicks(currentUserId, agentIds)
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { graph.agentActivity.finishedRuns }.drop(1).collect { graph.agents.refresh() }
+    }
+}
+
 /** Keep slate table routing in sync with Secret Settings admin mode. */
 private fun syncSlatePreview(graph: AppGraph) {
     val enabled = graph.adminMode.slatePreviewEnabled
@@ -357,7 +372,6 @@ private fun TabNavHost(
     tab: MainTabStore.Tab,
     backStacks: TabBackStacks,
     isFullScreen: Boolean,
-    onPropsFullScreenChanged: (Boolean) -> Unit,
     onSearchFullScreenChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -386,7 +400,7 @@ private fun TabNavHost(
         modifier = modifier,
         label = "tab-nav-$tab",
     ) { route ->
-        // Only the six tab roots get a saved slot: their keys are a closed set,
+        // Only the tab roots get a saved slot: their keys are a closed set,
         // so nothing accumulates. Detail routes carry an id and would leak an
         // entry per visited game/agent with no pop hook to release it.
         val savedKey = route.tabRootStateKey
@@ -395,7 +409,6 @@ private fun TabNavHost(
                 RouteContent(
                     route = route,
                     isFullScreen = isFullScreen,
-                    onPropsFullScreenChanged = onPropsFullScreenChanged,
                     onSearchFullScreenChanged = onSearchFullScreenChanged,
                 )
             }
@@ -403,7 +416,6 @@ private fun TabNavHost(
             RouteContent(
                 route = route,
                 isFullScreen = isFullScreen,
-                onPropsFullScreenChanged = onPropsFullScreenChanged,
                 onSearchFullScreenChanged = onSearchFullScreenChanged,
             )
         }
@@ -417,7 +429,6 @@ private fun TabNavHost(
 private val AppRoute.tabRootStateKey: String?
     get() = when (this) {
         AppRoute.GamesFeed -> "tab-root:games"
-        AppRoute.PropsFeed -> "tab-root:props"
         AppRoute.AgentsList -> "tab-root:agents"
         AppRoute.OutliersFeed -> "tab-root:outliers"
         AppRoute.SearchHome -> "tab-root:search"
@@ -430,15 +441,11 @@ private val AppRoute.tabRootStateKey: String?
 private fun RouteContent(
     route: AppRoute,
     isFullScreen: Boolean,
-    onPropsFullScreenChanged: (Boolean) -> Unit,
     onSearchFullScreenChanged: (Boolean) -> Unit,
 ) {
     val navigator = LocalAppNavigator.current
     when (route) {
         AppRoute.GamesFeed -> TabRootContent { GamesScreen() }
-        AppRoute.PropsFeed -> TabRootContent(isFullScreen) {
-            PropsScreen(onFullScreenChanged = onPropsFullScreenChanged)
-        }
         AppRoute.AgentsList -> TabRootContent { AgentsScreen() }
         AppRoute.OutliersFeed -> TabRootContent { OutliersScreen() }
         AppRoute.SearchHome -> TabRootContent(isFullScreen) {
@@ -476,19 +483,18 @@ private fun TabRootContent(
     }
 }
 
-/** The five bar tabs (order + icons per doc 08 §3.1). */
+/** The four bar tabs (order + icons per doc 08 §3.1). */
 private data class BarTab(val tab: MainTabStore.Tab, val label: String, val icon: AppIcon)
 
 private val BAR_ITEMS = listOf(
-    BarTab(MainTabStore.Tab.Games, "Games", AppIcon.TROPHY_FILL),
-    BarTab(MainTabStore.Tab.Props, "Props", AppIcon.FIGURE_BASKETBALL),
+    BarTab(MainTabStore.Tab.Games, "Home", AppIcon.TROPHY_FILL),
     BarTab(MainTabStore.Tab.Agents, "Agents", AppIcon.BRAIN_HEAD_PROFILE),
     BarTab(MainTabStore.Tab.Outliers, "Outliers", AppIcon.BELL_BADGE_FILL),
     BarTab(MainTabStore.Tab.Search, "Search", AppIcon.MAGNIFYINGGLASS),
 )
 
 @Composable
-private fun WagerBottomBar(tabStore: MainTabStore) {
+private fun WagerBottomBar(tabStore: MainTabStore, isThinking: Boolean) {
     // SwiftUI's TabView uses a compact translucent bar with a tint-only
     // selection. Material3's stock navigation bar is substantially taller and
     // adds an opaque selection pill, so the shared shell renders the iOS
@@ -524,12 +530,21 @@ private fun WagerBottomBar(tabStore: MainTabStore) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    imageVector = item.icon.imageVector,
-                    contentDescription = item.label,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp),
-                )
+                Box {
+                    Icon(
+                        imageVector = item.icon.imageVector,
+                        contentDescription = item.label,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    if (isThinking && item.tab == MainTabStore.Tab.Agents) {
+                        // matchParentSize keeps the bubble out of the tab's layout; the
+                        // Row does not clip, so it may draw above the bar.
+                        Box(Modifier.matchParentSize().wrapContentSize(Alignment.TopStart, unbounded = true)) {
+                            AgentThinkingBubble(Modifier.offset(x = 15.dp, y = (-29).dp))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = item.label,

@@ -15,7 +15,11 @@ import WagerproofServices
 public final class AgentConsensusStore {
     /// sport → (game_id → consensus). A sport with an empty map is a valid,
     /// expected state (no agents have bet that slate yet), not an error.
-    public private(set) var bySport: [GamesStore.Sport: [String: GameAgentConsensus]] = [:]
+    public private(set) var bySport: [GamesStore.Sport: [String: GameAgentConsensus]] = [:] {
+        didSet { revision += 1 }
+    }
+    /// Bumps with `bySport`, so a list cache can compare one number.
+    public private(set) var revision = 0
 
     /// Shorter than the feed's 5-minute TTL: counts move through the day as
     /// agents generate (~1 new pick/minute on a busy MLB slate) while the slate

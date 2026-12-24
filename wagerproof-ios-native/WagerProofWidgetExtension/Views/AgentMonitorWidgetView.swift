@@ -54,7 +54,7 @@ private struct EmptyAgentsView: View {
 private struct SmallAgentView: View {
     let agent: TopAgentWidgetData
 
-    private var color: Color { Color(widgetHexString: agent.agentColor) ?? WidgetPalette.accent }
+    private var color: Color { AgentColorPalette.primary(for: agent.agentColor) }
 
     var body: some View {
         ZStack {
@@ -63,20 +63,20 @@ private struct SmallAgentView: View {
                 startPoint: .topTrailing,
                 endPoint: .bottomLeading
             )
-            AgentFormGraph(values: agent.form, color: color)
+            if let score = agent.form.last {
+                AgentFormGraph(
+                    values: agent.form,
+                    color: score == 0 ? WidgetPalette.textMuted : (score > 0 ? WidgetPalette.win : WidgetPalette.loss)
+                )
+            }
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 4) {
                     VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(agent.currentStreak >= 0 ? WidgetPalette.win : WidgetPalette.loss)
-                                .frame(width: 5, height: 5)
-                            Text("AGENT FORM")
-                                .font(.system(size: 8, weight: .heavy))
-                                .tracking(0.8)
-                                .foregroundStyle(WidgetPalette.textMuted)
-                        }
+                        Text(agent.form.isEmpty ? "AGENT" : "7-DAY FORM")
+                            .font(.system(size: 8, weight: .heavy))
+                            .tracking(0.8)
+                            .foregroundStyle(WidgetPalette.textMuted)
                         Text(agent.agentName)
                             .font(.system(size: 14, weight: .heavy))
                             .foregroundStyle(WidgetPalette.textPrimary)
@@ -86,15 +86,8 @@ private struct SmallAgentView: View {
 
                     Spacer(minLength: 0)
 
-                    ZStack(alignment: .bottom) {
-                        Ellipse()
-                            .fill(color.opacity(0.24))
-                            .frame(width: 58, height: 18)
-                            .blur(radius: 5)
-                        WidgetPixelAvatar(spriteIndex: agent.spriteIndex)
-                            .frame(width: 52, height: 69)
-                    }
-                    .frame(width: 58, height: 70)
+                    AgentPortrait(index: agent.spriteIndex, color: color, size: 50)
+                        .frame(width: 58, height: 56)
                 }
 
                 Spacer(minLength: 4)
@@ -148,13 +141,10 @@ private struct SmallAgentView: View {
     }
 }
 
-/// Real recent W/L form drawn as an unobtrusive terminal-style sparkline.
-/// Empty/legacy payloads render a flat baseline instead of invented movement.
+/// Cumulative wins minus losses across the same seven calendar days as the roster.
 private struct AgentFormGraph: View {
     let values: [Double]
     let color: Color
-
-    private var points: [Double] { values.count >= 2 ? values : [0, 0] }
 
     var body: some View {
         GeometryReader { proxy in
@@ -204,18 +194,18 @@ private struct AgentFormGraph: View {
     }
 
     private func coordinates(in size: CGSize) -> [CGPoint] {
-        let minimum = points.min() ?? 0
-        let maximum = points.max() ?? 0
+        let minimum = values.min() ?? 0
+        let maximum = values.max() ?? 0
         let span = max(1, maximum - minimum)
         let topInset: CGFloat = 8
         let bottomInset: CGFloat = 12
         let availableHeight = max(1, size.height - topInset - bottomInset)
 
-        return points.enumerated().map { index, value in
-            let x = points.count == 1
+        return values.enumerated().map { index, value in
+            let x = values.count == 1
                 ? size.width / 2
-                : size.width * CGFloat(index) / CGFloat(points.count - 1)
-            let normalized = CGFloat((value - minimum) / span)
+                : size.width * CGFloat(index) / CGFloat(values.count - 1)
+            let normalized: CGFloat = maximum == minimum ? 0.5 : CGFloat((value - minimum) / span)
             let y = size.height - bottomInset - normalized * availableHeight
             return CGPoint(x: x, y: y)
         }
@@ -254,16 +244,12 @@ private struct AgentRow: View {
     let agent: TopAgentWidgetData
     let showPicks: Bool
 
-    private var color: Color { Color(widgetHexString: agent.agentColor) ?? WidgetPalette.accent }
+    private var color: Color { AgentColorPalette.primary(for: agent.agentColor) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: Spacing.sm) {
-                ZStack {
-                    Circle().fill(color.opacity(0.25)).frame(width: 22, height: 22)
-                    WidgetPixelAvatar(spriteIndex: agent.spriteIndex)
-                        .frame(width: 18, height: 24)
-                }
+                AgentPortrait(index: agent.spriteIndex, color: color, size: 23)
                 Text(agent.agentName)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(WidgetPalette.textPrimary)

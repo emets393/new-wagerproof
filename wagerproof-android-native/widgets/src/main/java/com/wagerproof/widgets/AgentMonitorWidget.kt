@@ -36,6 +36,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
+import androidx.compose.ui.graphics.Color
 import androidx.glance.unit.ColorProvider
 import com.wagerproof.core.models.TopAgentWidgetData
 import com.wagerproof.core.shared.AppGroup
@@ -47,7 +48,7 @@ import kotlin.math.abs
  *
  * Renders the user's top AI agents from the App Group payload the main app
  * syncs (`WidgetPayloadStore.read().topAgentPicks`). The small tile is iOS's
- * "AGENT FORM" card: pixel sprite, cumulative W/L sparkline, net units, record,
+ * "AGENT FORM" card: agent shape, cumulative W/L sparkline, net units, record,
  * current streak and BEST n. No in-widget network fetch — empty cache → "open
  * the app" placeholder. Tap → `wagerproof://agents`.
  */
@@ -60,18 +61,23 @@ class AgentMonitorGlanceWidget : GlanceAppWidget() {
         val agents = WidgetPayloadStore.read().topAgentPicks
         // Bitmaps are produced HERE, outside composition: Glance composes into
         // RemoteViews and may re-run, and Canvas work per pass would be wasted.
-        // Only the first three agents can ever be shown, so only those decode.
+        // Only the first three agents can ever be shown, so only those are rendered.
         val sprites: Map<String, Bitmap> = agents.take(3)
-            .mapNotNull { agent ->
-                AgentWidgetGraphics.sprite(context, agent.resolvedSpriteIndex)?.let { agent.agentId to it }
+            .associate { agent ->
+                agent.agentId to AgentWidgetGraphics.sprite(
+                    agent.resolvedSpriteIndex, WidgetTheme.parseHex(agent.agentColor) ?: Color(0xFF6366F1),
+                )
             }
-            .toMap()
         // The sparkline is small-tile only, and the small tile only ever shows
         // agents.first() — rendering more would be dead pixels.
-        val sparkline = agents.firstOrNull()?.let { agent ->
+        val sparkline = agents.firstOrNull()?.takeIf { it.form.size >= 2 }?.let { agent ->
             AgentWidgetGraphics.formSparkline(
                 values = agent.form,
-                color = WidgetTheme.parseHex(agent.agentColor) ?: WidgetTheme.accent,
+                color = when {
+                    agent.form.last() > 0 -> WidgetTheme.win
+                    agent.form.last() < 0 -> WidgetTheme.loss
+                    else -> WidgetTheme.textMuted
+                },
             )
         }
         provideContent {
@@ -115,7 +121,7 @@ private fun AgentMonitorContent(
         family == WidgetFamily.SMALL ->
             // Small keeps the gradient-tint identity; other families use a flat bg.
             Box(root, contentAlignment = Alignment.TopStart) {
-                SmallAgent(agents.first(), sprites[agents.first().agentId], sparkline)
+                SmallAgent(agents.first(), sprites.getValue(agents.first().agentId), sparkline)
             }
         family == WidgetFamily.LARGE ->
             Box(root.padding(12.dp), contentAlignment = Alignment.TopStart) {
@@ -158,8 +164,8 @@ private fun EmptyAgents(compact: Boolean) {
  * flat 22%-alpha wash of the agent color instead.
  */
 @Composable
-private fun SmallAgent(agent: TopAgentWidgetData, sprite: Bitmap?, sparkline: Bitmap?) {
-    val color = WidgetTheme.parseHex(agent.agentColor) ?: WidgetTheme.accent
+private fun SmallAgent(agent: TopAgentWidgetData, sprite: Bitmap, sparkline: Bitmap?) {
+    val color = WidgetTheme.parseHex(agent.agentColor) ?: Color(0xFF6366F1)
     Box(modifier = GlanceModifier.fillMaxSize().background(color.copy(alpha = 0.22f))) {
         // Sparkline sits behind the text, bottom-anchored like iOS's 42pt top pad.
         if (sparkline != null) {
@@ -209,17 +215,12 @@ private fun SmallAgent(agent: TopAgentWidgetData, sprite: Bitmap?, sparkline: Bi
                         maxLines = 2,
                     )
                 }
-                // Sprite is the identity anchor; the emoji is the asset-missing fallback.
-                if (sprite != null) {
-                    Image(
-                        provider = ImageProvider(sprite),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = GlanceModifier.width(52.dp).height(69.dp),
-                    )
-                } else {
-                    Text(agent.agentEmoji, style = TextStyle(fontSize = 20.sp))
-                }
+                Image(
+                    provider = ImageProvider(sprite),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = GlanceModifier.width(52.dp).height(52.dp),
+                )
             }
 
             Spacer(GlanceModifier.defaultWeight())
@@ -308,15 +309,14 @@ private fun AgentList(
         }
         Spacer(GlanceModifier.height(8.dp))
         agents.forEach { agent ->
-            AgentRow(agent, sprites[agent.agentId], showPicks)
+            AgentRow(agent, sprites.getValue(agent.agentId), showPicks)
             Spacer(GlanceModifier.height(6.dp))
         }
     }
 }
 
 @Composable
-private fun AgentRow(agent: TopAgentWidgetData, sprite: Bitmap?, showPicks: Boolean) {
-    val color = WidgetTheme.parseHex(agent.agentColor) ?: WidgetTheme.accent
+private fun AgentRow(agent: TopAgentWidgetData, sprite: Bitmap, showPicks: Boolean) {
     Column(
         modifier = GlanceModifier
             .fillMaxWidth()
@@ -325,26 +325,12 @@ private fun AgentRow(agent: TopAgentWidgetData, sprite: Bitmap?, showPicks: Bool
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = GlanceModifier
-                    .width(22.dp)
-                    .height(22.dp)
-                    .background(color.copy(alpha = 0.25f))
-                    .cornerRadius(11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                // Same sprite-first / emoji-fallback rule as the small tile.
-                if (sprite != null) {
-                    Image(
-                        provider = ImageProvider(sprite),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = GlanceModifier.width(18.dp).height(24.dp),
-                    )
-                } else {
-                    Text(agent.agentEmoji, style = TextStyle(fontSize = 12.sp))
-                }
-            }
+            Image(
+                provider = ImageProvider(sprite),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = GlanceModifier.width(22.dp).height(22.dp),
+            )
             Spacer(GlanceModifier.width(8.dp))
             Text(
                 agent.agentName,

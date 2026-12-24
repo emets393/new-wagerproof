@@ -642,7 +642,7 @@ public enum ParlayGodEngine {
     /// One themed 5-leg ticket per category — cross-game, game markets ONLY:
     /// Parlay God mirrors the Outliers page's markets (MLB ML/RL/totals/F5,
     /// NFL ML/spread/totals/H1); player props are Props Cheats territory on
-    /// the Props tab. Sports whose slates are concurrently LIVE merge into one
+    /// Home's Props filter. Sports whose slates are concurrently LIVE merge into one
     /// cross-sport card per category (cross-sport parlays are placeable);
     /// stale slates — e.g. the NFL slate's past dates — keep their own
     /// per-sport card so a merged ticket is never a fictional bet. Categories

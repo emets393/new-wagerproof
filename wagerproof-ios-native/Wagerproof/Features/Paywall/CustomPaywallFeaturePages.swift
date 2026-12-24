@@ -15,6 +15,7 @@ struct PaywallValueCarousel: View {
     let accent: Color
     let agentName: String
     let spriteIndex: Int
+    let avatarColor: String
     let researchBucketRaw: String?
     let stakesBucketRaw: String?
     let compactHeight: Bool
@@ -90,10 +91,10 @@ struct PaywallValueCarousel: View {
 
                 featurePage(
                     title: "Copy from the leaderboard",
-                    blurb: "See the strategies that are working and tail the trends.",
+                    blurb: "Compare records and follow an agent. Sample data shown.",
                     heroHeight: compactHeight ? 268 : 384
                 ) {
-                    PaywallLeaderboardHero(accent: accent, compact: compactHeight, isActive: page == 4)
+                    PaywallLeaderboardHero(accent: accent, compact: compactHeight, isActive: page == 4 && scenePhase == .active)
                 }
                 .tag(4)
 
@@ -647,17 +648,17 @@ struct PaywallValueCarousel: View {
             .init(
                 displayName: resolvedAgentName,
                 emoji: "",
-                accentColorHex: nil,
+                accentColorHex: AgentColorPalette.primaryHex(for: avatarColor),
                 spriteIndex: max(0, spriteIndex) % 8,
                 state: "working",
                 stateLabel: "WORKING",
                 isActive: true
             ),
-            .init(displayName: "Line Hawk", emoji: "", accentColorHex: nil, spriteIndex: 1, state: "thinking", stateLabel: "THINKING", isActive: true),
-            .init(displayName: "Totals Lab", emoji: "", accentColorHex: nil, spriteIndex: 4, state: "working", stateLabel: "WORKING", isActive: true),
-            .init(displayName: "Fade Finder", emoji: "", accentColorHex: nil, spriteIndex: 6, state: "done", stateLabel: "PICKS READY", isActive: true),
-            .init(displayName: "Model Maven", emoji: "", accentColorHex: nil, spriteIndex: 3, state: "thinking", stateLabel: "THINKING", isActive: true),
-            .init(displayName: "Value Hunter", emoji: "", accentColorHex: nil, spriteIndex: 7, state: "working", stateLabel: "WORKING", isActive: true),
+            .init(displayName: "Dog Money", emoji: "", accentColorHex: "#3b82f6", spriteIndex: 1, state: "thinking", stateLabel: "THINKING", isActive: true),
+            .init(displayName: "Totals Lab", emoji: "", accentColorHex: "#8b5cf6", spriteIndex: 4, state: "working", stateLabel: "WORKING", isActive: true),
+            .init(displayName: "Fade the Public", emoji: "", accentColorHex: "#f97316", spriteIndex: 6, state: "done", stateLabel: "PICKS READY", isActive: true),
+            .init(displayName: "Model Maven", emoji: "", accentColorHex: "#06b6d4", spriteIndex: 3, state: "thinking", stateLabel: "THINKING", isActive: true),
+            .init(displayName: "Prime Time", emoji: "", accentColorHex: "#f59e0b", spriteIndex: 5, state: "working", stateLabel: "WORKING", isActive: true),
         ]
     }
 
@@ -1415,24 +1416,7 @@ private struct PaywallLeaderboardHero: View {
     @State private var showingTopAgentPicks = false
     @State private var winStampsVisible = false
 
-    private struct Leader: Identifiable {
-        let id: Int
-        let sprite: Int
-        let name: String
-        let sport: String
-        let record: String
-        let units: String
-        let winRate: String
-        let streak: Int
-    }
-
-    private let leaders: [Leader] = [
-        .init(id: 1, sprite: 2, name: "Sharp Signal", sport: "NFL", record: "53–18", units: "+28.7u", winRate: "74.6%", streak: 12),
-        .init(id: 2, sprite: 6, name: "Fade Finder", sport: "NBA", record: "46–19", units: "+23.1u", winRate: "70.8%", streak: 10),
-        .init(id: 3, sprite: 4, name: "Totals Lab", sport: "MLB", record: "52–24", units: "+19.6u", winRate: "68.4%", streak: 8),
-        .init(id: 4, sprite: 1, name: "Line Hawk", sport: "CFB", record: "48–24", units: "+16.2u", winRate: "66.7%", streak: 6),
-        .init(id: 5, sprite: 7, name: "Value Hunter", sport: "NCAAB", record: "44–23", units: "+13.9u", winRate: "65.7%", streak: 5),
-    ]
+    private let leaders = AgentRankingExample.leaders
 
     private static func wonPick(
         id: String,
@@ -1496,10 +1480,11 @@ private struct PaywallLeaderboardHero: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let tight = compact || proxy.size.width < 370
-            leaderboard(tight: tight, availableWidth: proxy.size.width)
+            let tight = compact || proxy.size.width < 370 || proxy.size.height < 325
+            leaderboard(tight: tight, availableWidth: proxy.size.width, availableHeight: proxy.size.height)
+                .environment(\.rosterMotionEnabled, isActive)
         }
-        .task(id: isActive) {
+        .task(id: isActive ? reduceMotion : nil) {
             guard isActive else {
                 selectingTopAgent = false
                 showingTopAgentPicks = false
@@ -1543,43 +1528,36 @@ private struct PaywallLeaderboardHero: View {
     /// rail's fit math below — if these drift apart the rail overhangs the card.
     private func cardPadding(tight: Bool) -> CGFloat { tight ? 9 : 12 }
 
-    private func leaderboard(tight: Bool, availableWidth: CGFloat) -> some View {
-        VStack(spacing: tight ? 5 : 8) {
+    private func leaderboard(tight: Bool, availableWidth: CGFloat, availableHeight: CGFloat) -> some View {
+        let visibleCount = min(5, max(2, Int((availableHeight - (tight ? 40 : 50)) / (tight ? 43 : 56))))
+        return VStack(spacing: tight ? 5 : 8) {
             HStack {
                 if selectingTopAgent {
-                    Label("TOP AGENT SELECTED", systemImage: "checkmark.circle.fill")
+                    Label("Top agent", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(accent)
                     Spacer()
-                    Text(showingTopAgentPicks ? "3 WON PICKS" : "OPENING CARD")
-                        .foregroundStyle(Color.appTextMuted)
+                    Text(showingTopAgentPicks ? "Sample picks" : "Opening picks…")
                 } else {
-                    HStack(spacing: 6) {
-                        Text("WIN %")
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(accent))
-                        Text("SEASON")
-                            .foregroundStyle(Color.appTextSecondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(Color.white.opacity(0.07)))
-                    }
+                    Text("Season record")
                     Spacer()
+                    Text("7-day trend")
                 }
             }
-            .font(.system(size: tight ? 8 : 9, weight: .heavy, design: .monospaced))
-            .tracking(0.5)
+            .padding(.horizontal, tight ? 6 : 10)
+            .font(.system(size: tight ? 11 : 13, weight: .medium))
+            .foregroundStyle(Color.appTextSecondary)
             .frame(height: tight ? 24 : 28)
 
-            row(leaders[0], rank: 1, tight: tight)
+            row(leaders[0], tight: tight)
 
             ZStack(alignment: .topLeading) {
                 VStack(spacing: tight ? 5 : 8) {
-                    ForEach(Array(leaders.dropFirst().enumerated()), id: \.element.id) { index, leader in
-                        row(leader, rank: index + 2, tight: tight)
+                    ForEach(leaders.prefix(visibleCount).dropFirst()) { leader in
+                        row(leader, tight: tight)
                     }
                 }
+                .accessibilityHidden(selectingTopAgent)
+                .environment(\.rosterMotionEnabled, isActive && !selectingTopAgent)
                 .opacity(selectingTopAgent ? 0 : 1)
                 .offset(y: selectingTopAgent ? 12 : 0)
 
@@ -1589,15 +1567,11 @@ private struct PaywallLeaderboardHero: View {
         }
         .padding(cardPadding(tight: tight))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(hex: 0x121513).opacity(0.96))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.32), radius: 18, y: 10)
+        .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .strokeBorder(Color.appTextPrimary.opacity(0.08), lineWidth: 1)
+        }
     }
 
     private func miniTicketRail(tight: Bool, availableWidth: CGFloat) -> some View {
@@ -1647,92 +1621,17 @@ private struct PaywallLeaderboardHero: View {
         .padding(.top, tight ? 3 : 5)
     }
 
-    private func row(_ leader: Leader, rank: Int, tight: Bool) -> some View {
-        let isTop = rank == 1
-        let rankColor: Color = switch rank {
-        case 1: Color(hex: 0xFFD54A)
-        case 2: Color(white: 0.78)
-        default: Color(hex: 0xCD8A4B)
-        }
-
-        return HStack(spacing: tight ? 5 : 9) {
-            Group {
-                if rank == 1 {
-                    Image(systemName: "trophy.fill")
-                } else {
-                    Image(systemName: rank == 2 ? "medal.fill" : "medal")
-                }
+    private func row(_ leader: AgentRankingExample, tight: Bool) -> some View {
+        let selected = leader.id == 1 && selectingTopAgent
+        let activity: AgentMascot.Activity = selected ? (winStampsVisible ? .happy : .nod) : .idle
+        return AgentRankingExampleRow(entry: leader, compact: true, tight: tight, activity: activity)
+            .padding(.horizontal, tight ? 6 : 10)
+            .padding(.vertical, tight ? 3 : 5)
+            .background(selected ? accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(selected ? accent : .clear, lineWidth: 1.5)
             }
-            .font(.system(size: tight ? 13 : 17, weight: .bold))
-            .foregroundStyle(rankColor)
-            .frame(width: tight ? 18 : 26)
-
-            PixelSpriteAvatar(spriteIndex: leader.sprite)
-                .frame(width: tight ? 23 : 30, height: tight ? 30 : 39)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(leader.name)
-                    .font(.system(size: tight ? 10.5 : 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                Text(leader.sport)
-                    .font(.system(size: tight ? 7.5 : 9, weight: .heavy, design: .monospaced))
-                    .tracking(0.5)
-                    .foregroundStyle(Color.appTextMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(leader.record)
-                    .font(.system(size: tight ? 9 : 11.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                Text(leader.units)
-                    .font(.system(size: tight ? 8 : 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.appPrimary)
-                    .lineLimit(1)
-            }
-            .frame(width: tight ? 43 : 53, alignment: .trailing)
-
-            Text(leader.winRate)
-                .font(.system(size: tight ? 8 : 10, weight: .heavy, design: .monospaced))
-                .foregroundStyle(isTop ? .black : Color.appPrimary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, tight ? 5 : 7)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(isTop ? accent : accent.opacity(0.12)))
-
-            HStack(spacing: 3) {
-                Image(systemName: "flame.fill")
-                Text("W\(leader.streak)")
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .font(.system(size: tight ? 7.5 : 9.5, weight: .heavy))
-            .foregroundStyle(isTop ? Color.black : Color.appAccentAmber)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, tight ? 4 : 6)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(isTop ? Color.appAccentAmber : Color.appAccentAmber.opacity(0.12)))
-        }
-        .padding(.horizontal, tight ? 6 : 9)
-        .padding(.vertical, tight ? 5 : 7)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isTop ? accent.opacity(0.10) : Color.appBorder.opacity(0.24))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(
-                    isTop ? accent.opacity(selectingTopAgent ? 0.95 : 0.55) : Color.appBorder.opacity(0.42),
-                    lineWidth: isTop && selectingTopAgent ? 2 : 1
-                )
-        )
-        .shadow(color: isTop ? accent.opacity(selectingTopAgent ? 0.34 : 0.14) : .clear, radius: selectingTopAgent ? 16 : 10)
-        .scaleEffect(isTop && selectingTopAgent && !showingTopAgentPicks ? 1.012 : 1)
     }
 }
 

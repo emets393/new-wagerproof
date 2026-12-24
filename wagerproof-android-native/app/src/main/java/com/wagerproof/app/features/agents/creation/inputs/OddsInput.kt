@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.core.design.tokens.AppColors
+
+/** Notify the builder while the user is still typing an incomplete price. */
+internal val LocalOddsEdit = compositionLocalOf<() -> Unit> { {} }
 
 /** Whether the input governs a favorite floor or an underdog floor. */
 enum class OddsInputType { FAVORITE, UNDERDOG }
@@ -51,6 +55,8 @@ fun OddsInput(
     type: OddsInputType,
     modifier: Modifier = Modifier,
 ) {
+    val accent = LocalSetupControlAccent.current
+    val onEdit = LocalOddsEdit.current
     val isFavorite = type == OddsInputType.FAVORITE
     val minValue = if (isFavorite) -500 else 100
     val maxValue = if (isFavorite) -100 else 500
@@ -111,13 +117,13 @@ fun OddsInput(
             Spacer(Modifier.width(12.dp))
             Text(
                 text = if (isNoLimit) "No limit" else formatOdds(value ?: 0),
-                color = if (isNoLimit) AppColors.appTextSecondary else Color(0xFFBFDBFE),
+                color = if (isNoLimit) AppColors.appTextSecondary else accent ?: Color(0xFFBFDBFE),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .background(
                         color = if (isNoLimit) AppColors.appBorder.copy(alpha = 0.5f)
-                        else AppColors.appAccentBlue.copy(alpha = 0.22f),
+                        else (accent ?: AppColors.appAccentBlue).copy(alpha = if (accent == null) .22f else .09f),
                         shape = RoundedCornerShape(50),
                     )
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -152,6 +158,7 @@ fun OddsInput(
                         val parsed = parseOdds(newText)
                         validationError = validate(parsed)
                         if (validationError == null && parsed != null) onValueChange(parsed)
+                        if (validationError != null || parsed == null || parsed == value) onEdit()
                     },
                     enabled = !isNoLimit,
                     singleLine = true,
@@ -161,7 +168,7 @@ fun OddsInput(
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                     ),
-                    cursorBrush = SolidColor(AppColors.appPrimary),
+                    cursorBrush = SolidColor(accent ?: AppColors.appPrimary),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -187,7 +194,7 @@ fun OddsInput(
 
             Spacer(Modifier.width(12.dp))
 
-            val noLimitFg = if (isNoLimit) AppColors.brandGreenBright else AppColors.appTextSecondary
+            val noLimitFg = if (isNoLimit) (accent ?: AppColors.brandGreenBright) else AppColors.appTextSecondary
             Text(
                 text = "No limit",
                 color = noLimitFg,
@@ -195,12 +202,12 @@ fun OddsInput(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .background(
-                        color = if (isNoLimit) AppColors.brandGreenBright.copy(alpha = 0.15f) else Color.Transparent,
+                        color = if (isNoLimit) (accent ?: AppColors.brandGreenBright).copy(alpha = 0.15f) else Color.Transparent,
                         shape = RoundedCornerShape(50),
                     )
                     .border(
                         1.dp,
-                        if (isNoLimit) AppColors.brandGreenBright else AppColors.appBorder,
+                        if (isNoLimit) (accent ?: AppColors.brandGreenBright) else AppColors.appBorder,
                         RoundedCornerShape(50),
                     )
                     .clickableNoRipple {

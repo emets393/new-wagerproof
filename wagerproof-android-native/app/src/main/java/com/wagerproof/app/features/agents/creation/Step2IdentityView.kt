@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.AgentColorPalette
 import com.wagerproof.app.features.agents.creation.inputs.SwipeableEmojiPicker
 import com.wagerproof.core.design.icons.AppIcon
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentSpriteIndex
 import com.wagerproof.core.stores.AgentCreationStore
@@ -53,7 +53,7 @@ private val IdentityGradients = listOf(
     "gradient:#dc2626,#7c3aed", "gradient:#0ea5e9,#22d3ee",
 )
 
-/** Step 2: agent name, pixel character, emoji, and gradient identity. */
+/** Step 2: agent name, shape, emoji, and gradient identity. */
 @Composable
 fun Step2IdentityView(store: AgentCreationStore, modifier: Modifier = Modifier) {
     val draft = store.draft
@@ -67,12 +67,7 @@ fun Step2IdentityView(store: AgentCreationStore, modifier: Modifier = Modifier) 
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(88.dp).clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(AgentColorPalette.avatarGradient(draft.avatarColor))).border(3.dp, primary, RoundedCornerShape(25.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                PixelSpriteAvatar(spriteIndex = sprite, animated = true, modifier = Modifier.size(72.dp))
-            }
+            AgentMascot(sprite, draft.avatarColor, 72.dp, static = true)
             Spacer(Modifier.height(10.dp))
             Text(draft.name.ifBlank { "Agent Name" }, color = AppColors.appTextPrimary.copy(alpha = if (draft.name.isBlank()) 0.5f else 1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
@@ -110,15 +105,15 @@ fun Step2IdentityView(store: AgentCreationStore, modifier: Modifier = Modifier) 
             Text("${draft.name.length}/50", color = if (draft.name.length > 50) AppColors.appLoss else AppColors.appTextSecondary, fontSize = 12.sp)
         }
 
-        WizardSectionHeader("PIXEL CHARACTER")
+        WizardSectionHeader("SHAPE")
         WizardSectionCard {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 repeat(8) { index ->
                     val selected = sprite == index
                     Box(
-                        Modifier.size(width = 54.dp, height = 68.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) primary.copy(alpha = 0.18f) else AppColors.appSurfaceMuted).border(if (selected) 2.dp else 1.dp, if (selected) primary else AppColors.appBorder, RoundedCornerShape(12.dp)).clickable { store.draft = store.draft.copy(spriteIndex = index) }.semantics { contentDescription = "Character ${index + 1}${if (selected) ", selected" else ""}" },
+                        Modifier.size(width = 54.dp, height = 68.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) primary.copy(alpha = 0.18f) else AppColors.appSurfaceMuted).border(if (selected) 2.dp else 1.dp, if (selected) primary else AppColors.appBorder, RoundedCornerShape(12.dp)).clickable { store.draft = store.draft.copy(spriteIndex = index) }.semantics { contentDescription = "Shape ${index + 1}${if (selected) ", selected" else ""}" },
                         contentAlignment = Alignment.Center,
-                    ) { PixelSpriteAvatar(index, animated = selected, modifier = Modifier.size(width = 44.dp, height = 58.dp)) }
+                    ) { AgentMascot(index, if (selected) draft.avatarColor else "#8f939c", 44.dp, static = true) }
                 }
             }
         }

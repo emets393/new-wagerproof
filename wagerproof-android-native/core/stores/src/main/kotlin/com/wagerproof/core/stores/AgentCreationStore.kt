@@ -76,7 +76,7 @@ class AgentCreationStore(
         val avatarEmoji: String = "🤖", // 🤖
         val avatarColor: String = "gradient:#6366f1,#ec4899",
         /**
-         * Chosen pixel character (avatar_0…avatar_7). null = not chosen yet;
+         * Chosen agent shape (0…7). A null value means the host has not selected one yet.
          * hosts seed it once so the preview doesn't reshuffle per keystroke
          * (create_agent has no sprite field — persisted via update_agent right
          * after creation).
@@ -106,7 +106,7 @@ class AgentCreationStore(
                 name = "Copy of ${fromPublicAgent.name}",
                 avatarEmoji = fromPublicAgent.avatarEmoji,
                 avatarColor = fromPublicAgent.avatarColor,
-                spriteIndex = fromPublicAgent.spriteIndexOverride,
+                spriteIndex = fromPublicAgent.spriteIndex,
                 personalityParams = fromPublicAgent.personalityParams,
                 customInsights = fromPublicAgent.customInsights,
                 // Copies always start manual — the viewer hasn't opted into

@@ -1,11 +1,5 @@
 package com.wagerproof.app.features.agents.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.app.features.agents.PixelEmojiInline
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentThinkingDots
 import com.wagerproof.app.features.agents.agentSymbol
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
@@ -182,7 +177,7 @@ private fun EmptyState(agent: Agent) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PixelEmojiInline(emoji = agent.avatarEmoji, size = 28.sp)
+        AgentMascot(agent.spriteIndex, agent.avatarColor, 32.dp, identity = agent.id)
         Text(
             text = "Ask ${agent.name} about a pick",
             color = AppColors.appTextSecondary,
@@ -222,7 +217,7 @@ private fun MessageBubble(agent: Agent, msg: AgentChatMessage) {
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!isUser) Text(text = agent.avatarEmoji, fontSize = 14.sp)
+                if (!isUser) AgentMascot(agent.spriteIndex, agent.avatarColor, 18.dp, static = true)
                 Text(
                     text = if (isUser) "You" else agent.name,
                     color = if (isUser) USER_BLUE else AppColors.appTextSecondary,
@@ -314,31 +309,11 @@ private fun InputBar(agent: Agent, store: AgentChatStore) {
 /** Three-dot "typing" indicator. */
 @Composable
 private fun TypingDots() {
-    val transition = rememberInfiniteTransition(label = "typing")
-    val t by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(540, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "typingPhase",
-    )
-    val active = t.toInt() % 3
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp))
             .background(AppColors.appBorder.copy(alpha = 0.45f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 6.dp),
     ) {
-        repeat(3) { idx ->
-            Box(
-                Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(AppColors.appTextSecondary.copy(alpha = if (idx == active) 1.0f else 0.4f)),
-            )
-        }
+        AgentThinkingDots(Modifier.size(40.dp, 22.dp))
     }
 }

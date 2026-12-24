@@ -61,6 +61,25 @@ public final class LeaderboardStore {
 
     public init() {}
 
+    public private(set) var crownRanks: [String: Int] = [:]
+
+    // Rankings used outside the leaderboard must not follow its temporary filters.
+    public func refreshCrowns() async {
+        async let overall = try? AgentPerformanceService.fetchLeaderboard()
+        async let recent = try? AgentPerformanceService.fetchLeaderboard(sortMode: .recentRun)
+        async let streak = try? AgentPerformanceService.fetchLeaderboard(sortMode: .longestStreak)
+        let boards = await [overall, recent, streak].compactMap { $0 }
+        guard !Task.isCancelled, !boards.isEmpty else { return }
+        var ranks: [String: Int] = [:]
+        for board in boards {
+            for (index, entry) in board.enumerated() {
+                let id = entry.avatarId.lowercased()
+                ranks[id] = min(ranks[id] ?? Int.max, index + 1)
+            }
+        }
+        crownRanks = ranks
+    }
+
     /// First-load / pull-to-refresh entry point.
     public func refresh() async {
         loadState = .loading

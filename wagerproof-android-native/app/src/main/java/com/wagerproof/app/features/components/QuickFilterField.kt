@@ -46,9 +46,9 @@ import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 
 /**
- * The floating search capsule that heads the Games, Props, Outliers Trends and
+ * The floating search capsule that heads the Home, Outliers Trends and
  * Search feeds. Port of the field iOS duplicates across
- * `GamesView.quickFilterField`, `PropsView.quickFilterBar` and
+ * `HomeFeedHeader.searchField` and
  * `OutliersTrendsView.quickFilterBar` — those are identical apart from their
  * accessibility label, so Android keeps ONE copy: every pinned header must
  * share the exact same seam and 44dp height or they stop lining up with the

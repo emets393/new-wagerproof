@@ -13,6 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import com.wagerproof.core.services.AgentPerformanceService.LeaderboardSortMode
 
 /**
  * Port of iOS `LeaderboardStore.swift` (doc §8.11). Public leaderboard list +
@@ -28,6 +32,24 @@ class LeaderboardStore(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // MARK: - State
+
+    var crownRanks by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+
+    suspend fun refreshCrowns() = coroutineScope {
+        val boards = listOf(LeaderboardSortMode.OVERALL, LeaderboardSortMode.RECENT_RUN, LeaderboardSortMode.LONGEST_STREAK)
+            .map { mode -> async { runCatching { service.fetchLeaderboard(sortMode = mode) }.getOrNull() } }
+            .awaitAll().filterNotNull()
+        if (boards.isNotEmpty()) {
+            val ranks = mutableMapOf<String, Int>()
+            boards.forEach { board ->
+                board.forEachIndexed { index, entry ->
+                    val id = entry.avatarId.lowercase()
+                    ranks[id] = minOf(ranks[id] ?: Int.MAX_VALUE, index + 1)
+                }
+            }
+            crownRanks = ranks
+        }
+    }
 
     var entries by mutableStateOf<List<AgentLeaderboardEntry>>(emptyList()); private set
     var loadState by mutableStateOf<LoadState>(LoadState.Idle); private set

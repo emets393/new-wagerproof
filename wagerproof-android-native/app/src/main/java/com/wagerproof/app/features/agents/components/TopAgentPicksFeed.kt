@@ -2,7 +2,6 @@ package com.wagerproof.app.features.agents.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,22 +25,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,20 +46,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.AgentColorPalette
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentTrendChart
+import com.wagerproof.app.features.agents.LocalAgentForms
 import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.app.features.agents.color
+import com.wagerproof.app.features.agents.sportSummary
 import com.wagerproof.core.design.components.SkeletonBlock
+import com.wagerproof.core.design.components.SkeletonCircle
 import com.wagerproof.core.design.components.liquidGlassCapsule
 import com.wagerproof.core.design.components.shimmering
 import com.wagerproof.core.design.components.staggeredAppear
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.Spacing
 import com.wagerproof.core.models.Agent
-import com.wagerproof.core.models.AgentPersonalityParams
 import com.wagerproof.core.models.AgentPerformance
 import com.wagerproof.core.models.AgentSpriteIndex
-import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.models.TopAgentPickFeedRow
 import com.wagerproof.core.stores.FavoriteAgentsStore
 import com.wagerproof.core.stores.LoadState
@@ -72,13 +68,7 @@ import com.wagerproof.core.stores.TopAgentPicksFeedStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// =====================================================================
-// TopAgentPicksFeed — Spotify-style sectioned feed: one glass card per agent
-// (rank, sprite avatar, strategy chips, form chart) over a rail of ≤4 mini
-// tickets. Port of iOS TopAgentPicksFeed.swift. Reads the @Stable store props
-// directly (auto-recompose); pagination via LazyColumn + LaunchedEffect.
-// =====================================================================
-
+/** Grouped picks with a tappable agent header above each horizontal ticket rail. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TopAgentPicksFeed(
@@ -111,9 +101,7 @@ fun TopAgentPicksFeed(
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(Modifier.fillMaxSize()) {
-            // Pinned, not a plain item: iOS renders the hub's tab picker as this
-            // feed's section header (TopAgentPicksFeed.swift:43, 55-57), and the
-            // other two hub tabs already pin theirs.
+            // Optional header for callers displaying a scroll-pinned toolbar.
             stickyHeader(key = "pinnedHeader") { pinnedHeader() }
 
             if (showsFilters) {
@@ -170,7 +158,7 @@ fun TopAgentPicksFeed(
                 }
             }
 
-            item { Spacer(Modifier.height(Spacing.xxl)) }
+            item { Spacer(Modifier.height(96.dp)) }
         }
     }
 }
@@ -224,42 +212,32 @@ private fun AgentSectionView(
     onPickTap: (TopAgentPickFeedRow) -> Unit,
 ) {
     val header = section.rows.firstOrNull() ?: return
-    val shape = RoundedCornerShape(26.dp)
     val accent = AgentColorPalette.primary(header.agentAvatarColor)
     var menuOpen by remember { mutableStateOf(false) }
-
-    Box(Modifier.padding(horizontal = 12.dp, vertical = Spacing.md / 2)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                // Same soft lift as AgentRowCard (iOS TopAgentPicksFeed.swift:328);
-                // must precede clip() or the corners would cut it off.
-                .shadow(elevation = 4.dp, shape = shape)
-                .clip(shape)
-                // Matches AgentRowCard: flat fills need near-opacity without a real blur.
-                .background(AppColors.appSurfaceElevated.copy(alpha = 0.92f))
-                .border(0.5.dp, AppColors.appBorder.copy(alpha = 0.4f), shape)
-                .combinedClickable(onClick = {}, onLongClick = { menuOpen = true }),
-        ) {
-            AgentHeader(section, header, accent, onAgentTap, Modifier.padding(horizontal = 14.dp).padding(top = 12.dp))
-            HorizontalDivider(
-                color = AppColors.appBorder.copy(alpha = 0.5f),
-                modifier = Modifier.padding(horizontal = 14.dp).padding(top = 10.dp),
+    Column(Modifier.fillMaxWidth()) {
+        Box {
+            AgentHeader(
+                section, header,
+                Modifier.fillMaxWidth().combinedClickable(
+                    onClick = onAgentTap,
+                    onLongClickLabel = "Agent options",
+                    onLongClick = { menuOpen = true },
+                ).padding(horizontal = 18.dp, vertical = 14.dp),
             )
-            PicksRow(section, accent, loadingPickId, onPickTap, Modifier.padding(top = 10.dp, bottom = 12.dp))
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("View Agent") },
+                    onClick = { menuOpen = false; onAgentTap() },
+                    leadingIcon = { Icon(agentSymbol("person.crop.circle"), null) },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (isFavorite) "Remove from Favorites" else "Add to Favorites") },
+                    onClick = { menuOpen = false; onFavoriteToggle() },
+                    leadingIcon = { Icon(agentSymbol(if (isFavorite) "star.slash" else "star"), null) },
+                )
+            }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text("View Agent") },
-                onClick = { menuOpen = false; onAgentTap() },
-                leadingIcon = { Icon(agentSymbol("person.crop.circle"), null) },
-            )
-            DropdownMenuItem(
-                text = { Text(if (isFavorite) "Unfollow ${header.agentName}" else "Follow ${header.agentName}") },
-                onClick = { menuOpen = false; onFavoriteToggle() },
-                leadingIcon = { Icon(agentSymbol(if (isFavorite) "star.slash" else "star"), null) },
-            )
-        }
+        PicksRow(section, accent, loadingPickId, onPickTap, Modifier.padding(bottom = 12.dp))
     }
 }
 
@@ -267,86 +245,51 @@ private fun AgentSectionView(
 private fun AgentHeader(
     section: TopAgentPicksFeedStore.AgentSection,
     header: TopAgentPickFeedRow,
-    accent: Color,
-    onAgentTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Rebuild a lightweight Agent so we reuse the real strategy-tag logic + sprite.
     val sports = section.rows.map { it.sport }.distinct()
-    val snapshot = Agent(
-        id = header.avatarId, userId = "", name = header.agentName,
-        avatarEmoji = header.agentAvatarEmoji, avatarColor = header.agentAvatarColor,
-        preferredSports = sports, archetype = null,
-        personalityParams = header.archivedPersonality ?: AgentPersonalityParams.default,
-        isActive = true, createdAt = "",
-    )
-    val perf = AgentPerformance(
+    val strategy = header.archivedPersonality?.let { personality ->
+        Agent(
+            id = header.avatarId, userId = "", name = header.agentName,
+            personalityParams = personality, createdAt = "",
+        ).strategyTags.take(2).joinToString(" · ") { it.text }
+    }
+    val performance = AgentPerformance(
         avatarId = header.avatarId,
-        totalPicks = header.agentWins + header.agentLosses + header.agentPushes,
         wins = header.agentWins, losses = header.agentLosses, pushes = header.agentPushes,
         netUnits = header.agentNetUnits, currentStreak = header.agentCurrentStreak,
     )
 
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AgentAvatar(header, accent, onAgentTap)
-        // ONE flexible child. It used to weight the name column AND add a
-        // weighted spacer, so the two split the slack evenly and the name
-        // ellipsized at half the width it had room for (iOS uses a single
-        // Spacer(minLength: 6) — TopAgentPicksFeed.swift:342-360).
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                header.agentRank?.let { RankBadge(it) }
-                Text(header.agentName, color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            StrategyChips(snapshot, accent)
-        }
-        AgentFormChart(agent = AgentWithPerformance(agent = snapshot, performance = perf), modifier = Modifier.size(78.dp, 46.dp))
-    }
-}
-
-@Composable
-private fun AgentAvatar(row: TopAgentPickFeedRow, accent: Color, onTap: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        Modifier
-            .size(52.dp)
-            .clip(shape)
-            .background(AppColors.appSurfaceElevated)
-            .background(Brush.linearGradient(AgentColorPalette.avatarGradient(row.agentAvatarColor).map { it.copy(alpha = 0.85f) }), shape)
-            .border(1.5.dp, AppColors.appSurfaceElevated, shape)
-            .clickable(onClick = onTap),
-        contentAlignment = Alignment.Center,
+    Row(
+        modifier = modifier, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PixelSpriteAvatar(spriteIndex = AgentSpriteIndex.forSeed(row.avatarId), modifier = Modifier.fillMaxSize().padding(3.dp))
-    }
-}
-
-@Composable
-private fun StrategyChips(agent: Agent, primary: Color) {
-    val tags = agent.strategyTags.take(2)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        tags.forEach { tag ->
-            val tagColor = if (tag.kind == com.wagerproof.core.models.AgentStrategyKind.ARCHETYPE) primary else tag.color
+        val sprite = LocalAgentForms.current[header.avatarId]?.spriteIndex ?: AgentSpriteIndex.forSeed(header.avatarId)
+        AgentMascot(sprite, header.agentAvatarColor, 52.dp, identity = header.avatarId, crownRank = header.agentRank)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                header.agentRank?.let { RankLabel(it) }
+                Text(
+                    header.agentName, color = AppColors.appTextPrimary, fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
-                tag.text, color = tagColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(AppColors.appSurfaceMuted.copy(alpha = 0.6f))
-                    .border(0.5.dp, AppColors.appBorder.copy(alpha = 0.5f), CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                strategy?.takeIf { it.isNotEmpty() } ?: sports.sportSummary(),
+                color = AppColors.appTextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
             )
         }
-    }
-}
-
-@Composable
-private fun RankBadge(rank: Int) {
-    Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-        when (rank) {
-            1 -> Icon(agentSymbol("trophy.fill"), null, tint = Color(0xFFFFD700), modifier = Modifier.size(14.dp))
-            2 -> Icon(agentSymbol("medal.fill"), null, tint = Color(0xFFC0C0C0), modifier = Modifier.size(14.dp))
-            3 -> Icon(agentSymbol("medal"), null, tint = Color(0xFFCD7F32), modifier = Modifier.size(14.dp))
-            else -> Text("#$rank", color = AppColors.brandGreenBright, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            val record = performance.recordLabel
+            Text(
+                if (performance.currentStreak == 0) record else "$record · ${performance.currentStreakLabel}",
+                color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            )
+            Text(
+                performance.netUnitsLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                color = if (performance.netUnits >= 0) AppColors.appWin else AppColors.appLoss,
+            )
+            AgentTrendChart(header.avatarId, compact = true)
         }
     }
 }
@@ -362,7 +305,7 @@ private fun PicksRow(
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
     ) {
         val rows = section.rows.take(4)
         itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
@@ -389,31 +332,22 @@ private fun PicksRow(
 
 @Composable
 private fun SkeletonSection() {
-    val shape = RoundedCornerShape(26.dp)
-    Column(
-        Modifier
-            .padding(horizontal = 12.dp, vertical = Spacing.md / 2)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(AppColors.appSurfaceElevated.copy(alpha = 0.55f))
-            .border(0.5.dp, AppColors.appBorder.copy(alpha = 0.4f), shape),
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 12.dp).shimmering(),
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp).shimmering(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SkeletonBlock(height = 48.dp, width = 48.dp, cornerRadius = 13.dp)
+            SkeletonCircle(52.dp)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 SkeletonBlock(height = 14.dp, width = 140.dp)
                 SkeletonBlock(height = 11.dp, width = 90.dp)
             }
         }
-        HorizontalDivider(color = AppColors.appBorder.copy(alpha = 0.5f), modifier = Modifier.padding(horizontal = 14.dp).padding(top = 10.dp))
         LazyRow(
             Modifier.padding(top = 10.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
         ) {
             items(3) { AgentPickMiniTicketSkeleton() }
         }

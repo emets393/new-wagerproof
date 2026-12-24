@@ -4,11 +4,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,8 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import com.wagerproof.app.features.props.PropHoneydewBanner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
@@ -25,11 +29,6 @@ import com.wagerproof.core.services.AgentPickFeedbackNotSignedIn
 import com.wagerproof.core.services.AgentPickFeedbackService
 import kotlinx.coroutines.launch
 
-/**
- * Android port of Honeydew's recipe-detail "How did we do?" card and the iOS
- * `AgentPickFeedbackCard`. Same coral [PropHoneydewBanner] chrome and
- * Report → Submit → Thanks alerts; writes to `agent_pick_feedback`.
- */
 @Composable
 fun AgentPickFeedbackCard(
     userId: String?,
@@ -43,27 +42,11 @@ fun AgentPickFeedbackCard(
     var reportDescription by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    PropHoneydewBanner(
-        title = "How did we do?",
-        subtitle = "Tap to report a mistake",
-        actionWord = "Report",
-        primary = Color(1.00f, 0.25f, 0.30f),
-        secondary = Color(1.00f, 0.62f, 0.50f),
-        symbols = listOf(
-            "exclamationmark.bubble.fill",
-            "exclamationmark.triangle.fill",
-            "questionmark.circle.fill",
-            "bubble.left.and.bubble.right.fill",
-            "hand.raised.fill",
-            "flag.fill",
-            "tray.fill",
-            "envelope.fill",
-            "checkmark.bubble.fill",
-            "ellipsis.bubble.fill",
-        ),
-        onTap = { showReportDialog = true },
-        modifier = modifier,
-    )
+    TextButton(onClick = { showReportDialog = true }, modifier = modifier.fillMaxWidth()) {
+        Icon(Icons.Outlined.Flag, null, Modifier.size(16.dp), tint = AppColors.appTextSecondary)
+        Spacer(Modifier.width(7.dp))
+        Text("Report an issue", fontSize = 14.sp, color = AppColors.appTextSecondary)
+    }
 
     if (showReportDialog) {
         AlertDialog(

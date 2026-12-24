@@ -37,7 +37,9 @@ fun Modifier.staggeredAppear(
     // Saveable so a row that already played doesn't replay after config
     // change / coming back from the back stack — same as iOS's one-shot
     // `@State shown` surviving the view identity.
-    var shown by rememberSaveable(index) { mutableStateOf(false) }
+    // Not keyed on index: filtering a list moves a row to a new index, and a
+    // reset flag would hide it for good because the effect below runs once.
+    var shown by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (shown) return@LaunchedEffect

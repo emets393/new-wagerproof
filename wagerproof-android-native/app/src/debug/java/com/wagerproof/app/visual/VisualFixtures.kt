@@ -3,16 +3,103 @@ package com.wagerproof.app.visual
 import com.wagerproof.app.features.props.NFLPlayerPropSelection
 import com.wagerproof.app.features.props.NFLPropFeed
 import com.wagerproof.app.features.props.PropsFixtures
+import com.wagerproof.core.models.Agent
+import com.wagerproof.core.models.AgentLeaderboardEntry
+import com.wagerproof.core.models.AgentPerformance
+import com.wagerproof.core.models.AgentSport
+import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.models.CFBPrediction
 import com.wagerproof.core.models.MLBGame
 import com.wagerproof.core.models.NBAGame
 import com.wagerproof.core.models.NCAABGame
 import com.wagerproof.core.models.NFLPrediction
+import com.wagerproof.core.models.TopAgentPickFeedRow
 import com.wagerproof.core.models.serialization.WagerproofJson
+import com.wagerproof.core.services.AgentDay
+import com.wagerproof.core.services.AgentForm
 import kotlinx.serialization.decodeFromString
 
 /** Frozen offline fixtures; dates intentionally stay in a future season. */
 internal object VisualFixtures {
+    // Same first five identities as the iOS screenshot harness, plus an ungraded
+    // record and two new agents to exercise each of the eight silhouette variants.
+    val agents = listOf(
+        agent("a1", "Line Hawk", "#3B82F6", "NFL NBA MLB CFB", 24, 16, 2, 12.4),
+        agent("a2", "Sharp Edge", "#EF4444", "MLB", 11, 14, 0, -3.2, generated = "2026-10-18T13:00:00Z"),
+        agent("a3", "Model Maven", "#8B5CF6", "NBA NCAAB", 18, 12, 1, 5.1),
+        agent("a4", "Value Hunter", "#10B981", "NFL CFB NBA NCAAB MLB", 4, 4, 0, 0.4, active = false),
+        agent("a5", "Trend Spotter", "#F97316", "NFL CFB MLB", 33, 21, 2, 8.7),
+        agent("a6", "Pocket Passer", "#17BECC", "NFL", generated = "2026-10-16T12:00:00Z"),
+        agent("a7", "Extra Innings", "#F2A51A", "MLB"),
+        agent("a8", "Fourth Quarter", "#ED63AD", "NBA"),
+    )
+
+    private fun agent(
+        id: String, name: String, color: String, sports: String,
+        wins: Int = 0, losses: Int = 0, pushes: Int = 0, units: Double = 0.0,
+        active: Boolean = true, generated: String? = null,
+    ): AgentWithPerformance {
+        val agent = Agent(
+            id = id, userId = "visual-owner", name = name,
+            avatarColor = color, preferredSports = sports.split(' ').map { AgentSport.valueOf(it) },
+            createdAt = "2026-10-0${id.last()}T10:00:00Z",
+            lastGeneratedAt = generated, isActive = active,
+        )
+        val performance = if (wins + losses > 0) AgentPerformance(
+            avatarId = id, totalPicks = wins + losses + pushes, wins = wins,
+            losses = losses, pushes = pushes, netUnits = units,
+        ) else null
+        return AgentWithPerformance(agent, performance)
+    }
+
+    // Deliberately include winning, losing, tied and ungraded weeks.
+    val forms = mapOf(
+        "a1" to listOf(1, 2, -1, 0, 2, -1, 3),
+        "a2" to listOf(1, -2, 1, -2, 1, -1, -2),
+        "a3" to listOf(1, 1, -2, 3, -1, -1, -1),
+        "a4" to listOf(1, -1, 1, 0, 1, -1, 1),
+        "a5" to listOf(1, -1, 2, 2, -1, 1, 2),
+    ).mapValues { (_, deltas) ->
+        AgentForm(deltas.map { AgentDay(wins = maxOf(it, 0), losses = maxOf(-it, 0)) })
+    }
+
+    val leaderboard = agents.mapNotNull { (agent, performance) ->
+        performance?.let { p ->
+            AgentLeaderboardEntry(
+                avatarId = agent.id, name = agent.name, avatarColor = agent.avatarColor,
+                userId = agent.userId, preferredSports = agent.preferredSports,
+                totalPicks = p.totalPicks, wins = p.wins, losses = p.losses, pushes = p.pushes,
+                netUnits = p.netUnits, winRate = p.wins.toDouble() / (p.wins + p.losses),
+            )
+        }
+    }.sortedByDescending { it.winRate }
+
+    val topPicks = leaderboard.take(2).flatMapIndexed { index, entry ->
+        val pick = TopAgentPickFeedRow(
+            id = "pick-$index", avatarId = entry.id, gameId = "visual-nfl",
+            matchup = "Buffalo Bills @ Kansas City Chiefs", gameDate = "2027-10-17",
+            betType = "spread", pickSelection = "Bills +2.5", odds = "-110",
+            createdAt = "2027-10-16T10:00:00Z", agentName = entry.name,
+            agentAvatarColor = entry.avatarColor, agentRank = index + 1,
+            agentWins = entry.wins, agentLosses = entry.losses, agentPushes = entry.pushes,
+            agentNetUnits = entry.netUnits,
+            archivedPersonality = agents.first { it.id == entry.id }.agent.personalityParams,
+        )
+        listOf(
+            pick,
+            pick.copy(
+                id = "total-$index", gameId = "visual-nba", sport = AgentSport.NBA,
+                matchup = "Boston Celtics @ Los Angeles Lakers", gameDate = "2027-02-14",
+                betType = "total", pickSelection = "Over 224.5", confidence = 4,
+            ),
+            pick.copy(
+                id = "ml-$index", gameId = "visual-mlb", sport = AgentSport.MLB,
+                matchup = "New York Yankees @ Boston Red Sox", gameDate = "2027-06-12",
+                betType = "moneyline", pickSelection = "Yankees ML", odds = "-125",
+            ),
+        )
+    }
+
     val nfl: NFLPrediction = WagerproofJson.decodeFromString(
         """{
           "id":"visual-nfl","game_id":"visual-nfl","away_team":"Buffalo Bills","home_team":"Kansas City Chiefs",

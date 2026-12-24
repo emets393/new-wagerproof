@@ -57,15 +57,7 @@ struct AgentCard: View {
     }
 
     private var avatar: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(LinearGradient(
-                    colors: AgentColorPalette.avatarGradient(for: agent.agent.avatarColor),
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-            PixelSpriteAvatar(spriteIndex: agent.agent.spriteIndex)
-                .padding(3)
-        }
-        .frame(width: 50, height: 50)
+        AgentMascot(index: agent.agent.spriteIndex, color: AgentColorPalette.primary(for: agent.agent.avatarColor), size: 50)
     }
 
     private var nameAndSports: some View {

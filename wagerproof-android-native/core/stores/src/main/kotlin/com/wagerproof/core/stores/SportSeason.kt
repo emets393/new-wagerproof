@@ -8,7 +8,7 @@ import java.util.Locale
 
 /**
  * Per-sport regular-season windows + season-aware empty-state copy, shared by
- * the Games and Props tabs. Port of iOS `SportSeason.swift`. Bookend dates are
+ * Home and the matchup pages. Port of iOS `SportSeason.swift`. Bookend dates are
  * approximate (regular-season start → championship) and use ET to match the
  * app's sports-date convention (`GamesStore.Sport.displayOrder`). Precise enough
  * to (a) dim a sport in the tab picker while it's out of season and (b) tell an
@@ -69,7 +69,7 @@ object SportSeason {
 
     /**
      * Title + message for an empty "no games / no props" tile, chosen by
-     * in-season vs. offseason. `itemsNoun`/`dataNoun` let the Props tab say
+     * in-season vs. offseason. `itemsNoun`/`dataNoun` let props copy say
      * "player props" / "prop data" where the Games tab says "games" / "game data".
      */
     fun emptyCopy(

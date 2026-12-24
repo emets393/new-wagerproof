@@ -16,6 +16,8 @@ public final class NflPropBoardStore {
     public private(set) var cheat: [NflCheatRow] = []
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
+    /// Bumps on each successful load. Home rebuilds its feed from it.
+    public private(set) var revision = 0
 
     private var loadedAt: Date?
     private let ttl: TimeInterval = 300
@@ -58,6 +60,7 @@ public final class NflPropBoardStore {
             slate = payload.slate
             cheat = payload.cheat
             loadedAt = Date()
+            revision += 1
         } catch {
             errorMessage = error.localizedDescription
         }

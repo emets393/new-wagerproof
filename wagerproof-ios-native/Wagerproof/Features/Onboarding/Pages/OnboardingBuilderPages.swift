@@ -1,60 +1,249 @@
-// OnboardingBuilderPages.swift
-//
-// Pages 11–13: the simplified onboarding agent builder. Three focused pages
-// instead of the standalone wizard's five — sports, an archetype preset (a
-// one-tap personality), and identity. Deep parameter tuning stays in the
-// Agents-tab wizard; onboarding optimizes for reaching the generation
-// cinematic fast with a complete, working draft.
-//
-// All three pages mutate the SHARED `AgentCreationStore` owned by
-// `OnboardingView`; the carousel container mirrors every draft change into
-// `OnboardingStore.agentDraft` (CTA gating + persistence + reveal card).
-
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
-// MARK: - Page 11: agent sports
+// The same eight screens are used for onboarding, creation, and Copy build.
+// Observe the value being edited so only a real change triggers a reaction.
+enum AgentSetupEvent: Equatable {
+    case sports([AgentSport])
+    case style(String?)
+    case tuning(AgentPersonalityParams, AgentCustomInsights, Int)
+    case appearance(Int, String, String)
+    case settings(AgentSettingsEdit)
+}
 
-struct OnboardingBuilderSportsPage: View {
-    @Environment(OnboardingStore.self) private var store
-    @Bindable var creation: AgentCreationStore
+/// Agent Settings edits everything on one form, so its preview watches it all.
+struct AgentSettingsEdit: Equatable {
+    var sports: Set<AgentSport>
+    var personality: AgentPersonalityParams
+    var insights: AgentCustomInsights
+    var shape: Int
+    var color: String
+    var name: String
+    var autopilot: Bool
+    var isPublic: Bool
+}
 
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 12)]
+/// In-app creation parks the face in its header as a page scrolls. Onboarding
+/// never supplies one, so its pages keep the face above the form.
+@MainActor @Observable
+final class AgentSetupDock {
+    static let faceSize: CGFloat = 38
+    /// Face center above the page's top edge, inside the 53-point header.
+    static let lift: CGFloat = 32
+    /// Zero at rest, one once docked. Keyed by page, since two exist in a slide.
+    fileprivate(set) var progress: [Int: CGFloat] = [:]
+}
 
-    private var accent: Color {
-        OnboardingTheme.accent(for: store.survey.bettorType)
-    }
+@MainActor @Observable
+private final class AgentSetupScroll {
+    var offset: CGFloat = 0
+}
 
-    var body: some View {
-        OnboardingPageScaffold(
-            title: "Which sports should your agent work?",
-            subtitle: "Pick every league you want it to research — adjust anytime."
-        ) {
-            LazyVGrid(columns: columns, spacing: 12) {
-                ForEach(Array(AgentSport.allCases.enumerated()), id: \.element) { index, sport in
-                    OnboardingChip(
-                        label: sport.label,
-                        icon: sport.sfSymbol,
-                        isSelected: creation.draft.preferredSports.contains(sport),
-                        accent: accent
-                    ) {
-                        creation.toggleSport(sport)
-                    }
-                    .pageEntrance(index: 2 + index)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-            .sensoryFeedback(.selection, trigger: creation.draft.preferredSports)
-        }
-        .animation(.appQuick, value: creation.draft.preferredSports)
+extension EnvironmentValues {
+    // Odds can be halfway through an edit before a valid number reaches the draft.
+    @Entry var agentSetupKeystrokes: Binding<Int>? = nil
+    @Entry var agentSetupDock: AgentSetupDock? = nil
+}
+
+private extension AgentPersonalityParams {
+    var sliderPositions: [Int] {
+        [riskTolerance, underdogLean, overUnderLean, confidenceThreshold,
+         maxPicksPerDay, parlayAppetite, trustModel, trustPolymarket,
+         publicThreshold ?? 3, weatherSensitivity ?? 3, trustTeamRatings ?? 3,
+         weightRecentForm ?? 3, homeCourtBoost]
     }
 }
 
-// MARK: - Page 12: archetype preset
+struct AgentSetupPage<Content: View>: View {
+    let creation: AgentCreationStore
+    let title: String
+    let subtitle: String
+    var event: AgentSetupEvent? = nil
+    var listening = false
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.onboardingPageIsActive) private var isActive
+    @Environment(\.agentSetupDock) private var dock
+    @State private var scroll = AgentSetupScroll()
+    @State private var scrolling = false
+    @State private var keystrokes = 0
+    @State private var taps = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            // Keep the face on screen when scrolling or using the keyboard.
+            let size = event == nil
+                ? min(96, max(44, proxy.size.height * 0.145))
+                : min(128, max(44, proxy.size.height * 0.18))
+            if let dock {
+                // The preview's own height plus its vertical padding.
+                let space = size * 1.3 + 12
+                form(space: space, tapWidth: size * 1.4)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        // Clamp here so scrolling past the dock costs nothing.
+                        min(space, max(0, geometry.contentOffset.y + geometry.contentInsets.top))
+                    } action: { _, offset in scroll.offset = offset }
+                    .overlay(alignment: .top) {
+                        DockingFace(scroll: scroll, dock: dock, size: size, space: space) { preview(size: $0) }
+                            .environment(\.agentLeadTracksScroll, scrolling)
+                    }
+            } else {
+                VStack(spacing: 0) {
+                    preview(size: size).padding(.vertical, 6)
+                    form()
+                }
+            }
+        }
+    }
+
+    private func preview(size: CGFloat) -> some View {
+        AgentAppearancePreview(
+            index: creation.draft.spriteIndex ?? 0, color: creation.draft.avatarColor,
+            listening: listening, saving: creation.submitState == .submitting,
+            size: size, event: event ?? .tuning(creation.draft.personalityParams,
+                                               creation.draft.customInsights, keystrokes),
+            scrolling: scrolling, taps: taps
+        )
+        .environment(\.rosterMotionEnabled, isActive)
+    }
+
+    private func form(space: CGFloat = 0, tapWidth: CGFloat = 0) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if space > 0 {
+                    // Leave room for the overlaid face. Taps land here so a
+                    // drag that starts on the face still scrolls the page.
+                    Color.clear.frame(width: tapWidth, height: space)
+                        .contentShape(Circle())
+                        .onTapGesture { taps += 1 }
+                        .accessibilityHidden(true)
+                }
+                VStack(spacing: 0) {
+                    VStack(spacing: 8) {
+                        Text(title)
+                            .font(.title.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 22)
+
+                    content()
+                        .environment(\.agentSetupControls, true)
+                        .environment(\.agentSetupKeystrokes, $keystrokes)
+                }
+                .frame(maxWidth: 510)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .onScrollPhaseChange { _, phase in scrolling = phase.isScrolling }
+    }
+}
+
+/// Shrinks one face from the page into the header. Only this view reads the
+/// offset, so a scroll never re-evaluates the form's controls.
+private struct DockingFace<Face: View>: View {
+    let scroll: AgentSetupScroll
+    let dock: AgentSetupDock
+    let size: CGFloat
+    let space: CGFloat
+    let face: (CGFloat) -> Face
+
+    @Environment(\.agentPageID) private var page
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // With Reduce Motion the face changes place once, before the title reaches it.
+    private var progress: CGFloat {
+        if reduceMotion { return scroll.offset > 16 ? 1 : 0 }
+        return min(1, scroll.offset / max(1, space))
+    }
+
+    var body: some View {
+        let progress = progress
+        face(size + (AgentSetupDock.faceSize - size) * progress)
+            .frame(height: space)
+            .offset(y: -(space / 2 + AgentSetupDock.lift) * progress)
+            .allowsHitTesting(progress > 0.9)
+            .onChange(of: progress, initial: true) { _, value in
+                if let page { dock.progress[page] = value }
+            }
+            // Returning to a page starts at the top, so do not keep its position.
+            .onDisappear { if let page { dock.progress[page] = nil } }
+    }
+}
+
+private struct AgentSetupChoice: View {
+    let icon: String
+    let title: String
+    var detail: String? = nil
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(selected ? Color.primary : .secondary)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.body.weight(.medium))
+                    if let detail {
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary.opacity(0.45))
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, detail == nil ? 16 : 12)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct OnboardingBuilderSportsPage: View {
+    @Bindable var creation: AgentCreationStore
+
+    var body: some View {
+        AgentSetupPage(
+            creation: creation,
+            title: "Choose your sports",
+            subtitle: "Select one or more leagues for your agent to follow.",
+            event: .sports(creation.draft.preferredSports)
+        ) {
+            VStack(spacing: 0) {
+                ForEach(AgentSport.allCases, id: \.self) { sport in
+                    if sport != AgentSport.allCases.first { Divider().padding(.leading, 38) }
+                    AgentSetupChoice(icon: sport.sfSymbol, title: sport.label,
+                                     selected: creation.draft.preferredSports.contains(sport)) {
+                        creation.toggleSport(sport)
+                    }
+                }
+            }
+            .sensoryFeedback(.selection, trigger: creation.draft.preferredSports)
+        }
+    }
+}
 
 struct OnboardingBuilderArchetypePage: View {
     @Environment(OnboardingStore.self) private var store
@@ -63,398 +252,377 @@ struct OnboardingBuilderArchetypePage: View {
     var copiedDraft: AgentCreationStore.Draft? = nil
     var copySelection: Binding<Bool>? = nil
 
-    private var isCustomSelected: Bool {
-        store.hasChosenArchetype && creation.draft.archetype == nil
-            && !isCopySelected
-    }
-
-    private var isCopySelected: Bool {
-        copySelection?.wrappedValue == true
+    private var selectedID: String? {
+        if copySelection?.wrappedValue == true { return "copy" }
+        guard store.hasChosenArchetype else { return nil }
+        return creation.draft.archetype?.rawValue ?? "custom"
     }
 
     var body: some View {
-        OnboardingPageScaffold(
-            title: "Pick a starting point",
-            subtitle: "Preset or custom — either way, you'll walk its full personality on the next pages."
+        AgentSetupPage(
+            creation: creation,
+            title: "Pick a style",
+            subtitle: "Choose how your agent evaluates bets.",
+            event: .style(selectedID)
         ) {
-            VStack(spacing: 4) {
-                if let copySourceAgent, copiedDraft != nil {
-                    copyBuildCard(copySourceAgent)
-                        .pageEntrance(index: 2)
-
-                    Text("OR START ANOTHER WAY")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1.0)
-                        .foregroundStyle(Color.white.opacity(0.4))
-                        .padding(.vertical, 8)
-                        .pageEntrance(index: 3)
-                }
-
-                customizeCard
-                    .pageEntrance(index: copySourceAgent == nil ? 2 : 4)
-
-                Text("OR PICK A PRESET")
-                    .font(.system(size: 11, weight: .heavy))
-                    .tracking(1.0)
-                    .foregroundStyle(Color.white.opacity(0.4))
-                    .padding(.vertical, 8)
-                    .pageEntrance(index: 3)
-
-                switch creation.archetypesLoadState {
-                case .idle, .loading:
-                    archetypeSkeletons
-                case .failed:
-                    loadFailedCard
-                case .loaded:
-                    // Onboarding surfaces just the top 3 presets (slim, pixel-guy
-                    // tiles); the full roster + deep tuning lives in the Agents wizard.
-                    ForEach(Array(creation.archetypeRows.prefix(3).enumerated()), id: \.element.id) { index, row in
-                        ArchetypeCard(
-                            row: row,
-                            style: .compact,
-                            spriteIndex: index,
-                            selected: creation.draft.archetype?.rawValue == row.id && store.hasChosenArchetype
-                        ) {
-                            applyPreservingSports(row)
-                        }
-                        .glyphRipple(on: creation.draft.archetype?.rawValue == row.id)
-                        .pageEntrance(index: 4 + min(index, 4))
+            VStack(spacing: 0) {
+                if let source = copySourceAgent, let copiedDraft {
+                    AgentSetupChoice(icon: "doc.on.doc", title: "Copy this build",
+                                     detail: "Start with \(source.name)’s strategy.", selected: selectedID == "copy") {
+                        guard selectedID != "copy" else { return }
+                        creation.draft = copiedDraft
+                        creation.hasCustomizedAppearance = false
+                        copySelection?.wrappedValue = true
+                        store.setArchetypeChosen()
                     }
+                    Divider().padding(.leading, 38)
                 }
+                // Custom stays available during loading, on an empty response
+                // and on failure. No network preset is needed to start.
+                AgentSetupChoice(icon: "slider.horizontal.3", title: "Custom",
+                                 detail: "Start with balanced settings.", selected: selectedID == "custom") {
+                    guard selectedID != "custom" else { return }
+                    copySelection?.wrappedValue = false
+                    creation.clearArchetype()
+                    store.setArchetypeChosen()
+                }
+                presets
             }
-            .padding(.horizontal, 24)
-            .sensoryFeedback(.selection, trigger: creation.draft.archetype)
-            .sensoryFeedback(.selection, trigger: store.hasChosenArchetype)
+            .sensoryFeedback(.selection, trigger: selectedID)
         }
     }
 
-    private func copyBuildCard(_ source: Agent) -> some View {
-        let accent = AgentColorPalette.primary(for: source.avatarColor)
-        return Button {
-            guard let copiedDraft else { return }
-            creation.draft = copiedDraft
-            copySelection?.wrappedValue = true
-            store.setArchetypeChosen()
-        } label: {
-            HStack(spacing: 14) {
-                AgentPixelAvatarTile(
-                    spriteIndex: source.spriteIndex,
-                    avatarColor: source.avatarColor,
-                    size: 48,
-                    cornerRadius: 12
-                )
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Copy this build")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text("\(source.name)'s sports, strategy, insights, and personality")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.white.opacity(0.6))
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
+    @ViewBuilder private var presets: some View {
+        switch creation.archetypesLoadState {
+        case .idle, .loading:
+            ProgressView("Loading presets")
+                .font(.subheadline)
+                .padding(.vertical, 20)
+        case .failed:
+            Divider().padding(.leading, 38)
+            HStack {
+                Text("Couldn’t load presets.").font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                Button("Retry") { Task { await creation.loadArchetypesIfNeeded() } }
+                    .font(.body.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .liquidGlassBackground(
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                tint: isCopySelected ? accent.opacity(0.20) : Color.white.opacity(0.05)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isCopySelected ? accent : Color.clear, lineWidth: 1.5)
+            .padding(.leading, 38)
+        case .loaded:
+            ForEach(Array(creation.archetypeRows.prefix(3).enumerated()), id: \.element.id) { index, row in
+                let style = summary(for: row)
+                Divider().padding(.leading, 38)
+                AgentSetupChoice(icon: style.icon, title: row.name, detail: style.detail,
+                                 selected: selectedID == row.id) {
+                    apply(row, index: index)
+                }
             }
         }
-        .buttonStyle(OnboardingPressStyle())
-        .glyphRipple(on: isCopySelected)
-        .animation(.appQuick, value: isCopySelected)
     }
 
-    /// `applyArchetype` overwrites the draft's sports with the preset's
-    /// recommendations — correct in the standalone wizard (same screen),
-    /// surprising here where the user just picked sports one page back.
-    /// Apply, then restore their selection.
-    private func applyPreservingSports(_ row: PresetArchetypeRow) {
+    private func summary(for row: PresetArchetypeRow) -> (icon: String, detail: String) {
+        switch row.id {
+        case "contrarian": ("arrow.left.arrow.right", "Looks for value against the crowd.")
+        case "chalk_grinder": ("shield", "Favors teams expected to win.")
+        case "plus_money_hunter": ("scope", "Looks for underdogs and plus odds.")
+        default: ("chart.xyaxis.line", row.description)
+        }
+    }
+
+    private func apply(_ row: PresetArchetypeRow, index: Int) {
+        // Revisiting a preset after tuning must not reset its custom settings.
+        guard selectedID != row.id else { return }
         copySelection?.wrappedValue = false
-        let chosenSports = creation.draft.preferredSports
+        let sports = creation.draft.preferredSports
         creation.applyArchetype(row)
-        if !chosenSports.isEmpty {
-            creation.draft.preferredSports = chosenSports
+        if !creation.hasCustomizedAppearance {
+            creation.draft.spriteIndex = index
+            creation.draft.avatarColor = row.color
         }
+        if !sports.isEmpty { creation.draft.preferredSports = sports }
         store.setArchetypeChosen()
-    }
-
-    private var customizeCard: some View {
-        OnboardingOptionCard(
-            title: "Customize",
-            detail: "Start balanced and shape every dial yourself on the next pages",
-            icon: "slider.horizontal.3",
-            isSelected: isCustomSelected,
-            accent: .appPrimary
-        ) {
-            // Keep the sports the user just picked; clear preset params so
-            // the personality pages open on balanced defaults (unless
-            // they've already customized — then keep their tweaks).
-            guard !isCustomSelected else { return }
-            copySelection?.wrappedValue = false
-            let chosenSports = creation.draft.preferredSports
-            creation.clearArchetype()
-            creation.draft.preferredSports = chosenSports
-            store.setArchetypeChosen()
-        }
-    }
-
-    private var archetypeSkeletons: some View {
-        VStack(spacing: 12) {
-            ForEach(0..<3, id: \.self) { _ in
-                HStack(spacing: 12) {
-                    SkeletonBlock(width: 48, height: 48, cornerRadius: 12)
-                    VStack(alignment: .leading, spacing: 8) {
-                        SkeletonBlock(width: 140, height: 16)
-                        SkeletonBlock(height: 12)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white.opacity(0.05))
-                )
-                .shimmering()
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var loadFailedCard: some View {
-        VStack(spacing: 12) {
-            Text("Couldn't load presets")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white)
-            Text("Check your connection and retry, or start from scratch below.")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.white.opacity(0.6))
-                .multilineTextAlignment(.center)
-            Button("Retry") {
-                Task { await creation.loadArchetypesIfNeeded() }
-            }
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(Color.appPrimary)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity)
-        .liquidGlassBackground(
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-            tint: Color.white.opacity(0.05)
-        )
     }
 }
 
-// MARK: - Page 13: identity (name + avatar)
-
 struct OnboardingBuilderIdentityPage: View {
     @Bindable var creation: AgentCreationStore
-    @Environment(OnboardingStore.self) private var store
-
     @FocusState private var nameFocused: Bool
 
-    /// Same gradient options as the standalone wizard's Step2Identity —
-    /// stored as "gradient:#hex1,#hex2", the Supabase wire format.
-    private static let gradients: [String] = [
-        "gradient:#6366f1,#ec4899",
-        "gradient:#8b5cf6,#06b6d4",
-        "gradient:#ef4444,#f97316",
-        "gradient:#22c55e,#06b6d4",
-        "gradient:#f97316,#eab308",
-        "gradient:#ec4899,#8b5cf6",
-        "gradient:#06b6d4,#6366f1",
-        "gradient:#22c55e,#eab308",
-        "gradient:#ef4444,#ec4899",
-        "gradient:#8b5cf6,#f97316",
-        "gradient:#3b82f6,#22c55e",
-        "gradient:#f59e0b,#ef4444",
-        "gradient:#14b8a6,#8b5cf6",
-        "gradient:#6366f1,#3b82f6",
-        "gradient:#dc2626,#7c3aed",
-        "gradient:#0ea5e9,#22d3ee",
-    ]
+    var body: some View {
+        AgentSetupPage(
+            creation: creation,
+            title: "Meet your agent",
+            subtitle: "Give your agent a name, shape, and color.",
+            event: .appearance(creation.draft.spriteIndex ?? 0, creation.draft.avatarColor, creation.draft.name),
+            listening: nameFocused
+        ) {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Agent name").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(creation.draft.name.count)/50")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(creation.draft.name.count > 50 ? Color.appLoss : .secondary)
+                    }
+                    TextField("e.g. Sharp Signal", text: $creation.draft.name)
+                        .accessibilityLabel("Agent name")
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($nameFocused)
+                        .onSubmit { nameFocused = false }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 50)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(nameFocused ? Color.primary : .clear, lineWidth: 1)
+                        }
+                    if creation.draft.name.count > 50 {
+                        Text("Name must be 50 characters or less")
+                            .font(.caption)
+                            .foregroundStyle(Color.appLoss)
+                    }
+                }
+                AgentAppearancePicker(
+                    index: Binding(get: { creation.draft.spriteIndex ?? 0 }, set: {
+                        creation.hasCustomizedAppearance = true
+                        creation.draft.spriteIndex = $0
+                    }),
+                    color: Binding(get: { creation.draft.avatarColor }, set: {
+                        creation.hasCustomizedAppearance = true
+                        creation.draft.avatarColor = $0
+                    })
+                )
+            }
+        }
+    }
+}
 
-    /// Stable preview sprite: the seeded/user-chosen character. Never
-    /// derived from the live name — typing must not reshuffle the pixel guy.
-    private var previewSpriteIndex: Int {
-        creation.draft.spriteIndex ?? 0
+/// Keep one animation clock as the draft changes. A new choice interrupts
+/// the current expression, while typing and saving have their own states.
+struct AgentAppearancePreview: View {
+    let index: Int
+    let color: String
+    var listening = false
+    var saving = false
+    var reactToChanges = true
+    var size: CGFloat = 98
+    var event: AgentSetupEvent? = nil
+
+    var scrolling = false
+    /// Bump to play a tap response from a control outside the preview.
+    var taps = 0
+    @State private var sequence = 0
+    @State private var reaction: AgentAction?
+    @State private var tapIndex = 0
+    @Environment(\.rosterMotionEnabled) private var motionEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scene
+
+    private var active: Bool { !saving && motionEnabled && !reduceMotion && scene == .active }
+    private var activity: AgentAction {
+        if saving { return .working }
+        if let reaction { return reaction }
+        if scrolling { return .watchControls }
+        return listening ? .listening : .idle
     }
 
     var body: some View {
-        OnboardingPageScaffold(
-            title: "Name your agent",
-            subtitle: "This is who you'll see grinding the research."
-        ) {
-            // Live avatar preview — chosen character over the chosen color.
-            ZStack {
-                gradientView(for: creation.draft.avatarColor)
-                    .frame(width: 88, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.35), lineWidth: 1.5)
-                    )
-                PixelSpriteAvatar(spriteIndex: previewSpriteIndex, animated: true)
-                    .padding(8)
-                    .frame(width: 88, height: 88)
-            }
-            .padding(.top, 8)
-            .pageEntrance(index: 2)
-            .glyphRipple(on: creation.draft.avatarColor)
-            .glyphRipple(on: creation.draft.spriteIndex)
-
-            // Name field — the only keyboard surface in the whole flow.
-            VStack(alignment: .leading, spacing: 6) {
-                TextField(
-                    "",
-                    text: $creation.draft.name,
-                    prompt: Text("e.g., Sharp Shooter, The Oracle")
-                        .foregroundColor(Color.white.opacity(0.4))
-                )
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled(true)
-                .focused($nameFocused)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 13)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.white.opacity(0.08))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(
-                            nameFocused ? Color.appPrimary : Color.white.opacity(0.2),
-                            lineWidth: 1
-                        )
-                )
-
-                HStack {
-                    if creation.draft.name.count > 50 {
-                        Text("Name must be 50 characters or less")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.appLoss)
-                    }
-                    Spacer()
-                    Text("\(creation.draft.name.count)/50")
-                        .font(.system(size: 12))
-                        .foregroundStyle(
-                            creation.draft.name.count > 50 ? Color.appLoss : Color.white.opacity(0.5)
-                        )
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 10)
-            .pageEntrance(index: 3)
-
-            // Character picker — the 8 pixel-office people (avatar_0…7),
-            // same roster the Agents tab settings offer.
-            VStack(alignment: .leading, spacing: 10) {
-                Text("CHARACTER")
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(Color.white.opacity(0.5))
-                    .tracking(0.8)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(0..<8, id: \.self) { idx in
-                            let isSelected = previewSpriteIndex == idx
-                            Button {
-                                creation.draft.spriteIndex = idx
-                            } label: {
-                                PixelSpriteAvatar(spriteIndex: idx, animated: isSelected)
-                                    .frame(width: 42, height: 56)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 6)
-                                    .liquidGlassBackground(
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous),
-                                        tint: isSelected ? Color.appPrimary.opacity(0.20) : Color.white.opacity(0.05)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(isSelected ? Color.appPrimary : .clear, lineWidth: 2)
-                                    )
-                            }
-                            .buttonStyle(OnboardingPressStyle())
-                            .accessibilityLabel("Character \(idx + 1)")
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 14)
-            .pageEntrance(index: 4)
-            .sensoryFeedback(.selection, trigger: creation.draft.spriteIndex)
-
-            // Color grid.
-            VStack(alignment: .leading, spacing: 10) {
-                Text("COLOR")
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(Color.white.opacity(0.5))
-                    .tracking(0.8)
-
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-                    ForEach(Self.gradients, id: \.self) { gradient in
-                        let isSelected = creation.draft.avatarColor == gradient
-                        Button {
-                            creation.draft.avatarColor = gradient
-                        } label: {
-                            ZStack {
-                                gradientView(for: gradient)
-                                    .frame(width: 48, height: 48)
-                                    .clipShape(Circle())
-                                if isSelected {
-                                    ZStack {
-                                        Circle()
-                                            .fill(Color.white.opacity(0.9))
-                                            .frame(width: 22, height: 22)
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(.black)
-                                    }
-                                }
-                            }
-                            .overlay(
-                                Circle().strokeBorder(isSelected ? Color.white : Color.clear, lineWidth: 3)
-                            )
-                        }
-                        .buttonStyle(OnboardingPressStyle())
-                    }
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 14)
-            .pageEntrance(index: 5)
-            .sensoryFeedback(.selection, trigger: creation.draft.avatarColor)
+        Button(action: reactToTap) {
+            AgentMascot(index: index, color: AgentColorPalette.primary(for: color),
+                        size: size, mode: .featured, identity: "appearance", activity: activity, reaction: sequence)
+                .pageAgent()
+                .frame(width: event == nil ? 130 : size * 1.4, height: event == nil ? 118 : size * 1.3)
+                .contentShape(Circle())
         }
-        .scrollDismissesKeyboard(.immediately)
+        .buttonStyle(.plain)
+        // A disabled button dims its label. Keep the face at full color while
+        // saving or with Reduce Motion, and let `react` ignore the tap.
+        .allowsHitTesting(active)
+        .accessibilityLabel("Animate agent preview")
+        .accessibilityHidden(reduceMotion)
+        .frame(maxWidth: .infinity)
+        .onChange(of: event ?? .appearance(index, color, "")) { previous, current in
+            guard reactToChanges else { return }
+            respond(from: previous, to: current)
+        }
+        .onChange(of: taps) { reactToTap() }
+        .onChange(of: active) { _, enabled in if !enabled { reaction = nil } }
+        .onDisappear { reaction = nil }
+        .task(id: sequence) {
+            guard let current = reaction else { return }
+            let duration: Duration = switch current {
+            case .done: .milliseconds(6_200)
+            case .spin: .milliseconds(1_600)
+            case .wink: .milliseconds(1_300)
+            case .nod: .milliseconds(850)
+            case .tuneUp, .tuneDown: .milliseconds(450)
+            case .typingLeft, .typingRight: .milliseconds(310)
+            default: .milliseconds(950)
+            }
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, reaction == current else { return }
+            reaction = nil
+        }
     }
 
-    @ViewBuilder
-    private func gradientView(for raw: String) -> some View {
-        if raw.hasPrefix("gradient:") {
-            let stripped = String(raw.dropFirst("gradient:".count))
-            let colors: [Color] = stripped.split(separator: ",").compactMap {
-                Color(hexString: String($0))
-            }
-            if colors.count >= 2 {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            } else if let first = colors.first {
-                first
+    private func respond(from previous: AgentSetupEvent, to current: AgentSetupEvent) {
+        switch (previous, current) {
+        case let (.sports(old), .sports(sports)):
+            if sports.count < old.count { react(.nod) }
+            else { react(sports.count.isMultiple(of: 2) ? .bounce : .wink) }
+        case (_, .style):
+            react(.spin)
+        case let (.tuning(before, oldText, oldKeys), .tuning(after, text, keys)):
+            if oldText != text || oldKeys != keys {
+                reactToTyping()
+            } else if let (old, new) = zip(before.sliderPositions, after.sliderPositions)
+                .first(where: { $0.0 != $0.1 }) {
+                react(new > old ? .tuneUp : .tuneDown)
             } else {
-                Color(hex: 0x6366F1)
+                react([.bounce, .wink, .excited, .nod][sequence % 4])
             }
-        } else {
-            Color(hexString: raw) ?? Color(hex: 0x6366F1)
+        case let (.appearance(old, tint, _), .appearance(shape, next, _)):
+            if shape != old { react(.bounce) }
+            else if tint != next { react(.wink) }
+            else { reactToTyping() }
+        case let (.settings(old), .settings(new)):
+            // Give each control the response it has during creation.
+            if old.sports != new.sports {
+                respond(from: .sports(Array(old.sports)), to: .sports(Array(new.sports)))
+            } else if old.shape != new.shape || old.color != new.color || old.name != new.name {
+                respond(from: .appearance(old.shape, old.color, old.name),
+                        to: .appearance(new.shape, new.color, new.name))
+            } else if old.autopilot != new.autopilot || old.isPublic != new.isPublic {
+                react((new.autopilot && !old.autopilot) || (new.isPublic && !old.isPublic) ? .excited : .nod)
+            } else {
+                respond(from: .tuning(old.personality, old.insights, 0),
+                        to: .tuning(new.personality, new.insights, 0))
+            }
+        default: react(.bounce)
         }
+    }
+
+    private func reactToTap() {
+        guard active else { return }
+        let responses: [AgentAction] = [.wink, .bounce, .nod, .spin, .done]
+        react(responses[tapIndex])
+        tapIndex = (tapIndex + 1) % responses.count
+    }
+
+    private func reactToTyping() {
+        react(sequence.isMultiple(of: 2) ? .typingLeft : .typingRight)
+    }
+
+    private func react(_ response: AgentAction) {
+        guard active else { return }
+        sequence &+= 1
+        // The legacy identity form has no event to respond to.
+        reaction = event == nil ? .done : response
+    }
+}
+
+#if DEBUG
+extension AgentCreationStore {
+    /// Offline examples for the screenshot harness. Matches the first three
+    /// styles in the seed migration and never writes to the service.
+    func seedBuilderPreview() {
+        func example(_ id: String, _ name: String, _ color: String, _ order: Int,
+                     risk: Int, lean: Int, threshold: Int) -> PresetArchetypeRow {
+            var params = AgentPersonalityParamsPartial()
+            params.riskTolerance = risk
+            params.underdogLean = lean
+            params.confidenceThreshold = threshold
+            return PresetArchetypeRow(
+                id: id, name: name, emoji: "", description: "", color: color, recommendedSports: [.nfl],
+                personalityParams: params, customInsights: .empty, displayOrder: order
+            )
+        }
+        archetypeRows = [
+            example("contrarian", "The Contrarian", "#ef4444", 1, risk: 4, lean: 4, threshold: 3),
+            example("chalk_grinder", "Chalk Grinder", "#22c55e", 2, risk: 2, lean: 1, threshold: 5),
+            example("plus_money_hunter", "Plus Money Hunter", "#f59e0b", 3, risk: 5, lean: 5, threshold: 2)
+        ]
+        archetypesLoadState = .loaded
+    }
+}
+#endif
+
+struct AgentAppearancePicker: View {
+    @Binding var index: Int
+    @Binding var color: String
+    @State private var previousColor: String?
+
+    private static let shapes = ["Circle", "Drop", "Cloud", "Square", "Flower", "Capsule", "Plus", "Arch"]
+    private static let palette: [(hex: String, label: String)] = [
+        ("#ef4444", "Red"), ("#f97316", "Orange"), ("#f59e0b", "Amber"),
+        ("#22c55e", "Green"), ("#14b8a6", "Teal"), ("#06b6d4", "Cyan"),
+        ("#3b82f6", "Blue"), ("#6366f1", "Indigo"), ("#8b5cf6", "Violet"), ("#ec4899", "Pink")
+    ]
+    private var selectedHex: String { AgentColorPalette.primaryHex(for: color).lowercased() }
+    private var originalHex: String { AgentColorPalette.primaryHex(for: previousColor ?? color).lowercased() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Shape").font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(Self.shapes.indices, id: \.self) { i in
+                    let selected = index == i
+                    let tint = selected ? AgentColorPalette.primary(for: color) : Color(hex: 0x8F939C)
+                    Button {
+                        if !selected { index = i }
+                    } label: {
+                        AgentMascot(index: i, color: tint, size: 36)
+                            .environment(\.rosterMotionEnabled, false)
+                            .frame(width: 54, height: 54)
+                            .overlay {
+                                Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 1.5)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Self.shapes[i])
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            Text("Color").font(.subheadline.weight(.semibold)).padding(.top, 8)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
+                ForEach(Self.palette, id: \.hex) { swatch in
+                    colorButton(hex: swatch.hex, label: swatch.label)
+                }
+                if !Self.palette.contains(where: { $0.hex == originalHex }) {
+                    colorButton(hex: originalHex, label: "Custom color")
+                }
+            }
+        }
+        .sensoryFeedback(.selection, trigger: index)
+        .sensoryFeedback(.selection, trigger: color)
+    }
+
+    private func colorButton(hex: String, label: String) -> some View {
+        let selected = selectedHex == hex
+        return Button {
+            // A legacy gradient keeps its original wire value until the user
+            // deliberately changes to another color.
+            guard !selected else { return }
+            if previousColor == nil { previousColor = color }
+            color = hex == originalHex ? (previousColor ?? hex) : hex
+        } label: {
+            Circle()
+                .fill(AgentColorPalette.primary(for: hex))
+                .frame(width: 34, height: 34)
+                .frame(width: 42, height: 42)
+                .overlay(Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 2))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

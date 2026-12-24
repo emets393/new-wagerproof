@@ -89,14 +89,20 @@ object WidgetSyncCoordinator {
         context: Context,
         userId: String,
         allowInitialIdentity: Boolean = false,
-    ) {
+    ) = sync(context, userId, allowInitialIdentity, agentsOnly = false)
+
+    /** An explicit owner change invalidates Agent Monitor even inside the foreground cooldown. */
+    suspend fun agentChanged(context: Context, userId: String) =
+        sync(context, userId, allowInitialIdentity = false, agentsOnly = true)
+
+    private suspend fun sync(context: Context, userId: String, allowInitialIdentity: Boolean, agentsOnly: Boolean) {
         val requestedGeneration = authorizeSync(userId, allowInitialIdentity) ?: return
         syncMutex.withLock {
             if (!isAuthorized(userId, requestedGeneration)) return@withLock
             val syncJob = currentCoroutineContext()[Job]
             synchronized(identityLock) { activeSyncJob = syncJob }
             try {
-                performSync(context, userId)
+                performSync(context, userId, agentsOnly)
             } finally {
                 synchronized(identityLock) {
                     if (activeSyncJob === syncJob) activeSyncJob = null
@@ -105,12 +111,13 @@ object WidgetSyncCoordinator {
         }
     }
 
-    private suspend fun performSync(context: Context, userId: String) {
-        val domains = installedDomains(context)
+    private suspend fun performSync(context: Context, userId: String, agentsOnly: Boolean) {
+        val installed = installedDomains(context)
+        val domains = if (agentsOnly) installed.copy(outliers = false) else installed
         if (!domains.any) return
 
         val now = SystemClock.elapsedRealtime()
-        if (lastSyncedUserId == userId && lastSyncElapsedMs > 0L &&
+        if (!agentsOnly && lastSyncedUserId == userId && lastSyncElapsedMs > 0L &&
             now - lastSyncElapsedMs < FOREGROUND_COALESCE_MS &&
             lastSyncedDomains.covers(domains)
         ) {
@@ -135,7 +142,7 @@ object WidgetSyncCoordinator {
             )
         }
 
-        if (succeeded.any) {
+        if (!agentsOnly && succeeded.any) {
             val canMerge = lastSyncedUserId == userId && lastSyncElapsedMs > 0L &&
                 now - lastSyncElapsedMs < FOREGROUND_COALESCE_MS
             lastSyncedDomains = if (canMerge) lastSyncedDomains + succeeded else succeeded

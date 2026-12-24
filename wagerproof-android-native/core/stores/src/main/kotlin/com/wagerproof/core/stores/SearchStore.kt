@@ -155,6 +155,7 @@ class SearchStore {
     // point. When unbound, result accessors return empty lists.
 
     private var gamesRef: WeakReference<GamesStore>? = null
+    private var followingRef: WeakReference<FollowedAgentsStore>? = null
     private var agentsRef: WeakReference<AgentsStore>? = null
     private var trendsRef: WeakReference<OutliersTrendsStore>? = null
     private var propsRef: WeakReference<PropsStore>? = null
@@ -232,8 +233,10 @@ class SearchStore {
         agents: AgentsStore?,
         trends: OutliersTrendsStore?,
         props: PropsStore? = null,
+        following: FollowedAgentsStore? = null,
     ) {
         gamesRef = games?.let { WeakReference(it) }
+        followingRef = following?.let { WeakReference(it) }
         agentsRef = agents?.let { WeakReference(it) }
         trendsRef = trends?.let { WeakReference(it) }
         propsRef = props?.let { WeakReference(it) }
@@ -636,13 +639,18 @@ class SearchStore {
             // Own agents first (private to the signed-in user) — full model.
             agentsRef?.get()?.let { agents ->
                 for (a in agents.agents) {
-                    if (a.agent.name.lowercase().contains(q)) {
+                    if (a.agent.name.lowercase().contains(q) || a.agent.preferredSports.any { it.label.lowercase().contains(q) }) {
                         out.add(SearchResult.Agent(id = "own-${a.agent.id}", model = a, isPublic = false))
                     }
                 }
             }
             // Public agents — leaderboard cache. Exclude any avatar id already
             // surfaced so a user searching their own public agent isn't duped.
+            for (follow in followingRef?.get()?.follows.orEmpty()) {
+                if (out.none { it.agentId == follow.avatarId } && (follow.name.contains(q, true) || follow.preferredSports.any { it.label.contains(q, true) })) {
+                    out += SearchResult.Agent(id = "public-${follow.avatarId}", model = follow.agentWithPerformance, isPublic = true)
+                }
+            }
             val seen = out.map { it.agentId }.toSet()
             for (entry in publicAgents) {
                 if (entry.name.lowercase().contains(q) && entry.avatarId !in seen) {
@@ -668,6 +676,11 @@ class SearchStore {
             agentsRef?.get()?.let { agents ->
                 out += agents.agents.map {
                     SearchResult.Agent(id = "own-${it.agent.id}", model = it, isPublic = false)
+                }
+            }
+            for (follow in followingRef?.get()?.follows.orEmpty()) {
+                if (out.none { it.agentId == follow.avatarId }) {
+                    out += SearchResult.Agent(id = "public-${follow.avatarId}", model = follow.agentWithPerformance, isPublic = true)
                 }
             }
             val seen = out.map { it.agentId }.toSet()

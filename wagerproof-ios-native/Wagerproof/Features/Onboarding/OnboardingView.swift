@@ -1,33 +1,12 @@
-// OnboardingView.swift
-//
-// Onboarding v2 root. Three persistent strata:
-//
-//   Layer 0 — ONE `AnimatedAccentPixelWave` (the login screen's pixelwave,
-//             identical entry params so RootView's auth → onboarding
-//             cross-fade reads as one continuous surface). Never torn down
-//             while the phase lasts; reacts to chip taps (ripples) and to
-//             bettor-type / archetype selections (tint glide).
-//   Layer 1 — phase switch derived from `store.currentStep`:
-//             carousel (steps 1–20, native page slides inside one shell) →
-//             generation cinematic (21) → reveal (22) → time-value summary
-//             + fist bump (23). Only the foreground cross-fades; the
-//             background never re-identifies.
-//
-// The cinematic views are transparent by design — the pixelwave is their
-// backdrop. Completion (`markComplete()`) fires from the reveal CTA; the
-// paywall stays owned by RootView over MainTabView.
-
 import SwiftUI
 import WagerproofDesign
 import WagerproofStores
+import WagerproofServices
 
 struct OnboardingView: View {
     @Environment(OnboardingStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Ripple channel shared by the background and every selectable chip
-    /// (via the `\.glyphRippleEmitter` environment).
-    @State private var rippleEmitter = GlyphRippleEmitter()
     /// The agent wizard draft — owned here (not in the carousel) so it
     /// survives the carousel → cinematic swap and the genesis model can
     /// submit it.
@@ -36,28 +15,36 @@ struct OnboardingView: View {
     /// entry to `.generation`; survives into `.reveal`.
     @State private var genesis: OnboardingGenesisModel?
 
-    // Accent tint interpolation (Canvas can't tween colors — see
-    // AnimatedAccentPixelWave). from/to/blend snapshot the on-screen color
-    // on every retarget so interrupted transitions never jump.
-    @State private var tintFrom: Color = .appPrimary
-    @State private var tintTo: Color = .appPrimary
-    @State private var tintBlend: Double = 1
-
-    private enum Phase: Equatable { case carousel, generation, reveal, summary }
+    private enum Phase: Equatable { case carousel, generation, reveal, privacy, summary }
 
     private var phase: Phase {
         switch store.currentStep {
         case .generation: .generation
         case .reveal: .reveal
+        case .attPriming: .privacy
         case .timeSummary: .summary
         default: .carousel
         }
     }
 
-    /// Where the tint should be heading right now. Archetype accent wins
-    /// once chosen; before that the bettor type drives; generation gets a
-    /// white-lifted boost so the field reads energized during the theater.
+    private var agentStage: Bool {
+        switch store.currentStep {
+        case .agentHQ, .agentValueIntro, .agentLeaderboard,
+             .builderSports, .builderArchetype, .builderMindset, .builderBetStyle,
+             .builderDataTrust, .builderSportRules, .builderInsights, .builderIdentity,
+             .generation, .reveal:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Agent setup uses the selected color. Survey and summary keep their
+    /// original theme, including the summary's archetype accent.
     private var accentTarget: Color {
+        if agentStage, store.currentStep >= .builderSports {
+            return AgentColorPalette.primary(for: store.agentDraft.avatarColor)
+        }
         var base = OnboardingTheme.accent(for: store.survey.bettorType)
         if store.hasChosenArchetype,
            let id = store.agentDraft.archetype,
@@ -65,25 +52,13 @@ struct OnboardingView: View {
            let archetypeColor = Color(hexString: hex) {
             base = archetypeColor
         }
-        return phase == .generation ? OnboardingTheme.generationBoost(base) : base
+        return base
     }
 
     var body: some View {
         ZStack {
-            // Layer 0 — persistent reactive backdrop. Hit-inert (the field's
-            // own tap gesture would sit under the pager); ripples arrive via
-            // the emitter instead. `.ignoresSafeArea(.keyboard)` matters: a
-            // keyboard resize would reconfigure the glyph grid and visibly
-            // reset every colony while the agent-name field is up.
-            AnimatedAccentPixelWave(
-                from: tintFrom,
-                to: tintTo,
-                blend: tintBlend,
-                rippleEmitter: rippleEmitter
-            )
-            .ignoresSafeArea()
-            .ignoresSafeArea(.keyboard)
-            .allowsHitTesting(false)
+            AgentSetupBackground(tint: accentTarget)
+                .animation(reduceMotion ? nil : .appSlow, value: accentTarget)
 
             // Layer 1 — foreground content, cross-faded per phase.
             Group {
@@ -97,25 +72,28 @@ struct OnboardingView: View {
                     .transition(.opacity)
                 case .generation:
                     OnboardingGenerationCinematic(model: genesis, accent: accentTarget)
+                        .environment(\.agentPageID, OnboardingStep.generation.rawValue)
                         .transition(.opacity)
                 case .reveal:
                     OnboardingRevealView(model: genesis, accent: accentTarget)
+                        .environment(\.agentPageID, OnboardingStep.reveal.rawValue)
                         .transition(.opacity)
+                case .privacy:
+                    privacyPage.transition(.opacity)
                 case .summary:
                     OnboardingTimeSummaryView(accent: accentTarget)
+                        .environment(\.agentPageID, OnboardingStep.timeSummary.rawValue)
                         .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? .linear(duration: 0.001) : .appSlow, value: phase)
         }
+        .agentStage(page: store.currentStep.rawValue)
         .preferredColorScheme(.dark)
-        .environment(\.glyphRippleEmitter, rippleEmitter)
+        .environment(\.solidContinueButton, true)
         // Trigger on the step (not advanceCount) so BACK navigation gets the
         // same light tick as forward.
         .sensoryFeedback(.impact(weight: .light), trigger: store.currentStep)
-        .onChange(of: accentTarget) { _, target in
-            retargetTint(to: target)
-        }
         .onChange(of: store.currentStep) { _, step in
             startGenesisIfNeeded(for: step)
         }
@@ -126,26 +104,42 @@ struct OnboardingView: View {
         }
         // Archetype presets load early so the builder page never opens to a
         // spinner (same pre-warm the standalone wizard does).
-        .task { await creationStore.loadArchetypesIfNeeded() }
-    }
-
-    /// Glide the field tint to `newColor`, restarting from whatever color is
-    /// currently painted (interruption-safe).
-    private func retargetTint(to newColor: Color) {
-        tintFrom = tintFrom.mix(with: tintTo, by: tintBlend)
-        tintTo = newColor
-        tintBlend = 0
-        withAnimation(reduceMotion ? .linear(duration: 0.001) : .appSlow) {
-            tintBlend = 1
+        .task {
+            #if DEBUG
+            if let mode = UserDefaults.standard.string(forKey: "uiScreenshotMode"),
+               ["onboardingPage", "onboardingIntro"].contains(mode) {
+                creationStore.seedBuilderPreview()
+                return
+            }
+            #endif
+            await creationStore.loadArchetypesIfNeeded()
         }
     }
 
+    /// Setup has already run. Re-entering the builder from here could
+    /// submit the draft twice, so this phase uses the one-way reveal chrome.
+    private var privacyPage: some View {
+        let spec = OnboardingPageSpec.spec(for: .attPriming)
+        return OnboardingPageShell(
+            progress: nil,
+            continueTitle: spec.ctaTitle,
+            isCTAEnabled: spec.isCTAEnabled(store) && !store.isTransitioning,
+            isCTALoading: TrackingAuthorizationService.shared.isRequesting,
+            canGoBack: false,
+            useNativeChrome: false,
+            ctaButtonColor: .white,
+            ctaButtonForeground: .black,
+            background: { Color.clear },
+            content: { OnboardingATTPage() },
+            onContinue: { spec.onContinue(store) }
+        )
+    }
+
     private func startGenesisIfNeeded(for step: OnboardingStep) {
-        guard step.isCinematic, genesis == nil else { return }
+        guard step == .generation || step == .reveal, genesis == nil else { return }
         let model = OnboardingGenesisModel(
             onboarding: store,
-            creation: creationStore,
-            rippleEmitter: rippleEmitter
+            creation: creationStore
         )
         genesis = model
         // Landing directly on .reveal (harness) skips the theater — the

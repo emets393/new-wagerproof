@@ -33,14 +33,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.AgentColorPalette
 import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentPerformance
 import com.wagerproof.core.models.AgentWithPerformance
@@ -132,24 +131,7 @@ private fun IdentityRow(agent: AgentWithPerformance) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = AgentColorPalette.avatarGradient(agent.agent.avatarColor),
-                        start = Offset.Zero,
-                        end = Offset.Infinite,
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            PixelSpriteAvatar(
-                spriteIndex = agent.agent.spriteIndex,
-                modifier = Modifier.size(40.dp).padding(2.dp),
-            )
-        }
+        AgentMascot(agent.agent.spriteIndex, agent.agent.avatarColor, 40.dp, static = true)
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(

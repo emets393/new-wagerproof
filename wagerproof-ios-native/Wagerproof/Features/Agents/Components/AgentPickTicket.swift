@@ -33,7 +33,6 @@ struct AgentPickTicket: View {
     /// the app (where the paywall makes the ask).
     var teaserBlur: Bool = false
 
-    // Shared with the rolodex physics in PickHistorySheet — keep in sync.
     static let height: CGFloat = 250
     static let notchY: CGFloat = 150
 
@@ -52,15 +51,10 @@ struct AgentPickTicket: View {
             // even-odd rule fills them, which would otherwise read as bumps
             // sticking off the edges.
             PickTicketShape(notchY: Self.notchY)
-                .fill(LinearGradient(colors: [Color(hex: 0x141927), Color(hex: 0x0D101A)],
+                .fill(LinearGradient(colors: [Color(hex: 0x1D1D20), Color(hex: 0x151516)],
                                      startPoint: .top, endPoint: .bottom),
                       style: FillStyle(eoFill: true))
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                // Hairline rim instead of a heavy cast shadow: in the folder peek
-                // + rolodex these tickets stack ~10pt apart, so a strong black
-                // drop shadow compounds into dark blobs behind the front ticket.
-                // A faint top-lit stroke separates the stacked slivers cleanly and
-                // a soft ambient shadow keeps depth without pooling.
                 .overlay(
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .strokeBorder(.white.opacity(0.07), lineWidth: 1)
@@ -68,9 +62,9 @@ struct AgentPickTicket: View {
                 .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
         }
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(pick.matchup), \(pick.pickSelection), \(status.text)")
-        .accessibilityHint("Tap to expand the pick")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(teaserBlur ? "\(pick.matchup), locked pick" : "\(pick.matchup), \(pick.pickSelection), \(status.text)")
+        .accessibilityHint(teaserBlur ? "" : "Tap to expand the pick")
     }
 
     private var topSection: some View {
@@ -177,217 +171,154 @@ struct AgentPickTicket: View {
         .foregroundStyle(accent)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Capsule().fill(Color(hex: 0x0D101A).opacity(0.85)))
+        .background(Capsule().fill(Color(hex: 0x151516).opacity(0.85)))
         .overlay(Capsule().strokeBorder(accent.opacity(0.5), lineWidth: 1))
     }
 }
 
 // MARK: - Expanded pass (tap a ticket)
 
-/// The full pick "pass" shown when a ticket is tapped open in the history sheet.
-/// Ports Orbital Focus's ExpandedMissionTicket: bigger route header, a satellite
-/// ghosted into the cardstock, and a detail grid. `onAudit` surfaces the raw
-/// data-trace audit (parity with the old tap-to-audit history rows).
-struct ExpandedAgentPickTicket: View {
-    let pick: AgentPick
-    var accent: Color = .appPrimary
+/// Both single picks and parlays use this layout on screen and in shared images.
+/// The audit action is only supplied to the interactive ticket.
+struct AgentPlayTicket<Content: View>: View {
+    let title: String
+    let subtitle: String
+    let status: PickTicketStatus
+    let odds: String
+    let stake: Double
+    let confidence: Int
+    let reasoning: PickReasoning
+    let agent: TicketAgent
+    /// Draws the matching ball behind the header. Nil when legs mix sports.
+    let sport: AgentSport?
+    let showsBranding: Bool
+    /// A shared image keeps the reasons but drops every control.
+    var forSharing = false
+    var onFactor: ((PickFactor) -> Void)? = nil
     var onAudit: (() -> Void)? = nil
-    /// When true, renders the WagerProof logo + wordmark at the bottom (for the
-    /// shareable focus card) and trims the long folder "tail" padding.
-    var showsBranding: Bool = false
+    @ViewBuilder let content: Content
 
-    private static let notchY: CGFloat = 200
-    private var status: PickTicketStatus { pick.ticketStatus }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
-            topSection
-                .frame(height: Self.notchY)
-            detailGrid
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(subtitle).foregroundStyle(Color.appTextSecondary)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        Circle().fill(status.color).frame(width: 6, height: 6)
+                        Text(status.text.capitalized).foregroundStyle(status.color)
+                    }
+                }
+                .font(.caption.weight(.medium))
+                Text(title)
+                    .font(.title.bold()).tracking(-0.6)
+                    .fixedSize(horizontal: false, vertical: true)
+                content
+                Divider()
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                layout {
+                    metric("Odds") { Text(odds) }
+                    metric("Rec. stake", highlight: true) { Text(PickTicketFormat.units(stake)) }
+                    metric("Confidence") {
+                        // Hidden digits keep the stars on the same line as the other two values.
+                        Text("0").hidden().accessibilityHidden(true)
+                            .frame(minWidth: 0)
+                            .overlay(alignment: typeSize.isAccessibilitySize ? .leading : .center) {
+                                ConfidenceStars(confidence: confidence).fixedSize()
+                            }
+                    }
+                }
+            }
+            .padding(20)
+            .background { if let sport { TicketSportMark(sport: sport) } }
+            .background(LinearGradient(colors: [Color.appPrimary.opacity(0.09), .clear],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipped()
+
+            // The notches stay on the tear line even when a pick wraps or a
+            // parlay has many legs. Share renders the same variable-height view.
+            PickDashLine()
+                .stroke(.white.opacity(0.23), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
+                .frame(height: 1).padding(.horizontal, 17)
+                .overlay {
+                    HStack {
+                        Circle().frame(width: 18, height: 18).offset(x: -9)
+                        Spacer()
+                        Circle().frame(width: 18, height: 18).offset(x: 9)
+                    }.blendMode(.destinationOut)
+                }
+
+            VStack(alignment: .leading, spacing: 18) {
+                TicketReasons(reasoning: reasoning, agent: agent, onFactor: onFactor, forSharing: forSharing)
+                HStack {
+                    if showsBranding { WagerproofTicketFooter() }
+                    Spacer()
+                    if let onAudit {
+                        Button(action: onAudit) {
+                            Label("Data audit", systemImage: "doc.text.magnifyingglass")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.appTextSecondary)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, onAudit == nil ? 20 : 8)
         }
-        .background {
-            PickTicketShape(notchY: Self.notchY)
-                .fill(LinearGradient(colors: [Color(hex: 0x151A28), Color(hex: 0x0D101A)],
-                                     startPoint: .top, endPoint: .bottom),
-                      style: FillStyle(eoFill: true))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .shadow(color: .black.opacity(0.6), radius: 18, y: -10)
+        .foregroundStyle(Color.appTextPrimary)
+        .background(Color(hex: 0x1B1C1F))
+        .compositingGroup()
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func metric(_ label: String, highlight: Bool = false, @ViewBuilder value: () -> some View) -> some View {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .center, spacing: 4) {
+            value().font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(highlight ? Color.appPrimary : Color.appTextPrimary)
+            Text(label).font(.caption).foregroundStyle(Color.appTextSecondary)
+                .accessibilityLabel(label == "Rec. stake" ? "Recommended stake" : label)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var topSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(PickTicketFormat.gameDate(pick.gameDate))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.appTextPrimary.opacity(0.9))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.08), in: Capsule())
+struct ExpandedAgentPickTicket: View {
+    let pick: AgentPick
+    let reasoning: PickReasoning
+    let agent: TicketAgent
+    var forSharing = false
+    var onFactor: ((PickFactor) -> Void)? = nil
+    var onAudit: (() -> Void)? = nil
+    var showsBranding = false
 
-            Spacer(minLength: 10)
-
-            PickRouteLineRow(pick: pick, codeSize: 42)
-
-            HStack(alignment: .firstTextBaseline) {
-                Text(pick.awayHomeNames?.away ?? pick.matchup)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Text(pick.betType.capitalized)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Text(pick.awayHomeNames?.home ?? "")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-            }
-            .padding(.top, 6)
-
-            Spacer(minLength: 12)
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 20)
-        // The sport glyph, ghosted into the cardstock like the reference's
-        // dotted world map.
-        .background(alignment: .topTrailing) {
-            Image(systemName: pick.sport.sfSymbol)
-                .font(.system(size: 110, weight: .regular))
-                .foregroundStyle(Color.white)
-                .opacity(0.05)
-                .padding(.top, 14)
-                .padding(.trailing, 6)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .bottom) {
-            PickDashLine()
-                .stroke(Color.white.opacity(0.16),
-                        style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
-                .frame(height: 1)
-                .padding(.horizontal, 18)
-        }
-    }
-
-    private var detailGrid: some View {
-        VStack(spacing: 18) {
-            detailRow(
-                left: ("Market", PickTicketFormat.market(pick), Color.appTextPrimary),
-                right: ("Units", PickTicketFormat.units(pick.units), accent))
-            detailRow(
-                left: ("Odds", pick.odds?.nonEmpty ?? "—", Color.appTextPrimary),
-                right: ("Confidence", "\(pick.confidence)/5", accent))
-            detailRow(
-                left: ("Game Date", PickTicketFormat.gameDate(pick.gameDate), Color.appTextPrimary),
-                right: ("Result", status.text, status.color))
-
-            // The pick itself — labeled "Selection" so it doesn't collide with
-            // the Market (bet type) row above.
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Selection")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(pick.pickSelection)
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !pick.reasoningText.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("SUMMARY")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(Color.appTextSecondary)
-                    Text(pick.reasoningText)
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.appTextSecondary)
+    var body: some View {
+        AgentPlayTicket(title: pick.pickSelection,
+                        subtitle: "\(pick.sport.label) · \(PickTicketFormat.market(pick)) · \(PickTicketFormat.gameDate(pick.gameDate))",
+                        status: pick.ticketStatus, odds: pick.odds?.nonEmpty ?? "—", stake: pick.units,
+                        confidence: pick.confidence, reasoning: reasoning, agent: agent, sport: pick.sport,
+                        showsBranding: showsBranding, forSharing: forSharing, onFactor: onFactor, onAudit: onAudit) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    if let teams = pick.awayHomeNames {
+                        HStack(spacing: -7) {
+                            PickTeamAvatar(visual: PickTicketFormat.teamVisual(teams.away, sport: pick.sport), size: 34)
+                            PickTeamAvatar(visual: PickTicketFormat.teamVisual(teams.home, sport: pick.sport), size: 34)
+                        }
+                        .accessibilityHidden(true)
+                    }
+                    Text(pick.matchup).font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let factors = pick.keyFactors, !factors.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("KEY FACTORS")
-                        .font(.system(size: 11, weight: .heavy))
-                        .tracking(1)
-                        .foregroundStyle(Color.appTextSecondary)
-                    ForEach(Array(factors.enumerated()), id: \.offset) { _, factor in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Circle().fill(accent).frame(width: 5, height: 5)
-                                .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 4 }
-                            Text(factor)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Color.appTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                if let result = pick.actualResult, !result.isEmpty {
+                    Text(result).font(.subheadline.weight(.medium))
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let onAudit {
-                Button(action: onAudit) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "terminal")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("View data audit")
-                            .font(.system(size: 13, weight: .heavy))
-                    }
-                    .foregroundStyle(accent)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(accent.opacity(0.12))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(accent.opacity(0.35), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-
-            if showsBranding {
-                WagerproofTicketFooter()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 10)
-            }
-        }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        // Branded (focus/share) cards end just below the logo; unbranded (folder)
-        // cards keep the long tail that rides down into the folder pocket.
-        .padding(.bottom, showsBranding ? 22 : 110)
-    }
-
-    private func detailRow(left: (String, String, Color), right: (String, String, Color)) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(left.0)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(left.1)
-                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(left.2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(right.0)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(right.1)
-                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(right.2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
         }
     }
@@ -505,7 +436,9 @@ struct PickTeamAvatar: View {
         let plate = logoContrastPlate(for: visual.primary)
         ZStack {
             if let urlString = visual.logoURL, let url = URL(string: urlString) {
-                AsyncImage(url: url) { phase in
+                // Share renders a fresh view synchronously. Reuse the decoded
+                // team mark already shown on screen, falling back to initials offline.
+                CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let img):
                         ZStack {
@@ -640,6 +573,7 @@ enum PickTicketFormat {
         let bt = pick.betType.lowercased()
         if bt.contains("moneyline") || bt == "ml" { return "Moneyline" }
         if bt.contains("spread") || bt.contains("runline") || bt.contains("run line") { return "Spread" }
+        if bt.contains("team") && bt.contains("total") { return "Team total" }
         if bt.contains("total") || bt.contains("over") || bt.contains("under") { return "Total" }
         return pick.betType.isEmpty ? "Pick" : pick.betType.capitalized
     }

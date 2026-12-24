@@ -7,7 +7,7 @@ import WagerproofSharedKit
 
 /// Owns the onboarding wizard's state:
 ///   - Local-only completion flag (persisted via App Group `UserDefaults`)
-///   - 26 stable step IDs: 23 carousel pages + 3 cinematic phases
+///   - 24 steps with stable IDs, including 20 carousel pages and four full-screen phases
 ///   - Survey form state (sports, bettor type, primary goal, etc.)
 ///   - Agent builder draft (projected from the embedded `AgentCreationStore`)
 ///
@@ -21,10 +21,8 @@ import WagerproofSharedKit
 @Observable
 @MainActor
 public final class OnboardingStore {
-    /// 26-step ordered flow: 23 carousel pages plus 3 cinematic phases.
-    /// Declaration order controls navigation; raw IDs remain stable. The new
-    /// achievement page uses ID 26 between leaderboard and ATT priming.
-    ///
+    /// Declaration order controls navigation. IDs 12 and 26 are retired.
+    /// Tracking follows the reveal so it cannot interrupt the builder.
     /// The researchTime → weeklyStakes → Cost → Reclaim run is the
     /// personalized value arc (self-reported daily checking + weekly bet
     /// amount → staged cost reveal sizing time AND money → reclaim estimate).
@@ -50,13 +48,7 @@ public final class OnboardingStore {
         case researchReclaim   = 9
         case agentHQ           = 10
         case agentValueIntro   = 11
-        case agentValueProof   = 12
-        /// Animated mock leaderboard: top agents across the country, hot
-        /// streaks at a glance, "just tail the best" pitch.
         case agentLeaderboard  = 13
-        /// New page keeps its own ID so existing saved/analytics step identities stay stable.
-        case achievements      = 26
-        case attPriming        = 14
         case builderSports     = 15
         case builderArchetype  = 16
         case builderMindset    = 17
@@ -67,6 +59,7 @@ public final class OnboardingStore {
         case builderIdentity   = 22
         case generation        = 23
         case reveal            = 24
+        case attPriming        = 14
         /// Time-value payoff: "you get back N+ years" summary + fist-bump
         /// confirmation. Completing the fist bump marks onboarding complete,
         /// which is what surfaces the paywall (RootView watches `isComplete`).
@@ -88,14 +81,16 @@ public final class OnboardingStore {
             return Self.allCases[index - 1]
         }
 
-        /// Mixpanel funnel shared with Android and web (24 steps, `timeSummary` = 24).
-        /// iOS-only ATT priming and achievements are omitted so `step_number` / `step_name` match.
+        /// Retain the event IDs used across clients. The retired proof
+        /// screen leaves a gap, so percentages use the actual position.
         public var analyticsStepNumber: Int? {
-            switch self {
-            case .attPriming, .achievements: return nil
-            default:
-                return rawValue > Step.attPriming.rawValue ? rawValue - 1 : rawValue
-            }
+            guard self != .attPriming else { return nil }
+            return rawValue > Step.attPriming.rawValue ? rawValue - 1 : rawValue
+        }
+
+        public var analyticsPosition: Int? {
+            Self.allCases.filter { $0.analyticsStepNumber != nil }
+                .firstIndex(of: self).map { $0 + 1 }
         }
 
         public var analyticsName: String { String(describing: self) }
@@ -389,16 +384,17 @@ public final class OnboardingStore {
     }
 
     private func trackStepCompletedIfNeeded(_ step: Step) {
-        guard let stepNumber = step.analyticsStepNumber else { return }
+        guard let stepNumber = step.analyticsStepNumber, let position = step.analyticsPosition else { return }
         guard stepNumber > highestCompletedStep else { return }
         highestCompletedStep = stepNumber
         let totalSteps = Step.analyticsTotalSteps
         AnalyticsService.shared.track("Onboarding Step Completed", properties: [
             "step_number": stepNumber,
+            "step_position": position,
             "step_name": step.analyticsName,
             "total_steps": totalSteps,
             "progress_percentage": Int(
-                (Double(stepNumber) / Double(totalSteps) * 100).rounded()
+                (Double(position) / Double(totalSteps) * 100).rounded()
             ),
         ])
     }
@@ -437,7 +433,7 @@ public final class OnboardingStore {
         case .researchReclaim:
             return hasSeenReclaimReveal
         case .bettingPitfalls, .agentHQ, .agentValueIntro,
-             .agentValueProof, .agentLeaderboard, .achievements, .attPriming,
+             .agentLeaderboard, .attPriming,
              .builderMindset, .builderBetStyle, .builderDataTrust,
              .builderSportRules, .builderInsights,
              .generation, .reveal, .timeSummary:

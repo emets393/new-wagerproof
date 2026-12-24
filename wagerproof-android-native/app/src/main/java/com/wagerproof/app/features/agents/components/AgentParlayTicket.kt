@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -224,130 +223,36 @@ fun ExpandedAgentParlayTicket(
     accent: Color = AppColors.appPrimary,
     showsBranding: Boolean = false,
 ) {
-    val notchY = (96 + parlay.legs.size.coerceAtMost(4) * 24).dp
-    val shape = pickTicketShape(notchY = notchY)
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .wrapContentHeight()
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(AppColors.ticketExpandedTop, AppColors.ticketCardstockBottom))),
+    ExpandedTicketSurface(
+        title = (if (parlay.isWeekly) "Weekly · " else "") + "${parlay.displayLegsCount}-leg parlay",
+        subtitle = "${parlay.sport.ticketSubtitle} · ${PickTicketFormat.gameDate(parlay.displayDate)}",
+        result = parlay.result, modifier = modifier, showsBranding = showsBranding,
     ) {
-        Box(Modifier.fillMaxWidth().height(notchY)) {
-            Icon(
-                agentSymbol("link"), null, tint = Color.White.copy(alpha = 0.05f),
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 6.dp).size(100.dp),
-            )
-            Column(Modifier.fillMaxSize().padding(horizontal = 22.dp).padding(top = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        PickTicketFormat.gameDate(parlay.displayDate), color = AppColors.appTextPrimary.copy(alpha = 0.9f),
-                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 12.dp, vertical = 7.dp),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    ParlayStatusBadge(parlay)
-                }
-                Spacer(Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(agentSymbol("link"), null, tint = accent, modifier = Modifier.size(15.dp))
-                    Text("${parlay.displayLegsCount}-LEG PARLAY", color = accent, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                Text(parlay.sport.ticketSubtitle, color = AppColors.appTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-                Spacer(Modifier.weight(1f))
-            }
-            DashLine(
-                color = Color.White.copy(alpha = 0.16f), dash = floatArrayOf(5f, 5f),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).align(Alignment.BottomCenter),
-            )
+        TicketNumbers(parlay.combinedOdds, parlay.units, parlay.confidence, combined = true)
+        parlay.actualResult?.takeIf { it.isNotBlank() }?.let { result ->
+            Text(result, color = parlay.result.ticketColor, fontWeight = FontWeight.Medium, fontSize = 15.sp)
         }
-
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 18.dp, bottom = if (showsBranding) 22.dp else 110.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            ParlayDetailRow(
-                "Combined Odds", parlay.combinedOdds ?: "—", AppColors.appTextPrimary,
-                "Units", PickTicketFormat.units(parlay.units), accent,
-            )
-            ParlayDetailRow(
-                "Confidence", "${parlay.confidence}/5", accent,
-                "Result", parlay.actualResult ?: parlay.result.ticketLabel, parlay.result.ticketColor,
-            )
-
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LEGS", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                parlay.legs.forEachIndexed { index, leg ->
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            Modifier.size(18.dp).clip(CircleShape).background(leg.legResult.ticketColor.copy(alpha = 0.15f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("${index + 1}", color = leg.legResult.ticketColor, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    leg.pickSelection, color = AppColors.appTextPrimary, fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(leg.odds ?: "—", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
-                            }
-                            Text(
-                                "${parlayLegMarket(leg)} · ${leg.matchup} · ${PickTicketFormat.gameDate(leg.gameDate)}",
-                                color = AppColors.appTextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+        parlay.legs.forEachIndexed { index, leg ->
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(27.dp).background(leg.legResult.ticketColor.copy(alpha = .13f), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Text("${index + 1}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = leg.legResult.ticketColor)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(leg.pickSelection, color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text(leg.matchup, color = AppColors.appTextSecondary, fontSize = 14.sp)
+                    Text("${parlayLegMarket(leg)} · ${PickTicketFormat.gameDate(leg.gameDate)}",
+                        color = AppColors.appTextSecondary, fontSize = 13.sp)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(leg.odds ?: "—", color = AppColors.appTextPrimary, fontSize = 15.sp)
+                    if (leg.legResult != AgentPick.PickResultStatus.PENDING) {
+                        Text(leg.legResult.ticketLabel, fontSize = 13.sp, color = leg.legResult.ticketColor)
                     }
                 }
             }
-
-            if (parlay.reasoningText.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("SUMMARY", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(parlay.reasoningText, color = AppColors.appTextSecondary, fontSize = 14.sp)
-                }
-            }
-
-            val factors = parlay.keyFactors
-            if (!factors.isNullOrEmpty()) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("KEY FACTORS", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    factors.forEach { factor ->
-                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.padding(top = 6.dp).size(5.dp).clip(CircleShape).background(accent))
-                            Text(factor, color = AppColors.appTextSecondary, fontSize = 14.sp)
-                        }
-                    }
-                }
-            }
-
-            if (showsBranding) {
-                Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                    WagerproofTicketFooter()
-                }
-            }
         }
-    }
-}
-
-@Composable
-private fun ParlayDetailRow(
-    leftLabel: String, leftValue: String, leftColor: Color,
-    rightLabel: String, rightValue: String, rightColor: Color,
-) {
-    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(leftLabel, color = AppColors.appTextSecondary, fontSize = 13.sp)
-            Text(leftValue, color = leftColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
-        }
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(rightLabel, color = AppColors.appTextSecondary, fontSize = 13.sp)
-            Text(rightValue, color = rightColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1)
-        }
+        TicketResearch(parlay.reasoningText, parlay.keyFactors, accent)
     }
 }
 

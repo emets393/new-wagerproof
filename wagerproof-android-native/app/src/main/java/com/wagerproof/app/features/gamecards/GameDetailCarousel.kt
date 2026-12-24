@@ -8,17 +8,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -26,14 +26,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -45,12 +48,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Text
+import com.wagerproof.app.features.home.LocalMatchupAccessory
+import com.wagerproof.app.features.home.MatchupAccessoryHeight
 import com.wagerproof.core.design.components.LiquidGlassCapsule
 import com.wagerproof.core.design.tokens.AppColors
 import kotlinx.coroutines.flow.first
@@ -88,6 +91,10 @@ fun <G> GameDetailCarousel(
         pageCount = { games.size },
     )
     val scope = rememberCoroutineScope()
+    // Set when the page was opened from one specific pick on Home. It belongs to
+    // the game that was tapped and to no other.
+    val accessory = LocalMatchupAccessory.current
+    val accessoryIndex = remember { initialIndex.coerceIn(0, games.lastIndex) }
     val stripHeight = if (games.size > 1) 44.dp else 0.dp
     // Android draws this route edge-to-edge and supplies its own 44dp floating
     // back control. Unlike SwiftUI's NavigationStack inset, safeTop here is
@@ -102,7 +109,8 @@ fun <G> GameDetailCarousel(
             beyondViewportPageCount = games.size,
             modifier = Modifier.fillMaxSize(),
         ) { index ->
-            page(games[index], heroTopInset, safeBottom + stripHeight + 24.dp)
+            val accessoryInset = if (accessory != null && index == accessoryIndex) MatchupAccessoryHeight else 0.dp
+            page(games[index], heroTopInset, safeBottom + stripHeight + 24.dp + accessoryInset)
         }
 
         // One stationary additive glow sits above the pager. Page-local hero
@@ -131,6 +139,14 @@ fun <G> GameDetailCarousel(
                 },
         ) {
             background(games[pagerState.currentPage])
+        }
+
+        if (accessory != null && pagerState.currentPage == accessoryIndex) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 14.dp, end = 14.dp, bottom = stripBottomInset + if (games.size > 1) stripHeight + 8.dp else 0.dp),
+            ) { accessory() }
         }
 
         if (games.size > 1) {

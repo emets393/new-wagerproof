@@ -2,521 +2,199 @@ package com.wagerproof.app.features.agents.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wagerproof.app.features.agents.AgentAction
 import com.wagerproof.app.features.agents.AgentColorPalette
-import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.app.features.gamecards.teamVisible
-import com.wagerproof.app.features.props.teamGlassDisc
-import com.wagerproof.core.design.backgrounds.GlyphRippleEmitter
-import com.wagerproof.core.design.backgrounds.PixelWaveBackground
-import com.wagerproof.core.design.components.liquidGlassBackground
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.LocalAgentClock
+import com.wagerproof.app.features.agents.agentTapAction
+import com.wagerproof.app.features.agents.wave
+import com.wagerproof.core.design.agents.agentMascotColor
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentPerformance
 import java.util.Locale
 
-// ---------------------------------------------------------------------------
-// Single-agent collapsing detail hero + aura. Port of iOS AgentDetailHero.swift.
-// Hosted by the collapsing scroll: the hero receives `progress` (0 = expanded,
-// 1 = collapsed) and morphs the avatar disc + name + stats from a tall centered
-// block into a compact bar. Used by both owner + public agent detail screens.
-// ---------------------------------------------------------------------------
-
-// MARK: - Background
-
-/**
- * Per-agent "pixelwave" backdrop — the animated pixel-glyph field tinted with
- * the agent's primary color so glyphs glow in the agent's hue. Screen-anchored
- * so the page background and its hero mask render one seamless field.
- */
 @Composable
-fun AgentPixelWaveBackground(
-    avatarColor: String,
-    progress: Float,
-    modifier: Modifier = Modifier,
-    rippleEmitter: GlyphRippleEmitter? = null,
-) {
-    PixelWaveBackground(
-        modifier = modifier,
-        accentColor = AgentColorPalette.primary(avatarColor),
-        progress = progress,
-        screenAnchored = true,
-        rippleEmitter = rippleEmitter,
-    )
-}
-
-// MARK: - Hero
-
-@Composable
-fun AgentGlassHero(
+internal fun AgentDetailHero(
     agent: Agent,
     performance: AgentPerformance?,
-    progress: Float,
-    modifier: Modifier = Modifier,
-    /** When true, the Net Units stat shows a lock blur (non-Pro). */
-    lockedNetUnits: Boolean = false,
-    /** Optional subtitle shown under the name in expanded state (e.g. "Public Agent"). */
-    subtitle: String? = null,
-    subtitleSystemImage: String? = null,
-    /** While a run is in flight, the disc swaps to the seated "working" pose. */
-    isGenerating: Boolean = false,
-    bigSize: androidx.compose.ui.unit.Dp = 76.dp,
-    smallSize: androidx.compose.ui.unit.Dp = 44.dp,
-    /** Easter egg: reports the avatar disc's window center so the caller can ripple the field. */
-    onAvatarTap: ((Offset) -> Unit)? = null,
+    public: Boolean,
+    locked: Boolean,
+    working: Boolean,
+    refreshing: Boolean,
+    activity: AgentAction? = null,
+    showResearch: Boolean = false,
 ) {
-    val p = progress.coerceIn(0f, 1f)
-
-    Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.TopStart,
+    val tint = remember(agent.avatarColor) { agentMascotColor(AgentColorPalette.primary(agent.avatarColor)) }
+    val clock = LocalAgentClock.current
+    val haptics = LocalHapticFeedback.current
+    var reactions by remember(agent.id, working, refreshing) { mutableIntStateOf(0) }
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            val time = if (working) clock.time.longValue else -1L
+            val glow = if (time < 0) .15f else .23f + .07f * wave((time % 2800) / 2800f)
+            drawRect(Brush.radialGradient(
+                colors = listOf(tint.copy(alpha = glow), tint.copy(alpha = 0f)),
+                center = Offset(center.x, 73.dp.toPx()), radius = 94.dp.toPx(),
+            ))
+        }.padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // HARD CUT at the midpoint, no crossfade (iOS AgentDetailHero:66-79): both
-        // layouts are anchored top-start, so a dissolve would double the avatar disc
-        // and the name on top of each other through the middle of the collapse.
-        if (p < 0.5f) {
-            ExpandedHeader(
-                agent = agent,
-                performance = performance,
-                lockedNetUnits = lockedNetUnits,
-                subtitle = subtitle,
-                subtitleSystemImage = subtitleSystemImage,
-                isGenerating = isGenerating,
-                discSize = bigSize,
-                onAvatarTap = onAvatarTap,
+        Box(
+            Modifier.size(if (showResearch) 158.dp else 143.dp).clip(CircleShape)
+                .clickable(enabled = !working && agent.isActive, role = Role.Button, onClickLabel = "Animate agent") {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    reactions++
+                }
+                .semantics { contentDescription = agent.name },
+            contentAlignment = Alignment.Center,
+        ) {
+            AgentMascot(
+                agent.spriteIndex, agent.avatarColor, if (showResearch) 118.dp else 104.dp, identity = agent.id,
+                paused = !agent.isActive && !working, floating = true,
+                working = working, refreshing = refreshing, reaction = reactions,
+                action = activity ?: agentTapAction(reactions),
             )
+        }
+        Text(agent.name, color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold,
+            fontSize = 25.sp, lineHeight = 31.sp, textAlign = TextAlign.Center)
+        val subtitle = buildList {
+            if (public) add("Public")
+            addAll(agent.preferredSports.map { it.label })
+            if (working && !showResearch) add("Working") else if (!agent.isActive && !working) add("Paused")
+        }
+        if (subtitle.isNotEmpty()) {
+            Text(subtitle.joinToString(" · "), Modifier.padding(top = 4.dp),
+                color = AppColors.appTextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        if (showResearch) {
+            Spacer(Modifier.height(14.dp))
         } else {
-            CompactHeader(
-                agent = agent,
-                performance = performance,
-                lockedNetUnits = lockedNetUnits,
-                isGenerating = isGenerating,
-                discSize = smallSize,
-                onAvatarTap = onAvatarTap,
-            )
+            Spacer(Modifier.height(21.dp))
+            AgentStats(performance, locked)
+            Spacer(Modifier.height(19.dp))
         }
     }
 }
 
-// MARK: Expanded — avatar + name (left), 2×2 stat quadrant (right)
-
 @Composable
-private fun ExpandedHeader(
-    agent: Agent,
-    performance: AgentPerformance?,
-    lockedNetUnits: Boolean,
-    subtitle: String?,
-    subtitleSystemImage: String?,
-    isGenerating: Boolean,
-    discSize: androidx.compose.ui.unit.Dp,
-    onAvatarTap: ((Offset) -> Unit)?,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                AvatarDisc(agent, discSize, isGenerating, onAvatarTap)
-                androidx.compose.material3.Text(
-                    text = agent.name,
-                    color = AppColors.appTextPrimary,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrEmpty()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (!subtitleSystemImage.isNullOrEmpty()) {
-                            androidx.compose.material3.Icon(
-                                imageVector = agentSymbol(subtitleSystemImage),
-                                contentDescription = null,
-                                tint = AppColors.appTextSecondary,
-                                modifier = Modifier.size(10.dp),
-                            )
+internal fun AgentStats(performance: AgentPerformance?, locked: Boolean) {
+    val net = performance?.netUnits ?: 0.0
+    val positive = if (net > 0) AppColors.appWin else if (net < 0) AppColors.appLoss else AppColors.appTextPrimary
+    val fields = listOf(
+        "Record" to (performance?.recordLabel ?: "0-0"),
+        "Net units" to (performance?.netUnitsLabel ?: "0.00u"),
+        "Win rate" to (performance?.winRate?.let { String.format(Locale.US, "%.1f%%", it * 100) } ?: "—"),
+        "Streak" to (performance?.currentStreakLabel ?: "—"),
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth.value / LocalDensity.current.fontScale < 315f) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            fields.chunked(columns).forEach { group ->
+                Row(Modifier.fillMaxWidth()) {
+                    for ((label, value) in group) {
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            val units = label == "Net units"
+                            if (locked && units) {
+                                Icon(Icons.Outlined.Lock, "Net units locked", Modifier.size(22.dp), tint = AppColors.appTextMuted)
+                            } else {
+                                Text(value, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center, color = if (units) positive else AppColors.appTextPrimary)
+                            }
+                            Text(label, Modifier.padding(top = 3.dp), fontSize = 13.sp, lineHeight = 17.sp,
+                                textAlign = TextAlign.Center, color = AppColors.appTextSecondary)
                         }
-                        androidx.compose.material3.Text(
-                            text = subtitle,
-                            color = AppColors.appTextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
                     }
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            AgentStatQuadrant(
-                performance = performance,
-                lockedNetUnits = lockedNetUnits,
-                modifier = Modifier.widthIn(max = 210.dp),
-            )
-        }
-        SportPills(agent)
-    }
-}
-
-// MARK: Compact — small avatar + name + one-line stats
-
-@Composable
-private fun CompactHeader(
-    agent: Agent,
-    performance: AgentPerformance?,
-    lockedNetUnits: Boolean,
-    isGenerating: Boolean,
-    discSize: androidx.compose.ui.unit.Dp,
-    onAvatarTap: ((Offset) -> Unit)?,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AvatarDisc(agent, discSize, isGenerating, onAvatarTap)
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            androidx.compose.material3.Text(
-                text = agent.name,
-                color = AppColors.appTextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            CompactStatLine(performance, lockedNetUnits)
-        }
-        Spacer(Modifier.width(0.dp))
-    }
-}
-
-// MARK: Avatar
-
-@Composable
-private fun AvatarDisc(
-    agent: Agent,
-    size: androidx.compose.ui.unit.Dp,
-    isGenerating: Boolean,
-    onAvatarTap: ((Offset) -> Unit)?,
-) {
-    val primary = AgentColorPalette.primary(agent.avatarColor).teamVisible(0.5f)
-    val secondary = AgentColorPalette.secondary(agent.avatarColor).teamVisible(0.5f)
-    // Track the disc's window center every frame (it moves while the hero
-    // collapses) so a tap ripples from the live position.
-    var center by remember { mutableStateOf(Offset.Zero) }
-
-    var mod = Modifier
-        .size(size)
-        // Accent shadow lifts the disc off the pixelwave (iOS AgentDetailHero:163).
-        .shadow(
-            elevation = 7.dp,
-            shape = CircleShape,
-            ambientColor = primary.copy(alpha = 0.3f),
-            spotColor = primary.copy(alpha = 0.3f),
-        )
-        // `tint = 0.5` matches iOS's explicit glass tint for this disc.
-        .teamGlassDisc(primary = primary, secondary = secondary, tint = 0.5f)
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    if (onAvatarTap != null) {
-        mod = mod
-            .onGloballyPositioned { center = it.boundsInWindow().center }
-            .clip(CircleShape)
-            // No ripple indication — mirrors iOS onTapGesture over a circular hit area.
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-            ) { onAvatarTap(center) }
-    }
-
-    Box(modifier = mod, contentAlignment = Alignment.Center) {
-        // Hero disc swaps to the seated SitWorkSprite + LaptopSprite while a run
-        // is in flight, matching iOS AgentDetailHero.swift:138-154.
-        if (isGenerating) {
-            Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-                SitWorkSprite(spriteIndex = agent.spriteIndex, modifier = Modifier.size(size * 0.60f, size * 0.80f))
-                Box(Modifier.size(size * 0.30f, size * 0.44f).offset(y = size * 0.16f)) {
-                    LaptopSprite()
-                }
-            }
-        } else {
-            val pad = size * 0.18f
-            PixelSpriteAvatar(
-                spriteIndex = agent.spriteIndex,
-                modifier = Modifier.size(size).padding(pad),
-            )
-        }
-    }
-}
-
-// MARK: Sport pills
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SportPills(agent: Agent) {
-    // FlowRow, not Row: a 4-5 sport agent overruns the hero's width and a plain Row
-    // squeezes/clips the trailing pills. iOS keeps each pill at its natural size
-    // (`.fixedSize`) and lets the hero clip; wrapping is the closest behavior that
-    // never truncates a label.
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        agent.preferredSports.forEach { sport ->
-            Box(
-                modifier = Modifier
-                    .liquidGlassBackground(CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                androidx.compose.material3.Text(
-                    text = sport.label,
-                    color = AppColors.appTextSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
-}
-
-// MARK: Compact stat line
-
-@Composable
-private fun CompactStatLine(performance: AgentPerformance?, lockedNetUnits: Boolean) {
-    val perf = performance
-    val netTint = if ((perf?.netUnits ?: 0.0) >= 0) AppColors.appWin else AppColors.appLoss
-    val streakColor = streakColor(perf)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CompactStat(perf?.recordLabel ?: "0-0", AppColors.appTextPrimary)
-        Dot()
-        CompactStat(
-            if (lockedNetUnits) "•••" else (perf?.netUnitsLabel ?: "+0.00u"),
-            if (lockedNetUnits) AppColors.appTextSecondary else netTint,
-        )
-        Dot()
-        CompactStat(perf?.winRate?.let { String.format(Locale.US, "%.0f%%", it * 100) } ?: "-", AppColors.appTextPrimary)
-        val streak = perf?.currentStreakLabel
-        if (streak != null && streak != "-") {
-            Dot()
-            CompactStat(streak, streakColor)
         }
     }
 }
 
 @Composable
-private fun CompactStat(value: String, tint: Color) {
-    androidx.compose.material3.Text(
-        text = value,
-        color = tint,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        fontFamily = FontFamily.Monospace,
-        maxLines = 1,
-    )
-}
-
-@Composable
-private fun Dot() {
-    androidx.compose.material3.Text(
-        text = "·",
-        color = AppColors.appTextMuted,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
-        fontFamily = FontFamily.Monospace,
-    )
-}
-
-private fun streakColor(perf: AgentPerformance?): Color {
-    val cs = perf?.currentStreak ?: 0
-    return when {
-        cs > 0 -> AppColors.appWin
-        cs < 0 -> AppColors.appLoss
-        else -> AppColors.appTextSecondary
-    }
-}
-
-// MARK: - Stat strip (shared)
-
-/**
- * Four-cell Record / Net Units / Win Rate / Streak strip. Both detail screens
- * render an identical strip, with the Net Units lock-blur preserved for non-Pro.
- */
-@Composable
-fun AgentStatStrip(
-    performance: AgentPerformance?,
-    modifier: Modifier = Modifier,
-    lockedNetUnits: Boolean = false,
-) {
-    val perf = performance
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        AgentStatCell("Record", perf?.recordLabel ?: "0-0", modifier = Modifier.weight(1f))
-        StripDivider()
-        AgentStatCell(
-            "Net Units",
-            perf?.netUnitsLabel ?: "+0.00u",
-            tint = if ((perf?.netUnits ?: 0.0) >= 0) AppColors.appWin else AppColors.appLoss,
-            locked = lockedNetUnits,
-            modifier = Modifier.weight(1f),
-        )
-        StripDivider()
-        AgentStatCell(
-            "Win Rate",
-            perf?.winRate?.let { String.format(Locale.US, "%.1f%%", it * 100) } ?: "-",
-            modifier = Modifier.weight(1f),
-        )
-        StripDivider()
-        AgentStatCell(
-            "Streak",
-            perf?.currentStreakLabel ?: "-",
-            tint = streakColor(perf),
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun StripDivider() {
-    Box(
-        Modifier
-            .width(1.dp)
-            .height(30.dp)
-            .background(AppColors.appBorder),
-    )
-}
-
-/**
- * 2×2 quadrant of the agent's headline stats on Liquid-Glass tiles — the
- * expanded hero's right column. Net Units lock-blurs for non-Pro.
- */
-@Composable
-fun AgentStatQuadrant(
-    performance: AgentPerformance?,
-    modifier: Modifier = Modifier,
-    lockedNetUnits: Boolean = false,
-) {
-    val perf = performance
-    val netTint = if ((perf?.netUnits ?: 0.0) >= 0) AppColors.appWin else AppColors.appLoss
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile(Modifier.weight(1f)) { AgentStatCell("Record", perf?.recordLabel ?: "0-0") }
-            Tile(Modifier.weight(1f)) {
-                AgentStatCell("Net Units", perf?.netUnitsLabel ?: "+0.00u", tint = netTint, locked = lockedNetUnits)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Tile(Modifier.weight(1f)) {
-                AgentStatCell("Win Rate", perf?.winRate?.let { String.format(Locale.US, "%.1f%%", it * 100) } ?: "-")
-            }
-            Tile(Modifier.weight(1f)) { AgentStatCell("Streak", perf?.currentStreakLabel ?: "-", tint = streakColor(perf)) }
-        }
-    }
-}
-
-@Composable
-private fun Tile(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        modifier = modifier
-            .liquidGlassBackground(shape)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), shape)
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
-@Composable
-fun AgentStatCell(
+internal fun AgentDetailAction(
     label: String,
-    value: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color = AppColors.appTextPrimary,
-    locked: Boolean = false,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    primary: Boolean = false,
+    active: Boolean? = null,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+    val fg = when {
+        !enabled -> AppColors.appTextMuted
+        primary -> AppColors.appSurface
+        else -> AppColors.appTextPrimary
+    }
+    Row(
+        modifier.fillMaxWidth().clip(CircleShape)
+            .background(if (primary) AppColors.appTextPrimary else AppColors.appSurfaceMuted)
+            .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
+            .heightIn(min = 46.dp).padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.Text(
-            text = label,
-            color = AppColors.appTextSecondary,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-        )
-        Box(contentAlignment = Alignment.Center) {
-            androidx.compose.material3.Text(
-                text = value,
-                color = tint,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                // Long records ("95-103-5") must shrink to one line, not wrap.
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // Blur the glyphs themselves — a plate alone can be defeated by any
-                // future layout change that resizes the value out from under it.
-                modifier = if (locked) Modifier.blur(9.dp) else Modifier,
-            )
-            if (locked) {
-                // Cover the WHOLE value, not a small chip: a paywalled net-units
-                // figure must be unreadable (iOS washes the entire cell with
-                // .ultraThinMaterial and centers the lock over it).
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(AppColors.appSurfaceElevated.copy(alpha = 0.88f)),
-                )
-                androidx.compose.material3.Icon(
-                    imageVector = agentSymbol("lock.fill"),
-                    contentDescription = null,
-                    tint = AppColors.appTextSecondary,
-                    modifier = Modifier.size(10.dp),
-                )
+        if (busy) CircularProgressIndicator(Modifier.size(17.dp), color = fg, strokeWidth = 2.dp)
+        else Icon(icon, null, Modifier.size(17.dp), tint = fg)
+        Text(label, Modifier.weight(1f, fill = false), color = fg, fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+        if (active != null) {
+            Box(Modifier.size(7.dp).background(if (active) AppColors.appWin else AppColors.appTextMuted, CircleShape)
+                .semantics { contentDescription = if (active) "On" else "Off" })
+        }
+    }
+}
+
+internal enum class DetailTab { Picks, Performance, Activity }
+
+@Composable
+internal fun AgentDetailTabs(tab: DetailTab, onSelect: (DetailTab) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(AppColors.appSurface).selectableGroup().padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DetailTab.entries.forEach { value ->
+            val selected = tab == value
+            Column(
+                Modifier.weight(if (value == DetailTab.Performance) 1.42f else 1f)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(value) })
+                    .heightIn(min = 50.dp).padding(top = 13.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(value.name, color = if (selected) AppColors.appTextPrimary else AppColors.appTextSecondary,
+                    fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    textAlign = TextAlign.Center)
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.size(28.dp, 2.dp).background(if (selected) AppColors.appTextPrimary else Color.Transparent, CircleShape))
             }
         }
     }

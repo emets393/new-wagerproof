@@ -36,13 +36,14 @@ fun GameCardTeamAvatar(
     modifier: Modifier = Modifier,
     colors: TeamColorPair = defaultColors(sport, team),
     logoURL: String? = resolveLogo(sport, team),
+    showsTeamRing: Boolean = true,
 ) {
     Box(
         modifier
             .size(diameter)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(colors.primary, colors.secondary)))
-            .border(2.dp, colors.secondary, CircleShape),
+            .then(if (showsTeamRing) Modifier.border(2.dp, colors.secondary, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         RemoteImage(

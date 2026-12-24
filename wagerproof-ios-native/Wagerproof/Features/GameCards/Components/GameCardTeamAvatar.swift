@@ -20,6 +20,7 @@ struct GameCardTeamAvatar: View {
     /// ESPN (or other) logo for sports that don't have a name-keyed asset
     /// table. College basketball passes the URL joined from `ncaab_team_mapping`.
     var logoURL: String? = nil
+    var showsTeamRing = true
 
     var body: some View {
         let pair = colors ?? defaultColors
@@ -33,7 +34,7 @@ struct GameCardTeamAvatar: View {
                     )
                 )
                 .overlay(
-                    Circle().strokeBorder(pair.secondary, lineWidth: 2)
+                    Circle().strokeBorder(showsTeamRing ? pair.secondary : .clear, lineWidth: 2)
                 )
                 .shadow(color: .black.opacity(0.15), radius: 2, x: 0, y: 1)
             if let logo = resolvedLogo, let url = URL(string: logo) {

@@ -3,371 +3,258 @@ import Charts
 import WagerproofDesign
 import WagerproofModels
 
-/// Native port of `components/agents/AgentPerformanceCharts.tsx`. Renders
-/// cumulative-units line chart(s) for an agent — one overall + one per sport.
-///
-/// RN uses victory-native / skia for charts; we use Apple's `Charts` framework
-/// which runs on UI thread Metal natively. Cumulative units is computed
-/// client-side from the pick result + units/odds — same Formula B used by the
-/// agent-performance recalc RPC.
+/// Net units over time, then record and units by sport and market. One point per
+/// settled ticket. Picking a sport narrows the curve, markets and returns.
 struct AgentPerformanceCharts: View {
-    /// Picks + parlay tickets — each settled parlay contributes exactly ONE
-    /// point on the curve (its ticket-level payout), never per leg.
     let items: [AgentBetItem]
     let preferredSports: [AgentSport]
-    let agentColor: Color
-    /// When false the internal "Performance" heading is suppressed — used when a
-    /// parent already provides a section header (the inline agent-detail layout).
-    var showsTitle: Bool = true
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var chosen: Span?
+    @State private var sport: AgentSport?
 
-    /// Picks-only convenience for callers without parlay data.
-    init(
-        allPicks: [AgentPick],
-        preferredSports: [AgentSport],
-        agentColor: Color,
-        showsTitle: Bool = true
-    ) {
-        self.init(items: allPicks.map(AgentBetItem.pick),
-                  preferredSports: preferredSports,
-                  agentColor: agentColor,
-                  showsTitle: showsTitle)
+    private enum Span: String, CaseIterable {
+        case week = "7 days", month = "30 days", all = "All time"
+
+        /// First game day included. Seven days means today and the previous six,
+        /// the same window as the Picks tab.
+        var start: String? {
+            switch self {
+            case .week: AgentDay.slate.key(daysAgo: 6)
+            case .month: AgentDay.slate.key(daysAgo: 29)
+            case .all: nil
+            }
+        }
     }
 
-    init(
-        items: [AgentBetItem],
-        preferredSports: [AgentSport],
-        agentColor: Color,
-        showsTitle: Bool = true
-    ) {
-        self.items = items
-        self.preferredSports = preferredSports
-        self.agentColor = agentColor
-        self.showsTitle = showsTitle
+    private func scoped(_ settled: [AgentBetItem], to span: Span) -> [AgentBetItem] {
+        guard let start = span.start else { return settled }
+        return settled.filter { $0.gameDate >= start }
     }
+
+    /// Multi-sport parlays belong to no single league, so they get their own row.
+    private func sports(in items: [AgentBetItem]) -> [(sport: AgentSport?, items: [AgentBetItem])] {
+        let groups = Dictionary(grouping: items, by: \.sportForFilter)
+        let order = preferredSports + AgentSport.allCases.filter { !preferredSports.contains($0) }
+        return (order.map(Optional.some) + [nil]).compactMap { sport in
+            groups[sport].map { (sport, $0) }
+        }
+    }
+
+    var body: some View {
+        let settled = items.filter { $0.result != .pending }.sorted(by: AgentTally.chronological)
+        if settled.isEmpty {
+            ContentUnavailableView("No results yet", systemImage: "chart.xyaxis.line",
+                                   description: Text("This chart starts with the first graded pick."))
+        } else {
+            // Open on the shortest range that has something to show.
+            let span = chosen ?? Span.allCases.first { !scoped(settled, to: $0).isEmpty } ?? .all
+            let ranged = scoped(settled, to: span)
+            VStack(alignment: .leading, spacing: 0) {
+                Picker("Range", selection: Binding(get: { span }, set: { chosen = $0 })) {
+                    ForEach(Span.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .sensoryFeedback(.selection, trigger: chosen)
+                .padding(.top, 12).padding(.bottom, 18)
+                if ranged.isEmpty {
+                    Text("No results in the last \(span.rawValue)")
+                        .font(.subheadline).foregroundStyle(Color.appTextSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                } else {
+                    results(ranged, span: span)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func results(_ ranged: [AgentBetItem], span: Span) -> some View {
+        let bySport = sports(in: ranged)
+        // A sport picked in one range may have nothing in another.
+        let selected = sport.flatMap { wanted in bySport.first { $0.sport == wanted } }
+        let shown = selected?.items ?? ranged
+        let scope = selected?.sport.map { " · \($0.label)" } ?? ""
+        let tally = AgentTally(shown)
+
+        AgentUnitsCurve(items: shown, tally: tally, title: "Net units\(scope)")
+            .id("\(span.rawValue)\(scope)")
+            .transition(.opacity)
+        Divider().padding(.top, 18)
+
+        heading("By sport", note: "Record · Net")
+        ForEach(bySport, id: \.sport) { entry in
+            if let league = entry.sport {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        sport = selected?.sport == league ? nil : league
+                    }
+                } label: {
+                    measure(league.label, entry.items, selected: selected?.sport == league)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected?.sport == league ? .isSelected : [])
+                .accessibilityHint("Filters performance by \(league.label)")
+            } else {
+                measure("Multi-sport", entry.items)
+            }
+        }
+
+        let byMarket = Dictionary(grouping: shown, by: { AgentMarket($0) })
+        heading("By market\(scope)")
+        ForEach(AgentMarket.allCases.filter { byMarket[$0] != nil }) { market in
+            measure(market.rawValue, byMarket[market] ?? [])
+        }
+
+        heading("Returns\(scope)")
+        value("Return on investment", tally.risked > 0 ? String(format: "%+.1f%%", tally.net / tally.risked * 100)
+            .replacingOccurrences(of: "-", with: "−") : "—", tint: AgentTally.tint(tally.net))
+        value("Units risked", String(format: "%.2fu", tally.risked), tint: .primary)
+    }
+
+    private func heading(_ title: String, note: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let note { Text(note).font(.caption).foregroundStyle(Color.appTextSecondary).accessibilityHidden(true) }
+        }
+        .padding(.top, 22).padding(.bottom, 6)
+    }
+
+    private func measure(_ title: String, _ items: [AgentBetItem], selected: Bool = false) -> some View {
+        let tally = AgentTally(items)
+        return HStack(spacing: 8) {
+            Text(title).fontWeight(selected ? .semibold : .regular)
+                .lineLimit(2).minimumScaleFactor(0.85)
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 96, alignment: .leading)
+            if !typeSize.isAccessibilitySize {
+                // Share of decided tickets that won. All pushes leaves it empty.
+                GeometryReader { proxy in
+                    Capsule().fill(tally.winShare == nil ? Color.appSurfaceMuted : .appLoss.opacity(0.18))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Color.appWin).frame(width: proxy.size.width * (tally.winShare ?? 0))
+                        }
+                }
+                .frame(height: 6).accessibilityHidden(true)
+            }
+            Text(tally.record).foregroundStyle(Color.appTextSecondary).fixedSize()
+                .frame(minWidth: 54, alignment: .trailing)
+            Text(AgentTally.units(tally.net)).foregroundStyle(AgentTally.tint(tally.net)).fixedSize()
+                .frame(minWidth: 66, alignment: .trailing)
+        }
+        .font(.footnote.monospacedDigit())
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func value(_ title: String, _ value: String, tint: Color) -> some View {
+        HStack {
+            Text(title).foregroundStyle(Color.appTextSecondary)
+            Spacer()
+            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(tint)
+        }
+        .font(.subheadline)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Isolates scrubbing, so moving a finger never regroups a long history.
+private struct AgentUnitsCurve: View {
+    let tally: AgentTally
+    let title: String
+    /// Running total after each ticket. Index 0 is the starting zero.
+    private let values: [Double]
+    private let days: [String]
+    private let points: [ChartPoint]
+    @State private var cursor: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct ChartPoint: Identifiable {
-        // The x-index doubles as the identity — it's unique within a series and
-        // stable across renders, so `Chart` diffs cheaply. (The old `UUID()`
-        // per point allocated hundreds of UUIDs on every body pass — a real
-        // main-thread cost for agents with long histories, and part of the
-        // hitch when the chart first mounts.)
+        // Unique within a series and stable across renders, so `Chart` diffs cheaply.
         let index: Int
         let cumulative: Double
         var id: Int { index }
     }
 
-    private struct SportStats {
-        let sport: AgentSport?
-        let label: String
-        let wins: Int
-        let losses: Int
-        let pushes: Int
-        let netUnits: Double
-        let points: [ChartPoint]
-        /// Original x-index of the FINAL point (survives downsampling). The x-axis
-        /// "Now" label keys on this, not `points.count`, so it stays correct after
-        /// the render series is thinned.
-        var lastIndex: Int { points.last?.index ?? 0 }
-    }
-
-    /// Everything the body needs, computed in ONE pass. Building this once (a
-    /// local `let` in `body`) — instead of leaning on computed properties that
-    /// re-ran the filter/sort/cumulative loop on every access — is the main fix
-    /// for the "page freezes until the chart loads" hitch: the settled-items sort
-    /// and per-sport curves used to be recomputed ~10× per render.
-    private struct ChartModel {
-        let overall: SportStats
-        let bySport: [SportStats]
-    }
-
-    private func buildModel() -> ChartModel {
-        let settled = items
-            .filter { $0.result == .won || $0.result == .lost || $0.result == .push }
-            .sorted { $0.createdAt < $1.createdAt }
-        let overall = compute(label: "Overall", items: settled, sport: nil)
-        // Multi-sport parlays (sportForFilter == nil) count in Overall only —
-        // they don't belong to any single sport's curve.
-        let bySport = preferredSports.compactMap { sport -> SportStats? in
-            let scoped = settled.filter { $0.sportForFilter == sport }
-            guard scoped.count >= 2 else { return nil }
-            return compute(label: sport.label, items: scoped, sport: sport)
-        }
-        return ChartModel(overall: overall, bySport: bySport)
+    /// `items` are settled and oldest first.
+    init(items: [AgentBetItem], tally: AgentTally, title: String) {
+        self.tally = tally
+        self.title = title
+        var values = [0.0]
+        for item in items { values.append(values[values.count - 1] + item.netUnitsContribution) }
+        self.values = values
+        days = items.map(\.gameDate)
+        points = Self.downsample(values.enumerated().map { ChartPoint(index: $0.offset, cumulative: $0.element) },
+                                 to: 160)
     }
 
     var body: some View {
-        let model = buildModel()
-        VStack(alignment: .leading, spacing: 12) {
-            if model.overall.points.count < 3 {
-                emptyState
-            } else {
-                if showsTitle {
-                    Text("Performance")
-                        .font(.system(size: 18, weight: .heavy))
-                        .foregroundStyle(Color.appTextPrimary)
-                }
-                overallCard(model.overall)
-                if model.bySport.count > 1 {
-                    Text("By Sport")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .padding(.top, 4)
-                    ForEach(Array(model.bySport.enumerated()), id: \.offset) { _, stats in
-                        sportCard(stats: stats)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Subviews
-
-    /// Translucent glass card chrome for the chart tiles — a blurred material base
-    /// under a faint dark tint, so the agent's pixelwave aura shows through
-    /// instead of the old flat/opaque `appSurfaceElevated` panel (per design: the
-    /// charts read as glass over the page). Shared by every chart tile below.
-    private var glassCardBackground: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.ultraThinMaterial)
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(hex: 0x0F131C).opacity(0.5))
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "chart.line.uptrend.xyaxis")
-                .font(.system(size: 32, weight: .light))
-                .foregroundStyle(Color.appTextSecondary)
-            Text("Performance charts will appear after picks are graded")
-                .font(.system(size: 13))
-                .foregroundStyle(Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(28)
-        .background { glassCardBackground }
-    }
-
-    private func overallCard(_ stats: SportStats) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Cumulative Units")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
+        let last = values.count - 1
+        let x = min(max(cursor ?? last, 0), last)
+        let value = values[x]
+        let tint: Color = tally.net == 0 ? .appTextSecondary : tally.net > 0 ? .appWin : .appLoss
+        VStack(alignment: .leading, spacing: 4) {
+            Text(cursor == nil ? title : x == 0 ? "Start" : "\(AgentDay.slate.label(days[x - 1])) · \(x) of \(last)")
+                .font(.footnote).foregroundStyle(Color.appTextSecondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text(AgentTally.units(value)).font(.title.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(AgentTally.tint(value))
                 Spacer()
-                Text(unitsLabel(stats.netUnits))
-                    .font(.system(size: 14, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(stats.netUnits >= 0 ? Color.appWin : Color.appLoss)
+                Text([tally.record, tally.winShare.map { String(format: "%.1f%% wins", $0 * 100) }]
+                    .compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote.weight(.medium).monospacedDigit())
             }
-
-            Chart(stats.points) { point in
-                LineMark(
-                    x: .value("Index", point.index),
-                    y: .value("Units", point.cumulative)
-                )
-                .interpolationMethod(.monotone)
-                .foregroundStyle(stats.netUnits >= 0 ? Color.appWin : Color.appLoss)
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-
-                AreaMark(
-                    x: .value("Index", point.index),
-                    y: .value("Units", point.cumulative)
-                )
-                .interpolationMethod(.monotone)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [
-                            (stats.netUnits >= 0 ? Color.appWin : Color.appLoss).opacity(0.2),
-                            .clear
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            }
-            .chartXAxis {
-                AxisMarks(position: .bottom) { value in
-                    AxisGridLine().foregroundStyle(Color.appBorder.opacity(0.3))
-                    AxisValueLabel {
-                        if let n = value.as(Int.self) {
-                            Text(n == 0 ? "Start" : (n == stats.lastIndex ? "Now" : ""))
-                                .font(.system(size: 10))
-                        }
-                    }
+            Chart {
+                RuleMark(y: .value("Break even", 0)).foregroundStyle(.secondary.opacity(0.5))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                ForEach(points) { point in
+                    AreaMark(x: .value("Pick", point.index), yStart: .value("Break even", 0),
+                             yEnd: .value("Net units", point.cumulative))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(tint.opacity(0.14))
+                    LineMark(x: .value("Pick", point.index), y: .value("Net units", point.cumulative))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(tint)
                 }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading) { value in
-                    AxisGridLine().foregroundStyle(Color.appBorder.opacity(0.3))
-                    AxisValueLabel {
-                        if let v = value.as(Double.self) {
-                            Text(String(format: "%+.1f", v)).font(.system(size: 10))
-                        }
-                    }
+                if cursor != nil {
+                    RuleMark(x: .value("Selected pick", x)).foregroundStyle(.secondary.opacity(0.42))
                 }
+                PointMark(x: .value("Pick", x), y: .value("Net units", value)).foregroundStyle(tint)
             }
-            .frame(height: 180)
-        }
-        .padding(14)
-        .background { glassCardBackground }
-    }
-
-    private func sportCard(stats: SportStats) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+            .chartXAxis(.hidden)
+            .chartXScale(domain: 0...max(1, last))
+            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) { AxisValueLabel() } }
+            .chartXSelection(value: $cursor)
+            .frame(height: 158)
+            .padding(.top, 8)
+            .accessibilityLabel("Cumulative \(title.lowercased())")
+            .sensoryFeedback(.selection, trigger: cursor) { old, new in
+                !reduceMotion && old != nil && new != nil
+            }
             HStack {
-                Text(stats.label)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
+                Text(days.first.map(AgentDay.slate.short) ?? "")
                 Spacer()
-                Text("\(stats.wins)-\(stats.losses)\(stats.pushes > 0 ? "-\(stats.pushes)" : "")")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(unitsLabel(stats.netUnits))
-                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(stats.netUnits >= 0 ? Color.appWin : Color.appLoss)
-            }
-
-            if stats.points.count > 1 {
-                Chart(stats.points) { point in
-                    LineMark(
-                        x: .value("Index", point.index),
-                        y: .value("Units", point.cumulative)
-                    )
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(stats.netUnits >= 0 ? Color.appWin : Color.appLoss)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                }
-                .chartXAxis(.hidden)
-                .chartYAxis {
-                    AxisMarks(position: .leading) { value in
-                        AxisGridLine().foregroundStyle(Color.appBorder.opacity(0.25))
-                        AxisValueLabel {
-                            if let v = value.as(Double.self) {
-                                Text(String(format: "%+.0f", v)).font(.system(size: 9))
-                            }
-                        }
-                    }
-                }
-                .frame(height: 110)
-            } else {
-                Text("No graded picks yet")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 60)
-            }
-        }
-        .padding(14)
-        .background { glassCardBackground }
-    }
-
-    // MARK: - Stats compute
-
-    /// Upper bound on points fed to `Chart`. A cumulative-units curve is smooth,
-    /// so an agent with hundreds of graded picks reads identically at ~160 points
-    /// — but Swift Charts' first monotone-spline + gradient-area layout scales
-    /// with point count, so thinning long histories keeps the mount snappy (the
-    /// win/loss/push counts + net units are always computed from the FULL set).
-    private static let maxRenderedPoints = 160
-
-    /// Cumulative-units series via Formula B (matches `recalculate_avatar_performance`).
-    /// The per-item payout math lives on `AgentBetItem.netUnitsContribution` so
-    /// straight picks (odds) and parlays (settled/combined odds) share one curve.
-    private func compute(label: String, items: [AgentBetItem], sport: AgentSport?) -> SportStats {
-        var cumulative: Double = 0
-        var points: [ChartPoint] = []
-        var wins = 0, losses = 0, pushes = 0
-
-        // Seed at 0
-        points.append(ChartPoint(index: 0, cumulative: 0))
-
-        for (idx, item) in items.enumerated() {
-            switch item.result {
-            case .won: wins += 1
-            case .lost: losses += 1
-            case .push: pushes += 1
-            case .pending: continue
-            }
-            cumulative += item.netUnitsContribution
-            points.append(ChartPoint(index: idx + 1, cumulative: cumulative))
-        }
-
-        return SportStats(
-            sport: sport,
-            label: label,
-            wins: wins,
-            losses: losses,
-            pushes: pushes,
-            netUnits: cumulative,
-            points: Self.downsample(points, to: Self.maxRenderedPoints)
-        )
-    }
-
-    /// Evenly thin a point series to at most `maxCount`, always keeping the first
-    /// (seed) and last (original x-index preserved, so the "Now" axis label still
-    /// lands). A no-op below the threshold.
-    private static func downsample(_ pts: [ChartPoint], to maxCount: Int) -> [ChartPoint] {
-        guard pts.count > maxCount, maxCount >= 2 else { return pts }
-        let stride = Double(pts.count - 1) / Double(maxCount - 1)
-        var out: [ChartPoint] = []
-        out.reserveCapacity(maxCount + 1)
-        var lastPicked = -1
-        for i in 0..<maxCount {
-            let idx = min(pts.count - 1, Int((Double(i) * stride).rounded()))
-            if idx != lastPicked {
-                out.append(pts[idx])
-                lastPicked = idx
-            }
-        }
-        // Guarantee the true final point is present (its original index backs the
-        // "Now" label + the endpoint value).
-        if let last = pts.last, out.last?.index != last.index {
-            out.append(last)
-        }
-        return out
-    }
-
-    private func unitsLabel(_ n: Double) -> String {
-        let sign = n >= 0 ? "+" : ""
-        return String(format: "%@%.2fu", sign, n)
-    }
-}
-
-/// Loading placeholder for `AgentPerformanceCharts`. Mirrors the overall card's
-/// footprint — title row + 180pt chart area inside the same elevated card chrome
-/// — so the swap to the real chart never jumps the layout. Detail pages render
-/// this while performance picks do their first load, instead of the empty-state
-/// card or a bare spinner, so the section doesn't flash empty → spinner → chart.
-struct AgentPerformanceChartSkeleton: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SkeletonBlock(width: 130, height: 15)
+                Text("\(last) graded")
                 Spacer()
-                SkeletonBlock(width: 64, height: 13)
+                Text(days.last.map(AgentDay.slate.label) ?? "")
             }
-            SkeletonBlock(height: 180, cornerRadius: 12)
+            .font(.caption).foregroundStyle(Color.appTextSecondary)
         }
-        .padding(14)
-        .shimmering()
-        // Same translucent glass chrome as the real chart tiles so the skeleton →
-        // chart handoff never flips the surface opacity.
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(hex: 0x0F131C).opacity(0.5))
-            }
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            )
+    }
+
+    /// Evenly thin a series to at most `maxCount`, keeping the first and last
+    /// points and every original index. A no-op below the threshold.
+    private static func downsample(_ points: [ChartPoint], to maxCount: Int) -> [ChartPoint] {
+        guard points.count > maxCount, maxCount >= 2 else { return points }
+        let stride = Double(points.count - 1) / Double(maxCount - 1)
+        var kept: [ChartPoint] = []
+        for step in 0..<maxCount {
+            let index = min(points.count - 1, Int((Double(step) * stride).rounded()))
+            if kept.last?.index != index { kept.append(points[index]) }
         }
+        return kept
     }
 }

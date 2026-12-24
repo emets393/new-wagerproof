@@ -20,7 +20,6 @@ sealed interface AppRoute {
 
     // --- Tab roots -----------------------------------------------------------
     data object GamesFeed : AppRoute { override val homeTab = MainTabStore.Tab.Games }
-    data object PropsFeed : AppRoute { override val homeTab = MainTabStore.Tab.Props }
     data object AgentsList : AppRoute { override val homeTab = MainTabStore.Tab.Agents }
     data object OutliersFeed : AppRoute { override val homeTab = MainTabStore.Tab.Outliers }
     data object SearchHome : AppRoute { override val homeTab = MainTabStore.Tab.Search }
@@ -50,7 +49,6 @@ sealed interface AppRoute {
         /** The home (root) route for a given tab — bottom of that tab's stack. */
         fun home(tab: MainTabStore.Tab): AppRoute = when (tab) {
             MainTabStore.Tab.Games -> GamesFeed
-            MainTabStore.Tab.Props -> PropsFeed
             MainTabStore.Tab.Agents -> AgentsList
             MainTabStore.Tab.Outliers -> OutliersFeed
             MainTabStore.Tab.Search -> SearchHome

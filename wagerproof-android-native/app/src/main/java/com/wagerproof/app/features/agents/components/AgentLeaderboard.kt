@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -36,22 +37,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import kotlinx.coroutines.launch
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentTrendChart
+import com.wagerproof.app.features.agents.LocalAgentForms
+import com.wagerproof.app.features.agents.agentSymbol
+import com.wagerproof.app.features.agents.sportSummary
 import com.wagerproof.core.design.components.SkeletonBlock
 import com.wagerproof.core.design.components.SkeletonCircle
 import com.wagerproof.core.design.components.shimmering
 import com.wagerproof.core.design.components.staggeredAppear
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentLeaderboardEntry
 import com.wagerproof.core.models.AgentSport
@@ -59,16 +63,15 @@ import com.wagerproof.core.services.AgentPerformanceService
 import com.wagerproof.core.stores.AgentEntitlementsStore
 import com.wagerproof.core.stores.LeaderboardStore
 import com.wagerproof.core.stores.LoadState
-import com.wagerproof.app.features.agents.AgentColorPalette
-import com.wagerproof.app.features.agents.agentSymbol
+import java.util.Locale
+import kotlinx.coroutines.launch
 
 private val AccentGreen = Color(0xFF00E676)
 
 /**
  * Native port of iOS `AgentLeaderboardView` (`components/agents/AgentLeaderboard.tsx`).
  * Renders the filter pill rows (when [showsFilters]), a ranked list of public
- * agents (top 3 wrapped in a glow halo), loading skeletons, and empty/error
- * states.
+ * agents, loading skeletons, and empty/error states.
  *
  * Owns no state of its own — binds directly to the injected [store] (@Stable, so
  * its `by mutableStateOf` props are read directly and drive recomposition). Each
@@ -105,11 +108,10 @@ fun AgentLeaderboard(
             state = listState,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            // Pinned section header (the Agents hub lifts its tab/filter bar here).
-            // The default empty header collapses to zero height.
+            // Optional header for callers displaying a scroll-pinned toolbar.
             stickyHeader { pinnedHeader() }
 
-            // Inline filter bar (hidden when the host lifts it into a glass header).
+            // Inline filter bar for standalone callers.
             if (showsFilters) {
                 item(key = "filters") {
                     LeaderboardFilterBar(
@@ -140,7 +142,7 @@ fun AgentLeaderboard(
                 }
             }
 
-            item(key = "bottom_spacer") { Spacer(Modifier.size(24.dp)) }
+            item(key = "bottom_spacer") { Spacer(Modifier.size(96.dp)) }
         }
     }
 }
@@ -163,7 +165,7 @@ private fun LazyListScope.leaderboardRows(
             isBottomMode = store.isBottomMode,
             onTap = { onRowTap(entry) },
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 18.dp)
                 // Cascade each row in as it replaces the loading shimmer.
                 .staggeredAppear(index = idx),
         )
@@ -271,27 +273,39 @@ private fun LeaderboardRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(AppColors.appBorder.copy(alpha = 0.2f))
-            .border(1.dp, AppColors.appBorder.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-            .clickableNoRipple(onTap)
-            .padding(12.dp),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onTap).heightIn(min = 82.dp)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RankBadge(rank)
-        AvatarSection(entry, rank, modifier = Modifier.weight(1f))
-        StatsSection(entry, lockStats, isEntitlementsLoading)
-        WinRateBadge(entry, isBottomMode)
-        Icon(
-            agentSymbol("chevron.right"),
-            contentDescription = null,
-            tint = AppColors.appTextSecondary,
-            modifier = Modifier.size(13.dp),
+        val sprite = LocalAgentForms.current[entry.id]?.spriteIndex ?: entry.spriteIndex
+        AgentMascot(
+            sprite, entry.avatarColor, 52.dp, identity = entry.id,
+            crownRank = rank.takeIf { !isBottomMode && it <= 3 },
         )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RankLabel(rank)
+                Text(
+                    entry.name, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
+                    color = AppColors.appTextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            com.wagerproof.app.features.agents.AgentRecord(entry.preferredSports, recordLabel(entry))
+        }
+        StatsSection(entry, lockStats, isEntitlementsLoading, isBottomMode)
     }
+}
+
+@Composable
+internal fun RankLabel(rank: Int) {
+    val color = when (rank) {
+        1 -> AppColors.appAccentAmber
+        2 -> Color(0xFFC0C0C0)
+        3 -> Color(0xFFCD7F32)
+        else -> AppColors.appTextSecondary
+    }
+    Text("#$rank", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
 }
 
 /**
@@ -327,86 +341,11 @@ fun LeaderboardSportIconCluster(
 }
 
 @Composable
-private fun RankBadge(rank: Int) {
-    val color: Color
-    val icon: String?
-    when (rank) {
-        1 -> { color = Color(0xFFFFD700); icon = "trophy.fill" }
-        2 -> { color = Color(0xFFC0C0C0); icon = "medal.fill" }
-        3 -> { color = Color(0xFFCD7F32); icon = "medal" }
-        else -> { color = AppColors.appTextSecondary; icon = null }
-    }
-    Box(Modifier.size(width = 32.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-        if (icon != null) {
-            Icon(
-                agentSymbol(icon),
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(22.dp),
-            )
-        } else {
-            Text("$rank", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color)
-        }
-    }
-}
-
-@Composable
-private fun AvatarSection(
-    entry: AgentLeaderboardEntry,
-    rank: Int,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val avatarSize = if (rank <= 3) 44.dp else 36.dp
-        val avatar: @Composable () -> Unit = {
-            Box(
-                Modifier
-                    .size(avatarSize)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(AgentColorPalette.avatarGradient(entry.avatarColor)),
-                    )
-                    .padding(if (rank <= 3) 3.dp else 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                PixelSpriteAvatar(spriteIndex = entry.spriteIndex, modifier = Modifier.fillMaxSize())
-            }
-        }
-        // Top-3 rows get the animated glow halo.
-        if (rank <= 3) {
-            GlowingCardWrapper(color = AgentColorPalette.primary(entry.avatarColor), cornerRadius = 22.dp) {
-                avatar()
-            }
-        } else {
-            avatar()
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                entry.name,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AppColors.appTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            LeaderboardSportIconCluster(entry.preferredSports)
-        }
-    }
-}
-
-@Composable
 private fun StatsSection(
     entry: AgentLeaderboardEntry,
     lockStats: Boolean,
     isEntitlementsLoading: Boolean,
+    isBottomMode: Boolean,
 ) {
     Column(
         modifier = Modifier.widthIn(min = 56.dp),
@@ -414,10 +353,10 @@ private fun StatsSection(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            recordLabel(entry),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = AppColors.appTextPrimary,
+            entry.winRate?.let { String.format(Locale.US, "%.1f%%", it * 100) } ?: "—",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (isBottomMode) AppColors.appLoss else AppColors.appTextPrimary,
         )
         Box(contentAlignment = Alignment.Center) {
             if (isEntitlementsLoading) {
@@ -430,14 +369,14 @@ private fun StatsSection(
                 Text(
                     netUnitsLabel(entry),
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Medium,
                     color = if (entry.netUnits >= 0) AppColors.appWin else AppColors.appLoss,
                     // Frosted, not hidden — iOS fills the plate with
                     // .ultraThinMaterial so the number is present but unreadable
                     // (AgentLeaderboard.swift:335-344). RenderEffect blur needs
                     // API 31, which is this app's minSdk, and the translucent
                     // plate below keeps it illegible regardless.
-                    modifier = if (lockStats) Modifier.blur(8.dp) else Modifier,
+                    modifier = if (lockStats) Modifier.clearAndSetSemantics {}.blur(8.dp) else Modifier,
                 )
             }
             // Lock overlay when the viewer can't see agent picks.
@@ -451,28 +390,14 @@ private fun StatsSection(
                 ) {
                     Icon(
                         agentSymbol("lock.fill"),
-                        contentDescription = null,
+                        contentDescription = "Units locked",
                         tint = AppColors.appTextSecondary,
                         modifier = Modifier.size(9.dp),
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WinRateBadge(entry: AgentLeaderboardEntry, isBottomMode: Boolean) {
-    val label = entry.winRate?.let { String.format("%.1f%%", it * 100) } ?: "-"
-    val color = when {
-        isBottomMode -> {
-            val wr = entry.winRate
-            if (wr != null && wr < 0.35) AppColors.appLoss else Color(0xFFF97316)
-        }
-        else -> AccentGreen
-    }
-    Box(Modifier.size(width = 48.dp, height = 16.dp), contentAlignment = Alignment.Center) {
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)
+        if (!lockStats && !isEntitlementsLoading) AgentTrendChart(entry.id, compact = true)
     }
 }
 
@@ -489,26 +414,18 @@ private fun netUnitsLabel(entry: AgentLeaderboardEntry): String {
 
 // MARK: - Skeleton / empty / error
 
-/**
- * Skeleton placeholder mirroring [LeaderboardRow]'s layout (rank block, avatar,
- * name + sport subtitle, trailing record/units + win-rate badge). The inner
- * group carries the shimmer sweep; the card chrome stays solid.
- */
 @Composable
 private fun SkeletonRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(AppColors.appBorder.copy(alpha = 0.2f))
-            .padding(12.dp)
+            .padding(horizontal = 18.dp)
+            .heightIn(min = 82.dp)
             .shimmering(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SkeletonBlock(width = 28.dp, height = 20.dp, cornerRadius = 4.dp)
-        SkeletonCircle(diameter = 36.dp)
+        SkeletonCircle(diameter = 52.dp)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -523,7 +440,6 @@ private fun SkeletonRow() {
             SkeletonBlock(width = 44.dp, height = 12.dp)
             SkeletonBlock(width = 52.dp, height = 14.dp)
         }
-        SkeletonBlock(width = 40.dp, height = 11.dp)
     }
 }
 
@@ -533,8 +449,6 @@ private fun EmptyState() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(AppColors.appBorder.copy(alpha = 0.2f))
             .padding(vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),

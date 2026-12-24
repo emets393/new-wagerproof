@@ -1,30 +1,20 @@
 import SpriteKit
+import SwiftUI
 import UIKit
-import WagerproofModels
 
-/// One agent in the pixel office. Holds the agent's full simulation state
-/// (map-space position, walk path, facing, animation key/frame, logical state)
-/// and a floating name-tag + speech-bubble overlay. The owning
-/// `PixelOfficeScene` drives every field from its `update(_:)` game loop —
-/// this node is a "data + render" container, not a self-animating actor.
-///
-/// **Why manual frame stepping instead of `SKAction.animate`?** The agent's
-/// animation key changes mid-motion (walk ↔ sit ↔ done) and depends on the
-/// facing direction computed each frame. A single scene-driven loop that swaps
-/// the texture per tick mirrors the RN `requestAnimationFrame` loop exactly and
-/// avoids tearing down / rebuilding `SKAction`s on every state flip.
+/// The scene advances the original activity and walking simulation. Only the
+/// mascot moves within this node, so the name and status stay level.
 @MainActor
 final class PixelOfficeAgentNode: SKSpriteNode {
 
     // MARK: - Stable identity
 
-    let agentIndex: Int
-    /// 0..7 — which avatar_N sheet drives this character's animation.
-    let avatarIdx: Int
-    /// Hex color from `agent.avatar_color`, used for the name-tag border accent.
-    let accentColor: UIColor
-    let displayName: String
-    let emoji: String
+    private let avatarIndex: Int
+    private let seed: Int
+    private let mascot = SKNode()
+    private let silhouette = SKShapeNode()
+    private let eyes = SKShapeNode()
+    private let unit = PixelOfficeGeo.frameWidth / 100
 
     // MARK: - Simulation state (map space, RN top-down coords)
     //
@@ -51,12 +41,10 @@ final class PixelOfficeAgentNode: SKSpriteNode {
     var claimedPointKey: String = ""
     var bubbleEmoji: String = ""
 
-    var animKey: String = "front_idle"
-    var frameIdx: Int = 0
-    var animTimer: TimeInterval = 0        // accumulates dt for fps-gated frame steps
-
-    /// Skip redundant texture swaps — only re-fetch when (animKey, frameIdx) moves.
-    private var lastTextureKey: String = ""
+    private var currentAction: AgentAction?
+    private var actionStart: TimeInterval = 0
+    private var previousPose: AgentFrame?
+    private var renderedPose: AgentFrame?
 
     /// Scene-Y lift applied to the center-anchored sprite so it foot-anchors to
     /// the map point like RN (`destY = y - FH + 8`). FH/2 - 8 = 24px.
@@ -74,17 +62,18 @@ final class PixelOfficeAgentNode: SKSpriteNode {
     // MARK: - Init
 
     init(
-        agentIndex: Int,
         avatarIdx: Int,
         displayName: String,
         emoji: String,
         accentColorHex: String?
     ) {
-        self.agentIndex = agentIndex
-        self.avatarIdx = avatarIdx
-        self.displayName = displayName
-        self.emoji = emoji
-        self.accentColor = Self.parseAccentColor(accentColorHex)
+        avatarIndex = avatarIdx
+        seed = displayName.utf8.reduce(avatarIdx * 53) { ($0 * 31 + Int($1)) % 997 }
+        // The generic HQ demo has no saved colors. Real agents supply their
+        // own color, including older gradient pairs.
+        let samples = ["#5267ed", "#e34976", "#008f78", "#9d56ef", "#f28c22", "#228cca", "#c53bab", "#da5753"]
+        let raw = accentColorHex ?? samples[samples.indices.contains(avatarIdx) ? avatarIdx : 0]
+        let accentColor = UIColor(AgentSilhouette.contrasting(AgentColorPalette.primary(for: raw)))
 
         // ── Name tag container ──
         // Font/box sizes are in scene space (the 864-wide map), which the card
@@ -144,19 +133,26 @@ final class PixelOfficeAgentNode: SKSpriteNode {
         bubbleNode.zPosition = 100
         bubbleNode.isHidden = true
 
-        // ── Sprite init ──
-        let frames = PixelOfficeTextureCache.shared.frames(forAvatarIdx: avatarIdx, anim: .frontIdle)
-        let firstTexture = frames.first ?? SKTexture()
         super.init(
-            texture: firstTexture,
+            texture: nil,
             color: .clear,
             size: CGSize(width: PixelOfficeGeo.frameWidth, height: PixelOfficeGeo.frameHeight)
         )
-        texture?.filteringMode = .nearest
-        anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        // AgentProjection works in a 100-point, Y-down coordinate space.
+        // Flip only this container so the labels remain upright.
+        mascot.xScale = unit
+        mascot.yScale = -unit
+        silhouette.fillColor = accentColor
+        eyes.fillColor = .white
+        eyes.zPosition = 0.001
+        for layer in [silhouette, eyes] {
+            layer.strokeColor = .clear
+            layer.lineWidth = 0
+            mascot.addChild(layer)
+        }
+        addChild(mascot)
         addChild(nameTagNode)
         addChild(bubbleNode)
-        lastTextureKey = "front_idle#0"
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -174,16 +170,47 @@ final class PixelOfficeAgentNode: SKSpriteNode {
         statePillLabel.text = label
     }
 
-    /// Swap the sprite to the current (animKey, frameIdx). No-ops when nothing
-    /// changed since the last call so the loop doesn't churn textures.
-    func applyTextureFrame() {
-        let texKey = "\(animKey)#\(frameIdx)"
-        if texKey == lastTextureKey { return }
-        lastTextureKey = texKey
-        guard let anim = PixelAnim(rawValue: animKey) else { return }
-        let frames = PixelOfficeTextureCache.shared.frames(forAvatarIdx: avatarIdx, anim: anim)
-        guard !frames.isEmpty else { return }
-        texture = frames[frameIdx % frames.count]
+    private var faceAction: AgentAction {
+        guard isActive else { return .sleeping }
+        guard arrived else { return .idle }
+        switch state {
+        case "working": return .working
+        case "thinking": return .curious
+        case "error": return .failed
+        case "done": return claimedPointKey.isEmpty ? .happy : .done
+        default: return .idle
+        }
+    }
+
+    /// Reuse the same two shape nodes for each frame. Walking only
+    /// biases the gaze and adds a small hop to the projected pose.
+    func applyPose(at time: TimeInterval, reduced: Bool) {
+        let action = faceAction
+        if action != currentAction {
+            actionStart = time
+            previousPose = renderedPose
+            currentAction = action
+        }
+        let age = time - actionStart
+        var frame = AgentChoreography.frame(time: time, seed: seed, action: action, age: age,
+                                            compact: true, reduced: reduced)
+        if !reduced {
+            if !arrived {
+                let stride = sin(time * 8 + Double(seed))
+                frame.yaw = facing == "left" ? -32 : (facing == "right" ? 32 : 0)
+                frame.pitch = facing == "up" ? -20 : 4
+                frame.roll = 7 * stride
+                frame.y -= 10 * abs(stride)
+            }
+            if let previousPose, age < 0.24 {
+                frame = previousPose.blend(to: frame, fraction: age / 0.24)
+            }
+        }
+        guard renderedPose != frame else { return }
+        renderedPose = frame
+        silhouette.path = AgentProjection.body(index: avatarIndex, frame: frame).cgPath
+        eyes.path = AgentProjection.eyes(index: avatarIndex, frame: frame).cgPath
+        mascot.position = CGPoint(x: CGFloat(frame.x) * unit, y: -CGFloat(frame.y) * unit)
     }
 
     /// Push the simulation position into the SpriteKit node + depth-sort by Y
@@ -209,29 +236,5 @@ final class PixelOfficeAgentNode: SKSpriteNode {
     var nameTagOffset: CGPoint {
         get { nameTagNode.position }
         set { nameTagNode.position = newValue }
-    }
-
-    // MARK: - Helpers
-
-    /// Parse a hex string like `#6366f1` or `gradient:#6366f1,#ec4899` into
-    /// a UIColor. Falls back to slate-grey so the name-tag border never vanishes.
-    private static func parseAccentColor(_ raw: String?) -> UIColor {
-        let fallback = UIColor(red: 0x94 / 255.0, green: 0xa3 / 255.0, blue: 0xb8 / 255.0, alpha: 1)
-        guard var input = raw, !input.isEmpty else { return fallback }
-        if input.hasPrefix("gradient:") {
-            input = String(input.dropFirst("gradient:".count))
-            if let first = input.split(separator: ",").first {
-                input = String(first)
-            }
-        }
-        var hex = input.trimmingCharacters(in: .whitespaces)
-        if hex.hasPrefix("#") { hex = String(hex.dropFirst()) }
-        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return fallback }
-        return UIColor(
-            red: CGFloat((value >> 16) & 0xff) / 255.0,
-            green: CGFloat((value >> 8) & 0xff) / 255.0,
-            blue: CGFloat(value & 0xff) / 255.0,
-            alpha: 1
-        )
     }
 }

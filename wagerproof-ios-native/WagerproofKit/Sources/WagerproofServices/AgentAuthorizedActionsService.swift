@@ -70,11 +70,15 @@ public enum AgentAuthorizedActionsService {
             let action: String
             let agent_id: String
         }
-        return try await invoke(
+        var snapshot = try await invoke(
             body: Body(action: "detail_snapshot", agent_id: agentId),
             as: AgentDetailSnapshot.self,
             fallbackMessage: "Failed to load agent detail snapshot"
         )
+        if let agent = snapshot.agent, let viewer = MainSupabase.shared.client.auth.currentUser?.id {
+            snapshot.agent = await AgentShapeSync.shared.resolve(agent, owner: viewer.uuidString)
+        }
+        return snapshot
     }
 
     /// Paginated pick history. Mirrors `fetchAgentPicksPageV2`.
@@ -130,6 +134,22 @@ public enum AgentAuthorizedActionsService {
         agentId: String,
         payload: [String: AnyEncodable]
     ) async throws -> Agent {
+        guard payload["sprite_index"] != nil else {
+            return try await performUpdate(agentId: agentId, payload: payload)
+        }
+        // A later explicit edit wins over any unfinished creation retry.
+        await AgentShapeSync.shared.beginEdit(agentId)
+        do {
+            let agent = try await performUpdate(agentId: agentId, payload: payload)
+            await AgentShapeSync.shared.endEdit(agentId, saved: agent)
+            return agent
+        } catch {
+            await AgentShapeSync.shared.endEdit(agentId, saved: nil)
+            throw error
+        }
+    }
+
+    static func performUpdate(agentId: String, payload: [String: AnyEncodable]) async throws -> Agent {
         struct Body: Encodable {
             let action: String
             let agent_id: String

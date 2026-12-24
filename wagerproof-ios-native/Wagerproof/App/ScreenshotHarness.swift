@@ -91,6 +91,10 @@ struct ScreenshotHarnessView: View {
             // fixture) — filter chat sends the user's JWT to the NL edge fn,
             // so a staged phase would unlock the UI but fail server-side.
             switch ScreenshotHarness.target {
+            case .mainTabs where ScreenshotHarness.liveAgentRoster:
+                // The real account is required for owned and followed agents.
+                // Never restore it in scripted offline or seeded captures.
+                authStore.start()
             case .historicalAnalysisMLB, .historicalAnalysisNFL, .historicalAnalysisCFB:
                 authStore.start()
             default:
@@ -134,7 +138,7 @@ struct ScreenshotHarnessView: View {
     @ViewBuilder
     private var primaryClusters: some View {
         switch ScreenshotHarness.target {
-        case .mainTabs, .returningTracking, .login, .emailLogin, .signup, .forgotPassword:
+        case .mainTabs, .homeFeed, .propsLoaded, .nflPropsLoaded, .returningTracking, .login, .emailLogin, .signup, .forgotPassword:
             authAndShellTargets
         case .scoreboardEmpty, .scoreboardLoaded, .scoreboardError:
             scoreboardTargets
@@ -159,8 +163,7 @@ struct ScreenshotHarnessView: View {
             learnTargets
         case .gamesEmpty, .gamesLoadedNFL, .gamesLoadedCFB, .gamesError,
              .nflGameSheet, .cfbGameSheet, .h2hModal, .lineMovementModal,
-             .propsLoaded, .propDetail, .propDetailHighLine,
-             .nflPropsLoaded, .nflPropDetail:
+             .propDetail, .propDetailHighLine, .nflPropDetail:
             gamesTargets
         case .agentsLoaded, .topAgentPicks, .agentHeaderShowcase, .agentStats:
             agentsTargets
@@ -279,7 +282,7 @@ struct ScreenshotHarnessView: View {
                     )
                     router.resolve(authPhase: authStore.phase, onboardingComplete: true)
                 }
-        case .mainTabs:
+        case .mainTabs, .homeFeed, .propsLoaded, .nflPropsLoaded:
             MainTabView(
                 initialTab: ScreenshotHarness.initialTab,
                 openSideMenu: ScreenshotHarness.openSideMenu
@@ -561,6 +564,9 @@ struct ScreenshotHarnessView: View {
             if let survey {
                 store.debugSet(survey: survey)
             }
+            if step == .agentValueIntro {
+                store.setAgentPitchSlide(UserDefaults.standard.integer(forKey: "onboardingSlide"))
+            }
             Self.onboardingHarnessStore = store
         }
         return OnboardingView()
@@ -595,10 +601,6 @@ struct ScreenshotHarnessView: View {
             } else {
                 EmptyView()
             }
-        case .propsLoaded:
-            // PropsStore is now shell-hoisted (shared with the MLB game-detail
-            // Player Props widget); inject one here for the standalone harness.
-            makeProps(store: PropsStore())
         case .propDetail:
             // Detail page from a fixture selection — wrapped in a
             // NavigationStack since it's normally a pushed destination.
@@ -611,8 +613,6 @@ struct ScreenshotHarnessView: View {
             NavigationStack {
                 PlayerPropDetailView(selection: PropsFixtures.sampleSelection, initialLine: 2.5)
             }
-        case .nflPropsLoaded:
-            makeProps(store: Self.seededNFLPropsStore())
         case .nflPropDetail:
             NavigationStack {
                 if let selection = Self.sampleNFLSelection() {
@@ -632,47 +632,21 @@ struct ScreenshotHarnessView: View {
         }
     }
 
-    /// PropsView reads Settings/RevenueCat/AdminMode/ProAccess via
-    /// @Environment (for the pushed Settings destination + pro gating) —
-    /// inject the full stack so the props targets don't trip the
-    /// missing-environment precondition.
-    private func makeProps(store: PropsStore) -> some View {
-        let rc = RevenueCatStore()
-        rc.debugSet(status: .granted, subscriptionType: "monthly", isLoading: false)
-        let admin = AdminModeStore()
-        admin.debugSet(isAdmin: false)
-        return PropsView()
-            .environment(ParlayGodStore())
-            .environment(MainTabStore())
-            .environment(store)
-            .environment(SettingsStore())
-            .environment(rc)
-            .environment(admin)
-            .environment(ProAccessStore(revenueCat: rc, adminMode: admin))
-    }
-
-    /// PropsStore pre-seeded with the NFL fixture odds board and landed on the
-    /// NFL segment — drives `.nflPropsLoaded` without a network fetch.
-    private static func seededNFLPropsStore() -> PropsStore {
-        let store = PropsStore()
-        store.selectedSport = .nfl
-        store.debugSet(nflPlayers: PropsFixtures.nflBoard)
-        return store
-    }
-
     /// First feed item from the same fixture board — drives `.nflPropDetail`.
     private static func sampleNFLSelection() -> NFLPlayerPropSelection? {
         NFLPropFeed.items(from: PropsFixtures.nflBoard).first?.selection
     }
 
-    /// Agents hub parity target — mounts the real `AgentsView` against an
-    /// in-memory `AgentsStore` seeded with fixtures so the full-width
-    /// `AgentRowCard` list + animated `PixelOffice` render without Supabase.
+    /// Preview the live roster or exercise the six avatar states offline.
     @ViewBuilder
     private var agentsTargets: some View {
         switch ScreenshotHarness.target {
         case .agentsLoaded:
-            makeAgents()
+            if UserDefaults.standard.bool(forKey: "agentMotionShowcase") {
+                agentMotionShowcase
+            } else {
+                makeAgents()
+            }
         case .topAgentPicks:
             makeTopAgentPicks()
         case .agentHeaderShowcase:
@@ -681,6 +655,79 @@ struct ScreenshotHarnessView: View {
             makeAgentStats()
         default:
             EmptyView()
+        }
+    }
+
+    /// Launch with -uiScreenshotMode agentsLoaded -agentMotionShowcase YES.
+    /// Page zero shows real transitions in and out of the six common states.
+    private var agentMotionShowcase: some View { MotionPreview() }
+
+    private struct MotionPreview: View {
+        @State private var active = false
+        private let page = UserDefaults.standard.integer(forKey: "agentMotionPage")
+        private var columns: Int { page > 0 ? 3 : 2 }
+
+        private struct Sample {
+            let action: AgentAction
+            let sprite: Int
+            let color: Color
+            var name: String { String(describing: action) }
+            var title: String { name.prefix(1).uppercased() + name.dropFirst() }
+            init(_ action: AgentAction, _ sprite: Int, _ hex: Int) {
+                self.action = action
+                self.sprite = sprite
+                color = Color(hex: hex)
+            }
+        }
+
+        private var samples: [Sample] {
+            guard page > 0 else {
+                return [Sample(.idle, 3, 0xFF7810), Sample(.working, 1, 0x437BFA),
+                        Sample(.waiting, 5, 0x945CFF), Sample(.blocked, 0, 0xF34D60),
+                        Sample(.thinking, 2, 0x18B9D2), Sample(.done, 4, 0x15BC79)]
+            }
+            let colors: [Int] = [0x15BC79, 0x437BFA, 0x18B9D2, 0xFF7810,
+                                    0xF261A1, 0x945CFF, 0xF34D60, 0xEBAB18]
+            let offset = (min(page, 6) - 1) * 12
+            return AgentAction.allCases.dropFirst(offset).prefix(12).enumerated().map { i, action in
+                Sample(action, i % 8, colors[i % 8])
+            }
+        }
+
+        var body: some View {
+            let items = samples
+            return VStack(spacing: page == 0 ? 52 : 48) {
+                ForEach(0..<((items.count + columns - 1) / columns), id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(0..<columns, id: \.self) { column in
+                            let i = row * columns + column
+                            if i < items.count { cell(items[i]) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.appSurface.ignoresSafeArea())
+            .task {
+                try? await Task.sleep(for: .milliseconds(page > 0 ? 600 : 1000))
+                guard !Task.isCancelled else { return }
+                active = true
+                if page == 0 {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled { active = false }
+                }
+            }
+        }
+
+        private func cell(_ sample: Sample) -> some View {
+            VStack(spacing: page == 0 ? 24 : 17) {
+                AgentMascot(index: sample.sprite, color: sample.color, size: page == 0 ? 90 : 65,
+                            mode: .featured, identity: page == 0 ? sample.title : sample.name,
+                            activity: active ? sample.action : .idle)
+                Text(sample.title).font(.system(size: page == 0 ? 17 : 14, weight: .medium))
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -717,9 +764,8 @@ struct ScreenshotHarnessView: View {
         .environment(FavoriteAgentsStore())
     }
 
-    /// Build an `AgentsView` wired to a debug-populated `AgentsStore` plus the
-    /// three environment stores it reads (auth / pro access / tab shell).
-    /// `debugSet(.loaded)` keeps the `.task` refresh from firing a live fetch.
+    /// Launch with -uiScreenshotMode agentsLoaded and optionally -agentsCount 0...8
+    /// to inspect the empty state, smaller rosters and all three inner tabs.
     @MainActor
     private func makeAgents() -> some View {
         // Pre-bind to the same userId the view derives from AuthStore so
@@ -728,17 +774,66 @@ struct ScreenshotHarnessView: View {
         let userId = SettingsFixtures.sampleUserId
         let store = AgentsStore()
         store.bind(userId: userId.uuidString.lowercased())
-        store.debugSet(agents: AgentsFixtures.sample)
+        let count = UserDefaults.standard.string(forKey: "agentsCount").flatMap(Int.init) ?? AgentsFixtures.sample.count
+        store.debugSet(agents: Array(AgentsFixtures.sample.prefix(max(0, count))))
+        let tabs = MainTabStore()
+        tabs.selected = .agents
+        let leaderboard = LeaderboardStore()
+        leaderboard.debugSet(entries: AgentsFixtures.leaderboard)
+        let topPicks = TopAgentPicksFeedStore()
+        topPicks.bind(viewerUserId: userId.uuidString.lowercased())
+        topPicks.debugSet(items: TopAgentPicksFixtures.rosterSample)
         let auth = AuthStore()
         auth.debugSet(phase: .authenticated(userId: userId))
         let rc = RevenueCatStore()
         rc.debugSet(status: .granted, subscriptionType: "monthly", isLoading: false)
         let admin = AdminModeStore()
         admin.debugSet(isAdmin: false)
-        return AgentsView(store: store)
+        let scene = AgentProfilePreview.scene
+        let follows = FollowedAgentsStore()
+        if scene == "mixedPins" {
+            follows.debugSet(follows: [
+                .init(avatarId: "follow-1", name: "West Coast", avatarEmoji: "🏀",
+                      avatarColor: "#6366f1", isFavorite: false, userId: "other",
+                      preferredSports: [.nba], spriteIndex: 4),
+                .init(avatarId: "follow-2", name: "Wild Card", avatarEmoji: "🏈",
+                      avatarColor: "#f97316", isFavorite: false, userId: "other",
+                      preferredSports: [.nfl], spriteIndex: 2)
+            ])
+        }
+        let search = SearchStore()
+        if scene == "search" {
+            tabs.select(.search)
+            search.browse(.agents)
+            search.debugSetPublicAgents(AgentsFixtures.leaderboard)
+        }
+        return Group {
+            switch scene {
+            case "search": SearchView(store: search).environment(store)
+            case "builder":
+                AgentBuilderView(initialDraft: .copying(fromPublicAgent: AgentsFixtures.sample[0].agent),
+                                 startAtStartingPoint: true)
+            case "settings":
+                NavigationStack { AgentSettingsView(agentId: "a1", initialAgent: AgentsFixtures.sample[0].agent) }
+            case "public", "locked":
+                NavigationStack { PublicAgentDetailView(agentId: "a1") }
+            case "owner", "empty", "working", "reveal", "paused", "new", "parlay", "limit", "reasons",
+                 "swarm", "swarmPicks", "swarmPass", "swarmError", "swarmAutopilot", "swarmLimit", "swarmMulti", "swarmDown":
+                NavigationStack { AgentDetailView(agentId: "a1") }
+            default: AgentsView(store: store, leaderboard: leaderboard, topPicks: topPicks)
+            }
+        }
+            .environment(follows)
+            .environment(SettingsStore())
             .environment(auth)
             .environment(ProAccessStore(revenueCat: rc, adminMode: admin))
-            .environment(MainTabStore())
+            .environment(tabs)
+            .task {
+                if ProcessInfo.processInfo.arguments.contains("-agentsThinking") {
+                    AgentActivityStore.shared.setFollowing(true, agentId: "a1")
+                    AgentActivityStore.shared.setFollowing(true, agentId: "a2")
+                }
+            }
     }
 
     /// B08 — first slice of settings/paywall cluster targets. Split across
@@ -786,7 +881,17 @@ struct ScreenshotHarnessView: View {
             let selected = PaywallTier.allCases.first { $0.slug == UserDefaults.standard.string(forKey: "tieredPreviewTier") } ?? .pro
             TieredPaywallView(initialTier: selected.rawValue < minimum.rawValue ? minimum : selected, minimumTier: minimum, preview: true)
         case .customPaywall:
-            PostOnboardingPaywall(onUserDismissed: {})
+            if AgentProfilePreview.scene == "features" {
+                // The production carousel can be reviewed without making a store purchase request.
+                PaywallValueCarousel(accent: .appPrimary, agentName: OnboardingFixtures.born.name,
+                                     spriteIndex: OnboardingFixtures.born.spriteIndex ?? 0,
+                                     avatarColor: OnboardingFixtures.born.avatarColor, researchBucketRaw: nil,
+                                     stakesBucketRaw: nil, compactHeight: false)
+                    .frame(height: 610)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.appSurface.ignoresSafeArea())
+                    .preferredColorScheme(.dark)
+            } else { PostOnboardingPaywall(onUserDismissed: {}) }
         case .paywallError:
             // Pass -paywallTestResult error|none for deterministic failure UI;
             // without it this target exercises the actual placement lookup.
@@ -911,7 +1016,8 @@ enum OnboardingFixtures {
     /// of the empty-state defaults.
     static let born: OnboardingStore.AgentDraft = {
         var d = OnboardingStore.AgentDraft()
-        d.name = "Sharp Edge"
+        d.name = "Line Hawk"
+        d.spriteIndex = 7
         d.avatarEmoji = "🦅"
         d.avatarColor = "#3B82F6"
         d.preferredSports = [.nfl, .nba]
@@ -938,6 +1044,293 @@ enum OnboardingFixtures {
 /// sports / colors / records + one inactive (OFF) and one with picks already
 /// generated today (PICKS READY → walks to a rest spot) so the office shows a
 /// mix of walking/working/resting states.
+@MainActor
+enum AgentProfilePreview {
+    static var enabled: Bool { UserDefaults.standard.string(forKey: "uiScreenshotMode") == "agentsLoaded" }
+    static var scene: String { UserDefaults.standard.string(forKey: "agentDetailPreview") ?? "" }
+    static func populate(_ store: AgentDetailStore, publicProfile: Bool, generated: Bool = false) {
+        let source = (AgentsFixtures.sample.first { $0.id == store.agentId } ?? AgentsFixtures.sample[0]).agent
+        let owner = publicProfile ? "public-owner" : SettingsFixtures.sampleUserId.uuidString.lowercased()
+        let now = Date()
+        let formatter = ISO8601DateFormatter()
+        func stamp(_ seconds: Double) -> String { formatter.string(from: now.addingTimeInterval(seconds)) }
+        let isSwarm = scene.hasPrefix("swarm")
+        let empty = isSwarm ? scene == "swarmPass" || !generated && scene != "swarmPicks"
+            : !generated && ["empty", "working", "new"].contains(scene)
+        let firstRun = scene == "new" && !generated
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.timeZone = TimeZone(identifier: "America/New_York")
+        day.dateFormat = "yyyy-MM-dd"
+        let agent = Agent(id: store.agentId, userId: owner, name: source.name, avatarEmoji: source.avatarEmoji,
+                          avatarColor: source.avatarColor, preferredSports: isSwarm && scene != "swarmMulti" ? [.nfl] : [.nfl, .nba, .mlb],
+                          archetype: source.archetype, personalityParams: source.personalityParams,
+                          isPublic: publicProfile, isActive: scene != "paused", createdAt: firstRun ? stamp(-30) : stamp(-50 * 86400),
+                          updatedAt: stamp(-400), autoGenerate: scene != "new", lastGeneratedAt: empty ? nil : stamp(-600),
+                          dailyGenerationCount: ["limit", "swarmLimit"].contains(scene) ? 3 : (empty ? 0 : 1),
+                          lastGenerationDate: firstRun ? nil : day.string(from: now))
+        func pick(_ i: Int, result: AgentPick.PickResultStatus = .pending) -> AgentPick {
+            let games: [(AgentSport, String, String, String)] = isSwarm && result == .pending ? [
+                (.nfl, "Houston Texans @ Kansas City Chiefs", "Chiefs -3.5", "-110"),
+                (.nfl, "Buffalo Bills @ Miami Dolphins", "Under 47.5", "-105"),
+                (.nfl, "Dallas Cowboys @ Philadelphia Eagles", "Eagles ML", "-135")
+            ] : [
+                (.nba, "Boston Celtics @ Miami Heat", "Celtics -3.5", "-110"),
+                (.nfl, "Buffalo Bills @ Kansas City Chiefs", "Over 47.5", "-105"),
+                (.mlb, "Los Angeles Dodgers @ San Diego Padres", "Dodgers ML", "+115")
+            ]
+            let game = games[i % games.count]
+            let sample = isSwarm && result == .pending ? [
+                ("The model favors Kansas City by 5.3. The market asks the Chiefs to cover 3.5 at home.",
+                 ["Model spread edge: 1.8 points", "Fair spread: Chiefs −5.3"]),
+                ("The model projects 44.1 points against a total of 47.5.",
+                 ["Model total: 44.1 vs 47.5 market"]),
+                ("The model gives Philadelphia a 62% chance of winning.", ["Model win probability: 62%"])
+            ][i % games.count] : [
+                ("Boston is favored by 5.3 in the model. The market asks the Celtics to cover just 3.5 in Miami.",
+                 ["Model spread edge: 1.8 points", "Boston covered 7 of its last 10 games", "Fair spread: Boston −5.3"]),
+                ("The model projects 50.2 points. Both teams have been playing faster over the last four weeks.",
+                 ["Model total: 50.2 vs 47.5 market", "The over hit in 7 of 10 meetings", "Both teams rank top 10 in pace"]),
+                ("The model gives the Dodgers a 54% chance of winning. Their starting pitcher has allowed three runs in his last two starts.",
+                 ["Model win probability: 54%", "Starter allowed 3 runs in 2 starts", "Dodgers won 6 of 9 on the road"])
+            ][i % games.count]
+            let live = result == .pending
+            let date = stamp(live ? -600 - Double(i) : Double(i - 42) * 86400)
+            return AgentPick(id: "\(live ? "p" : "h")\(i)", avatarId: agent.id, gameId: "game\(i)", sport: game.0,
+                             matchup: game.1, gameDate: day.string(from: live ? now : now.addingTimeInterval(Double(i - 42) * 86400)), betType: ["spread", "total", "moneyline"][i % 3],
+                             pickSelection: game.2, odds: live ? game.3 : (i == 41 ? "+126" : "+118"), units: live && i == 0 ? 1.5 : 1,
+                             confidence: 4, reasoningText: sample.0,
+                             keyFactors: sample.1, result: result, actualResult: nil,
+                             gradedAt: live ? nil : date, createdAt: date)
+        }
+        let history: [AgentPick] = scene == "new" ? [] : (scene == "reasons"
+            ? PickReasonFixtures.picks(avatarId: agent.id, createdAt: stamp(-86400), graded: true) : []) + (0..<42).map { i in
+            pick(i, result: [6, 29].contains(i) ? .push :
+                [2, 3, 7, 10, 12, 13, 14, 18, 20, 23, 26, 27, 30, 32, 33, 36].contains(i) ? .lost : .won)
+        }
+        let today: [AgentPick] = empty ? [] : scene == "reasons"
+            ? PickReasonFixtures.picks(avatarId: agent.id, createdAt: stamp(-600))
+            // "swarmPicks" starts with one live pick, and its next review adds two.
+            : (scene == "swarmPicks" && !generated ? [2] : isSwarm && scene != "swarmPicks" ? [0, 1] : [0, 1, 2]).map { pick($0) }
+        let performance = history.isEmpty ? nil : AgentPerformance(avatarId: agent.id, totalPicks: 42, wins: 24,
+            losses: 16, pushes: 2, winRate: 0.6, netUnits: 12.4, currentStreak: 5,
+            bestStreak: 5, worstStreak: -3, lastCalculatedAt: stamp(-85000))
+        var weekly: [AgentParlay] = []
+        if ["parlay", "reasons"].contains(scene) || publicProfile {
+            let legs = today.prefix(2).map { pick in
+                AgentParlayLeg(id: pick.id, parlayId: "weekly", gameId: pick.gameId, sport: pick.sport,
+                               matchup: pick.matchup, gameDate: pick.gameDate, betType: pick.betType,
+                               pickSelection: pick.pickSelection, odds: pick.odds, legResult: .pending, createdAt: stamp(-500))
+            }
+            weekly = [AgentParlay(id: "weekly", avatarId: agent.id, sport: .multi, legsCount: legs.count,
+                                  combinedOdds: "+273", units: 1, confidence: 3, reasoningText: "Two independent games.",
+                                  keyFactors: ["The two games share no teams", "Model win probability for the Celtics: 61%"],
+                                  result: .pending, targetDate: day.string(from: now), scope: .weekly, createdAt: stamp(-500), legs: legs)]
+        }
+        let snapshot = AgentDetailSnapshot(agent: agent, performance: performance, todaysPicks: today, weeklyParlays: weekly,
+                                           todaysGenerationRun: generated && scene == "swarmPass"
+                                               ? AgentGenerationRunSummary(id: "preview-pass", avatarId: agent.id, status: "succeeded", picksGenerated: 0) : nil,
+                                           canViewAgentPicks: scene != "locked", isFollowing: false)
+        // Multiple checks on the same day exercise grouping separately from grades.
+        var runs: [AgentActivityRun] = []
+        if !publicProfile && !firstRun {
+            for i in 0..<9 {
+                let start = i == 0 ? -640.0 : i == 1 || i == 3
+                    ? -7200.0 - Double(i - 1) * 86400
+                    : -40.0 - Double(i - 1) * 86400
+                let running = i == 0 && scene == "working" && !generated
+                let failed = i == 3
+                runs.append(AgentActivityRun(
+                    id: "preview-\(i)", startedAt: stamp(start), finishedAt: running ? nil : stamp(start + 40),
+                    status: running ? "processing" : failed ? "failed_terminal" : "succeeded",
+                    generationType: i == 0 ? "manual" : "auto", isWeekly: false,
+                    picksGenerated: running || failed ? nil : i == 0 ? today.count : i == 1 ? 0 : 1,
+                    note: i == 1 ? "The slate was too weak to pick from." : nil
+                ))
+            }
+        }
+        store.debugSetPreview(snapshot: snapshot, history: history, working: scene == "working" && !generated,
+                              activityRuns: runs)
+    }
+
+    // MARK: Agent Swarm
+    //
+    // -uiScreenshotMode agentsLoaded -offlineBackend -agentDetailPreview swarm
+    //   swarm           ready, and the swipe ends with two picks
+    //   swarmPicks      one live pick, "Check again" adds two more
+    //   swarmPass       the swipe ends without a pick
+    //   swarmError      the swipe ends in a failed run
+    //   swarmAutopilot  opens inside a review the app open started
+    //   swarmLimit      no runs left today
+    //   swarmMulti      three leagues, one with a board that did not load
+    //   swarmDown       no research could be loaded
+    // -swarmPace 2 shortens each step to two seconds. The default is seven.
+
+    static var startsReviewing: Bool { scene == "swarmAutopilot" }
+
+    /// Plays the worker's phases in order, with the pauses a person would see.
+    static func playReview(_ store: AgentDetailStore, automatic: Bool) async {
+        let saved = UserDefaults.standard.double(forKey: "swarmPace")
+        let pace = saved > 0 ? saved : 7
+        let checks = [0, 1, 3, 6, 9]
+        var steps: [(phase: String, checks: Int, seconds: Double)] = [("queued", 0, min(1.5, pace)), ("loading_slate", 0, pace)]
+        steps += checks.map { ("analyzing", $0, $0 == 0 ? 0.4 : pace / Double(checks.count - 1)) }
+        if scene != "swarmError" { steps += [("finalizing", 9, pace * 0.6), ("submitting", 9, pace * 0.4)] }
+        AgentActivityStore.shared.setFollowing(true, agentId: store.agentId)
+        defer { AgentActivityStore.shared.setFollowing(false, agentId: store.agentId) }
+        for step in steps {
+            store.debugSetRun(#"{"id":"fixture-run","status":"EXECUTING","metadata":{"phase":"\#(step.phase)","toolCalls":\#(step.checks)}}"#,
+                              automatic: automatic)
+            do { try await Task.sleep(for: .seconds(step.seconds)) } catch { break }
+        }
+        store.debugSetRun(nil, error: scene == "swarmError" ? "The connection to the review was lost." : nil)
+        if scene != "swarmError" { populate(store, publicProfile: false, generated: true) }
+    }
+
+    /// NFL Week 16 as published on December 23, 2026. The rows go through the
+    /// real aggregation, so the fixture also exercises its counting.
+    static func populate(_ swarm: AgentSwarmStore) {
+        let now = AgentSwarmFormat.instant("2026-12-23T22:30:00+00:00") ?? Date()
+        let kickoffs = ["2026-12-25T01:15:00Z"] + Array(repeating: "2026-12-25T21:30:00Z", count: 3)
+            + Array(repeating: "2026-12-27T18:00:00Z", count: 11) + ["2026-12-29T01:15:00Z"]
+        func row(_ game: Int, _ market: String?, _ updated: String? = nil, _ edit: (inout AgentSwarmRow) -> Void = { _ in }) -> AgentSwarmRow {
+            var row = AgentSwarmRow(game: "g\(game)", market: market, tier: nil, updated: updated)
+            edit(&row)
+            return row
+        }
+        let games = kickoffs.enumerated().map { index, kickoff in
+            row(index, nil) { $0.start = kickoff; $0.season = 2026; $0.week = 16 }
+        }
+        let picks = (0..<16).flatMap { game in
+            ["spread", "total"].map { market in
+                row(game, market, "2026-12-23T22:12:08Z") {
+                    $0.hasPlay = market == "spread" && game < 8
+                    $0.displayOnly = false
+                    $0.recommendation = $0.hasPlay == true ? "Solid Play" : "No Bet"
+                }
+            }
+        }
+        let markets = [("player_anytime_td", 438, 0), ("player_receptions", 156, 0), ("player_reception_yds", 153, 0), ("player_rush_yds", 79, 6),
+                       ("player_rush_attempts", 42, 0), ("player_pass_yds", 32, 0), ("player_pass_attempts", 32, 0),
+                       ("player_pass_completions", 32, 0), ("player_pass_tds", 32, 1)]
+        let props = markets.flatMap { market, count, qualified in
+            (0..<count).map { index in
+                row(index % 16, market, "2026-12-23T22:13:12Z") {
+                    $0.player = "p\(index)"
+                    if index < qualified { $0.tier = "A-validated"; $0.rank = index + 1 }
+                }
+            }
+        }
+        let nfl = AgentSwarmSportReport.build(sport: .nfl, slate: .football(games, now: now), picks: .rows(picks), props: .rows(props), now: now)
+        switch scene {
+        case "swarmDown": swarm.debugSet(AgentSwarmReport(sports: [.unavailable(.nfl)]))
+        case let scene where scene == "swarmMulti" || !scene.hasPrefix("swarm"):
+            let tips = (0..<9).map { game in row(game, nil) { $0.start = "2026-12-24T00:10:00Z" } }
+            let flags = (0..<3).map { game in
+                row(game, game == 2 ? "total" : "spread", "2026-12-23T21:35:17Z") { $0.tier = game < 2 ? "active" : "tracking" }
+            }
+            let nba = AgentSwarmSportReport.build(sport: .nba, slate: .today(tips, now: now), picks: .rows(flags), props: scene == "swarmMulti" ? .failed : .rows([]), now: now)
+            let mlb = AgentSwarmSportReport.build(sport: .mlb, slate: .today([], now: now), picks: .rows([]), props: .rows([]), now: now)
+            swarm.debugSet(AgentSwarmReport(sports: [nfl, nba, mlb]))
+        default: swarm.debugSet(AgentSwarmReport(sports: [nfl]))
+        }
+    }
+}
+
+/// Tickets with saved traces for `-agentDetailPreview reasons`: a real response
+/// whose model opposes the pick, metrics the app has no name for, and a pick
+/// saved with prose only.
+@MainActor
+enum PickReasonFixtures {
+    static func picks(avatarId: String, createdAt: String, graded: Bool = false) -> [AgentPick] {
+        func make(_ id: String, _ sport: AgentSport, _ matchup: String, _ type: String, _ selection: String, _ odds: String,
+                  units: Double, confidence: Int, reasoning: String, factors: [String]?, response: String? = nil) -> AgentPick {
+            let payload = response.flatMap { try? JSONDecoder().decode(JSONValue.self, from: Data($0.utf8)) }
+            let audit: JSONValue? = payload.map { .object(["model_response_payload": $0]) }
+            return AgentPick(id: (graded ? "graded-" : "") + id, avatarId: avatarId, gameId: id, sport: sport, matchup: matchup, gameDate: "2026-12-26",
+                             betType: type, pickSelection: selection, odds: odds, units: units, confidence: confidence,
+                             reasoningText: reasoning, keyFactors: factors, result: graded ? .won : .pending, actualResult: nil,
+                             gradedAt: graded ? createdAt : nil, createdAt: createdAt, aiDecisionTrace: payload?["decision_trace"],
+                             aiAuditPayload: audit, period: "full")
+        }
+        return [
+            make("washington", .nfl, "Washington Commanders @ Minnesota Vikings", "team_total", "Washington Commanders Under 17.5", "-128",
+                 units: 1.5, confidence: 3,
+                 reasoning: "The bettable December Wall team-total-under signal is 5-2 this season with a 69.6% back-test hit rate.",
+                 factors: ["Bettable December Wall signal: Washington TT Under 17.5, season 5-2",
+                           "Validated back-test: 69.6% hit rate, +32.8% ROI, n=46",
+                           "Model away/team projection: Washington 18.08 points", "Market price: Under 17.5 at -128"],
+                 response: washington),
+            make("unnamed", .nba, "Boston Celtics @ Miami Heat", "spread", "Boston Celtics -3.5", "-110", units: 1, confidence: 4,
+                 reasoning: "Boston has rested starters and Miami is on the second night of a back-to-back.",
+                 factors: nil, response: unnamed),
+            make("prose", .mlb, "Los Angeles Dodgers @ San Diego Padres", "moneyline", "Los Angeles Dodgers ML", "+115", units: 1, confidence: 2,
+                 reasoning: "The Dodgers get a soft matchup tonight. San Diego has scored two runs or fewer in four of its last six games. "
+                    + "The Los Angeles bullpen is fully rested after an off day. The price is still plus money on the road, "
+                    + "and the starter has allowed three runs across his last two outings.", factors: nil)
+        ]
+    }
+
+    private static let unnamed = """
+    {"decision_trace": {"rationale_summary": "Boston has rested starters and Miami is on the second night of a back-to-back.",
+      "leaned_metrics": [
+        {"metric_key": "starter_rest_days", "metric_value": "3", "why_it_mattered": "Boston's starters have not played since Tuesday.", "source_tool_call_id": "slate"},
+        {"metric_key": "opponent_schedule_note", "metric_value": "Second night of a back-to-back after an overtime loss", "why_it_mattered": "The bench_minutes total was the highest of the month."}
+      ]}}
+    """
+
+    private static let washington = """
+    {
+      "bet_type": "team_total",
+      "confidence": 3,
+      "decision_trace": {
+        "leaned_metrics": [
+          {
+            "metric_key": "signal_season_record",
+            "metric_value": "5-2",
+            "personality_trait": "I prefer repeatable, lower-variance favorites and proven spots over speculative narratives.",
+            "source_tool_call_id": "get_signals",
+            "why_it_mattered": "The live signal is winning and directly names this exact team-total side."
+          },
+          {
+            "metric_key": "signal_backtest",
+            "metric_value": "69.6% / +32.8% ROI (n=46, 3/3 seasons 69-71%)",
+            "personality_trait": "I prioritize evidence-backed reliability because variance is the enemy.",
+            "source_tool_call_id": "get_signals",
+            "why_it_mattered": "The sizable validated sample supports trusting the under despite the model projection being close to the line."
+          },
+          {
+            "metric_key": "model_away_pred",
+            "metric_value": "18.08",
+            "personality_trait": "I stay calibrated and reduce exposure when the independent model does not strongly confirm the signal.",
+            "source_tool_call_id": "get_model_predictions",
+            "why_it_mattered": "The projection is just above 17.5, limiting stake size and keeping this from being a high-confidence play."
+          },
+          {
+            "metric_key": "market_team_total_under_price",
+            "metric_value": "17.5 at -128",
+            "personality_trait": "I seek disciplined value and only submit fully grounded prices.",
+            "source_tool_call_id": "get_market_odds",
+            "why_it_mattered": "The fetched line and price provide a playable market rather than requiring an invented spread price."
+          }
+        ]
+      },
+      "game_id": "2026_16_WAS_MIN",
+      "key_factors": [
+        "Bettable December Wall signal: Washington TT Under 17.5, season 5-2",
+        "Validated back-test: 69.6% hit rate, +32.8% ROI, n=46",
+        "Model away/team projection: Washington 18.08 points",
+        "Market price: Under 17.5 at -128"
+      ],
+      "odds": "-128",
+      "period": "full",
+      "reasoning": "The bettable December Wall team-total-under signal is 5-2 this season with a 69.6% back-test hit rate and +32.8% ROI across 46 historical cases. Washington's model projection is only 18.08 points against a 17.5 line, so this is a modest rather than aggressive model edge, but the signal quality and -128 price keep the under above my threshold.",
+      "selection": "Washington Commanders Under 17.5",
+      "units": 1.5
+    }
+    """
+}
+
 enum AgentsFixtures {
     private static let createdAt = "2026-01-01T00:00:00Z"
     /// ISO timestamp for "now" so one agent derives the `done` office state.
@@ -1011,7 +1404,36 @@ enum AgentsFixtures {
                          params: params(risk: 4, bet: "spread", dog: 4)),
             performance: perf(id: "a5", total: 56, wins: 33, losses: 21, pushes: 2, net: 8.7, streak: 4, best: 8, worst: -3)
         ),
+        AgentWithPerformance(
+            agent: agent(id: "a6", name: "Pocket Passer", emoji: "🏈", color: "#17BECC",
+                         sports: [.nfl], lastGeneratedAt: "2026-10-16T12:00:00.000Z")
+        ),
+        AgentWithPerformance(agent: agent(id: "a7", name: "Extra Innings", emoji: "⚾️", color: "#F2A51A", sports: [.mlb])),
+        AgentWithPerformance(agent: agent(id: "a8", name: "Fourth Quarter", emoji: "🏀", color: "#ED63AD", sports: [.nba])),
     ]
+
+    /// Seven independent daily samples for previewing the live W/L chart.
+    static let trends: [String: AgentRosterTrend] = [
+        "a1": [1, 2, -1, 0, 2, -1, 3],
+        "a2": [1, -2, 1, -2, 1, -1, -2],
+        "a3": [1, 1, -2, 3, -1, -1, -1],
+        "a4": [1, -1, 1, 0, 1, -1, 1],
+        "a5": [1, -1, 2, 2, -1, 1, 2],
+    ].mapValues { sample in
+        AgentRosterTrend(days: sample.map { .init(wins: max($0, 0), losses: max(-$0, 0)) })
+    }
+
+    static let leaderboard = sample.compactMap { entry -> AgentLeaderboardEntry? in
+        guard let p = entry.performance else { return nil }
+        return AgentLeaderboardEntry(
+            avatarId: entry.id, name: entry.agent.name, avatarEmoji: entry.agent.avatarEmoji,
+            avatarColor: entry.agent.avatarColor, userId: entry.agent.userId,
+            preferredSports: entry.agent.preferredSports, totalPicks: p.totalPicks,
+            wins: p.wins, losses: p.losses, pushes: p.pushes,
+            winRate: Double(p.wins) / Double(p.wins + p.losses),
+            netUnits: p.netUnits, currentStreak: p.currentStreak, bestStreak: p.bestStreak
+        )
+    }.sorted { ($0.winRate ?? 0) > ($1.winRate ?? 0) }
 }
 
 /// DEBUG-only synthetic agent population for the Platform Stats parity target.
@@ -1073,6 +1495,26 @@ enum AgentStatsFixtures {
 /// shared `MLBTeams` table (no explicit logo URLs passed). `TopAgentPickFeedRow`
 /// is decode-only (custom `init(from:)`), so we hydrate from JSON.
 enum TopAgentPicksFixtures {
+    static let rosterSample: [TopAgentPickFeedRow] = {
+        guard let data = try? JSONEncoder().encode(sample),
+              var rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        for (index, row) in rows.enumerated() {
+            let id = (row["agent_rank"] as? Int) == 1 ? "a5" : "a1"
+            guard let entry = AgentsFixtures.leaderboard.first(where: { $0.avatarId == id }) else { continue }
+            rows[index]["avatar_id"] = id
+            rows[index]["agent_name"] = entry.name
+            rows[index]["agent_avatar_color"] = entry.avatarColor
+            rows[index]["agent_avatar_emoji"] = entry.avatarEmoji
+            rows[index]["agent_wins"] = entry.wins
+            rows[index]["agent_losses"] = entry.losses
+            rows[index]["agent_pushes"] = entry.pushes
+            rows[index]["agent_net_units"] = entry.netUnits
+            rows[index]["agent_current_streak"] = entry.currentStreak
+        }
+        guard let roster = try? JSONSerialization.data(withJSONObject: rows) else { return [] }
+        return (try? JSONDecoder().decode([TopAgentPickFeedRow].self, from: roster)) ?? []
+    }()
+
     static let sample: [TopAgentPickFeedRow] = {
         let json = """
         [
@@ -1312,6 +1754,9 @@ enum InsightWidgetFixtures {
 enum ScreenshotHarness {
     enum Target: String {
         case mainTabs
+        // The tab shell on the Home fixture slate. Combine with `-homeEmpty`,
+        // `-homeFailed`, `-homeLoading`, `-agentsThinking` and `-offlineBackend`.
+        case homeFeed
         case returningTracking
         case login
         case emailLogin
@@ -1332,7 +1777,7 @@ enum ScreenshotHarness {
         case onboardingIntro
         case onboardingSports
         case onboardingAgentBorn
-        // v2 QA target: any onboarding step via `-onboardingStep <1...24>`
+        // v2 QA target: any onboarding step via `-onboardingStep <stable ID>`
         // (+ optional `-onboardingBettor casual|serious|professional` to
         // exercise the bettor-type theming). Seeds a survey + agent
         // draft so every page renders populated.
@@ -1354,16 +1799,14 @@ enum ScreenshotHarness {
         case cfbGameSheet
         case h2hModal
         case lineMovementModal
-        // MLB player-props matchups feed. Props need no auth (CFB anon
-        // project) so this mounts PropsView directly for a live fetch.
+        // Home with its Props filter on, over the Home fixture slate. Kept for the
+        // plan-gate scripts; same as `homeFeed -homeProps wagerproof://props`.
         case propsLoaded
         // Player-prop detail page (trend chart + line slider + widgets),
         // rendered from a fixture selection so it's deterministic.
         case propDetail
         // Same fixture detail pinned to the 2.5 line (adaptation proof).
         case propDetailHighLine
-        // NFL props feed seeded from the DummyData odds-board rows (6 markets
-        // × 4 books) — no fetch, deterministic.
         case nflPropsLoaded
         // NFL prop detail (cross-book price board) from the same fixture.
         case nflPropDetail
@@ -1427,6 +1870,11 @@ enum ScreenshotHarness {
         }
     }
 
+    static var liveAgentRoster: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        return isActive && target == .mainTabs && args.contains("-liveAgentRoster") && !args.contains("-offlineBackend")
+    }
+
     static var isActive: Bool {
         ProcessInfo.processInfo.arguments.contains("-uiScreenshotMode")
     }
@@ -1444,16 +1892,18 @@ enum ScreenshotHarness {
         return parsed
     }
 
-    /// Reads `-onboardingStep <1...24>` for the `onboardingPage` target.
+    /// Reads `-onboardingStep <stable ID>` for the `onboardingPage` target.
     /// Falls back to `.terms` on missing/invalid values.
     static var onboardingStepArg: OnboardingStore.Step {
         let args = ProcessInfo.processInfo.arguments
         guard let idx = args.firstIndex(of: "-onboardingStep"),
               idx + 1 < args.count,
-              let raw = Int(args[idx + 1]),
-              let step = OnboardingStore.Step(rawValue: raw)
+              let raw = Int(args[idx + 1])
         else { return .terms }
-        return step
+        // Older preview links point at the next surviving page.
+        if raw == 12 { return .agentLeaderboard }
+        if raw == 26 { return .builderSports }
+        return OnboardingStore.Step(rawValue: raw) ?? .terms
     }
 
     /// Reads `-onboardingBettor <casual|serious|professional>` so
@@ -1489,7 +1939,7 @@ enum ScreenshotHarness {
         else { return .games }
         switch args[idx + 1].lowercased() {
         case "games", "feed": return .games
-        case "props": return .props
+        case "agents": return .agents
         case "outliers": return .outliers
         case "scoreboard", "scores": return .scoreboard
         case "settings": return .settings
@@ -1537,7 +1987,7 @@ struct AgentHeaderShowcase: View {
             .padding(16)
         }
         .preferredColorScheme(.dark)
-        .background(AgentPixelWaveBackground(avatarColor: agent.avatarColor).ignoresSafeArea())
+        .background(Color.appSurface.ignoresSafeArea())
         .task { await driveSimulation() }
     }
 

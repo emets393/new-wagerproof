@@ -435,6 +435,7 @@ internal fun CustomPaywallView(
                 accent = accent,
                 agentName = agentName,
                 spriteIndex = spriteIndex,
+                avatarColor = graph.onboarding.agentDraft.avatarColor,
                 researchBucketRaw = researchBucketRaw,
                 stakesBucketRaw = stakesBucketRaw,
                 compact = compact,

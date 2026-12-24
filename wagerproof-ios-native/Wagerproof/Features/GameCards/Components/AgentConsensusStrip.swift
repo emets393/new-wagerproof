@@ -158,56 +158,21 @@ struct AgentConsensusStrip: View {
     }
 }
 
-/// One agent face in a consensus stack: the pixel-office character over its
-/// `avatar_color` tint. Agent avatars are ALWAYS the sprite — `avatar_emoji`
-/// exists in the DB but is never drawn, so the same person is recognisable
-/// here, on their card, on the leaderboard, and in the office.
-///
-/// Shared by the feed strip (20pt) and the game-detail `AgentConsensusSection`
-/// widget (32pt) so both stacks stay pixel-identical. iOS has no Outliers-tile
-/// consensus surface yet — web does; see `.claude/docs/18_agent_consensus.md`.
+/// A static pose keeps feed and matchup stacks free of per-avatar timers.
 struct ConsensusAvatarBubble: View {
     let avatar: ConsensusAvatar
     var size: CGFloat = 20
-    /// Ring colour — the page surface behind the stack, so overlapping bubbles
-    /// read as separate faces. Not a tint.
     var ringColor: Color = .appSurface
     var ringWidth: CGFloat = 1.5
 
-    /// Web's `#64748b` fallback for an agent that never picked a colour.
-    private static let fallbackColor = "#64748b"
-
     var body: some View {
-        let raw = avatar.color ?? Self.fallbackColor
-        ZStack {
-            if raw.hasPrefix("gradient:") {
-                Circle().fill(
-                    LinearGradient(
-                        colors: AgentColorPalette.avatarGradient(for: raw),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            } else {
-                Circle().fill(AgentColorPalette.primary(for: raw))
-            }
-            // The sprite is a standing character drawn from the feet up, so it
-            // is bottom-anchored and slightly oversized: at 20pt a fitted sprite
-            // reads as a speck, while letting the head/shoulders fill the circle
-            // and clipping the legs at the rim reads as a portrait.
-            // Frozen pose, deliberately. Every animated sprite drives its own
-            // TimelineView(.periodic) at 2.5fps, and these bubbles come in
-            // stacks of up to 4 — on every feed card AND in the detail widget.
-            // That is dozens of independent redraw timers on a scrolling list,
-            // animating a 20pt character nobody is looking at. The office and
-            // detail-hero sprites still animate, where they are the subject.
-            PixelSpriteAvatar(spriteIndex: avatar.spriteIndex, animated: false)
-                .frame(width: size * 0.86, height: size * 0.86)
-                .offset(y: size * 0.12)
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(ringColor, lineWidth: ringWidth))
+        AgentPortrait(
+            index: avatar.spriteIndex,
+            color: AgentColorPalette.primary(for: avatar.color ?? "#6366f1"),
+            size: size
+        )
+        .background(Circle().fill(ringColor).padding(-ringWidth / 2))
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(avatar.name)
     }
 }
