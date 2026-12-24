@@ -32,7 +32,8 @@ CONF=0.03; AIR_THR=35.0; OVR_THR=80.0; WIND_THR=15.0
 REG_EDGE=1.5   # regression-margin edge (points) for confluence; magnitude that historically tracks classification conf=.03
 # ---- MAMMOTH plays (b91, vaulted 2026-06): independent edges aligning on one game ----
 # SPREAD: sides_model conf>=MAM_CONF & confluence=1 & >=1 aligned spread spot. TOTAL: >=2 distinct
-# total rules, same game+direction. Pre-registered defs; backtest 2023-25 in LOCKED_MODELS §6.
+# total rules, same game+direction, AND the totals model pointing that way too (2026-10-30;
+# see load_model_total_dir). Pre-registered defs; backtest 2023-25 in LOCKED_MODELS §6.
 MAM_CONF=0.06
 MAMMOTH_SPREAD_SPOTS={"legacy_fade","legacy_primetime","spread_dog_cover_fade_away","spread_dog_cover_fade_home",
                       "fade_pr_in_tight_game","dk_heavy_home_juice","tight_soft_ml_fade_home","top_vs_top_pt_home"}
@@ -114,7 +115,9 @@ def load_legacy():
     Empty -> legacy rules just don't fire."""
     try:
         from fetch import fetch_table
-        leg=fetch_table("nfl_predictions_epa", select="unique_id,home_away_spread_cover_prob,home_spread,as_of_ts")
+        # season/week/home_team/away_team ride along ONLY to resolve each game's kickoff for
+        # the pregame cutoff below; they are dropped before the merge.
+        leg=fetch_table("nfl_predictions_epa", select="unique_id,home_away_spread_cover_prob,home_spread,as_of_ts,season,week,home_team,away_team")
         if leg is None or len(leg)==0: return pd.DataFrame(columns=["unique_id","leg_sp","leg_line"])
         leg["leg_sp"]=pd.to_numeric(leg.home_away_spread_cover_prob,errors="coerce")
         # The line the model actually computed from, carried on the same row. This is the
@@ -122,11 +125,46 @@ def load_legacy():
         # its line travel together, so they can never drift apart.
         leg["leg_line"]=pd.to_numeric(leg.home_spread,errors="coerce")
         leg["as_of_ts"]=pd.to_datetime(leg.as_of_ts,errors="coerce",utc=True)
-        leg=leg.sort_values("as_of_ts").groupby("unique_id",as_index=False).last()
+        # ⛔ NOT simply the newest row. Owner 2026-10-21: the run a game is read from must be
+        # hours before THAT game's kickoff. The predictor has no kickoff filter and a week
+        # stays on the board until its last gameday, so every Sunday game is re-scored on
+        # Monday — wk6 HOU@JAX (Sun 13:30Z kickoff) had runs at T+1h and T+25h, and the
+        # newest-row rule handed the signal a prediction written after the game ended.
+        # Historical seasons have no kickoff in nfl_slate_games and keep the newest row, so
+        # graded backtest records do not move.
+        from legacy_pred import apply_pregame_cutoff
+        leg=apply_pregame_cutoff(leg)
         return leg[["unique_id","leg_sp","leg_line"]]
     except Exception as e:
         print(f"  ! legacy preds unavailable ({e}); legacy rules disabled")
         return pd.DataFrame(columns=["unique_id","leg_sp","leg_line"])
+
+def load_model_total_dir(target):
+    """Totals-model direction per game, keyed (season, week, "AWY@HOM").
+
+    Feeds the mammoth model-agreement gate below. consensus_totals.py writes this
+    csv at run_nfl_week.sh:65, before this script runs at :74, and its `game`
+    column is already away_ab@home_ab -- identical to `mtchp`, so no abbreviation
+    mapping is needed (verified 31/31 against the 2026 ledger).
+
+    A missing file, an unreadable file, or a NEUTRAL direction yields no entry,
+    and no entry means no mammoth: a mammoth the model cannot confirm is not a
+    mammoth. Failing closed is the point -- the old gate failed OPEN."""
+    path=os.path.join(OUT,f"predictions_totals_{target}.csv")
+    if not os.path.exists(path):
+        L(f"  ! totals model csv missing ({path}); total mammoths disabled")
+        return {}
+    try:
+        ct=pd.read_csv(path)
+    except Exception as e:
+        L(f"  ! totals model csv unreadable ({e}); total mammoths disabled")
+        return {}
+    out={}
+    for _,r in ct.iterrows():
+        d=str(r.get("direction","")).strip().upper()
+        if d in ("OVER","UNDER"):
+            out[(int(r.season),int(r.week),str(r.game))]=d
+    return out
 
 def load_bye_collisions(target, gap_thr=BYE_GAP, min_n=BYE_MIN_N):
     """Bye-collision signal for target season: coach career pre/post-bye ATS% from seasons < target (walk-forward
@@ -920,7 +958,8 @@ def generate(m, BASE, target, week=None):
         if pd.notna(g.open_spread) and g.get("a_div_dog_to_roadfav",0)==1:
             rows.append(dict(pick_id=gid+"-DDR",season=g.season,week=int(g.week),game=mtchp,rule="div_dog_to_roadfav",
                 market="spread",side=f"{g.away_ab} {-g.open_spread:+g}",bet_home=0,open_num=g.open_spread,close_num=g.close_spread,edge=1))
-        # LEGACY spread signals (vs opener): primetime -> FOLLOW the model; non-primetime extreme -> FADE it.
+        # LEGACY spread signals (vs opener): an extreme -> FADE the model; primetime short of an
+        # extreme -> FOLLOW it. Order matters and is argued below.
         # WEEKS 1-3 SUPPRESSED (owner 2026-09-06 + doc 14): the legacy model's s2d/last-3
         # features need ~2 weeks of games, so its early output is shadow-validation noise —
         # it fed 4 ACTIVE high-conviction wk1 flags off predictions computed on empty features.
@@ -933,16 +972,30 @@ def generate(m, BASE, target, week=None):
         lln=g.get("leg_line",np.nan)
         gline=lln if pd.notna(lln) else g.open_spread
         if pd.notna(lsp) and pd.notna(gline) and int(g.week)>=4:
-            if int(g.primetime_i)==1:                                  # FOLLOW legacy in primetime (61.8% in 2025)
-                home_pick=lsp>=0.5
-                rows.append(dict(pick_id=gid+"-LPT",season=g.season,week=int(g.week),game=mtchp,rule="legacy_primetime",
-                    market="spread",side=(f"{g.home_ab} {gline:+g}" if home_pick else f"{g.away_ab} {-gline:+g}"),
-                    bet_home=int(home_pick),open_num=gline,close_num=g.close_spread,edge=round(lsp-0.5,3)))
-            elif lsp>=FADE_HI or lsp<=FADE_LO:                          # FADE legacy at non-primetime extremes (dose-response to 65%+)
+            # THE EXTREME OUTRANKS THE LIGHTS (owner 2026-11-14). The primetime FOLLOW used to
+            # be tested first, so it swallowed every primetime game including the extremes. Its
+            # 61.8%-in-2025 edge is real but lives at MODERATE confidence -- 31-22 (58.5%) across
+            # 0.50-0.80 -- and it INVERTS past 0.80, exactly where the daytime rule already fades:
+            #
+            #   primetime >=0.80   follow 0-3    fade 3-0    (2025 wk6 DET@KC .161, wk15 ATL@TB
+            #   daytime   >=0.80   follow 7-18-1 fade 18-7-1  .801, wk18 SEA@SF .868 -- fade swept)
+            #
+            # Same mechanism nfl_signal_defs.legacy_fade already states: at its confidence
+            # extremes the old model is buying the storyline the line has priced. The lights do
+            # not change that; the carve-out had just never been tested that far out, because it
+            # had only happened 3 times. So test the extreme FIRST and let primetime have what
+            # is left. Graded on every stored legacy prediction, 2025 wk4-22 + 2026 wk4-10,
+            # pregame row at real kickoff -2h.
+            if lsp>=FADE_HI or lsp<=FADE_LO:                            # FADE at either extreme, lights or not
                 home_pick=lsp<=FADE_LO                                 # model loves away(<=.20)->bet home; loves home(>=.80)->bet away
                 rows.append(dict(pick_id=gid+"-LF",season=g.season,week=int(g.week),game=mtchp,rule="legacy_fade",
                     market="spread",side=(f"{g.home_ab} {gline:+g}" if home_pick else f"{g.away_ab} {-gline:+g}"),
                     bet_home=int(home_pick),open_num=gline,close_num=g.close_spread,edge=round(abs(lsp-0.5),3)))
+            elif int(g.primetime_i)==1:                                 # FOLLOW legacy in primetime BELOW the extreme (61.8% in 2025)
+                home_pick=lsp>=0.5
+                rows.append(dict(pick_id=gid+"-LPT",season=g.season,week=int(g.week),game=mtchp,rule="legacy_primetime",
+                    market="spread",side=(f"{g.home_ab} {gline:+g}" if home_pick else f"{g.away_ab} {-gline:+g}"),
+                    bet_home=int(home_pick),open_num=gline,close_num=g.close_spread,edge=round(lsp-0.5,3)))
         # WEEK-1 WATCH: defenses out-class offenses -> UNDER (b35 ~60%, thin -> tracking flag only)
         omd=g.get("o_minus_d",np.nan)
         if int(g.week)==1 and W1CUT is not None and pd.notna(omd) and omd<=W1CUT and pd.notna(g.open_total):
@@ -1066,11 +1119,23 @@ def generate(m, BASE, target, week=None):
             if len(al): led.loc[i,"mammoth"]=1
         tt=led[(led.market=="total")&led.rule.isin(MAMMOTH_TOTAL_RULES)]
         if len(tt):
+            # MODEL AGREEMENT, ported from CFB's `confirm` term (cfb_forecast.py:380-389,
+            # where a mammoth needs a second model CONFIRMING the side). Two spot rules
+            # agreeing with EACH OTHER is not confirmation of anything -- nothing here
+            # ever consulted the totals model, so the tier could contradict it outright.
+            # ARI@DAL wk8 2026 fired dk_giant_fav_over + total_low_line_over on OVER 52.5
+            # while the model had the game at 46.4 against a 54.5 close -- it wanted the
+            # UNDER by 8, the card read "No Bet" and listed both as Contradicts, and the
+            # board still badged the game mammoth. The model must point the same way.
+            mdir=load_model_total_dir(target)
             cnt=tt.assign(d=np.where(tt.bet_home==-1,"O","U")).groupby(["season","week","game","d"]).rule.nunique()
             for (s,w,gm,d),nr in cnt.items():
-                if nr>=2:
-                    sel=(led.market=="total")&led.rule.isin(MAMMOTH_TOTAL_RULES)&(led.season==s)&(led.week==w)&(led.game==gm)&((led.bet_home==-1)==(d=="O"))
-                    led.loc[sel,"mammoth"]=1
+                if nr<2: continue
+                # NEUTRAL / missing is a miss, not a pass: the model declining to play the
+                # total cannot confirm a 3-unit tier on it.
+                if mdir.get((int(s),int(w),str(gm)))!=("OVER" if d=="O" else "UNDER"): continue
+                sel=(led.market=="total")&led.rule.isin(MAMMOTH_TOTAL_RULES)&(led.season==s)&(led.week==w)&(led.game==gm)&((led.bet_home==-1)==(d=="O"))
+                led.loc[sel,"mammoth"]=1
     path=os.path.join(OUT,f"forecast_ledger_{target}.csv")
     if os.path.exists(path) and len(led):   # a week with zero picks has no pick_id column -> keep the old ledger as is
         old=pd.read_csv(path); led=pd.concat([old[~old.pick_id.isin(led.pick_id)],led],ignore_index=True)

@@ -5,15 +5,13 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation, useParams, Navigate } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { logMixpanelStatus } from "@/lib/mixpanel";
 import { DEFAULT_AUTHENTICATED_ROUTE } from "@/lib/routes";
 import Landing from "./pages/NewLanding";
 import { GameAnalysis, Account, Welcome, PressKit } from "./pages";
-import NBATodayHalftimeTrends from "./pages/NBATodayHalftimeTrends";
-import NBATodayEdgeAccuracy from "./pages/NBATodayEdgeAccuracy";
 // The MLB tools are split views now; the old page files stay on disk
 // but are no longer routed (see src/features/mlbTools/README.md).
 import F5SplitsPage from "./features/mlbTools/f5Splits/F5SplitsPage";
@@ -23,9 +21,15 @@ import { PropNarrativesPage } from "./features/footballRegression/PropNarratives
 import { PlayerPropsReportPage } from "./features/mlbTools/playerPropsReport";
 import PropBreakdownPage from "./features/propBreakdown/PropBreakdownPage";
 import PropsPage from "./features/props/PropsPage";
+
+const PropCardHarness = import.meta.env.DEV
+  ? lazy(() =>
+      import("./features/nflTools/propMatchups/card/library/PropWorkflow").then((module) => ({
+        default: module.PropWorkflow,
+      })),
+    )
+  : null;
 import CompetitionPage from "./features/competition/CompetitionPage";
-import NCAABTodayHalftimeTrends from "./pages/NCAABTodayHalftimeTrends";
-import NCAABTodayEdgeAccuracy from "./pages/NCAABTodayEdgeAccuracy";
 import HistoricalTrends from "./pages/HistoricalTrends";
 import BetSlipGrader from "./pages/BetSlipGrader";
 import LearnWagerProof from "./pages/LearnWagerProof";
@@ -64,6 +68,7 @@ import SupportArticle from "./pages/support/SupportArticle";
 import Agents from "./pages/Agents";
 import GamesPage from "./features/games/GamesPage";
 import TrendsTodayPage from "./features/trendsToday/TrendsTodayPage";
+import PublicBettingPage from "./features/publicBetting/PublicBettingPage";
 import AgentCreate from "./pages/AgentCreate";
 import AgentSettings from "./pages/AgentSettings";
 import ConnectAI from "./pages/ConnectAI";
@@ -163,6 +168,7 @@ const SPLIT_VIEW_ROUTES = [
   '/agents',
   '/historical-trends',
   '/todays-trends',
+  '/public-betting',
   '/props',
   '/mlb/f5-splits',
   '/mlb/pitcher-matchups',
@@ -274,8 +280,19 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+// Michigan trivia party game: its own full-screen pages, outside every layout and guard. Lazy, so none of
+// it (maps, QR, game code) loads for regular site visitors. See src/features/play/PlayApp.tsx.
+const PlayApp = lazy(() => import("./features/play/PlayApp"));
+
 function AppRoutes() {
   const location = useLocation();
+  if (location.pathname === "/play" || location.pathname.startsWith("/play/")) {
+    return (
+      <Suspense fallback={<div className="min-h-svh bg-[#00172e]" />}>
+        <PlayApp />
+      </Suspense>
+    );
+  }
   
   // Determine if current route should use authenticated layout
   const isPublicRoute = [
@@ -293,6 +310,7 @@ function AppRoutes() {
     '/free-picks', // Free picks landing page - public access
     '/ai-agents', // New separate landing page for the AI Agent feature
     '/mcp', // Public WagerProof MCP connector tutorial
+    ...(import.meta.env.DEV ? ['/props-card'] : []),
   ].includes(location.pathname) || location.pathname.startsWith('/support');
 
   // Pages that should not have the layout (landing, welcome)
@@ -326,6 +344,16 @@ function AppRoutes() {
           <Route path="/free-picks" element={<FreePicks />} />
           <Route path="/ai-agents" element={<AgentLanding />} />
           <Route path="/mcp" element={<McpTutorial />} />
+          {PropCardHarness ? (
+            <Route
+              path="/props-card"
+              element={
+                <Suspense fallback={null}>
+                  <PropCardHarness />
+                </Suspense>
+              }
+            />
+          ) : null}
           <Route path="/support" element={<SupportCenter />} />
           <Route path="/support/:collectionSlug" element={<SupportCollection />} />
           <Route path="/support/:collectionSlug/:articleSlug" element={<SupportArticle />} />
@@ -343,6 +371,7 @@ function AppRoutes() {
           <Route path="/game-analysis/:gameId" element={<ProtectedRoute><GameAnalysis /></ProtectedRoute>} />
           <Route path="/games" element={<ProtectedRoute allowFreemium={true}><GamesPage /></ProtectedRoute>} />
           <Route path="/todays-trends" element={<ProtectedRoute allowFreemium={true} minimumTier="premium"><TrendsTodayPage /></ProtectedRoute>} />
+          <Route path="/public-betting" element={<ProtectedRoute allowFreemium={true}><PublicBettingPage /></ProtectedRoute>} />
           <Route path="/props" element={<ProtectedRoute allowFreemium={true} minimumTier="premium"><PropsPage /></ProtectedRoute>} />
           <Route path="/college-football" element={<LegacySportRedirect sport="cfb" />} />
           <Route path="/nfl" element={<LegacySportRedirect sport="nfl" />} />
@@ -350,8 +379,8 @@ function AppRoutes() {
           <Route path="/nfl/player/:playerId" element={<ProtectedRoute allowFreemium={true} minimumTier="premium"><PropBreakdownPage /></ProtectedRoute>} />
           <Route path="/nba" element={<LegacySportRedirect sport="nba" />} />
           <Route path="/nba/todays-betting-trends" element={<LegacyTodaysTrendsRedirect sport="nba" />} />
-          <Route path="/nba/halftime-trends" element={<ProtectedRoute allowFreemium={true}><NBATodayHalftimeTrends /></ProtectedRoute>} />
-          <Route path="/nba/todays-predictions" element={<ProtectedRoute allowFreemium={true}><NBATodayEdgeAccuracy /></ProtectedRoute>} />
+          <Route path="/nba/halftime-trends" element={<LegacySportRedirect sport="nba" />} />
+          <Route path="/nba/todays-predictions" element={<LegacySportRedirect sport="nba" />} />
           <Route path="/ncaab" element={<LegacySportRedirect sport="ncaab" />} />
           <Route path="/mlb" element={<LegacySportRedirect sport="mlb" />} />
           <Route path="/mlb/todays-betting-trends" element={<LegacyTodaysTrendsRedirect sport="mlb" />} />
@@ -364,8 +393,9 @@ function AppRoutes() {
           <Route path="/mlb/picks-report" element={<ProtectedRoute allowFreemium={true} minimumTier="premium"><PlayerPropsReportPage /></ProtectedRoute>} />
           <Route path="/mlb/picks-performance" element={<Navigate to="/mlb/picks-report?tab=performance" replace />} />
           <Route path="/ncaab/todays-betting-trends" element={<LegacyTodaysTrendsRedirect sport="ncaab" />} />
-          <Route path="/ncaab/halftime-trends" element={<ProtectedRoute allowFreemium={true}><NCAABTodayHalftimeTrends /></ProtectedRoute>} />
-          <Route path="/ncaab/todays-predictions" element={<ProtectedRoute allowFreemium={true}><NCAABTodayEdgeAccuracy /></ProtectedRoute>} />
+          <Route path="/ncaab/halftime-trends" element={<LegacySportRedirect sport="ncaab" />} />
+          <Route path="/ncaab/todays-predictions" element={<LegacySportRedirect sport="ncaab" />} />
+          <Route path="/ncaab/signals" element={<LegacySportRedirect sport="ncaab" />} />
           <Route path="/historical-trends" element={<ProtectedRoute minimumTier="premium"><HistoricalTrends /></ProtectedRoute>} />
           <Route path="/competition" element={<ProtectedRoute authOnly={true}><CompetitionPage /></ProtectedRoute>} />
           <Route path="/nfl-analytics" element={<LegacyTrendsRedirect sport="nfl" />} />

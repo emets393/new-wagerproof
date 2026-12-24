@@ -78,13 +78,17 @@ import type { GameFeedItem, TeamRef } from '../../../types';
  * to `{sport}_slate_flags` so detail matches the feed ⚡ N Signals badge.
  */
 
-type SignalDefinition = {
+export type SignalDefinition = {
   signal_key?: string | null;
   display_name?: string | null;
   definition?: string | null;
   why_it_works?: string | null;
   bet_direction?: string | null;
   typical_hit?: string | null;
+  /** Back-test record. Rendered beside season_record_text, never added to it. */
+  record_text?: string | null;
+  /** This-season record. Rendered beside record_text, never added to it. */
+  season_record_text?: string | null;
 };
 
 type FootballSlatePick = {
@@ -198,7 +202,7 @@ const SIGNAL_DEFS_TABLE: Record<FootballSport, string> = {
 };
 
 /** Game-level bet flag from `{sport}_slate_flags` (feed badge source of truth). */
-type SlateFlag = {
+export type SlateFlag = {
   game_id?: string | number | null;
   signal_key?: string | null;
   rule?: string | null;
@@ -2122,18 +2126,25 @@ function ResolvedSignalGroups({
 }
 
 /** Flat list when flags have no matching market card (or picks haven't loaded). */
-function GameLevelSignalList({
+/** Exported for the NBA Signals card: the flag contract is shared across sports. */
+export function GameLevelSignalList({
   flags,
   away,
   home,
   signalDefs,
   signalPerformance,
+  showLifecycleRecords = false,
+  listTitle = 'Signals on this game',
 }: {
   flags: SlateFlag[];
   away: TeamRef;
   home: TeamRef;
   signalDefs: Record<string, SignalDefinition>;
   signalPerformance: Record<string, SignalPerformanceRow>;
+  /** NBA defs carry a back-test line and a this-season line. Both render, neither is summed. */
+  showLifecycleRecords?: boolean;
+  /** Under a market card this is "Pick Signals". The standalone list names the game. */
+  listTitle?: string;
 }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const resolved = useMemo(() => {
@@ -2175,7 +2186,7 @@ function GameLevelSignalList({
   return (
     <div className="flex flex-col gap-2.5">
       <PickSignalsSection
-        title="Signals on this game"
+        title={listTitle}
         signals={resolved.map((signal) => ({
           key: signal.key,
           title: signal.displayName,
@@ -2195,6 +2206,7 @@ function GameLevelSignalList({
           direction={selected.direction}
           betLogo={selected.betLogo}
           betOU={selected.betOU}
+          showLifecycleRecords={showLifecycleRecords}
         />
       )}
     </div>
@@ -2211,6 +2223,7 @@ function SignalDetail({
   direction,
   betLogo,
   betOU,
+  showLifecycleRecords = false,
 }: {
   signalKey: string;
   signal: SignalDefinition | undefined;
@@ -2222,6 +2235,7 @@ function SignalDetail({
   /** Structured render hints: bet team's logo, green arrow for over/under. */
   betLogo?: string | null;
   betOU?: 'over' | 'under';
+  showLifecycleRecords?: boolean;
 }) {
   const directionText =
     direction?.trim() ||
@@ -2271,6 +2285,22 @@ function SignalDetail({
         backtestRaw={signal?.typical_hit}
         performance={performance}
       />
+      {showLifecycleRecords && (signal?.record_text || signal?.season_record_text) && (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {signal?.record_text ? (
+            <div className="rounded-xl bg-black/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
+              <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Back-test</div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-foreground">{signal.record_text}</p>
+            </div>
+          ) : null}
+          {signal?.season_record_text ? (
+            <div className="rounded-xl bg-black/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
+              <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">This season</div>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-foreground">{signal.season_record_text}</p>
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

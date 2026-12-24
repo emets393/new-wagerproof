@@ -58,8 +58,8 @@ track = paper-traded, shown as context, never a bet reason.
 | **Divisional Dog-to-Road-Favorite (tracking)** (`div_dog_to_roadfav`) | Home underdog in the first division meeting, now a road favorite in the rematch -> back them. | 61.8% (n=34; 72% if won g1) -- thin | low |  |
 | **DK Heavy Home Juice** (`dk_heavy_home_juice`) | Book-specific heavy home juice tell. | 61% | high |  |
 | **Fade Power-Rating in Tight Game** (`fade_pr_in_tight_game`) | Bet against the 'better team on paper' in a coin-flip game. | ~64% | med |  |
-| **Legacy Model Fade** (`legacy_fade`) | Bet against our older model when it is overconfident in a daytime game. | ~58% backtest | high |  |
-| **Legacy Model — Primetime Follow** (`legacy_primetime`) | In primetime, follow our older model instead of fading it. | 61.8% [2025] | high |  |
+| **Legacy Model Fade** (`legacy_fade`) | Bet against our older model whenever it is 80%+ confident in one side (or under 20%) — every kickoff slot, primetime included. | ~58% backtest | high |  |
+| **Legacy Model — Primetime Follow** (`legacy_primetime`) | In primetime, follow our older model instead of fading it — but only below the 80%/20% extremes, where the fade takes over. | 61.8% [2025] | high |  |
 | **Primetime Tight Favorite (tracking)** (`primetime_tight_favorite`) | Primetime tight-favorite angle, on probation. | regressed 2025 | low |  |
 | **Sides Model** (`sides_model`) | Our main spread model's pick. | ~53% product-style, +CLV | med | base-model key (drives pick cards, not a badge) |
 | **Dog-Cover Regression: Buy the Away Favorite** (`spread_dog_cover_fade_away`) | Back a cold away favorite against a hot home dog. | ~63-70% (small n) | med |  |
@@ -198,6 +198,27 @@ to the plain-language definition + record above (101-signal audit, all rewritten
 `refresh_all_signal_performance` builds each signal's public season-to-date record. Gap found
 + fixed today: team-total pick cards now attach real flag keys (tt_away_under would otherwise
 never have accrued a record).
+
+**A LATE SIGNAL MUST STILL BE ABLE TO LAND** (2026-12-08) — `nfl_slate_games_build.py` pins a
+game's verdict, picks and flags once it is inside `NFL_VERDICT_FREEZE_HOURS` (24h) of kickoff.
+For flags that single-tier freeze cut the game out of both the delete scope AND the insert, so a
+signal that first crossed inside the window had nowhere to land. wk13 2026 JAX@CHI: the legacy
+probability went 0.2314 → 0.1877 on the 12-06 10:32 prediction run (T-7.5h), `signal_alerts.py`
+read `nfl_predictions_epa` directly and pushed 🚨 **CHI -3** at 14:15, the flag was frozen out
+("nfl_slate_flags carries only 0 of these" in that run's own log), and because
+`grade_nfl_sharp_flags.py` grades FLAG ROWS the win was never counted — `legacy_fade` published
+**6-1-1 when it was 7-1-1** (CHI won 27-9). The fade is the signal most likely to do this: wk8
+MIA +7 crossed the 0.20 line six times in six days.
+
+The freeze is now two-tier for flags. A game **already under way** stays fully frozen —
+regenerating a played game's flags uses post-game inputs and makes later grading hindsight (CFB
+`regime_*` audit, 2026-09-16). A game **still to kick** holds every row it already carries but
+accepts a `signal_key` it does not yet have. Additions only: an existing `(game_id, signal_key)`
+is never rewritten, so no published chip moves and the picks/verdict one-basis rule is untouched.
+`flags_active` / `flags_tracking` are counted off the fresh frame and are not pinned, so the games
+row was already advertising the frozen-out flag — letting the row land makes the card self-consistent.
+⚠ `signal_performance.updated_at` is NOT bumped by `grade_nfl_sharp_flags.py`, so a stale timestamp
+there does not mean the grader failed to run. Check `n` against the flag count instead.
 
 **Live cadence** — all odds captures every 15 min for today's games until kickoff (3 crons,
 deployed); core_total_edge re-tiers hourly→15-min inside T-24 (late steam confirms, stalled

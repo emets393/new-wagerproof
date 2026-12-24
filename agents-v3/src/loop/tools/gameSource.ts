@@ -13,17 +13,22 @@ const SLATE_ROW_CAP = 60; // single-page-with-trim (plan §2.3); report truncati
 
 /** Lens → the formatted-game group it projects, and which sports carry it. */
 const LENS_GROUP: Partial<Record<LensName, { group: string; sports: Sport[] }>> = {
-  model_edge: { group: "model_predictions", sports: ["nfl", "cfb", "mlb"] },
+  model_edge: { group: "model_predictions", sports: ["nfl", "cfb", "nba", "ncaab", "mlb"] },
   market: { group: "vegas_lines", sports: ["nfl", "cfb", "nba", "ncaab", "mlb"] },
   polymarket: { group: "polymarket", sports: ["nfl", "cfb", "nba", "ncaab", "mlb"] },
-  public: { group: "public_betting", sports: ["nfl", "cfb"] },
+  // Action Network tickets-vs-money (publicSplits.ts). Basketball since 2026-12-07;
+  // the football slate formatter still writes nulls for this group.
+  public: { group: "public_betting", sports: ["nfl", "cfb", "nba", "ncaab"] },
+  // One line per firing signal with its season + back-test record, so the agent
+  // knows WHERE the validated spots are before it narrows (every agent carries it).
+  signals: { group: "signals_brief", sports: ["nfl", "cfb", "nba", "ncaab"] },
   weather: { group: "weather", sports: ["nfl", "cfb", "mlb"] },
   ratings: { group: "team_stats", sports: ["nba", "ncaab"] },
   form: { group: "trends", sports: ["nba"] },
   ats_trends: { group: "trends", sports: ["nba", "ncaab"] },
   situational: { group: "situational_trends", sports: ["nba", "ncaab"] },
   rankings_context: { group: "team_stats", sports: ["ncaab"] },
-  injuries: { group: "injuries", sports: ["nba"] },
+  injuries: { group: "injuries", sports: ["nba", "ncaab"] },
   pitchers: { group: "starting_pitchers", sports: ["mlb"] },
   perfect_storm: { group: "perfect_storm", sports: ["mlb"] },
   statcast: { group: "signals", sports: ["mlb"] },
@@ -143,7 +148,17 @@ function modelPick(sport: Sport, fg: FormattedGame): SlateRow["model_pick"] {
   const mp = fg.model_predictions as Record<string, unknown> | undefined;
   if (mp && typeof mp === "object") {
     if (mp.predicted_team) return { selection: String(mp.predicted_team), note: "model lean" };
-    if (mp.ou_direction) return { selection: String(mp.ou_direction), note: "O/U lean" };
+    const ou = mp.predicted_ou_direction ?? mp.ou_direction;
+    if (ou) return { selection: String(ou), note: "O/U lean" };
+    // NBA/NCAAB originator block (formatNBAModel): no predicted_team — the pick lives on the
+    // full_game row with its tier. Only a `bet` tier is a model pick; lean/pass stay null here.
+    const fg = mp.full_game as Record<string, unknown> | undefined;
+    if (fg?.spread_tier === "bet" && fg.spread_pick) return { selection: String(fg.spread_pick), note: "model bet (spread)" };
+    if (fg?.total_tier === "bet" && fg.total_pick) return { selection: String(fg.total_pick), note: "model bet (total)" };
+    // Basketball: the first-half spread model's bet band (college 1.5–3, NBA 6+) is
+    // the best-graded market we run; surface it on the slate when the full game
+    // has no bet so the agent sees the 1H spot without a deep fetch.
+    if (mp.predicted_h1_spread) return { selection: `${String(mp.predicted_h1_spread)} (1H)`, note: "model 1H spread lean — submit with period h1" };
   }
   return null;
 }
