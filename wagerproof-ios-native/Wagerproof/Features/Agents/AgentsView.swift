@@ -94,6 +94,8 @@ struct AgentsView: View {
     @Environment(HomeFeedStore.self) private var feed: HomeFeedStore?
     @State private var arrivals = AgentArrivals()
     /// Active inner tab (My Agents / Leaderboard / Top Picks).
+    @State private var rosterTicket: RosterTicket?
+    @State private var rosterParlays: [AgentParlay] = []
     @State private var selectedTab: AgentsTab = .myAgents
     @State private var pendingDeleteId: String?
     @State private var leaderboardLimit = 30
@@ -224,6 +226,7 @@ struct AgentsView: View {
                     if reordering {
                         Button("Done") { reordering = false }.fontWeight(.semibold)
                     } else {
+                        WatchlistToolbarButton(auth: auth)
                         SettingsToolbarButton(tabStore: tabStore)
                         createAgentToolbarButton
                     }
@@ -326,8 +329,19 @@ struct AgentsView: View {
             departure = nil
             // Edit, generate and public Copy all use separate detail stores.
             unreadRefreshToken &+= 1
-            Task { await refreshRoster() }
+            Task {
+                await refreshRoster()
+                // A manual run or a deletion can change tickets without
+                // changing the IDs observed by MainTabView.
+                await reloadOwnedPicks()
+            }
         }
+    }
+
+    private func reloadOwnedPicks() async {
+        guard !isDemo, let viewer = currentUserId, store.userId == viewer,
+              !Task.isCancelled, !store.agents.isEmpty else { return }
+        await feed?.refreshAgentPicks(userId: viewer, agentIds: store.agents.map(\.id))
     }
 
     private var isDemo: Bool {
@@ -380,6 +394,8 @@ struct AgentsView: View {
         followingActionError = nil
         activeCapAlert = false
         pendingDeleteId = nil
+        rosterTicket = nil
+        rosterParlays = []
         arrivals = AgentArrivals()
         presentationCache = AgentsPresentationCache()
         topPicksStore = TopAgentPicksFeedStore()
@@ -492,6 +508,7 @@ struct AgentsView: View {
                 .refreshable {
                     async let discovery: Void = refreshDiscovery()
                     await refreshRoster()
+                    await reloadOwnedPicks()
                     await discovery
                 }
         case .leaderboard:
@@ -535,7 +552,7 @@ struct AgentsView: View {
         #endif
         case .idle where store.agents.isEmpty, .loading where store.agents.isEmpty:
             ScrollView { myAgentsSkeleton }
-        case .failed(let msg):
+        case .failed(let msg) where store.agents.isEmpty:
             ScrollView {
                 ContentUnavailableView {
                     VStack(spacing: 12) {
@@ -575,11 +592,9 @@ struct AgentsView: View {
         // Share one pin list and one pass over the feed across the lazy rows.
         let pins = pinOrder
         let featured = overview && showsFeatured ? pins : []
-        let latest = (feed?.agentPicks ?? []).reduce(into: [String: String]()) { dates, pick in
-            guard pick.result == .pending else { return }
-            let id = pick.avatarId.lowercased()
-            dates[id] = max(dates[id] ?? "", pick.createdAt)
-        }
+        let upcoming = RosterSelections(picks: feed?.agentPicks ?? [], parlays: rosterParlays)
+        let latest = upcoming.latest
+        let pinnedOwners = featured.compactMap { id in store.agents.first { $0.id == id } }
         let mine = sortedAgents.filter { entry in
             !featured.contains(entry.id) && rosterFilter != .following
                 && (rosterFilter != .active || entry.agent.isActive)
@@ -593,6 +608,11 @@ struct AgentsView: View {
         return List {
             Section {
                 if !featured.isEmpty { pinnedStrip(featured, latest: latest).rosterRow(inset: 8).id("pin-grid") }
+                if !reordering {
+                    ForEach(pinnedOwners) { entry in
+                        inlinePicks(entry, upcoming: upcoming, pinned: true)
+                    }
+                }
                 if overview {
                     rosterHeader("My Agents", count: mine.count, expanded: $mineExpanded)
                 }
@@ -603,6 +623,7 @@ struct AgentsView: View {
                             .rosterRow()
                             .swipeActions(edge: .leading, allowsFullSwipe: false) { leadingActions(for: entry, pinned: pins.contains(entry.id)) }
                             .swipeActions(edge: .trailing) { deleteAction(for: entry) }
+                        inlinePicks(entry, upcoming: upcoming, pinned: false)
                     }
                 }
                 if overview {
@@ -648,6 +669,8 @@ struct AgentsView: View {
         .animation(reduceMotion ? nil : .snappy, value: pinnedIdsRaw)
         .animation(reduceMotion ? nil : .snappy, value: listOnly)
         .onAppear { unreadRefreshToken &+= 1 }
+        .task(id: parlayRequest) { await loadRosterParlays() }
+        .sheet(item: $rosterTicket) { RosterTicketDrawer(selection: $0) }
         .confirmationDialog(managedRowTitle, isPresented: Binding(
             get: { managedRow != nil }, set: { if !$0 { managedRow = nil } }
         ), titleVisibility: .visible, presenting: managedRow) { id in
@@ -666,6 +689,40 @@ struct AgentsView: View {
         .alert("Six agents pinned", isPresented: $pinLimit) {
             Button("OK", role: .cancel) {}
         } message: { Text("Unpin an agent to make room for another.") }
+    }
+
+    @ViewBuilder
+    private func inlinePicks(_ entry: AgentWithPerformance, upcoming: RosterSelections, pinned: Bool) -> some View {
+        if let items = upcoming.byAgent[entry.id.lowercased()] {
+            RosterPicks(agent: entry.agent, items: items, pinned: pinned,
+                        ticket: $rosterTicket)
+                .rosterRow(inset: 0)
+        }
+    }
+
+    /// Home already loads singles. Only fetch the separate ticket table for
+    /// parlay-enabled owners, in one request while the roster is visible.
+    private struct ParlayRequest: Equatable {
+        let viewer: String
+        let ids: [String]
+        let refreshed: Date?
+    }
+
+    private var parlayRequest: ParlayRequest? {
+        guard !isDemo, rosterVisible, let viewer = currentUserId, viewer == store.userId else { return nil }
+        let ids = store.agents.filter {
+            let p = $0.agent.personalityParams
+            return p.parlayAppetite > 1 || p.parlaysOnly || p.weeklyParlayEnabled == true
+        }.map(\.id).sorted()
+        return ParlayRequest(viewer: viewer, ids: ids, refreshed: store.lastRefreshedAt)
+    }
+
+    private func loadRosterParlays() async {
+        guard let request = parlayRequest else { return }
+        guard !request.ids.isEmpty else { rosterParlays = []; return }
+        guard let tickets = try? await AgentPicksService.fetchUpcomingParlaysFeed(agentIds: request.ids, limit: 200),
+              !Task.isCancelled, request == parlayRequest else { return }
+        rosterParlays = tickets
     }
 
     private func matches(_ name: String, sports: [AgentSport]) -> Bool {
@@ -1253,29 +1310,32 @@ struct AgentsView: View {
 
     private var myAgentsSkeleton: some View {
         VStack(spacing: 0) {
-            AgentMascot(index: 0, color: .appTextPrimary, size: 68, activity: .thinking)
-                .frame(height: 44)
-            if showsFeatured {
-                HStack(spacing: 8) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        VStack(spacing: 10) {
-                            Circle().fill(Color.appSkeleton).frame(width: 84, height: 84)
-                            SkeletonCapsule(width: 76, height: 13)
-                            SkeletonCapsule(width: 60, height: 10)
+            if showsFeatured && !pinOrder.isEmpty {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 0) {
+                    ForEach(0..<min(6, pinOrder.count), id: \.self) { _ in
+                        VStack(spacing: 8) {
+                            Circle().fill(Color.appSkeleton).frame(width: 68, height: 68)
+                            SkeletonCapsule(width: 72, height: 12)
+                            SkeletonCapsule(width: 48, height: 9)
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(height: pinPitch)
                     }
                 }
-                .padding(.vertical, 24)
             }
-            ForEach(0..<4, id: \.self) { _ in
+            SkeletonCapsule(width: 92, height: 14)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 16)
+            ForEach(0..<5, id: \.self) { index in
                 HStack(spacing: 14) {
                     Circle().fill(Color.appSkeleton).frame(width: 52, height: 52)
                     VStack(alignment: .leading, spacing: 9) {
-                        SkeletonCapsule(width: 136, height: 14)
-                        SkeletonCapsule(width: 180, height: 11)
+                        SkeletonCapsule(height: 14).frame(maxWidth: index.isMultiple(of: 2) ? 116 : 92)
+                        SkeletonCapsule(height: 11).frame(maxWidth: 142)
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 7) {
+                        SkeletonCapsule(width: 48, height: 10)
+                        SkeletonCapsule(width: 64, height: 16)
+                    }
                 }
                 .frame(height: 82)
             }

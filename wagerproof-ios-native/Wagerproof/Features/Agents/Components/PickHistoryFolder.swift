@@ -11,7 +11,6 @@ struct PickHistorySheet: View {
     var agentColor: Color = .appPrimary
     var spriteIndex: Int = 0
     var ownerStore: AgentDetailStore?
-    @State private var openRow: String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var statusFilter: AgentPick.PickResultStatus? = nil
@@ -59,10 +58,11 @@ struct PickHistorySheet: View {
                 if results.isEmpty {
                     ContentUnavailableView(items.isEmpty ? "No pick history yet" : "No matches", systemImage: "clock")
                 } else {
-                    ScrollView {
-                        AgentProfilePicks(items: results, accent: agentColor, showDates: true, ownerStore: ownerStore, openRow: $openRow) { startIndex = $0 }
-                            .padding(.horizontal, 20)
+                    List {
+                        AgentProfilePicks(items: results, accent: agentColor, showDates: true, ownerStore: ownerStore) { startIndex = $0 }
+                            .pickListRow(inset: 20)
                     }
+                    .pickListStyle()
                     .id("\(statusFilter?.rawValue ?? "")-\(sportFilter?.label ?? "")-\(sortOrder.rawValue)")
                 }
             }

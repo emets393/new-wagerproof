@@ -32,7 +32,12 @@ public enum TopAgentsWidgetService {
 
     /// Per-RN constants. Keep in sync with `topAgentsWidgetService.ts:5-6`.
     private static let maxWidgetAgents = 3
+    /// Open picks kept per agent. The latest graded pick is stored after them,
+    /// so the widget has a result to show once those games are over.
     private static let picksPerAgent = 2
+    /// Rows read for all selected agents together. One busy agent must not use
+    /// up the page and leave the others looking idle.
+    private static let pickPageLimit = 120
 
     // MARK: - Public entry points
 
@@ -70,21 +75,17 @@ public enum TopAgentsWidgetService {
             .value
         if agentRows.isEmpty { return [] }
 
-        // 2) Performance cache for every agent. Failure here is tolerated:
-        //    we still surface agents with zeroed stats (matches RN).
+        // 2) Performance cache for every agent. A failed read throws, so the
+        //    caller keeps the last good widget. RN carried on with zeroes here,
+        //    which showed a real agent as 0-0 and +0.0u after a dropped request.
         var perfByAgent: [String: AgentPerformance] = [:]
-        do {
-            let ids = agentRows.map { $0.id }
-            let perfs: [AgentPerformance] = try await main
-                .from("avatar_performance_cache")
-                .select("avatar_id, wins, losses, pushes, total_picks, win_rate, net_units, current_streak, best_streak")
-                .in("avatar_id", values: ids)
-                .execute()
-                .value
-            for p in perfs { perfByAgent[p.avatarId] = p }
-        } catch {
-            // swallow — non-fatal.
-        }
+        let perfs: [AgentPerformance] = try await main
+            .from("avatar_performance_cache")
+            .select("avatar_id, wins, losses, pushes, total_picks, win_rate, net_units, current_streak, best_streak")
+            .in("avatar_id", values: agentRows.map(\.id))
+            .execute()
+            .value
+        for p in perfs { perfByAgent[p.avatarId] = p }
 
         // 3) Sort favorites first, then by perf. Mirrors the RN
         //    `favorites/nonFavorites` split + `sortByPerformance`.
@@ -104,31 +105,20 @@ public enum TopAgentsWidgetService {
         }
         if selected.isEmpty { return [] }
 
-        // 4) Fetch up to 3 days of recent picks for the selected agents. We
-        //    over-fetch by 5x so the per-agent selector can dedupe and prefer
-        //    today's picks before falling back to historical.
+        // 4) Recent picks for the selected agents, back three Eastern days.
+        //    Failure throws for the same reason: "no picks" has to be true.
+        let now = Date()
         let selectedIds = selected.map { $0.row.id }
-        let lookbackDate = Calendar(identifier: .gregorian).date(byAdding: .day, value: -3, to: Date()) ?? Date()
-        let lookbackStr = Self.localDateString(lookbackDate)
-        var picksByAgent: [String: [AgentPick]] = Dictionary(uniqueKeysWithValues: selectedIds.map { ($0, []) })
-        do {
-            let allPicks: [AgentPick] = try await main
-                .from("avatar_picks")
-                .select()
-                .in("avatar_id", values: selectedIds)
-                .gte("game_date", value: lookbackStr)
-                .order("created_at", ascending: false)
-                .limit(maxWidgetAgents * picksPerAgent * 5)
-                .execute()
-                .value
-            for pick in allPicks {
-                picksByAgent[pick.avatarId, default: []].append(pick)
-            }
-        } catch {
-            // Same as RN — pick-fetch failure doesn't blank the widget; we
-            // still emit agent rows with empty picks so the widget shows
-            // the agent shell.
-        }
+        let recentPicks: [AgentPick] = try await main
+            .from("avatar_picks")
+            .select()
+            .in("avatar_id", values: selectedIds)
+            .gte("game_date", value: WidgetClock.easternDay(now.addingTimeInterval(-3 * 86_400)))
+            .order("created_at", ascending: false)
+            .limit(pickPageLimit)
+            .execute()
+            .value
+        let picksByAgent = Dictionary(grouping: recentPicks, by: \.avatarId)
 
         // Each whole ticket counts once, just as on the roster. Missing or
         // restricted history hides only the line, not the rest of the widget.
@@ -149,9 +139,10 @@ public enum TopAgentsWidgetService {
                 currentStreak: perf?.currentStreak ?? 0,
                 bestStreak: perf?.bestStreak ?? 0,
                 record: Self.formatRecord(perf),
-                picks: Self.selectPicks(for: picksByAgent[row.id] ?? []),
+                picks: Self.selectPicks(from: picksByAgent[row.id] ?? [], now: now),
                 spriteIndex: row.spriteIndex,
-                form: trends?[row.id]?.cumulativeForm.map(Double.init) ?? []
+                form: trends?[row.id]?.cumulativeForm.map(Double.init) ?? [],
+                updatedAt: now
             )
         }
     }
@@ -232,30 +223,22 @@ public enum TopAgentsWidgetService {
         return pushes > 0 ? "\(wins)-\(losses)-\(pushes)" : "\(wins)-\(losses)"
     }
 
-    /// Pick selection: prefer today's picks, fall back to historical. Mirrors
-    /// `selectPicksForAgent` in the RN service.
-    private static func selectPicks(for allPicks: [AgentPick]) -> [AgentPickForWidget] {
-        let todayStr = Self.localDateString(Date())
-        let todays = allPicks
-            .filter { $0.gameDate == todayStr }
-            .sorted { $0.createdAt > $1.createdAt }
-        let historical = allPicks
-            .filter { $0.gameDate != todayStr }
-            .sorted { $0.createdAt > $1.createdAt }
-        var selected: [AgentPick] = []
-        var seen = Set<String>()
-        for p in todays {
-            if selected.count >= picksPerAgent { break }
-            selected.append(p)
-            seen.insert(p.id)
-        }
-        for p in historical {
-            if selected.count >= picksPerAgent { break }
-            if seen.contains(p.id) { continue }
-            selected.append(p)
-            seen.insert(p.id)
-        }
-        return selected.map(Self.toWidget)
+    /// Open picks for today or later, soonest day first, then the latest graded
+    /// pick. An ungraded pick from a past day is dropped: it is neither current
+    /// nor a result.
+    static func selectPicks(from picks: [AgentPick], now: Date) -> [AgentPickForWidget] {
+        let today = WidgetClock.easternDay(now)
+        let pending = picks
+            .filter { $0.result == .pending && String($0.gameDate.prefix(10)) >= today }
+            .sorted { a, b in
+                a.gameDate == b.gameDate ? a.createdAt > b.createdAt : a.gameDate < b.gameDate
+            }
+        let graded = picks
+            .filter { $0.result != .pending }
+            .max { a, b in
+                a.gameDate == b.gameDate ? a.createdAt < b.createdAt : a.gameDate < b.gameDate
+            }
+        return (Array(pending.prefix(picksPerAgent)) + [graded].compactMap { $0 }).map(toWidget)
     }
 
     private static func toWidget(_ pick: AgentPick) -> AgentPickForWidget {
@@ -268,12 +251,6 @@ public enum TopAgentsWidgetService {
             result: pick.result == .pending ? nil : pick.result.rawValue,
             gameDate: pick.gameDate.isEmpty ? nil : pick.gameDate
         )
-    }
-
-    private static func localDateString(_ date: Date) -> String {
-        let cal = Calendar(identifier: .gregorian)
-        let c = cal.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
     }
 
     private static func nowISO() -> String {

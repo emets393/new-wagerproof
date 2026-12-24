@@ -789,6 +789,12 @@ struct ScreenshotHarnessView: View {
         rc.debugSet(status: .granted, subscriptionType: "monthly", isLoading: false)
         let admin = AdminModeStore()
         admin.debugSet(isAdmin: false)
+        let rosterFeed = HomeFeedStore()
+        if AgentProfilePreview.scene == "rosterPicks" {
+            let detail = AgentDetailStore(agentId: "a1")
+            AgentProfilePreview.populate(detail, publicProfile: false)
+            rosterFeed.debugSet(agentPicks: detail.todaysPicks)
+        }
         let scene = AgentProfilePreview.scene
         let follows = FollowedAgentsStore()
         if scene == "mixedPins" {
@@ -817,10 +823,14 @@ struct ScreenshotHarnessView: View {
                 NavigationStack { AgentSettingsView(agentId: "a1", initialAgent: AgentsFixtures.sample[0].agent) }
             case "public", "locked":
                 NavigationStack { PublicAgentDetailView(agentId: "a1") }
-            case "owner", "empty", "working", "reveal", "paused", "new", "parlay", "limit", "reasons",
+            case "medalRecap":
+                AgentResultsRecapSheet(recap: AgentProfilePreview.medalRecap,
+                                       agents: ["a1": AgentsFixtures.sample[0].agent, "a2": AgentsFixtures.sample[1].agent],
+                                       onOpenAgent: { _ in })
+            case "owner", "medals", "empty", "working", "reveal", "paused", "new", "parlay", "limit", "reasons",
                  "swarm", "swarmPicks", "swarmPass", "swarmError", "swarmAutopilot", "swarmLimit", "swarmMulti", "swarmDown":
                 NavigationStack { AgentDetailView(agentId: "a1") }
-            default: AgentsView(store: store, leaderboard: leaderboard, topPicks: topPicks)
+            default: AgentsView(store: store, leaderboard: leaderboard, topPicks: topPicks).environment(rosterFeed)
             }
         }
             .environment(follows)
@@ -1048,6 +1058,17 @@ enum OnboardingFixtures {
 enum AgentProfilePreview {
     static var enabled: Bool { UserDefaults.standard.string(forKey: "uiScreenshotMode") == "agentsLoaded" }
     static var scene: String { UserDefaults.standard.string(forKey: "agentDetailPreview") ?? "" }
+    /// `-agentDetailPreview medalRecap`: medals with no settled ticket behind them.
+    static var medalRecap: AgentResultsRecap {
+        let day = AgentDay.slate.key(daysAgo: 1)
+        func medal(_ agent: String, _ id: String, _ grade: Int = 1) -> AgentMedalUnlock {
+            AgentMedalUnlock(agentID: agent, achievementID: id, grade: grade, earnedOn: day)
+        }
+        return AgentResultsRecap(medals: [
+            medal("a1", "agent.standing.word-of-mouth"), medal("a1", "agent.standing.contender"),
+            medal("a2", "agent.composure.patience"), medal("a2", "agent.specialist.gridiron", 2)
+        ], since: Date())
+    }
     static func populate(_ store: AgentDetailStore, publicProfile: Bool, generated: Bool = false) {
         let source = (AgentsFixtures.sample.first { $0.id == store.agentId } ?? AgentsFixtures.sample[0]).agent
         let owner = publicProfile ? "public-owner" : SettingsFixtures.sampleUserId.uuidString.lowercased()
@@ -1148,6 +1169,14 @@ enum AgentProfilePreview {
                     note: i == 1 ? "The slate was too weak to pick from." : nil
                 ))
             }
+        }
+        // The other scenes have no server, so they show what the history proves.
+        if scene == "medals" {
+            var awards = AgentMedalAward.earned(items: history.map(AgentBetItem.pick))
+            for unlock in medalRecap.medals {
+                awards.merge(AgentMedalAward.best([unlock])) { _, new in new }
+            }
+            AgentMedalStore.shared.debugSetPreview(agentID: agent.id, awards: awards)
         }
         store.debugSetPreview(snapshot: snapshot, history: history, working: scene == "working" && !generated,
                               activityRuns: runs)

@@ -90,7 +90,9 @@ public final class HomeFeedStore {
     }
 
     private func refilter() {
-        let accepted = picks.filter(filter.accepts)
+        let filter = self.filter
+        let needle = filter.normalizedQuery
+        let accepted = picks.filter { filter.accepts($0, needle: needle) }
         var featured = accepted
         var rest: [HomePick] = []
         if filter.browsesProps {
@@ -102,7 +104,7 @@ public final class HomeFeedStore {
                 return "\(pick.gameKey)|\(prop.playerId)|\(isDefaultBoard ? role : prop.marketKey)"
             }
             let listed = Set((isDefaultBoard ? picks : accepted).filter { $0.kind == .prop }.map(key))
-            for pick in board().filter(filter.accepts) where !listed.contains(key(pick)) {
+            for pick in board() where !listed.contains(key(pick)) && filter.accepts(pick, needle: needle) {
                 if pick.side == .undecided { rest.append(pick) } else { featured.append(pick) }
             }
         }
@@ -130,7 +132,11 @@ public final class HomeFeedStore {
     /// disappears with it, so its filter must not stay on unseen. While no props
     /// are loaded at all the filter waits, because a link may have set it.
     private func dropDeadFilters() {
-        if let key = filter.propMarketKey, !propSlate.markets.isEmpty, !propSlate.markets.contains(where: { $0.key == key }) { filter.market = nil }
+        guard let key = filter.propMarketKey, !propSlate.markets.isEmpty else { return }
+        // A second league can arrive before this link's games or its props.
+        // Its list of markets tells us nothing about the requested league.
+        if let sport = filter.sport, !propSlate.sports.contains(sport) { return }
+        if !propSlate.markets.contains(where: { $0.key == key }) { filter.market = nil }
     }
 
     // MARK: - Links to player props

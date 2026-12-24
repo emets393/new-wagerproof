@@ -132,4 +132,67 @@ final class WidgetDataPayloadTests: XCTestCase {
         XCTAssertEqual(decoded, original)
         XCTAssertEqual(decoded.kind, .trend)
     }
+
+    // MARK: - Widget dates, access and storage
+
+    private func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+
+    func testGameTimesAreEasternAndMoveWithTheEntryDate() {
+        let start = date("2026-12-23T00:30:00Z")
+        XCTAssertEqual(WidgetClock.gameTime(start, dateKey: "2026-12-22", now: date("2026-12-22T17:00:00Z")), "7:30 PM ET")
+        XCTAssertEqual(WidgetClock.gameTime(start, dateKey: "2026-12-22", now: date("2026-12-21T17:00:00Z")), "Tue 7:30 PM ET")
+        XCTAssertEqual(WidgetClock.gameTime(nil, dateKey: "2026-12-22", now: date("2026-12-22T17:00:00Z")), "Today")
+        XCTAssertEqual(WidgetClock.gameTime(nil, dateKey: "2027-01-10", now: date("2026-12-22T17:00:00Z")), "Jan 10")
+    }
+
+    func testKickoffWithoutAZoneLastsThroughItsEasternDay() {
+        XCTAssertEqual(WidgetClock.expiry(ofKickoff: "2026-12-22T18:00:00-05:00"), date("2026-12-22T23:00:00Z"))
+        XCTAssertEqual(WidgetClock.expiry(ofKickoff: "2026-12-22"), date("2026-12-23T05:00:00Z"))
+        XCTAssertEqual(WidgetClock.expiry(ofKickoff: "2026-12-22 19:00"), date("2026-12-23T05:00:00Z"))
+        XCTAssertNil(WidgetClock.expiry(ofKickoff: "TBD"))
+    }
+
+    func testOldOutlierRowsStillDecodeAndNewFieldsExpireThem() throws {
+        let old = #"{"id":"a","sport":"mlb","matchup":"A @ B","subject":"A","selection":"ML","hitCount":9,"sampleSize":10,"additionalTrendCount":0}"#
+        let item = try JSONDecoder().decode(OutliersWidgetItem.self, from: Data(old.utf8))
+        XCTAssertNil(item.trendText)
+        XCTAssertNil(item.expiresAt)
+        let start = date("2026-12-22T23:00:00Z")
+        let dated = OutliersWidgetItem(id: "b", sport: "mlb", matchup: "", subject: "", selection: "", hitCount: 1, sampleSize: 1, expiresAt: start)
+        let market = OutliersWidgetMarketData(id: "moneyline", title: "Moneyline", symbolName: "", items: [item, dated], totalCount: 2)
+        XCTAssertEqual(market.upcoming(at: start.addingTimeInterval(-1)).map(\.id), ["a", "b"])
+        XCTAssertEqual(market.upcoming(at: start).map(\.id), ["a"])
+        XCTAssertEqual(OutliersWidgetMarketData.title(forId: "anytime-td"), "Anytime TD")
+        XCTAssertEqual(OutliersWidgetMarketData.title(forId: "passing-tds"), "Passing TDs")
+    }
+
+    func testAgentShowsOpenPickThenResult() {
+        let agent = TopAgentWidgetData(
+            agentId: "a", agentName: "A", agentEmoji: "", agentColor: "", isFavorite: false, netUnits: 0, currentStreak: 0, record: "0-0",
+            picks: [
+                AgentPickForWidget(id: "open", sport: "nba", matchup: "", pickSelection: "", gameDate: "2026-12-22"),
+                AgentPickForWidget(id: "won", sport: "nba", matchup: "", pickSelection: "", result: "won", gameDate: "2026-12-21")
+            ]
+        )
+        XCTAssertFalse(agent.hasResults)
+        XCTAssertEqual(agent.currentPick(at: date("2026-12-22T17:00:00Z"))?.id, "open")
+        // 11:30 PM Eastern is still the 22nd, although it is the 23rd in UTC.
+        XCTAssertEqual(agent.currentPick(at: date("2026-12-23T04:30:00Z"))?.id, "open")
+        XCTAssertEqual(agent.currentPick(at: date("2026-12-23T17:00:00Z"))?.id, "won")
+    }
+
+    func testResetRemovesTheLastAccountsPicksAndPlan() throws {
+        let suite = "WidgetDataPayloadTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        PicksWidgetCache.write(PicksWidgetSnapshot(items: [], updatedAt: date("2026-12-22T17:00:00Z")), to: defaults)
+        PicksWidgetCache.write(WidgetAccess(isSignedIn: true, picks: true, agents: true, outliers: true), to: defaults)
+        XCTAssertNotNil(PicksWidgetCache.picks(in: defaults))
+
+        PicksWidgetCache.reset(isSignedIn: false, in: defaults)
+        XCTAssertNil(PicksWidgetCache.picks(in: defaults))
+        XCTAssertEqual(PicksWidgetCache.access(in: defaults), .signedOut)
+        PicksWidgetCache.reset(isSignedIn: true, in: defaults)
+        XCTAssertNil(PicksWidgetCache.access(in: defaults))
+    }
 }

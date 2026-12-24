@@ -40,9 +40,9 @@ public final class PropsStore {
     /// CANNOT live in this module — `PlayerPropFeed` items are an app-target
     /// type, WagerproofKit can't name them — can key off the same invalidation
     /// point instead of inventing their own staleness rule.
-    @ObservationIgnored public private(set) var matchupsVersion: Int = 0
+    public private(set) var matchupsVersion: Int = 0
     /// Same invalidation contract for the app-target NFL feed cache.
-    @ObservationIgnored public private(set) var nflPlayersVersion: Int = 0
+    public private(set) var nflPlayersVersion: Int = 0
     @ObservationIgnored private var nflInsightCache: [String: NFLPropsInsightSummary?] = [:]
 
     /// The only place `matchups` is assigned. Rebuilds the per-game index and
@@ -91,12 +91,22 @@ public final class PropsStore {
     /// 5-minute cache TTL — matches the games feed.
     private let ttl: TimeInterval = 300
 
-    private let service: MLBPlayerPropsService
-    private let nflService: NFLPlayerPropsService
+    // Opening Props replaces the initial SwiftUI task. The shared request must
+    // outlive either caller and publish exactly once, even on a forced refresh.
+    @ObservationIgnored private let refreshTasks = InFlightTaskRegistry<Sport>()
+    private let fetchMatchups: @MainActor () async throws -> [MLBPropMatchup]
+    private let fetchPlayers: @MainActor () async throws -> [NFLPropPlayer]
 
-    public init(service: MLBPlayerPropsService = .shared, nflService: NFLPlayerPropsService = .shared) {
-        self.service = service
-        self.nflService = nflService
+    public convenience init(service: MLBPlayerPropsService = .shared, nflService: NFLPlayerPropsService = .shared) {
+        self.init(fetchMatchups: { try await service.fetchMatchups() }, fetchPlayers: { try await nflService.fetchPlayers() })
+    }
+
+    init(
+        fetchMatchups: @escaping @MainActor () async throws -> [MLBPropMatchup],
+        fetchPlayers: @escaping @MainActor () async throws -> [NFLPropPlayer]
+    ) {
+        self.fetchMatchups = fetchMatchups
+        self.fetchPlayers = fetchPlayers
     }
 
     /// Why a slate could not load. Nil once any version of it is on hand.
@@ -135,9 +145,15 @@ public final class PropsStore {
            Date().timeIntervalSince(last) < ttl {
             return
         }
+        await refreshTasks.run(key: .mlb) { [weak self] in
+            await self?.loadMLB()
+        }
+    }
+
+    private func loadMLB() async {
         if matchups.isEmpty { loadState[.mlb] = .loading }
         do {
-            setMatchups(try await service.fetchMatchups())
+            setMatchups(try await fetchMatchups())
             lastFetched[.mlb] = Date()
             loadState[.mlb] = .loaded
         } catch {
@@ -151,9 +167,15 @@ public final class PropsStore {
            Date().timeIntervalSince(last) < ttl {
             return
         }
+        await refreshTasks.run(key: .nfl) { [weak self] in
+            await self?.loadNFL()
+        }
+    }
+
+    private func loadNFL() async {
         if nflPlayers.isEmpty { loadState[.nfl] = .loading }
         do {
-            setNFLPlayers(try await nflService.fetchPlayers())
+            setNFLPlayers(try await fetchPlayers())
             lastFetched[.nfl] = Date()
             loadState[.nfl] = .loaded
         } catch {

@@ -66,6 +66,9 @@ public final class AgentDetailStore {
     /// Identifies the newest request. A result from any earlier one is dropped.
     @ObservationIgnored private var activityRequest = 0
 
+    private var manualBalance: (day: String, used: Int)?
+    @ObservationIgnored private var balanceRequest = 0
+
     // MARK: - Activation state
     /// Why the last `setActive` returned false.
     public private(set) var lastActivationError: String?
@@ -155,6 +158,9 @@ public final class AgentDetailStore {
         }
         var runs: @Sendable (_ agentId: String, _ ownerId: String, _ through: String?, _ limit: Int) async throws -> [AgentActivityLedgerRow] = {
             try await AgentActivityService.fetchRuns(agentId: $0, ownerId: $1, through: $2, limit: $3)
+        }
+        var dailyRuns: @Sendable (_ agentId: String, _ ownerId: String, _ day: String) async throws -> [AgentActivityLedgerRow] = {
+            try await AgentActivityService.fetchDailyRuns(agentId: $0, ownerId: $1, day: $2)
         }
         var otherActiveAgents: @Sendable (_ ownerId: String, _ agentId: String) async throws -> Int = {
             try await AgentService.activeAgentCount(userId: $0, excluding: $1)
@@ -367,23 +373,53 @@ public final class AgentDetailStore {
         )
     }
 
-    /// V3 enforces the daily manual allowance in the run ledger. Legacy
-    /// counters can stay at zero even after a successful manual review.
-    public func regenerationsRemaining(maxDaily: Int = 3) -> Int {
-        guard let agent = snapshot?.agent else { return maxDaily }
-        let day = HomeFeedFormat.dateKey(Date())
-        let legacy = agent.lastGenerationDate == day ? agent.dailyGenerationCount : 0
-        // Observe the published timeline rather than the private paging cursor.
-        let manual = activityRuns.filter {
-            $0.generationType == "manual" && !$0.isWeekly && $0.targetDate == day &&
-            $0.status != "canceled" && $0.status != "failed_terminal"
+    /// The enqueue RPC uses New York calendar days. The interval can be 23
+    /// or 25 hours when daylight saving changes.
+    public static func nextManualReset(after date: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = HomeFeedFormat.eastern
+        return calendar.dateInterval(of: .day, for: date)!.end
+    }
+
+    /// An unavailable balance should never display three unused runs or block
+    /// an entitled owner. The enqueue RPC still enforces the actual limit.
+    public func regenerationsRemaining(maxDaily: Int = 3, now: Date = Date()) -> Int? {
+        let day = HomeFeedFormat.dateKey(now)
+        #if DEBUG
+        // Screenshot fixtures carry the simulated balance on the agent.
+        if isPreview, let agent = snapshot?.agent {
+            return max(0, maxDaily - (agent.lastGenerationDate == day ? agent.dailyGenerationCount : 0))
         }
-        var used = Set(manual.map(\.id))
-        if let run = todaysGenerationRun, run.generationType == "manual", run.runScope != "weekly",
-           run.targetDate == nil || run.targetDate == day {
-            used.insert(run.id)
+        #endif
+        guard let manualBalance, manualBalance.day == day else { return nil }
+        return max(0, maxDaily - manualBalance.used)
+    }
+
+    /// Mirror enqueue_manual_generation_run_v3_trigger. A completed pass,
+    /// queued run or retry occupies one slot. Terminal failures release it.
+    /// Never infer usage from ticket count, profile counters or recent activity.
+    public func refreshManualBalance(now: Date = Date()) async {
+        #if DEBUG
+        if isPreview { return }
+        #endif
+        balanceRequest += 1
+        let request = balanceRequest
+        let day = HomeFeedFormat.dateKey(now)
+        let viewer = await backend.viewerId()
+        guard request == balanceRequest, !Task.isCancelled else { return }
+        guard let viewer, snapshot?.agent?.userId.lowercased() == viewer, serverCanViewAgentPicks else {
+            manualBalance = nil
+            return
         }
-        return max(0, maxDaily - max(legacy, used.count))
+        let rows = try? await backend.dailyRuns(agentId, viewer, day)
+        guard request == balanceRequest, !Task.isCancelled else { return }
+        manualBalance = rows.map { rows in
+            let charged = rows.filter {
+                $0.generationType == "manual" && $0.runScope == "daily" && $0.targetDate == day &&
+                $0.status != "canceled" && $0.status != "failed_terminal"
+            }
+            return (day, Set(charged.map(\.id)).count)
+        }
     }
 
     /// Weekly-parlay budget left this football week. Server-computed in the

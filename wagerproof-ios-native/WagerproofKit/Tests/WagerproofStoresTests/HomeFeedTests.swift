@@ -1,4 +1,5 @@
 import XCTest
+import WagerproofServices
 @testable import WagerproofModels
 @testable import WagerproofStores
 
@@ -264,6 +265,15 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual(HomeFeedBuilder.code("GS", .nba), HomeFeedBuilder.code("GSW", .nba))
     }
 
+    func testPropPortraitUsesPlayerTeamAndNumericPhotoFallback() {
+        let away = buildProps(nflPlayer(team: "Green Bay Packers")).first
+        XCTAssertEqual(away?.prop?.team?.abbr, "GB")
+        XCTAssertNil(away?.prop?.headshotURL, "Non-numeric IDs are not ESPN player IDs")
+        let home = buildProps(nflPlayer("Jared Goff", id: "3046779", team: "DET", opponent: "GB")).first
+        XCTAssertEqual(home?.prop?.team?.abbr, "DET")
+        XCTAssertEqual(home?.prop?.headshotURL, NFLTeams.headshotUrl(playerId: "3046779"))
+    }
+
     func testAPropWithoutAGameIsCountedAndNeverListed() {
         for games in [[], [nflGame("chi-min", away: "Chicago Bears", home: "Minnesota Vikings")], [nflGame(kickoff: "2027-01-04T01:00:00Z")]] {
             let builder = HomeFeedBuilder(propInput([nflPlayer()], games: games))
@@ -276,7 +286,7 @@ final class HomeFeedTests: XCTestCase {
 
     private func nbaProp(_ player: String, id: String, market: String, hits: Int, away: String = "BOS", home: String = "MIA", date: String = "2026-12-22", flags: [String] = []) -> NbaSlateProp {
         NbaSlateProp(
-            gameDate: date, athleteId: id, playerName: player, position: nil, team: away, opponent: home, headshotURL: nil, market: market,
+            gameDate: date, athleteId: id, playerName: player, position: nil, team: away, opponent: home, headshotURL: "https://example.org/\(id).png", market: market,
             marketLabel: market == "player_points" ? "Points" : "Assists", line: 26.5, lastGame: nil, l3Avg: nil, l5Avg: nil, l10Avg: 29.4,
             sznAvg: nil, priorSznAvg: nil, priorSznGp: nil, gpPrior: nil, minL5: nil, overRateL5: nil, overRateL10: nil, overRateSzn: nil,
             recentGames: (0..<10).map { NbaRecentGame(date: "2026-12-\(10 + $0)", opp: nil, value: $0 < hits ? 30 : 20, line: nil) },
@@ -308,6 +318,8 @@ final class HomeFeedTests: XCTestCase {
         let brunson = picks.first { $0.prop?.playerId == "7" }
         XCTAssertEqual(brunson?.gameId, "2")
         XCTAssertEqual(brunson?.price, -105)
+        XCTAssertEqual(brunson?.prop?.team?.abbr, "GSW")
+        XCTAssertEqual(brunson?.prop?.headshotURL, "https://example.org/7.png")
         XCTAssertEqual(brunson?.reasons.first, .init("8/10 over", "29.4 avg"))
         XCTAssertEqual(picks.first { $0.prop?.playerId == "8" }?.prop?.hasSignal, true)
         XCTAssertEqual(builder.propBoard(market: "player_assists", signalsOnly: false).map(\.title), ["Brunson 26.5 assists"])
@@ -329,7 +341,9 @@ final class HomeFeedTests: XCTestCase {
             let starter = MLBPropStarter(pitcherId: 1, name: "Cole", teamLabel: "", hand: "R", archetype: nil)
             return MLBPropMatchup(
                 gamePk: pk, officialDate: "2026-12-22", gameTimeEt: time, awayTeamName: "New York Yankees", homeTeamName: "Boston Red Sox", awayAbbr: "NYY",
-                homeAbbr: "BOS", awayLogoUrl: nil, homeLogoUrl: nil, awayStarter: starter, homeStarter: starter, awayLineup: [], homeLineup: [],
+                homeAbbr: "BOS", awayLogoUrl: nil, homeLogoUrl: nil, awayStarter: starter, homeStarter: starter,
+                awayLineup: [.init(gamePk: pk, teamId: 10, playerId: 9, playerName: "Aaron Judge", battingOrder: 1, position: nil, batSide: nil, isConfirmed: true)],
+                homeLineup: [],
                 props: [row(9, "Aaron Judge", "batter_total_bases", hits: 8), row(9, "Aaron Judge", "batter_home_runs", hits: 1), row(5, "Rafael Devers", "batter_total_bases", hits: 5)]
             )
         }
@@ -344,6 +358,10 @@ final class HomeFeedTests: XCTestCase {
         let direct = builder([game(100, early), game(101, late)], matchup(101, late))
         XCTAssertEqual(direct.build().map(\.title), ["Judge Over 1.5 total bases"])
         XCTAssertEqual(direct.build().first?.gameId, "101")
+        XCTAssertEqual(direct.build().first?.prop?.team?.abbr, "NYY")
+        XCTAssertEqual(direct.build().first?.prop?.headshotURL, MLBPlayerProps.headshotURL(9))
+        XCTAssertNil(direct.propBoard(market: nil, signalsOnly: false).first { $0.prop?.playerId == "5" }?.prop?.team,
+                     "Unlisted batters must not be assigned arbitrarily to one team")
         XCTAssertEqual(direct.propBoard(market: nil, signalsOnly: false).filter { $0.side == .undecided }.compactMap(\.prop?.playerName), ["Rafael Devers"])
         XCTAssertEqual(direct.propSlate().markets.map(\.key), ["batter_total_bases"], "Home runs are not a posted market")
         // The prop feed's game id is unknown, but the teams and start are not.
@@ -361,6 +379,80 @@ final class HomeFeedTests: XCTestCase {
             nflPlayer("Josh Jacobs", id: "00-3", markets: [market("player_anytime_td", hits: 9)]),
         ]))
         return store
+    }
+
+    func testOpeningPropsDuringNBAHydrationKeepsTheOriginalRequest() async {
+        let row = nbaProp("Jayson Tatum", id: "8", market: "player_points", hits: 5)
+        var loads = 0
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (release, resume) = AsyncStream<Void>.makeStream()
+        let board = NbaPropBoardStore {
+            loads += 1
+            signal.finish()
+            for await _ in release {}
+            try Task.checkCancellation()
+            return NbaPropBoardPayload(rows: [row], defs: [:])
+        }
+        let launch = Task { await board.refreshIfNeeded() }
+        for await _ in started {}
+        XCTAssertTrue(board.isLoading)
+        launch.cancel()
+        let browse = Task { await board.refreshIfNeeded() }
+        resume.finish()
+        await browse.value
+        await launch.value
+        XCTAssertEqual(loads, 1)
+        XCTAssertEqual(board.revision, 1)
+        XCTAssertEqual(board.rows.map(\.id), [row.id])
+        XCTAssertNil(board.errorMessage)
+        XCTAssertFalse(board.isLoading)
+    }
+
+    func testNFLHydrationSurvivesCancelledCallerAndRetriesFailureWithoutForce() async {
+        let player = nflPlayer()
+        var loads = 0
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (release, resume) = AsyncStream<Void>.makeStream()
+        let props = PropsStore(fetchMatchups: { [] }, fetchPlayers: {
+            loads += 1
+            if loads == 1 { throw URLError(.timedOut) }
+            signal.finish()
+            for await _ in release {}
+            try Task.checkCancellation()
+            return [player]
+        })
+        await props.refreshNFL()
+        XCTAssertNotNil(props.errorMessage(.nfl))
+        XCTAssertFalse(props.hasLoadedNFL)
+        let launch = Task { await props.refreshNFL() }
+        for await _ in started {}
+        launch.cancel()
+        let browse = Task { await props.refreshNFL() }
+        resume.finish()
+        await browse.value
+        await launch.value
+        await props.refreshNFL()
+        XCTAssertEqual(loads, 2)
+        XCTAssertEqual(props.nflPlayers, [player])
+        XCTAssertEqual(props.nflPlayersVersion, 1)
+        XCTAssertNil(props.errorMessage(.nfl))
+    }
+
+    func testLinkedNBAMarketWaitsForItsMatchupAfterNFLLoads() {
+        let store = HomeFeedStore()
+        store.open(HomePropsLink(sport: "nba", market: "player_assists"))
+        var input = propInput([nflPlayer()])
+        input.nbaProps = [
+            nbaProp("Jayson Tatum", id: "8", market: "player_points", hits: 9),
+            nbaProp("Jayson Tatum", id: "8", market: "player_assists", hits: 5),
+        ]
+        store.rebuild(input)
+        XCTAssertEqual(store.filter.market, .prop("player_assists"))
+        XCTAssertTrue(store.visible.isEmpty)
+        input.games.nba = [nba()]
+        store.rebuild(input)
+        XCTAssertEqual(store.filter.market, .prop("player_assists"))
+        XCTAssertEqual(store.otherProps.compactMap(\.prop?.marketKey), ["player_assists"])
     }
 
     func testPropsFilterListsEveryPostedPlayer() {

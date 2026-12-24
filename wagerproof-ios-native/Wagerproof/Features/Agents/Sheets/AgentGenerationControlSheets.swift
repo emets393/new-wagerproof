@@ -161,7 +161,7 @@ struct AutoPilotBottomSheet: View {
     var accent: Color
     /// Pro/admin gate — non-entitled users can view but not enable autopilot.
     let canUseAutopilot: Bool
-    let remaining: Int
+    let remaining: Int?
     let maxDaily: Int
     let recentRuns: [AgentRunSummaryRow]
     /// Pausing is separate from the schedule. A paused agent keeps its time but skips runs.
@@ -188,7 +188,7 @@ struct AutoPilotBottomSheet: View {
         agentName: String,
         accent: Color,
         canUseAutopilot: Bool,
-        remaining: Int,
+        remaining: Int?,
         maxDaily: Int,
         initialAutoOn: Bool,
         initialTime: String,
@@ -380,9 +380,11 @@ struct AutoPilotBottomSheet: View {
                     .foregroundStyle(Color.appTextPrimary)
                     .accessibilityAddTraits(.isHeader)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(remaining) of \(maxDaily) left today")
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Color.appTextSecondary)
+                if let remaining {
+                    Text("\(remaining) of \(maxDaily) manual runs left today")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Color.appTextSecondary)
+                }
             }
             if recentRuns.isEmpty {
                 Text("Your first check will appear here.")

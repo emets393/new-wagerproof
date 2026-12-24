@@ -12,6 +12,7 @@ struct HomePickRow: View {
     var isActive = true
     let onTap: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .callout) private var titleSize = 16.0
     @ScaledMetric(relativeTo: .caption) private var metaSize = 12.0
 
@@ -41,16 +42,22 @@ struct HomePickRow: View {
                             odds(price, size: titleSize)
                         }
                     }
-                    HStack(spacing: 8) {
+                    // Keep the entire agreement stack, but move it below the
+                    // matchup when larger text would squeeze out the game time.
+                    let details = typeSize >= .xxLarge
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    details {
                         VStack(alignment: .leading, spacing: 0) {
                             Text([pick.matchup, pick.sport.label, pick.timeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.system(size: metaSize))
                                 .foregroundStyle(Color.appTextSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.top, 3)
                             if !pick.reasons.isEmpty {
-                                HomeReasonLine(reasons: pick.reasons, seed: pick.id, size: metaSize, isActive: isActive)
+                                HomeReasonLine(reasons: pick.reasons, seed: pick.id, size: metaSize, isActive: isActive,
+                                               maxLines: typeSize.isAccessibilitySize ? 4 : 2)
                                     .padding(.top, 6)
                             }
                         }
@@ -58,6 +65,7 @@ struct HomePickRow: View {
                         if !pick.agents.isEmpty {
                             HomeAgentStack(pick: pick, isActive: isActive)
                                 .fixedSize()
+                                .frame(maxWidth: typeSize >= .xxLarge ? .infinity : nil, alignment: .trailing)
                                 .padding(.top, 5)
                         }
                     }
@@ -91,24 +99,50 @@ private struct HomeRowButtonStyle: ButtonStyle {
     }
 }
 
-/// Away badge above, home badge below and to the right.
+/// Game rows show the two teams. Props keep the same footprint but give
+/// the player the large circle, with their team at the lower edge.
 struct HomeTeamPair: View {
     let pick: HomePick
     var size: CGFloat = 30
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            badge(pick.away)
-            badge(pick.home).offset(x: size / 3, y: size * 2 / 3)
+            if let prop = pick.prop {
+                headshot(prop)
+                if let team = prop.team {
+                    badge(team, diameter: size * 0.73)
+                        .offset(x: size * 0.60, y: size * 0.88)
+                }
+            } else {
+                badge(pick.away, diameter: size)
+                badge(pick.home, diameter: size).offset(x: size / 3, y: size * 2 / 3)
+            }
         }
         .frame(width: size * 4 / 3, height: size * 5 / 3, alignment: .topLeading)
         .accessibilityHidden(true)
     }
 
-    private func badge(_ team: HomePick.Team) -> some View {
+    private func headshot(_ prop: HomePick.Prop) -> some View {
+        let initials = prop.playerName.split(separator: " ").prefix(2).compactMap(\.first)
+        let diameter = size * 1.23
+        return CachedAsyncImage(url: prop.headshotURL.flatMap { URL(string: $0) }) { phase in
+            if case .success(let image) = phase {
+                image.resizable().scaledToFill()
+            } else {
+                Text(String(initials).uppercased())
+                    .font(.system(size: diameter * 0.34, weight: .semibold))
+                    .foregroundStyle(Color.appTextSecondary)
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .background(Color.appSurfaceMuted)
+        .clipShape(Circle())
+    }
+
+    private func badge(_ team: HomePick.Team, diameter: CGFloat) -> some View {
         // Nil colours let the avatar resolve football and baseball itself.
         GameCardTeamAvatar(
-            teamName: team.name, sport: pick.sport.rawValue, size: size,
+            teamName: team.name, sport: pick.sport.rawValue, size: diameter,
             colors: pick.sport == .nba ? NBATeams.colorPair(for: team.name) : nil,
             logoURL: team.logoURL, showsTeamRing: false
         )
@@ -155,11 +189,28 @@ struct HomeMarketMark: View {
 /// Track exact matches across the whole slate. Filtering and lazy row reuse
 /// must never make an existing agreement look like a newly delivered pick.
 @MainActor
+@Observable
 final class HomeMatchArrivals {
-    private var known = Set<String>()
-    private var pending: [String: ContinuousClock.Instant] = [:]
-    private var owner: String?
-    private var day = ""
+    var scrolling = false
+    // Only reserve a slot when the caller is still visible and ready. A fast
+    // scroll can cancel dozens of cells without delaying the ones that remain.
+    @ObservationIgnored private var nextStart = ContinuousClock.now
+
+    func waitForTurn(position: Int) async throws {
+        // Let the text paint first. Give leading faces a head start over the
+        // overlapping second and third agents, even across different rows.
+        try await Task.sleep(for: .milliseconds(45 + position * 85))
+        while nextStart > .now {
+            try await Task.sleep(until: nextStart, clock: .continuous)
+        }
+        try Task.checkCancellation()
+        nextStart = .now + .milliseconds(32)
+    }
+
+    @ObservationIgnored private var known = Set<String>()
+    @ObservationIgnored private var pending: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var owner: String?
+    @ObservationIgnored private var day = ""
 
     func record(_ picks: [HomePick], owner: String?, visible: Bool) {
         let today = HomeFeedFormat.dateKey(Date())
@@ -200,12 +251,33 @@ private struct MatchPortrait: View {
     @Environment(\.matchArrivals) private var arrivals
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
+    @Environment(\.rosterMotionEnabled) private var visible
+    @State private var mountedKey: String?
     @State private var pop = false
+
+    private struct Request: Equatable {
+        let key: String
+        let active: Bool
+        let scrolling: Bool
+    }
 
     var body: some View {
         let color = AgentColorPalette.primary(for: agent.color)
-        InlineAgentMascot(id: agent.id, size: 34, color: color, spriteIndex: agent.spriteIndex,
-                          crownRank: rank, pickID: key, hasFire: hasFire)
+        let request = Request(key: key, active: visible && scene == .active, scrolling: arrivals?.scrolling == true)
+        Group {
+            if mountedKey == key {
+                InlineAgentMascot(id: agent.id, size: 34, color: color, spriteIndex: agent.spriteIndex,
+                                  crownRank: rank, pickID: key, hasFire: hasFire)
+                    .environment(\.rosterMotionEnabled, request.active && !request.scrolling)
+                    .environment(\.secondaryPickPortrait, position > 0)
+            } else {
+                // The saved shape and tint, with no timeline, projection or
+                // particle system. Keep the row geometry stable during startup.
+                let index = agent.spriteIndex.flatMap { (0...7).contains($0) ? $0 : nil } ?? AgentSpriteIndex.forSeed(agent.id)
+                AgentPortrait(index: index, color: color, size: 34)
+                    .scaleEffect(x: -1, y: 1)
+            }
+        }
             .keyframeAnimator(initialValue: 1.0, trigger: pop) { face, scale in
                 face.scaleEffect(scale)
                     .offset(x: (1 - scale) * 9, y: (1 - scale) * 5)
@@ -216,12 +288,15 @@ private struct MatchPortrait: View {
                 CubicKeyframe(0.94, duration: 0.11)
                 SpringKeyframe(1, duration: 0.21, spring: .snappy)
             }
-            .task(id: key) {
-                guard arrivals?.claim(key) == true, !reduceMotion, scene == .active else { return }
-                if position > 0 { try? await Task.sleep(for: .milliseconds(65 * position)) }
+            .task(id: request) {
+                guard request.active, !request.scrolling, mountedKey != key else { return }
+                do { try await arrivals?.waitForTurn(position: position) }
+                catch { return }
                 guard !Task.isCancelled else { return }
-                pop.toggle()
+                mountedKey = key
+                if arrivals?.claim(key) == true && !reduceMotion { pop.toggle() }
             }
+            .onDisappear { mountedKey = nil }
     }
 }
 
@@ -318,14 +393,23 @@ struct HomeReasonLine: View {
 
 struct HomePickSkeleton: View {
     var body: some View {
-        HStack(alignment: .center, spacing: 9) {
-            Circle().fill(Color.appSurfaceMuted).frame(width: 30, height: 30).padding(.trailing, 10)
-            VStack(alignment: .leading, spacing: 8) {
-                RoundedRectangle(cornerRadius: 4).fill(Color.appSurfaceMuted).frame(width: 170, height: 15)
-                RoundedRectangle(cornerRadius: 4).fill(Color.appSurfaceMuted).frame(width: 130, height: 10)
-                RoundedRectangle(cornerRadius: 4).fill(Color.appSurfaceMuted).frame(width: 150, height: 10)
+        HStack(spacing: 12) {
+            ZStack(alignment: .topLeading) {
+                Circle().fill(Color.appSkeleton).frame(width: 29, height: 29)
+                Circle().fill(Color.appSkeleton).frame(width: 29, height: 29)
+                    .offset(x: 14, y: 18)
             }
-            Spacer()
+            .frame(width: 43, height: 47, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonCapsule(height: 15).frame(maxWidth: 175)
+                SkeletonCapsule(height: 10).frame(maxWidth: 122)
+                SkeletonCapsule(height: 11).frame(maxWidth: 208)
+            }
+            Spacer(minLength: 0)
+            VStack(spacing: 6) {
+                SkeletonCapsule(width: 38, height: 11)
+                Circle().fill(Color.appSkeleton).frame(width: 31, height: 31)
+            }
         }
         .padding(.vertical, 14)
         .shimmering()

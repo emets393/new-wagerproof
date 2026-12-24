@@ -1,61 +1,75 @@
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
+import WagerproofServices
 
-/// iOS Widget walkthrough — port of `wagerproof-mobile/app/(modals)/ios-widget.tsx`,
-/// updated for the native `WagerProofWidgetExtension` target (see
-/// `WagerProofWidgetExtension/WagerProofWidgetBundle.swift`).
+/// Settings → "iOS Home Screen Widget": a swipeable gallery of the three
+/// widgets, then the steps for adding one.
 ///
-/// Unlike the old RN-era widget (one configurable widget with an Editor
-/// Picks / Fade Alerts / Market Value / Top Agents picker), the native
-/// extension ships two separate, independently-addable widgets — "Top
-/// Outliers" and "Agent Monitor" — so there's no "Edit Widget to choose
-/// content type" step anymore, just two widgets to search for and add.
+/// The previews are the widgets. `PicksWidgetCard`, `AgentsWidgetCard` and
+/// `OutliersWidgetCard` compile into this app and into the widget extension, so
+/// the two cannot drift apart. They draw what the placed widget would draw from
+/// the same App Group data, or a labelled example when there is none yet.
+///
+/// DESIGN-NOTE: iOS gives apps no way to open its widget picker, so the button
+/// opens instructions instead of pretending to add the widget.
 struct IosWidgetView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: WidgetType = .outliers
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum WidgetType: String, CaseIterable, Identifiable {
-        case outliers, agents
-        var id: String { rawValue }
+    /// 0 is the intro. 1...3 are `GalleryWidget.allCases`.
+    @State private var page = 0
+    @State private var size = WidgetCardSize.medium
 
-        var title: String {
-            switch self {
-            case .outliers: return "Top Outliers"
-            case .agents: return "Agent Monitor"
-            }
+    init() {
+        #if DEBUG
+        if ScreenshotHarness.target == .iosWidget {
+            let preview = UserDefaults.standard.integer(forKey: "widgetPreviewPage")
+            _page = State(initialValue: min(3, max(0, preview)))
+            let sample = UserDefaults.standard.string(forKey: "widgetPreviewSize")
+            _size = State(initialValue: sample == "large" ? .large : sample == "small" ? .small : .medium)
         }
-
-        var icon: String {
-            switch self {
-            case .outliers: return "bell.badge.fill"
-            case .agents: return "brain.head.profile"
-            }
-        }
-
-        var label: String {
-            switch self {
-            case .outliers: return "Outliers"
-            case .agents: return "Agents"
-            }
-        }
+        #endif
     }
+    @State private var content = GalleryContent.load()
+    @State private var stepsFor: GalleryWidget?
+
+    private let widgets = GalleryWidget.allCases
+    private var current: GalleryWidget? { widgets.indices.contains(page - 1) ? widgets[page - 1] : nil }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: Spacing.xl) {
-                    intro
-                    selector
-                    widgetPreview
-                    instructionsCard
-                    infoNote
+            VStack(spacing: 0) {
+                TabView(selection: $page) {
+                    intro.tag(0)
+                    ForEach(Array(widgets.enumerated()), id: \.element) { index, widget in
+                        widgetPage(widget).tag(index + 1)
+                    }
                 }
-                .padding(.vertical, Spacing.lg)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+
+                pageDots
+                    .padding(.vertical, Spacing.lg)
+
+                ContinueCTAButton(
+                    label: current == nil ? "See the widgets" : "How to add it",
+                    tint: .appTextPrimary,
+                    foreground: .appSurface
+                ) {
+                    if let current {
+                        stepsFor = current
+                    } else {
+                        withAnimation(reduceMotion ? nil : .appStandard) { page = 1 }
+                    }
+                }
+                .environment(\.solidContinueButton, true)
+                .padding(.horizontal, Spacing.xl)
+                .padding(.bottom, Spacing.lg)
             }
-            .background(Color.appSurface.ignoresSafeArea())
-            .navigationTitle("iOS Widgets")
-            .navigationBarTitleDisplayMode(.inline)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(Color.appSurfaceMuted.ignoresSafeArea())
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -69,197 +83,322 @@ struct IosWidgetView: View {
                 }
             }
         }
+        .sensoryFeedback(.selection, trigger: page)
+        .sheet(item: $stepsFor) { AddWidgetSteps(widget: $0) }
+        // Data can land while the gallery is open, right after sign-in.
+        .onChange(of: page) { _, _ in content = GalleryContent.load() }
     }
+
+    // MARK: - Pages
 
     private var intro: some View {
-        VStack(spacing: Spacing.md) {
-            ZStack {
-                Circle()
-                    .fill(Color(hex: 0x22C55E).opacity(0.15))
-                    .frame(width: 80, height: 80)
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: 38))
-                    .foregroundStyle(Color(hex: 0x22C55E))
-            }
-
-            Text("WagerProof Widgets")
-                .font(AppFont.display)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color.appTextPrimary)
-            Text("Add Top Outliers and Agent Monitor to your Home Screen for instant access to today's sharpest signals and your agents' latest picks.")
-                .font(AppFont.body)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color.appTextSecondary)
-                .padding(.horizontal, Spacing.lg)
+        pageLayout(
+            title: "WagerProof on your Home Screen",
+            detail: "Three widgets: your picks, your agents, and the trends that stand out."
+        ) {
+            FloatingWidgets(content: content, isMoving: !reduceMotion && page == 0)
+        } footer: {
+            EmptyView()
         }
     }
 
-    private var selector: some View {
-        HStack(spacing: Spacing.sm) {
-            ForEach(WidgetType.allCases) { type in
-                Button {
-                    selected = type
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: type.icon)
-                            .font(.system(size: 14))
-                        Text(type.label)
-                            .font(AppFont.captionEmphasized)
-                    }
-                    .foregroundStyle(selected == type ? .white : Color.appTextSecondary)
-                    .padding(.horizontal, Spacing.md)
-                    .padding(.vertical, 10)
-                    .background(selected == type ? Color(hex: 0x22C55E) : Color.appSurfaceMuted)
-                    .clipShape(Capsule())
+    private func widgetPage(_ widget: GalleryWidget) -> some View {
+        pageLayout(title: widget.title, detail: widget.detail) {
+            FittedPreview(designSize: size.designSize) {
+                WidgetPreviewCard(widget: widget, content: content, size: size)
+            }
+        } footer: {
+            VStack(spacing: Spacing.md) {
+                Text(content.caption(for: widget))
+                    .font(AppFont.caption)
+                    .foregroundStyle(Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                Picker("Widget size", selection: $size) {
+                    Text("Small").tag(WidgetCardSize.small)
+                    Text("Medium").tag(WidgetCardSize.medium)
+                    Text("Large").tag(WidgetCardSize.large)
                 }
-                .buttonStyle(.plain)
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 300)
             }
         }
     }
 
-    private var widgetPreview: some View {
+    private func pageLayout<Preview: View, Footer: View>(
+        title: String, detail: String,
+        @ViewBuilder preview: () -> Preview, @ViewBuilder footer: () -> Footer
+    ) -> some View {
         VStack(spacing: Spacing.sm) {
-            Text("WIDGET PREVIEW")
-                .font(.system(size: 12, weight: .semibold))
-                .tracking(1)
-                .foregroundStyle(Color.appTextSecondary)
-
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                HStack {
-                    Image(systemName: selected.icon)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color(hex: 0x22C55E))
-                    Text(selected.title)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                    Spacer()
-                    Text("WagerProof")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x9CA3AF))
-                }
-
-                ForEach(sampleRows(), id: \.self) { sample in
-                    HStack(spacing: Spacing.sm) {
-                        if let index = sample.agentShape {
-                            AgentPortrait(index: index, color: sample.color, size: 23)
-                        } else {
-                            Text(sample.sport)
-                                .font(.system(size: 9, weight: .heavy))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(sample.color)
-                                .cornerRadius(4)
-                        }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(sample.matchup)
-                                .font(.system(size: 9))
-                                .foregroundStyle(Color(hex: 0x9CA3AF))
-                            Text(sample.line)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white)
-                        }
-                        Spacer()
-                        Text(sample.trailing)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(Color(hex: 0x22C55E))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.06))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.white.opacity(0.08))
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            .padding(Spacing.md)
-            .background(Color(hex: 0x0A0A0A))
-            .clipShape(RoundedRectangle(cornerRadius: 24))
-            .shadow(color: .black.opacity(0.3), radius: 16, y: 8)
-            .padding(.horizontal, Spacing.lg)
-        }
-    }
-
-    private var instructionsCard: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("How to Add a Widget")
-                .font(AppFont.headline)
+            Text(title)
+                .font(AppFont.title)
                 .foregroundStyle(Color.appTextPrimary)
-
-            step(1, "Long press on your Home Screen until apps start jiggling")
-            step(2, "Tap the + button in the top corner")
-            step(3, "Search for \"WagerProof Outliers\" or \"WagerProof Agents\"")
-            step(4, "Choose Small, Medium, or Large size, then tap Add Widget")
-            step(5, "Repeat to add the other widget — each one lives on your Home Screen independently")
+                .accessibilityAddTraits(.isHeader)
+            Text(detail)
+                .font(AppFont.body)
+                .foregroundStyle(Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            preview()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, Spacing.lg)
+            footer()
         }
-        .padding(Spacing.lg)
-        .background(Color.appSurfaceElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal, Spacing.lg)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, Spacing.xl)
     }
 
-    private func step(_ index: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: Spacing.md) {
-            ZStack {
+    private var pageDots: some View {
+        HStack(spacing: Spacing.sm) {
+            ForEach(0...widgets.count, id: \.self) { index in
                 Circle()
-                    .fill(Color(hex: 0x22C55E))
-                    .frame(width: 24, height: 24)
-                Text("\(index)")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
+                    .fill(index == page ? Color.appTextPrimary : Color.appTextMuted.opacity(0.4))
+                    .frame(width: 7, height: 7)
             }
-            Text(text)
-                .font(AppFont.body)
-                .foregroundStyle(Color.appTextSecondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(page + 1) of \(widgets.count + 1)")
+        // The dots are the VoiceOver way to page without the swipe.
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: page = min(page + 1, widgets.count)
+            case .decrement: page = max(page - 1, 0)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+// MARK: - Widgets and their data
+
+private enum GalleryWidget: String, CaseIterable, Identifiable {
+    case picks, agents, outliers
+
+    var id: String { rawValue }
+
+    /// Same words as each widget's `configurationDisplayName`, because the
+    /// steps tell people to look for this name in the iOS picker.
+    var title: String {
+        switch self {
+        case .picks: "Picks"
+        case .agents: "Agents"
+        case .outliers: "Outliers"
         }
     }
 
-    private var infoNote: some View {
-        HStack(alignment: .top, spacing: Spacing.sm) {
-            Image(systemName: "info.circle.fill")
-                .foregroundStyle(Color(hex: 0x22C55E))
-            Text("Widgets sync automatically when you open the app and refresh roughly every 60 minutes in the background.")
-                .font(AppFont.body)
-                .foregroundStyle(Color.appTextSecondary)
+    var detail: String {
+        switch self {
+        case .picks: "The top of your Picks feed. Each pick leaves when its game starts."
+        case .agents: "Record, units and the latest pick from up to three of your agents."
+        case .outliers: "The strongest trends right now, or only the market you choose."
         }
-        .padding(Spacing.lg)
-        .background(Color(hex: 0x22C55E).opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, Spacing.lg)
+    }
+}
+
+/// What the previews draw: the user's cached widget data, or an example.
+private struct GalleryContent {
+    let picks: PicksWidgetSnapshot?
+    let agents: [TopAgentWidgetData]
+    let market: OutliersWidgetMarketData?
+    let access: WidgetAccess?
+    let date: Date
+
+    static func load() -> GalleryContent {
+        let now = Date()
+        #if DEBUG
+        if ScreenshotHarness.target == .iosWidget {
+            return GalleryContent(picks: nil, agents: [], market: nil, access: nil, date: now)
+        }
+        #endif
+        let access = PicksWidgetCache.access()
+        let payload = TopAgentsWidgetService.readPayload()
+        let picks = PicksWidgetCache.picks().map { PicksWidgetSnapshot(items: $0.upcoming(at: now), updatedAt: $0.updatedAt) }
+        // Data left from before a plan change is not shown on the widget either.
+        return GalleryContent(
+            picks: picks?.items.isEmpty == false ? picks : nil,
+            agents: access?.agents == false ? [] : payload?.topAgentPicks ?? [],
+            market: access?.outliers == false ? nil : payload?.outlierMarkets.first { !$0.upcoming(at: now).isEmpty },
+            access: access,
+            date: now
+        )
     }
 
-    // MARK: - Sample data
-
-    private struct WidgetSampleRow: Hashable {
-        var sport = ""
-        var agentShape: Int? = nil
-        let matchup: String
-        let line: String
-        let trailing: String
-        let color: Color
-    }
-
-    private func sampleRows() -> [WidgetSampleRow] {
-        switch selected {
-        case .outliers:
-            return [
-                .init(sport: "NFL", matchup: "49ers @ Cowboys", line: "Fade to Cowboys", trailing: "85%", color: Color(hex: 0x013369)),
-                .init(sport: "NBA", matchup: "Warriors @ Suns", line: "Fade to Suns", trailing: "11pt", color: Color(hex: 0x1D428A)),
-                .init(sport: "CFB", matchup: "Alabama @ Georgia", line: "Over value", trailing: "62%", color: Color(hex: 0x8B0000)),
-                .init(sport: "NCAAB", matchup: "Kansas @ Kentucky", line: "Fade to Kansas", trailing: "7pt", color: Color(hex: 0xFF6600))
-            ]
+    func caption(for widget: GalleryWidget) -> String {
+        switch widget {
+        case .picks:
+            if picks != nil { return "Showing your picks" }
+            return access?.picks == false ? "Example. Model picks come with WagerProof Premium." : "Example"
         case .agents:
-            return WidgetSampleData.topAgents.map { agent in
-                WidgetSampleRow(
-                    agentShape: agent.spriteIndex,
-                    matchup: "\(agent.agentName) — \(agent.record)",
-                    line: agent.picks.first.map { "\($0.matchup) — \($0.pickSelection)" } ?? "",
-                    trailing: String(format: "%+.1fu", agent.netUnits),
-                    color: AgentColorPalette.primary(for: agent.agentColor)
-                )
+            if !agents.isEmpty { return "Showing your agents" }
+            return access?.agents == false ? "Example. Agents come with WagerProof Pro." : "Example"
+        case .outliers:
+            if market != nil { return "Showing today’s outliers" }
+            return access?.outliers == false ? "Example. Outliers come with WagerProof Premium Plus." : "Example"
+        }
+    }
+}
+
+// MARK: - Previews
+
+/// The real widget view on a Home Screen sized card.
+private struct WidgetPreviewCard: View {
+    let widget: GalleryWidget
+    let content: GalleryContent
+    let size: WidgetCardSize
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: WidgetCardSize.cornerRadius, style: .continuous)
+        card
+            .frame(width: size.designSize.width, height: size.designSize.height)
+            .background(WidgetPalette.background)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(WidgetPalette.hairline, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.14), radius: 16, y: 8)
+            // Rows are links on the Home Screen. Here they would close Settings.
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Preview of the \(widget.title) widget")
+            .accessibilityAddTraits(.isImage)
+    }
+
+    @ViewBuilder
+    private var card: some View {
+        switch widget {
+        case .picks:
+            PicksWidgetCard(
+                items: content.picks?.items ?? WidgetSampleData.picks,
+                updatedAt: content.picks?.updatedAt, date: content.date, size: size
+            )
+        case .agents:
+            AgentsWidgetCard(
+                agents: content.agents.isEmpty ? WidgetSampleData.topAgents : content.agents,
+                date: content.date, size: size
+            )
+        case .outliers:
+            let market = content.market ?? WidgetSampleData.outlierMarkets[0]
+            OutliersWidgetCard(
+                marketTitle: market.title, items: market.upcoming(at: content.date),
+                updatedAt: market.updatedAt, date: content.date, size: size
+            )
+        }
+    }
+}
+
+/// Scales a fixed-size preview down to the space there is, as one piece, so
+/// text and spacing keep the proportions they have on the Home Screen.
+private struct FittedPreview<Content: View>: View {
+    let designSize: CGSize
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = min(proxy.size.width / designSize.width, proxy.size.height / designSize.height, 1.15)
+            content
+                .frame(width: designSize.width, height: designSize.height)
+                .scaleEffect(max(scale, 0.1))
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+}
+
+/// All three widgets drifting slowly. Still when Reduce Motion is on, and
+/// paused while another page is showing.
+private struct FloatingWidgets: View {
+    let content: GalleryContent
+    let isMoving: Bool
+
+    private static let canvas = CGSize(width: 372, height: 400)
+
+    var body: some View {
+        FittedPreview(designSize: Self.canvas) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isMoving)) { timeline in
+                let time = isMoving ? timeline.date.timeIntervalSinceReferenceDate : 0
+                ZStack {
+                    floating(.agents, .small, x: -90, y: -112, tilt: -4, phase: 0, time: time)
+                    floating(.outliers, .small, x: 90, y: -84, tilt: 4, phase: 2.1, time: time)
+                    floating(.picks, .medium, x: 0, y: 98, tilt: -1.5, phase: 4.2, time: time)
+                }
+                .frame(width: Self.canvas.width, height: Self.canvas.height)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Previews of the Picks, Agents and Outliers widgets")
+        .accessibilityAddTraits(.isImage)
+    }
+
+    private func floating(
+        _ widget: GalleryWidget, _ size: WidgetCardSize, x: CGFloat, y: CGFloat,
+        tilt: Double, phase: Double, time: TimeInterval
+    ) -> some View {
+        // One rise and fall every eight seconds, each card out of step.
+        let wave = isMoving ? sin(time * .pi / 4 + phase) : 0
+        return WidgetPreviewCard(widget: widget, content: content, size: size)
+            .rotation3DEffect(.degrees(wave * 5), axis: (x: 0.4, y: 1, z: 0), perspective: 0.6)
+            .rotationEffect(.degrees(tilt))
+            .offset(x: x, y: y + wave * 6)
+    }
+}
+
+// MARK: - Steps
+
+/// How to add the widget by hand, in the words iOS 18 and later use on screen.
+private struct AddWidgetSteps: View {
+    let widget: GalleryWidget
+    @Environment(\.dismiss) private var dismiss
+
+    private var steps: [String] {
+        [
+            "Touch and hold an empty spot on your Home Screen until the apps jiggle.",
+            "Tap Edit in the top corner, then Add Widget.",
+            "Search for WagerProof, then swipe to \(widget.title) in the size you want.",
+            "Tap Add Widget, then Done."
+        ]
+    }
+
+    private var notes: [String] {
+        var notes = ["The widget updates when you open WagerProof."]
+        if widget == .outliers {
+            notes.insert("To follow one market, touch and hold the widget, tap Edit Widget and choose it.", at: 0)
+        }
+        return notes
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.xl) {
+                Text("Add the \(widget.title) widget")
+                    .font(AppFont.title)
+                    .foregroundStyle(Color.appTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: Spacing.lg) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                            Text("\(index + 1)")
+                                .font(AppFont.bodyEmphasized)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.appTextSecondary)
+                                .frame(width: 16, alignment: .leading)
+                            Text(step)
+                                .font(AppFont.body)
+                                .foregroundStyle(Color.appTextPrimary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    ForEach(notes, id: \.self) { note in
+                        Text(note)
+                    }
+                }
+                .font(AppFont.caption)
+                .foregroundStyle(Color.appTextSecondary)
+                ContinueCTAButton(label: "Done", tint: .appTextPrimary, foreground: .appSurface) { dismiss() }
+                    .environment(\.solidContinueButton, true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Spacing.xl)
+        }
+        .background(Color.appSurface.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }

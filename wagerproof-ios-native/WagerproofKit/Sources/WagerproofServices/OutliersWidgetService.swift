@@ -16,13 +16,11 @@ public enum OutliersWidgetService {
 
     private struct TrendMarketSource: Sendable {
         let sport: OutliersTrendsSport
-        let sections: [OutliersTrendsMarketSection]
-        let mlbBundle: MLBTrendsSlateBundle?
-        let succeeded: Bool
-    }
-
-    private struct PropsSource: Sendable {
-        let matchups: [MLBPropMatchup]
+        var sections: [OutliersTrendsMarketSection] = []
+        /// Kickoff by game id, so a row can leave the widget when its game starts.
+        var kickoffs: [String: String] = [:]
+        /// Nil when the read failed. Only MLB and NFL field Parlay God legs.
+        var parlayLegs: [ParlayLeg]?
         let succeeded: Bool
     }
 
@@ -117,29 +115,38 @@ public enum OutliersWidgetService {
     }
 
     private static func fetchMarketGroups() async throws -> [OutliersWidgetMarketData] {
+        let now = Date()
         async let mlbTask = fetchMLBSource()
         async let nflTask = fetchPrecomputedSource(sport: .nfl)
         async let ncaafTask = fetchPrecomputedSource(sport: .ncaaf)
-        async let propsTask = fetchPropsSource()
+        async let nbaTask = fetchPrecomputedSource(sport: .nba)
+        async let ncaabTask = fetchPrecomputedSource(sport: .ncaab)
+        async let nflLegsTask = fetchNFLParlayLegs()
 
-        let (mlb, nfl, ncaaf, props) = await (mlbTask, nflTask, ncaafTask, propsTask)
-        guard mlb.succeeded || nfl.succeeded || ncaaf.succeeded || props.succeeded else {
+        let (mlb, nfl, ncaaf, nba, ncaab, nflLegs) = await (
+            mlbTask, nflTask, ncaafTask, nbaTask, ncaabTask, nflLegsTask
+        )
+        let sources = [nfl, ncaaf, nba, ncaab, mlb]
+        guard nflLegs != nil || sources.contains(where: \.succeeded) else {
             throw NSError(
                 domain: "Wagerproof.OutliersWidget",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "No Outliers market source was available"]
             )
         }
+        let cached = TopAgentsWidgetService.readPayload()?.outlierMarkets ?? []
 
         var groups: [String: MarketAccumulator] = [:]
         var order: [String] = []
 
         // Parlay God is the first header on the in-app page, so it is also the
-        // default widget market whenever qualifying tickets exist.
-        let teamLegs = mlb.mlbBundle.map { ParlayGodEngine.teamLegs(bundle: $0) } ?? []
-        let propLegs = ParlayGodEngine.propLegs(matchups: props.matchups)
-        let tickets = ParlayGodEngine.slateTickets(from: teamLegs + propLegs)
-        let parlayItems = tickets.compactMap(Self.parlayWidgetItem)
+        // default widget market whenever qualifying tickets exist. Its slate
+        // rail is built from team legs only, so no player props are fetched.
+        let tickets = ParlayGodEngine.slateTickets(from: (mlb.parlayLegs ?? []) + (nflLegs ?? []), now: now)
+        // Started games go before the cap, or a busy afternoon would fill the
+        // payload with rows the widget then hides.
+        func hasNotStarted(_ item: OutliersWidgetItem) -> Bool { (item.expiresAt ?? .distantFuture) > now }
+        let parlayItems = tickets.compactMap(Self.parlayWidgetItem).filter(hasNotStarted)
         if !parlayItems.isEmpty {
             let id = "parlay-god"
             groups[id] = MarketAccumulator(
@@ -147,15 +154,17 @@ public enum OutliersWidgetService {
                 title: "Parlay God",
                 symbolName: "bolt.fill",
                 items: parlayItems,
-                totalCount: tickets.count
+                totalCount: parlayItems.count
             )
             order.append(id)
         }
 
-        for source in [nfl, ncaaf, mlb] where source.succeeded {
+        for source in sources where source.succeeded {
             for section in source.sections {
                 let identity = canonicalMarketIdentity(for: section)
-                let mapped = section.cards.compactMap { trendWidgetItem($0, sport: source.sport) }
+                let mapped = section.cards.compactMap {
+                    trendWidgetItem($0, sport: source.sport, kickoff: source.kickoffs[$0.gameId])
+                }.filter(hasNotStarted)
                 guard !mapped.isEmpty else { continue }
 
                 if var existing = groups[identity.id] {
@@ -175,15 +184,43 @@ public enum OutliersWidgetService {
             }
         }
 
+        // One league failing must not drop its rows. Keep what was last
+        // fetched for it, as long as those games have not started.
+        let failed = Set(sources.filter { !$0.succeeded }.map(\.sport.rawValue))
+        let parlaysFailed = mlb.parlayLegs == nil || nflLegs == nil
+        var carried: [String: Date] = [:]
+        for market in cached {
+            let isParlay = market.id == "parlay-god"
+            guard isParlay ? (parlaysFailed && groups[market.id] == nil) : !failed.isEmpty else { continue }
+            // Rows written before expiry dates existed cannot be aged, so they go.
+            let kept = market.items.filter { item in
+                (isParlay || failed.contains(item.sport)) && (item.expiresAt.map { $0 > now } ?? false)
+            }
+            guard !kept.isEmpty else { continue }
+            var group = groups[market.id] ?? MarketAccumulator(
+                id: market.id, title: market.title, symbolName: market.symbolName, items: [], totalCount: 0
+            )
+            group.items.append(contentsOf: kept)
+            group.totalCount += kept.count
+            if groups[market.id] == nil {
+                if isParlay { order.insert(market.id, at: 0) } else { order.append(market.id) }
+            }
+            groups[market.id] = group
+            carried[market.id] = market.updatedAt ?? .distantPast
+        }
+
         return order.compactMap { id in
             guard var group = groups[id] else { return nil }
-            group.items.sort(by: strongerTrendFirst)
+            // Tickets keep the in-app rail order. Trends go strongest first.
+            if id != "parlay-god" { group.items.sort(by: strongerTrendFirst) }
             return OutliersWidgetMarketData(
                 id: group.id,
                 title: group.title,
                 symbolName: group.symbolName,
                 items: Array(group.items.prefix(maxPayloadItemsPerMarket)),
-                totalCount: group.totalCount
+                totalCount: group.totalCount,
+                // A market with carried rows is as old as those rows.
+                updatedAt: carried[id] ?? now
             )
         }
     }
@@ -201,19 +238,39 @@ public enum OutliersWidgetService {
             return TrendMarketSource(
                 sport: .mlb,
                 sections: OutliersTrendsMarketSection.sections(from: cards, cap: Int.max),
-                mlbBundle: bundle,
+                kickoffs: kickoffs(of: bundle.games),
+                parlayLegs: ParlayGodEngine.teamLegs(bundle: bundle),
                 succeeded: true
             )
         } catch {
-            return TrendMarketSource(sport: .mlb, sections: [], mlbBundle: nil, succeeded: false)
+            return TrendMarketSource(sport: .mlb, succeeded: false)
         }
     }
 
+    private static func fetchNFLParlayLegs() async -> [ParlayLeg]? {
+        do { return ParlayGodEngine.nflTeamLegs(bundle: try await OutliersTrendsService.shared.fetchNFLBundle()) }
+        catch { return nil }
+    }
+
+    private static func kickoffs(of games: [OutliersTrendsGame]) -> [String: String] {
+        Dictionary(games.compactMap { game in game.kickoff.map { (game.id, $0) } }, uniquingKeysWith: { first, _ in first })
+    }
+
     private static func fetchPrecomputedSource(sport: OutliersTrendsSport) async -> TrendMarketSource {
+        // Football and college rows are labelled from these team lists, which
+        // the Outliers tab also loads first.
+        switch sport {
+        case .nfl: await NFLTeamsService.shared.ensureLoaded()
+        case .ncaaf: await CFBTeamsService.shared.ensureLoaded()
+        case .ncaab:
+            await CFBTeamsService.shared.ensureLoaded()
+            await NCAABTeamIdentityService.shared.ensureLoaded()
+        case .nba, .mlb: break
+        }
         do {
             let games = try await OutliersTrendsService.shared.fetchSlateGames(sport: sport)
             guard let first = games.first else {
-                return TrendMarketSource(sport: sport, sections: [], mlbBundle: nil, succeeded: true)
+                return TrendMarketSource(sport: sport, succeeded: true)
             }
             let precomputed = try await OutliersTrendsService.shared.fetchPrecomputedCards(
                 sport: sport,
@@ -234,39 +291,28 @@ public enum OutliersWidgetService {
             return TrendMarketSource(
                 sport: sport,
                 sections: OutliersTrendsMarketSection.sections(from: cards, cap: Int.max),
-                mlbBundle: nil,
+                kickoffs: kickoffs(of: games),
                 succeeded: true
             )
         } catch {
-            return TrendMarketSource(sport: sport, sections: [], mlbBundle: nil, succeeded: false)
+            return TrendMarketSource(sport: sport, succeeded: false)
         }
     }
 
-    private static func fetchPropsSource() async -> PropsSource {
-        do {
-            return PropsSource(
-                matchups: try await MLBPlayerPropsService.shared.fetchMatchups(),
-                succeeded: true
-            )
-        } catch {
-            return PropsSource(matchups: [], succeeded: false)
-        }
-    }
-
-    private static func trendWidgetItem(
+    /// Internal, not private, so package tests can pin the wording rules.
+    static func trendWidgetItem(
         _ card: OutliersTrendsCard,
-        sport: OutliersTrendsSport
+        sport: OutliersTrendsSport,
+        kickoff: String?
     ) -> OutliersWidgetItem? {
         guard let strongest = card.rows.max(by: { lhs, rhs in
             if lhs.dominantPct != rhs.dominantPct { return lhs.dominantPct < rhs.dominantPct }
             return lhs.sampleN < rhs.sampleN
         }), strongest.sampleN > 0 else { return nil }
 
-        let line = card.bettingLines.first(where: { line in
-            guard let team = card.teamAbbr else { return false }
-            return line.teamAbbr == team
-        }) ?? card.bettingLines.first
-        let selection = line?.lineText ?? card.lineContext ?? card.betTypeLabel
+        // The card shows the percentage separately, and so does the widget.
+        let trend = strongest.text.replacingOccurrences(of: #" \(\d{1,3}%\)$"#, with: "", options: .regularExpression)
+        let line = bettingLine(for: card, trend: trend)
         let hits = min(
             strongest.sampleN,
             max(0, Int((strongest.dominantPct * Double(strongest.sampleN)).rounded()))
@@ -277,27 +323,52 @@ public enum OutliersWidgetService {
             sport: sport.rawValue,
             matchup: card.matchupLabel,
             subject: card.subjectName,
-            selection: selection,
+            selection: line?.lineText ?? card.lineContext ?? card.betTypeLabel,
             oddsText: line?.oddsText,
             hitCount: hits,
             sampleSize: strongest.sampleN,
-            additionalTrendCount: max(0, card.rows.count - 1)
+            additionalTrendCount: max(0, card.rows.count - 1),
+            trendText: trend,
+            expiresAt: WidgetClock.expiry(ofKickoff: kickoff)
         )
     }
 
-    private static func parlayWidgetItem(_ ticket: ParlayTicket) -> OutliersWidgetItem? {
+    /// The posted line to show beside a trend. A totals card carries both an
+    /// Over and an Under, and printing the Over next to "Under 8 of last 10"
+    /// would state the opposite bet, so only a line that agrees is used.
+    private static func bettingLine(for card: OutliersTrendsCard, trend: String) -> OutliersTrendsBettingLine? {
+        let words = Set(trend.lowercased().split { !$0.isLetter }.map(String.init))
+        if let direction = ["over", "under"].first(where: { words.contains($0) }) {
+            return card.bettingLines.first { "\($0.label) \($0.lineText)".lowercased().contains(direction) }
+        }
+        return card.bettingLines.first { $0.teamAbbr != nil && $0.teamAbbr == card.teamAbbr } ?? card.bettingLines.first
+    }
+
+    static func parlayWidgetItem(_ ticket: ParlayTicket) -> OutliersWidgetItem? {
         guard let topLeg = ticket.legs.max(by: { $0.streakN < $1.streakN }) else { return nil }
+        // The ticket is dead once its first leg starts.
+        let starts = ticket.legs.map { WidgetClock.expiry(ofKickoff: $0.gameTimeEt) }
         return OutliersWidgetItem(
             id: "parlay-\(ticket.id)",
-            sport: "mlb",
+            sport: ticket.sports.map(\.rawValue).joined(separator: "/"),
             matchup: topLeg.matchupLabel,
             subject: ticket.category.title,
-            selection: "\(topLeg.subject) \(topLeg.betText)",
+            selection: ticket.legs.prefix(3).map(legText).joined(separator: ", "),
             oddsText: ticket.combinedOddsText,
             hitCount: topLeg.streakN,
             sampleSize: topLeg.streakN,
-            additionalTrendCount: max(0, ticket.legs.count - 1)
+            additionalTrendCount: max(0, ticket.legs.count - 1),
+            trendText: topLeg.evidence,
+            legCount: ticket.legs.count,
+            expiresAt: starts.compactMap { $0 }.min()
         )
+    }
+
+    /// `betText` already names a team by its abbreviation ("CWS ML"), so putting
+    /// the subject in front read "White Sox CWS ML". A total names the game.
+    private static func legText(_ leg: ParlayLeg) -> String {
+        guard let team = leg.backedTeamAbbr else { return "\(leg.matchupLabel) \(leg.betText)" }
+        return leg.betText.split(separator: " ").map { $0 == team ? leg.subject : String($0) }.joined(separator: " ")
     }
 
     private static func strongerTrendFirst(_ lhs: OutliersWidgetItem, _ rhs: OutliersWidgetItem) -> Bool {

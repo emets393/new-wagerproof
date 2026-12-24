@@ -20,6 +20,7 @@ struct Step2IdentityView: View {
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled(true)
                     .font(.system(size: 16, weight: .medium))
+                AgentNameSuggestions(creation: store)
             } header: {
                 Text("Agent Name")
             } footer: {
@@ -44,6 +45,7 @@ struct Step2IdentityView: View {
             }
 
         }
+        .modifier(AgentNamePreparation(creation: store, enabled: true))
         .onAppear {
             if store.draft.spriteIndex == nil { store.draft.spriteIndex = 0 }
         }

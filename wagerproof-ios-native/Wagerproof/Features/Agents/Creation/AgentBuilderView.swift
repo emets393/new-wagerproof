@@ -93,6 +93,7 @@ struct AgentBuilderView: View {
         .environment(builderState)
         .environment(\.solidContinueButton, true)
         .toolbar(.hidden, for: .navigationBar, .tabBar)
+        .modifier(AgentNamePreparation(creation: creation, enabled: step == .insights || step == .identity))
         .interactiveDismissDisabled(isSubmitting)
         .sensoryFeedback(.impact(weight: .light), trigger: step)
         .onAppear {

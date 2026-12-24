@@ -84,3 +84,4 @@ Performance tracked (W-L-P, +/- units)
 - [09_GAME_DATA_AUDIT_RUNBOOK.md](./09_GAME_DATA_AUDIT_RUNBOOK.md) - Reusable live payload test + per-sport metric source map
 - [18_GENERATION_V3_TRIGGERDEV.md](./18_GENERATION_V3_TRIGGERDEV.md) - Parallel native-client V3 execution path on Trigger.dev with live run metadata
 - [11_PUSH_NOTIFICATIONS.md](./11_PUSH_NOTIFICATIONS.md) - Push notifications for agent auto-pick readiness
+- [27_AGENT_MEDALS_BACKEND.md](./27_AGENT_MEDALS_BACKEND.md) - Agent medal rules, storage, ranking snapshots and app functions

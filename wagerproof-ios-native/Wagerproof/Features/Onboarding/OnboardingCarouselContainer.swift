@@ -70,6 +70,8 @@ struct OnboardingCarouselContainer: View {
             onBack: { store.back() }
         )
         .animation(reduceMotion ? nil : .appSlow, value: accent)
+        .modifier(AgentNamePreparation(creation: creationStore,
+                                       enabled: store.currentStep == .builderInsights || store.currentStep == .builderIdentity))
         .onAppear { seedBuilderIfNeeded() }
         .onChange(of: store.currentStep) { old, step in
             // Cinematic steps hold the last index — the container is fading

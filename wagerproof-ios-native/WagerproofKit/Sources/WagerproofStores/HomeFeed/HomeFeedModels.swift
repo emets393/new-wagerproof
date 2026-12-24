@@ -64,13 +64,17 @@ public struct HomePick: Identifiable, Equatable, Sendable {
         public let playerName: String
         public let marketKey: String
         public let marketLabel: String
+        /// Use only a confirmed team from this matchup. Unlisted batters may have no team yet.
+        public let team: Team?
+        public let headshotURL: String?
         /// Row id on the NBA board, which has no per-player page to look up.
         public let sourceRowId: String?
         /// The board published a signal, Spotlight pick or lean on this market.
         public let hasSignal: Bool
 
         public init(
-            playerId: String, playerName: String, marketKey: String, marketLabel: String, sourceRowId: String? = nil, hasSignal: Bool = false
+            playerId: String, playerName: String, marketKey: String, marketLabel: String,
+            sourceRowId: String? = nil, hasSignal: Bool = false, team: Team? = nil, headshotURL: String? = nil
         ) {
             self.hasSignal = hasSignal
             self.playerId = playerId
@@ -78,6 +82,8 @@ public struct HomePick: Identifiable, Equatable, Sendable {
             self.marketKey = marketKey
             self.marketLabel = marketLabel
             self.sourceRowId = sourceRowId
+            self.team = team
+            self.headshotURL = headshotURL
         }
     }
 
@@ -217,6 +223,10 @@ public struct HomeFeedFilter: Equatable, Sendable {
     }
 
     public func accepts(_ pick: HomePick) -> Bool {
+        accepts(pick, needle: normalizedQuery)
+    }
+
+    func accepts(_ pick: HomePick, needle: String) -> Bool {
         if let kind, pick.kind != kind { return false }
         if let sport, pick.sport != sport { return false }
         if pick.agents.count < minimumAgents { return false }
@@ -226,7 +236,6 @@ public struct HomeFeedFilter: Equatable, Sendable {
         case .prop(let key)?: if pick.prop?.marketKey != key { return false }
         case nil: break
         }
-        let needle = normalizedQuery
         return needle.isEmpty || HomeFeedFormat.fold(Self.haystack(pick)).contains(needle)
     }
 

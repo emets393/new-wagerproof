@@ -2,40 +2,7 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
-
-@Observable
-@MainActor
-final class NbaPropBoardStore {
-    private(set) var rows: [NbaSlateProp] = []
-    private(set) var defs: [String: NbaPropDef] = [:]
-    private(set) var isLoading = false
-    private(set) var errorMessage: String?
-    /// Bumps on each successful load. Home rebuilds its feed from it.
-    private(set) var revision = 0
-    private var loadedAt: Date?
-
-    /// Same 5-minute life as the other prop slates.
-    func refreshIfNeeded() async {
-        if isLoading { return }
-        if let loadedAt, Date().timeIntervalSince(loadedAt) < 300 { return }
-        await refresh()
-    }
-
-    func refresh() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            let payload = try await NBAPropsService.shared.loadBoard()
-            rows = payload.rows
-            defs = payload.defs
-            loadedAt = Date()
-            revision += 1
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
-    }
-}
+import WagerproofStores
 
 /// One player's NBA prop history. Switching market stays on the page instead of
 /// pushing another copy.

@@ -66,6 +66,11 @@ targets:
           - Resources/Achievements/verification/**
           - Resources/Achievements/achievement_studio.skybox
       - path: WagerProofWidgetExtension/Support/WidgetSampleData.swift
+      - path: WagerProofWidgetExtension/Support/WidgetStyle.swift
+      - path: WagerProofWidgetExtension/Support/WidgetPalette.swift
+      - path: WagerProofWidgetExtension/Views/PicksWidgetCard.swift
+      - path: WagerProofWidgetExtension/Views/TopOutliersWidgetView.swift
+      - path: WagerProofWidgetExtension/Views/AgentMonitorWidgetView.swift
       - path: Wagerproof/Resources/Achievements/achievement_studio.skybox
         type: file
         fileType: file.skybox
@@ -120,6 +125,16 @@ targets:
         embed: true
         codeSign: true
     postCompileScripts:
+      - name: Include optional Watchlist link sample in Debug only
+        script: |
+          sample="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json"
+          if [ "$CONFIGURATION" = Debug ] && [ -n "${WP_BOOK_SAMPLE_PATH:-}" ]; then
+            /usr/bin/install -m 644 "$WP_BOOK_SAMPLE_PATH" "$sample"
+          else
+            # An incremental build must never inherit an older test slate.
+            /bin/rm -f "$sample"
+          fi
+        basedOnDependencyAnalysis: false
       - name: Keep widget App Group entitlement on sim builds
         script: |
           if [ "${EFFECTIVE_PLATFORM_NAME}" = "-iphonesimulator" ]; then

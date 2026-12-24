@@ -6,6 +6,7 @@ import WagerproofModels
 /// Net units over time, then record and units by sport and market. One point per
 /// settled ticket. Picking a sport narrows the curve, markets and returns.
 struct AgentPerformanceCharts: View {
+    let agentID: String
     let items: [AgentBetItem]
     let preferredSports: [AgentSport]
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -46,6 +47,7 @@ struct AgentPerformanceCharts: View {
         if settled.isEmpty {
             ContentUnavailableView("No results yet", systemImage: "chart.xyaxis.line",
                                    description: Text("This chart starts with the first graded pick."))
+            AgentMedalShelf(agentID: agentID, items: items)
         } else {
             // Open on the shortest range that has something to show.
             let span = chosen ?? Span.allCases.first { !scoped(settled, to: $0).isEmpty } ?? .all
@@ -62,13 +64,13 @@ struct AgentPerformanceCharts: View {
                         .font(.subheadline).foregroundStyle(Color.appTextSecondary)
                         .frame(maxWidth: .infinity, minHeight: 160)
                 } else {
-                    results(ranged, span: span)
+                    results(ranged, span: span, history: settled)
                 }
             }
         }
     }
 
-    @ViewBuilder private func results(_ ranged: [AgentBetItem], span: Span) -> some View {
+    @ViewBuilder private func results(_ ranged: [AgentBetItem], span: Span, history: [AgentBetItem]) -> some View {
         let bySport = sports(in: ranged)
         // A sport picked in one range may have nothing in another.
         let selected = sport.flatMap { wanted in bySport.first { $0.sport == wanted } }
@@ -80,6 +82,10 @@ struct AgentPerformanceCharts: View {
             .id("\(span.rawValue)\(scope)")
             .transition(.opacity)
         Divider().padding(.top, 18)
+
+        AgentMedalShelf(agentID: agentID, items: items)
+        AgentPerformanceHighlights(history: history, sport: selected?.sport)
+            .id(selected?.sport)
 
         heading("By sport", note: "Record · Net")
         ForEach(bySport, id: \.sport) { entry in
@@ -256,5 +262,157 @@ private struct AgentUnitsCurve: View {
             if kept.last?.index != index { kept.append(points[index]) }
         }
         return kept
+    }
+}
+
+private extension AgentPerformanceHighlight {
+    var title: String {
+        if let days = kind.days { return "Best \(days) days" }
+        return "\(AgentTally(items).wins) wins in a row"
+    }
+
+    var period: String {
+        // Include the year on historical runs and keep game dates in Eastern
+        // time even when the viewer is west of the slate's midnight.
+        func label(_ day: String) -> String {
+            if day.prefix(4) == AgentDay.slate.today.prefix(4) { return AgentDay.slate.short(day) }
+            var style = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+            style.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+            return AgentDay.slate.date(day)?.formatted(style) ?? day
+        }
+        return start == end ? label(start) : "\(label(start)) – \(label(end))"
+    }
+}
+
+/// Highlights cover the selected sport across history, even while the chart
+/// shows a short range. Changing the chart range alone needn't rescan history.
+private struct AgentPerformanceHighlights: View {
+    let history: [AgentBetItem]
+    let sport: AgentSport?
+    @State private var highlights: [AgentPerformanceHighlight] = []
+    @State private var inspected: AgentPerformanceHighlight?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !highlights.isEmpty {
+                Text("Best runs").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    .padding(.top, 22)
+                Text("Graded history · \(sport?.label ?? "All sports")")
+                    .font(.caption).foregroundStyle(Color.appTextSecondary)
+                    .padding(.top, 2).padding(.bottom, 6)
+                ForEach(highlights) { run in
+                    Button { inspected = run } label: { row(run) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows the curve and graded tickets for this run")
+                        .accessibilityIdentifier("agent.bestRun.\(run.kind.rawValue)")
+                }
+            }
+        }
+        .task(id: history) {
+            highlights = []
+            let tickets = history, league = sport
+            let runs = await Task.detached(priority: .userInitiated) {
+                AgentPerformanceHighlight.history(tickets, sport: league)
+            }.value
+            guard !Task.isCancelled else { return }
+            highlights = runs
+        }
+        .sheet(item: $inspected) { AgentRunDetail(run: $0, sport: sport) }
+    }
+
+    private func row(_ run: AgentPerformanceHighlight) -> some View {
+        let tally = AgentTally(run.items)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return HStack(spacing: 10) {
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: run.kind == .streak ? "flame.fill" : "calendar")
+                    .foregroundStyle(Color.appWin).frame(width: 34, height: 34)
+                    .background(Color.appWin.opacity(0.10), in: Circle())
+                    .accessibilityHidden(true)
+            }
+            layout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(run.title).font(.subheadline.weight(.semibold))
+                    Text(run.period).font(.caption).foregroundStyle(Color.appTextSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
+                    Text(AgentTally.units(tally.net)).font(.subheadline.weight(.semibold)).foregroundStyle(AgentTally.tint(tally.net))
+                    Text(tally.record).font(.caption).foregroundStyle(Color.appTextSecondary)
+                }
+                .monospacedDigit()
+            }
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AgentRunDetail: View {
+    let run: AgentPerformanceHighlight
+    let sport: AgentSport?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    Text(run.period).font(.headline).padding(.bottom, 12)
+                    AgentUnitsCurve(items: run.items, tally: AgentTally(run.items), title: "Net units · \(sport?.label ?? "All sports")")
+                    Text(explanation).font(.footnote).foregroundStyle(Color.appTextSecondary)
+                        .padding(.vertical, 16)
+                    Text("Graded tickets").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    ForEach(run.items) { item in
+                        ticket(item)
+                        Divider()
+                    }
+                }
+                .padding(18)
+            }
+            .background(Color.appSurface)
+            .navigationTitle(run.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private var explanation: String {
+        if let days = run.kind.days {
+            return "Highest net units over \(days) consecutive days with at least \(run.kind.minimumDecisions) decided tickets across \(run.kind.minimumActiveDays) or more game days."
+        }
+        return "Longest winning streak in game-date order. Pushes keep the streak alive without adding a win."
+    }
+
+    private func ticket(_ item: AgentBetItem) -> some View {
+        let title: String
+        let detail: String
+        switch item {
+        case .pick(let pick):
+            title = pick.pickSelection.isEmpty ? AgentMarket(pick).rawValue : pick.pickSelection
+            detail = [pick.sport.label, pick.matchup].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .parlay(let parlay):
+            title = "\(parlay.displayLegsCount)-leg parlay"
+            detail = parlay.legs.map(\.pickSelection).joined(separator: ", ")
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(AgentDay.slate.label(item.gameDate)).foregroundStyle(Color.appTextSecondary)
+                Spacer()
+                Text("\(item.result.rawValue.capitalized) · \(AgentTally.units(item.netUnitsContribution))")
+                    .monospacedDigit().foregroundStyle(AgentTally.tint(item.netUnitsContribution))
+            }
+            .font(.caption)
+            Text(title).font(.subheadline.weight(.semibold))
+            if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.appTextSecondary) }
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 }

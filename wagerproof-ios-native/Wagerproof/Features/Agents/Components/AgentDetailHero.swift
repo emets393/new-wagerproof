@@ -77,7 +77,7 @@ final class AgentProfileScroll {
 
 /// The "Check again" control beside Today's picks. Owners only.
 struct AgentCheckAgain {
-    let runsLeft: Int
+    let runsLeft: Int?
     /// The research card is open, so the control closes it.
     var isOpen = false
     let action: () -> Void
@@ -105,22 +105,31 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
     var refreshCount = 0
     var checkAgain: AgentCheckAgain? = nil
     var heading = AgentSlateHeading()
+    var message: AgentVoice.Message? = nil
     let onHistory: () -> Void
     /// Opens one day's tickets at the tapped position.
     let onSelect: ([AgentBetItem], Int) -> Void
+    // Store builders, not five fully materialized view trees. SwiftUI captures
+    // this page for the pinned tabs, including while the hero is animating.
     /// Sits beside the sports, on the same line.
-    @ViewBuilder let status: Status
+    @ViewBuilder let status: () -> Status
     /// Sits under the four metrics.
-    @ViewBuilder let controls: Controls
+    @ViewBuilder let controls: () -> Controls
     /// Run progress, the first-use swipe, or the empty state.
-    @ViewBuilder let today: Today
-    @ViewBuilder let feedback: Feedback
+    @ViewBuilder let today: () -> Today
+    @ViewBuilder let feedback: () -> Feedback
     /// Shown under every tab.
-    @ViewBuilder let footer: Footer
+    @ViewBuilder let footer: () -> Footer
 
     private enum Panel: String, CaseIterable { case picks = "Picks", performance = "Performance", activity = "Activity" }
-    @State private var position = ScrollPosition(y: 0)
-    @State private var panel = Panel.picks
+    @State private var panel: Panel = {
+        #if DEBUG
+        if AgentProfilePreview.enabled,
+           let name = UserDefaults.standard.string(forKey: "agentPreviewPanel"),
+           let panel = Panel(rawValue: name) { return panel }
+        #endif
+        return .picks
+    }()
     @Environment(\.agentDeparture) private var departure
     @State private var arrived = false
     @State private var scroll = AgentProfileScroll()
@@ -180,30 +189,42 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
 
     var body: some View {
         let status = mascotStatus
-        Group {
-            ScrollView {
-                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    header(status)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
-                        .zIndex(1)
-                    Section {
-                        VStack(alignment: .leading, spacing: 20) {
+        ScrollViewReader { proxy in
+            List {
+                header(status)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                    .id("agent.hero")
+                    .pickListRow(inset: 0)
+                Section {
+                    Color.clear.frame(height: 6).id("agent.panel").pickListRow(inset: 0)
+                    Group {
+                        if panel == .picks && canSeePicks {
+                            // Each ticket must remain a direct row for native swipe actions.
                             content
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(panel)
-                                .transition(.opacity)
-                            footer
+                        } else {
+                            // Short panels still need enough height to keep the tabs pinned.
+                            VStack(alignment: .leading, spacing: 0) { content }
+                                .frame(maxWidth: .infinity, minHeight: max(0, viewport - 60), alignment: .topLeading)
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 6)
+                    }
+                    .opacity(origin == nil ? 1 : 0)
+                    .pickListRow(inset: 20)
+                    footer()
+                        .padding(.top, 20)
                         .padding(.bottom, 54)
                         .opacity(origin == nil ? 1 : 0)
-                    } header: { tabs.opacity(origin == nil ? 1 : 0) }
+                        .pickListRow(inset: 20)
+                } header: {
+                    tabs(proxy)
+                        .opacity(origin == nil ? 1 : 0)
+                        .textCase(nil)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
-                // Short, empty tabs can still scroll the header fully away.
-                .frame(minHeight: viewport + headerHeight, alignment: .top)
+                .listSectionSeparator(.hidden)
             }
-            .scrollPosition($position)
+            .pickListStyle()
+            .modifier(TicketDeleteFailure(store: owner ? store : nil))
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
             } action: { viewport = $0 }
@@ -223,7 +244,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                     AgentProfileToolbarTitle(agent: agent, accent: accent, activity: celebrate ? .happy : status,
                                              crown: crown, scroll: scroll) {
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
-                            position.scrollTo(y: 0)
+                            proxy.scrollTo("agent.hero", anchor: .top)
                         }
                     }
                 }
@@ -252,20 +273,21 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
 
     private func header(_ mascot: AgentMascot.Activity) -> some View {
         VStack(spacing: 0) {
-            AgentProfileHero(agent: agent, accent: accent, status: mascot, crown: crown, origin: origin,
-                             avatarHeight: avatarHeight, avatarSize: avatarSize, scroll: scroll, celebrate: celebrate)
+            AgentProfileHero(agent: agent, performance: performance, accent: accent, status: mascot, crown: crown, origin: origin,
+                             avatarHeight: avatarHeight, avatarSize: avatarSize, scroll: scroll, celebrate: celebrate,
+                             message: panel == .picks ? message : nil)
                 .zIndex(2)
             Group {
                 let layout = textSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 11))
                 layout {
                     if !agent.preferredSports.isEmpty { sports }
-                    self.status
+                    self.status()
                 }
                 .frame(minHeight: 44)
                 .padding(.top, 2)
                 stats
-                controls
+                controls()
             }
             .opacity(origin == nil ? 1 : 0)
         }
@@ -313,7 +335,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
         .accessibilityElement(children: .combine)
     }
 
-    private var tabs: some View {
+    private func tabs(_ proxy: ScrollViewProxy) -> some View {
         HStack(spacing: 0) {
             ForEach(Panel.allCases, id: \.self) { tab in
                 Button {
@@ -321,9 +343,11 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                     let pinned = scroll.tabsPinned
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { panel = tab }
                     // Each tab opens at its top with the header still tucked away.
-                    if pinned { position.scrollTo(y: headerHeight) }
+                    if pinned { proxy.scrollTo("agent.panel", anchor: .top) }
                 } label: {
                     Text(tab.rawValue).font(.subheadline.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(panel == tab ? Color.primary : Color.appTextSecondary)
                         .padding(.vertical, 16)
                         .overlay(alignment: .bottom) {
@@ -349,18 +373,18 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
         } else {
             switch panel {
             case .picks:
-                VStack(alignment: .leading, spacing: 0) {
+                Group {
                     if store.snapshot == nil {
                         if case .failed = store.snapshotLoadState {
                             message("Couldn’t load picks. Pull down to retry.")
                         } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
                     } else {
                         AgentWeekFeed(store: store, owner: owner, agent: agent, todayItems: todayItems, generating: generating,
-                                      accent: accent, checkAgain: checkAgain, heading: heading, onSelect: onSelect) { today }
+                                      accent: accent, checkAgain: checkAgain, heading: heading, onSelect: onSelect) { today() }
                     }
                     history.padding(.top, 14)
                     Divider()
-                    feedback
+                    feedback()
                 }
             case .performance:
                 if store.performancePicks.isEmpty && store.performanceParlays.isEmpty
@@ -369,7 +393,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                 } else if case .failed = store.performanceLoadState {
                     message("Couldn’t load performance. Pull down to retry.")
                 } else {
-                    AgentPerformanceCharts(items: AgentTally.items(in: store), preferredSports: agent.preferredSports)
+                    AgentPerformanceCharts(agentID: agent.id, items: AgentTally.items(in: store), preferredSports: agent.preferredSports)
                 }
             case .activity:
                 if store.snapshot == nil {
@@ -410,6 +434,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
 /// Avatar and name. This view owns tap reactions and the scroll transforms.
 private struct AgentProfileHero: View {
     let agent: Agent
+    let performance: AgentPerformance?
     let accent: Color
     let status: AgentMascot.Activity
     let crown: Int?
@@ -418,6 +443,8 @@ private struct AgentProfileHero: View {
     let avatarSize: CGFloat
     let scroll: AgentProfileScroll
     let celebrate: Bool
+    let message: AgentVoice.Message?
+    @State private var messageTaps = 0
     @State private var gesture: ProfileGesture?
     @State private var nextGesture = 0
     @Environment(\.scenePhase) private var scene
@@ -434,7 +461,12 @@ private struct AgentProfileHero: View {
         return canAnimateOnTap ? (gesture?.action ?? .idle) : .idle
     }
 
+    private var canShowMessage: Bool {
+        message != nil && !scroll.compact && scene == .active
+    }
+
     private func reactToTap() {
+        if canShowMessage { messageTaps += 1 }
         guard canAnimateOnTap else { return }
         gesture = ProfileGesture.cycle[nextGesture]
         nextGesture = (nextGesture + 1) % ProfileGesture.cycle.count
@@ -461,8 +493,8 @@ private struct AgentProfileHero: View {
             .buttonStyle(.plain)
             // SwiftUI dims a disabled button, including the sleeping and
             // researching artwork. Gate just the optional tap reaction.
-            .allowsHitTesting(canAnimateOnTap)
-            .accessibilityHidden(!canAnimateOnTap)
+            .allowsHitTesting(canAnimateOnTap || canShowMessage)
+            .accessibilityHidden(!canAnimateOnTap && !canShowMessage)
             .sensoryFeedback(.impact(weight: .light), trigger: gesture) { _, new in new != nil }
             // A new tap replaces this task. Live status, incoming picks,
             // scrolling past the hero or leaving the page end it immediately.
@@ -476,15 +508,39 @@ private struct AgentProfileHero: View {
                 if !enabled { gesture = nil }
             }
             .onDisappear { gesture = nil }
-            .accessibilityLabel("Animate \(agent.name)")
+            .accessibilityLabel(canShowMessage ? "Another message from \(agent.name)" : "Animate \(agent.name)")
             .background {
                 RadialGradient(colors: [accent.opacity(0.14), .clear], center: .center,
                                startRadius: 0, endRadius: 155)
                     .frame(width: 310, height: 310).allowsHitTesting(false)
                     .opacity(start == nil ? 1 - scroll.collapse : 0)
             }
-            Text(agent.name).font(.title.bold()).multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
+            // Use the portrait's footprint even when the message arrives after the hero.
+            .frame(maxWidth: .infinity)
+            .overlay {
+                if let message {
+                    GeometryReader { bounds in
+                        let space = max(0, bounds.size.width / 2 - avatarSize * 0.45)
+                        AgentProfileBubble(message: message, accent: accent, taps: messageTaps)
+                            .id(message)
+                            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                            .frame(maxWidth: 175)
+                            .frame(width: space, height: bounds.size.height, alignment: .trailing)
+                            .offset(y: -8)
+                    }
+                    .opacity(start == nil ? max(0, 1 - 2 * scroll.collapse) : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(scroll.compact)
+                }
+            }
+            HStack(spacing: 4) {
+                Text(agent.name).font(.title.bold()).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                if performance != nil {
+                    AgentGradeButton(performance: performance)
+                }
+            }
+                .allowsHitTesting(!scroll.compact)
                 .scaleEffect(1 - 0.38 * progress)
                 .offset(x: 14 * progress)
                 .opacity(start == nil ? 1 - scroll.handoff : 0)
@@ -744,7 +800,6 @@ struct AgentTally {
 struct AgentWeekFeed<TodayContent: View>: View {
     let store: AgentDetailStore
     let owner: Bool
-    @State private var openRow: String?
     let agent: Agent
     let todayItems: [AgentBetItem]
     let generating: Bool
@@ -762,7 +817,7 @@ struct AgentWeekFeed<TodayContent: View>: View {
     var body: some View {
         let key = AgentDay.slate.today
         let live = todayItems.sorted(by: AgentTally.chronological)
-        VStack(alignment: .leading, spacing: 0) {
+        Group {
             HStack {
                 Text(heading.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
@@ -779,7 +834,7 @@ struct AgentWeekFeed<TodayContent: View>: View {
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityValue("\(checkAgain.runsLeft) runs left today")
+                    .accessibilityValue(checkAgain.runsLeft.map { "\($0) manual \($0 == 1 ? "run" : "runs") left today" } ?? "")
                 }
             }
             .frame(minHeight: 44)
@@ -787,11 +842,10 @@ struct AgentWeekFeed<TodayContent: View>: View {
             // The owner's research card changes form but never leaves the feed.
             if owner || generating || live.isEmpty { todayContent }
             if !live.isEmpty {
-                AgentProfilePicks(items: live, accent: accent, day: key, ownerStore: owner ? store : nil, openRow: $openRow) { onSelect(live, $0) }
+                AgentProfilePicks(items: live, accent: accent, day: key, ownerStore: owner ? store : nil) { onSelect(live, $0) }
             }
             past(live: live, today: key)
         }
-        .modifier(TicketDeleteFailure(store: owner ? store : nil))
     }
 
     @ViewBuilder private func past(live: [AgentBetItem], today: String) -> some View {
@@ -800,13 +854,15 @@ struct AgentWeekFeed<TodayContent: View>: View {
             let days = pastDays(excluding: Set(live.map(\.id)))
             if !days.isEmpty {
                 let week = AgentTally(days.flatMap(\.items) + live.filter { $0.gameDate <= today })
-                VStack(alignment: .leading, spacing: 0) {
+                Group {
                     HStack(spacing: 7) {
                         Text("Last 7 days").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 8)
                         if week.graded > 0 { result(week) }
                     }
                     .padding(.top, 20)
+                    .overlay(alignment: .top) { Divider() }
+                    .padding(.top, 14)
                     ForEach(days) { day in
                         if day.id != days.first?.id { Divider().padding(.top, 4) }
                         HStack(spacing: 7) {
@@ -817,12 +873,10 @@ struct AgentWeekFeed<TodayContent: View>: View {
                         }
                         .padding(.top, 16).padding(.bottom, day.items.isEmpty ? 12 : 2)
                         if !day.items.isEmpty {
-                            AgentProfilePicks(items: day.items, accent: accent, day: day.id, ownerStore: owner ? store : nil, openRow: $openRow) { onSelect(day.items, $0) }
+                            AgentProfilePicks(items: day.items, accent: accent, day: day.id, ownerStore: owner ? store : nil) { onSelect(day.items, $0) }
                         }
                     }
                 }
-                .overlay(alignment: .top) { Divider() }
-                .padding(.top, 14)
             }
         } else if case .failed = store.performanceLoadState {
             Text("Couldn’t load the last 7 days. Pull down to retry.")
@@ -871,43 +925,61 @@ struct AgentProfilePicks: View {
     /// The day these rows sit under. Tickets for another day name it.
     var day: String? = nil
     var ownerStore: AgentDetailStore?
-    @Binding var openRow: String?
-    @Environment(\.rosterMotionEnabled) private var animateReasons
-    @ScaledMetric(relativeTo: .caption) private var reasonSize: CGFloat = 13
     let onSelect: (Int) -> Void
     var body: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                AgentTicketSwipe(item: item, ownerStore: ownerStore, inHistory: showDates, openRow: $openRow,
-                                 onSelect: { onSelect(index) }) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 12) {
-                            switch item {
-                            case .pick(let pick):
-                                let teams = PickTicketFormat.splitMatchup(pick.matchup)
-                                teamPair(teams, sport: pick.sport)
-                                summary(pick.pickSelection, mark: Self.mark(pick),
-                                        detail: [Self.matchup(teams, pick: pick), pick.sport.label],
-                                        odds: pick.odds, item: item)
-                            case .parlay(let ticket):
-                                Image(systemName: "square.stack.3d.up").font(.title3).foregroundStyle(accent)
-                                    .frame(width: 43, height: 43).background(accent.opacity(0.11), in: Circle())
-                                summary("\(ticket.displayLegsCount)-leg \(ticket.isWeekly ? "weekly " : "")parlay", mark: nil,
-                                        detail: [ticket.legs.map(\.pickSelection).joined(separator: ", ")],
-                                        odds: ticket.combinedOdds, item: item)
-                            }
-                        }
-                        let reasons = item.rowReasons
-                        if !reasons.isEmpty {
-                            HomeReasonLine(reasons: reasons, seed: item.id, size: reasonSize,
-                                           isActive: animateReasons && openRow == nil, maxLines: 2)
-                                .padding(.leading, 55)
-                                .accessibilityLabel(reasons.map(\.spoken).joined(separator: ". "))
-                        }
-                    }
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            AgentTicketSwipe(item: item, ownerStore: ownerStore, inHistory: showDates,
+                             onSelect: { onSelect(index) }) {
+                AgentTicketSummary(item: item, accent: accent, day: day, showDates: showDates, isActive: true)
                     .padding(.vertical, 11).contentShape(Rectangle())
-                }
+            }
+            .overlay(alignment: .bottom) {
                 if index < items.count - 1 { Divider().padding(.leading, 55) }
+            }
+        }
+    }
+}
+
+/// The profile owns swipe actions, while the roster owns horizontal scrolling.
+/// Share only the presentation so those recognizers never compete.
+struct AgentTicketSummary: View {
+    let item: AgentBetItem
+    let accent: Color
+    let day: String?
+    var showDates = false
+    let isActive: Bool
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.rosterMotionEnabled) private var animateReasons
+    @ScaledMetric(relativeTo: .caption) private var reasonSize: CGFloat = 13
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                switch item {
+                case .pick(let pick):
+                    let teams = PickTicketFormat.splitMatchup(pick.matchup)
+                    teamPair(teams, sport: pick.sport)
+                    summary(pick.pickSelection, mark: Self.mark(pick),
+                            detail: [Self.matchup(teams, pick: pick), pick.sport.label],
+                            odds: pick.odds, item: item)
+                case .parlay(let ticket):
+                    Image(systemName: "square.stack.3d.up").font(.title3).foregroundStyle(accent)
+                        .frame(width: 43, height: 43).background(accent.opacity(0.11), in: Circle())
+                    summary("\(ticket.displayLegsCount)-leg \(ticket.isWeekly ? "weekly " : "")parlay", mark: nil,
+                            detail: [ticket.legs.map(\.pickSelection).joined(separator: ", ")],
+                            odds: ticket.combinedOdds, item: item)
+                }
+            }
+            let reasons = item.rowReasons
+            if !reasons.isEmpty {
+                HomeReasonLine(reasons: reasons, seed: item.id, size: reasonSize,
+                               isActive: animateReasons && isActive, maxLines: typeSize.isAccessibilitySize ? 4 : 2)
+                    .padding(.leading, typeSize.isAccessibilitySize ? 0 : 55)
+                    .accessibilityLabel(reasons.map(\.spoken).joined(separator: ". "))
             }
         }
     }

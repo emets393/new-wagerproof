@@ -42,11 +42,14 @@ enum AgentReviewOrigin {
 struct AgentReviewBudget: Equatable {
     let canReview: Bool
     let lockedTitle: String
-    let runsLeft: Int
+    let runsLeft: Int?
     let includesWeekly: Bool
 
     var text: String {
-        "\(runsLeft) \(runsLeft == 1 ? "run" : "runs") left today" + (includesWeekly ? " · Includes a weekly parlay check" : "")
+        var parts: [String] = []
+        if let runsLeft { parts.append("\(runsLeft) manual \(runsLeft == 1 ? "run" : "runs") left today") }
+        if includesWeekly && canReview { parts.append("Includes a weekly parlay check") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -164,11 +167,19 @@ struct AgentSwarmCard: View {
             }
             SwipeToGeneratePill(title: budget.canReview ? (isRepeat ? "Swipe to check again" : "Swipe to review today’s picks") : budget.lockedTitle,
                                 accent: Self.green, isEnabled: budget.canReview, style: .filled, onCommit: onReview)
-            if budget.canReview {
+            if !budget.text.isEmpty {
                 Text(budget.text)
                     .font(.footnote).foregroundStyle(Color.appTextSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.top, 10)
+            }
+            if budget.runsLeft == 0 {
+                let reset = AgentDetailStore.nextManualReset(after: Date())
+                Text("Resets in \(reset, style: .timer) at midnight ET")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding(.top, 4)
             }
         }
     }
