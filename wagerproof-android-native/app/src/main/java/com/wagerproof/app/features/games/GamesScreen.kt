@@ -25,6 +25,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.wagerproof.app.features.gamecards.LocalConsensusState
+import com.wagerproof.core.models.SubscriptionTier
+import com.wagerproof.core.stores.MainTabStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +117,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     }
 
     val sport = store.selectedSport
+    LaunchedEffect(sport) { store.refresh(sport) }
 
     // Quick Filter is per-sport (`GamesStore.searchTexts`), so switching sports
     // restores whatever that sport was filtered to rather than clearing — same
@@ -123,7 +133,18 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     // distinct date goes into the same call or the next day's cards stay bare.
     // See .claude/docs/18_agent_consensus.md.
     val consensusDates = remember(sport, store.games) { slateDates(store, sport) }
-    LaunchedEffect(sport, consensusDates) { graph.agentConsensus.refresh(sport, consensusDates) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val showConsensus = !graph.proAccess.isTierRestricted(SubscriptionTier.PRO)
+    val active = showConsensus && tabStore.selected == MainTabStore.Tab.Games && selectedTool == null
+    LaunchedEffect(sport, consensusDates, lifecycle, active) {
+        if (!active || consensusDates.isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                graph.agentConsensus.refresh(sport, consensusDates)
+                delay(graph.agentConsensus.refreshDelayMillis(sport, consensusDates))
+            }
+        }
+    }
     val visibleTools = SportTool.tools(sport).filter { tool ->
         when (tool.category) {
             com.wagerproof.core.stores.OutliersStore.Category.ncaabAccuracy -> ncaabAccuracy.games.isNotEmpty()
@@ -171,7 +192,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                         store.refresh(sport, force = true)
                         // Force past the consensus TTL too, and recompute dates
                         // after the slate refresh so a new day's games are covered.
-                        graph.agentConsensus.refresh(sport, slateDates(store, sport), force = true)
+                        if (showConsensus) graph.agentConsensus.refresh(sport, slateDates(store, sport), force = true)
                     } finally {
                         isPullRefreshing = false
                     }
@@ -183,6 +204,13 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 32.dp),
             ) {
+                store.restoredAt[sport]?.takeUnless { noCachedGames(store, sport) }?.let { saved ->
+                    item(key = "saved-time") {
+                        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(saved))
+                        val status = if (store.isLoading(sport)) "Updating…" else "Refresh failed"
+                        Text("Saved at $time · $status", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    }
+                }
                 // Tool banners are slate-wide shortcuts, not games — they'd sit
                 // above a two-card result and read as noise, so iOS drops them
                 // while a Quick Filter is active (GamesView.swift:158-160).
@@ -191,7 +219,8 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                 }
 
                 when {
-                    store.isLoading(sport) && noCachedGames(store, sport) -> item {
+                    (store.loadState[sport] == com.wagerproof.core.stores.LoadState.Idle ||
+                        store.isLoading(sport)) && noCachedGames(store, sport) -> item {
                         Column(
                             Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -523,8 +552,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
-                        NFLGameCard(game = game, onPress = {
+                    itemsIndexedKeyed(section.items, sport, section.key, { it.id }) { index, game ->
+                        NFLGameCard(game = game, deferPicks = store.restoredAt[sport] != null && store.isLoading(sport), onPress = {
                             graph.nflGameSheet.openGameSheet(game)
                             nav.openGameDetail("nfl", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),
@@ -541,8 +570,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
-                        CFBGameCard(game = game, onPress = {
+                    itemsIndexedKeyed(section.items, sport, section.key, { it.id }) { index, game ->
+                        CFBGameCard(game = game, deferPicks = store.restoredAt[sport] != null && store.isLoading(sport), onPress = {
                             graph.cfbGameSheet.openGameSheet(game)
                             nav.openGameDetail("cfb", game.id)
                         }, modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).staggeredAppear(index),
@@ -559,7 +588,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    itemsIndexedKeyed(section.items, sport, section.key, { it.id }) { index, game ->
                         NCAABGameCard(game = game, onPress = {
                             graph.ncaabGameSheet.openGameSheet(game)
                             nav.openGameDetail("ncaab", game.id)
@@ -578,7 +607,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.officialDate) }, { GameCardFormatting.formatCompactDate(it.officialDate) })
                 sections.forEach { section ->
                     item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    itemsIndexedKeyed(section.items, sport, section.key, { it.id }) { index, game ->
                         MLBGameCard(game = game, onPress = {
                             graph.mlbGameSheet.openGameSheet(game)
                             nav.openGameDetail("mlb", game.id)
@@ -596,7 +625,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { it.id }) { index, game ->
+                    itemsIndexedKeyed(section.items, sport, section.key, { it.id }) { index, game ->
                         NBAGameCard(game = game, onPress = {
                             graph.nbaGameSheet.openGameSheet(game)
                             nav.openGameDetail("nba", game.id)
@@ -613,10 +642,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
 /** items() with a stable string key + zero-based index passed to the content. */
 private inline fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
     list: List<T>,
+    sport: GamesStore.Sport,
+    date: String,
     crossinline key: (T) -> String,
     crossinline content: @Composable (index: Int, item: T) -> Unit,
 ) {
     list.forEachIndexed { index, item ->
-        item(key = key(item)) { content(index, item) }
+        item(key = key(item)) {
+            val graph = appGraph()
+            val state = if (graph.proAccess.isTierRestricted(SubscriptionTier.PRO)) null
+                else graph.agentConsensus.loadState(sport, date)
+            CompositionLocalProvider(LocalConsensusState provides state) { content(index, item) }
+        }
     }
 }

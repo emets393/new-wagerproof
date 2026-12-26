@@ -76,7 +76,9 @@ Notes on the consensus port:
   `AgentAvatarChip` so the footer and the strip share one renderer at different sizes/rings.
 - Search reuses the same `*GameCard` composables but passes no consensus (the parameter defaults
   to null), so strips stay hidden there — matching iOS.
-- MLB is the only sport exercising this today; the others are offseason.
+- Games reserves a row for loading, empty, failed and populated agent picks on all five sports.
+  The active feed refreshes every 90 seconds. Restored rows expire after 15 minutes on disk
+  and revalidate immediately. Requests for overlapping dates share work with detail.
 - `GameAgentConsensus` decodes `market_agents` / `market_label` (market-scoped agreement, from the
   iOS/web commit b506e291) ahead of the game-detail widget port, so the model is ready when that
   surface lands. Both fall back the way web does (`market_agents ?? agents`) for pre-migration rows.

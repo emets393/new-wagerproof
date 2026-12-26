@@ -296,11 +296,15 @@ struct MainTabView: View {
                 tabStore.apply(deepLink: consumed)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await gamesStore.refresh(sport: gamesStore.selectedSport) }
+        }
         .sensoryFeedback(.selection, trigger: tabStore.selected)
         // Keep the two sport pickers aligned when the user changes a picker,
         // not in the tab-selection transaction. That removes a second observable
         // mutation (and Props' `.task(id:)` reset work) from the navigation tap.
         .onChange(of: gamesStore.selectedSport) { _, sport in
+            Task { await gamesStore.refresh(sport: sport) }
             guard tabStore.selected == .games else { return }
             let matching = PropsStore.Sport.matching(gamesSport: sport)
             if propsStore.selectedSport != matching {
@@ -320,7 +324,7 @@ struct MainTabView: View {
             // (Outliers matchup taps, SearchView results) can resolve a
             // gameId to a typed game on first interaction — not only after
             // the user has visited the Games tab.
-            await gamesStore.refreshAll()
+            await gamesStore.loadAtLaunch()
         }
         .task(id: currentUserId) {
             agentsStore.bind(userId: currentUserId)

@@ -26,19 +26,30 @@ public actor SportsbookCatalogService {
         }
     }
 
+    private var inFlight: Task<Void, Never>?
+
     public func ensureLoaded() async {
         if didLoad { return }
+        if let inFlight { return await inFlight.value }
+        let task = Task { await load() }
+        inFlight = task
+        await task.value
+        inFlight = nil
+    }
+
+    private func load() async {
         let cfb = await CFBSupabase.shared.client
-        let nflRows: [BookRow] = (try? await cfb
+        async let nflQuery: [BookRow] = (try? await cfb
             .from("nfl_sportsbooks")
             .select("book_key, display_name, logo_url, domain")
             .execute()
             .value) ?? []
-        let cfbRows: [BookRow] = (try? await cfb
+        async let cfbQuery: [BookRow] = (try? await cfb
             .from("cfb_sportsbooks")
             .select("book_key, display_name, logo_url, domain")
             .execute()
             .value) ?? []
+        let (nflRows, cfbRows) = await (nflQuery, cfbQuery)
         guard !nflRows.isEmpty || !cfbRows.isEmpty else { return }
         didLoad = true
         // NFL first so a key present in both tables keeps the NFL `logo_url`.

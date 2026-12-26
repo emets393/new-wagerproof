@@ -90,7 +90,7 @@ import kotlin.math.roundToInt
  * `WagerproofJson` — this also inherits the model's fully-tolerant decode.
  */
 @Stable
-class GamesStore {
+class GamesStore(cacheDirectory: (() -> java.io.File)? = null) {
 
     enum class Sport(val label: String) {
         mlb("MLB"), nba("NBA"), ncaab("NCAAB"), nfl("NFL"), cfb("CFB");
@@ -121,6 +121,7 @@ class GamesStore {
     }
 
     /** Per-sport cached games. Mirrors RN `cachedData: {nfl: {games,...}, ...}`. */
+    @Serializable
     data class SportFeed(
         val nfl: List<NFLPrediction> = emptyList(),
         val cfb: List<CFBPrediction> = emptyList(),
@@ -226,10 +227,70 @@ class GamesStore {
         refreshTasks.run(sport) { performRefresh(sport) }
     }
 
+    private val snapshots = cacheDirectory?.let(::GamesSnapshotCache)
+    var restoredAt by mutableStateOf<Map<Sport, Long>>(emptyMap()); private set
+
+    suspend fun loadAtLaunch() = coroutineScope {
+        val first = selectedSport
+        val visible = async { refresh(first) }
+        kotlinx.coroutines.withTimeoutOrNull(350L) { visible.await() }
+        Sport.entries.filterNot { it == first }.map { async { refresh(it) } }.awaitAll()
+        Unit
+    }
+
+    private fun snapshot(sport: Sport): GamesSnapshot {
+        val feed = when (sport) {
+            Sport.nfl -> SportFeed(nfl = games.nfl)
+            Sport.cfb -> SportFeed(cfb = games.cfb)
+            Sport.mlb -> SportFeed(mlb = games.mlb)
+            Sport.nba -> SportFeed(nba = games.nba)
+            Sport.ncaab -> SportFeed(ncaab = games.ncaab)
+        }
+        val value = GamesSnapshot(System.currentTimeMillis(), feed, signalRanks[sport].orEmpty())
+        return when (sport) {
+            Sport.ncaab -> value.copy(counts = ncaabSignalCountByGame)
+            Sport.nba -> value.copy(
+                signals = nbaSignalsByGame, signalsByTeam = nbaSignalsByAbbr,
+                halves = nbaFirstHalfByGame, halvesByTeam = nbaFirstHalfByAbbr,
+            )
+            else -> value
+        }
+    }
+
+    internal fun restore(sport: Sport, value: GamesSnapshot) {
+        if (slatePreviewEnabled || lastFetched[sport] != null) return
+        games = when (sport) {
+            Sport.nfl -> games.copy(nfl = value.feed.nfl)
+            Sport.cfb -> {
+                if (!CFBTeamAssets.isLoaded) {
+                    CFBTeamAssets.install(value.feed.cfb.flatMap { listOfNotNull(it.homeTeamRef, it.awayTeamRef) })
+                }
+                games.copy(cfb = value.feed.cfb)
+            }
+            Sport.mlb -> games.copy(mlb = value.feed.mlb)
+            Sport.ncaab -> {
+                ncaabSignalCountByGame = value.counts
+                games.copy(ncaab = value.feed.ncaab)
+            }
+            Sport.nba -> {
+                nbaSignalsByGame = value.signals
+                nbaSignalsByAbbr = value.signalsByTeam
+                nbaFirstHalfByGame = value.halves
+                nbaFirstHalfByAbbr = value.halvesByTeam
+                games.copy(nba = value.feed.nba)
+            }
+        }
+        putRanks(sport, value.ranks)
+        restoredAt = restoredAt + (sport to value.saved)
+    }
+
     /** The single mutation path behind a coalesced per-sport request. */
     private suspend fun performRefresh(sport: Sport) {
+        val cache = snapshots?.takeUnless { slatePreviewEnabled }
+        val firstLoad = loadState[sport] == LoadState.Idle
         loadState = loadState + (sport to LoadState.Loading)
         try {
+            if (firstLoad) cache?.read(sport)?.let { restore(sport, it) }
             when (sport) {
                 Sport.nfl -> fetchNFL()
                 Sport.cfb -> fetchCFB()
@@ -238,7 +299,9 @@ class GamesStore {
                 Sport.mlb -> fetchMLB()
             }
             loadState = loadState + (sport to LoadState.Loaded)
+            restoredAt = restoredAt - sport
             lastFetched = lastFetched + (sport to System.currentTimeMillis())
+            if (cache != null && !slatePreviewEnabled) cache.write(sport, snapshot(sport))
         } catch (cancellation: CancellationException) {
             // Leaving the tab mid-fetch is not a failure: reset to Idle so the
             // next visit re-fetches instead of showing "Failed to fetch …", and
@@ -523,35 +586,59 @@ class GamesStore {
     private suspend fun fetchNFL() {
         val cfb = SupabaseClients.cfb
 
-        val slate = fetchNFLSlate(cfb)
+        // Preserve an existing board on failure, but retain the legacy
+        // fallback when the user has no cards yet.
+        val slate = runCatchingCancellable { fetchNFLSlate(cfb) }.getOrElse {
+            if (games.nfl.isNotEmpty()) throw it
+            emptyList()
+        }
         if (slate.isNotEmpty()) {
             games = games.copy(nfl = slate)
+            restoredAt = restoredAt - Sport.nfl
             putRanks(Sport.nfl, nflSignalRanks(cfb, slate))
             return
         }
 
         // Step 1: input view (no filters — matches RN exactly).
         val viewRows: List<NFLViewRow> = cfb.from("v_input_values_with_epa").select().decodeList()
-        if (viewRows.isEmpty()) return
+        if (viewRows.isEmpty()) {
+            games = games.copy(nfl = emptyList())
+            putRanks(Sport.nfl, emptyMap())
+            return
+        }
 
-        // Step 2: predictions, latest run_id only (lexicographically largest).
-        val predictionRows: List<NFLPredictionRow> = runCatchingCancellable {
-            cfb.from("nfl_predictions_epa")
-                .select(columns = Columns.raw("training_key, home_away_ml_prob, home_away_spread_cover_prob, ou_result_prob, run_id"))
-                .decodeList<NFLPredictionRow>()
-        }.getOrDefault(emptyList())
+        // Steps 2-4 are independent and optional, so they run together.
+        val (predictionRows, bettingRows, weatherRows) = coroutineScope {
+            // Step 2: predictions, latest run_id only (lexicographically largest).
+            val predictionsD = async {
+                runCatchingCancellable {
+                    cfb.from("nfl_predictions_epa")
+                        .select(columns = Columns.raw("training_key, home_away_ml_prob, home_away_spread_cover_prob, ou_result_prob, run_id"))
+                        .decodeList<NFLPredictionRow>()
+                }.getOrDefault(emptyList())
+            }
+            // Step 3: betting lines, most-recent as_of_ts per training_key.
+            val bettingD = async {
+                runCatchingCancellable {
+                    cfb.from("nfl_betting_lines")
+                        .select(columns = Columns.raw("training_key, home_ml, away_ml, over_line, home_spread, spread_splits_label, ml_splits_label, total_splits_label, as_of_ts, game_date, game_time, home_ml_handle, away_ml_handle, home_ml_bets, away_ml_bets, home_spread_handle, away_spread_handle, home_spread_bets, away_spread_bets, over_handle, under_handle, over_bets, under_bets"))
+                        .decodeList<NFLBettingRow>()
+                }.getOrDefault(emptyList())
+            }
+            // Step 4: weather.
+            val weatherD = async {
+                runCatchingCancellable {
+                    cfb.from("production_weather").select().decodeList<WeatherRow>()
+                }.getOrDefault(emptyList())
+            }
+            Triple(predictionsD.await(), bettingD.await(), weatherD.await())
+        }
         val predictionsMap = HashMap<String, NFLPredictionRow>()
         if (predictionRows.isNotEmpty()) {
             val latestRunId = predictionRows.mapNotNull { it.runId }.maxOrNull()
             for (row in predictionRows) if (row.runId == latestRunId) predictionsMap[row.trainingKey] = row
         }
 
-        // Step 3: betting lines, most-recent as_of_ts per training_key.
-        val bettingRows: List<NFLBettingRow> = runCatchingCancellable {
-            cfb.from("nfl_betting_lines")
-                .select(columns = Columns.raw("training_key, home_ml, away_ml, over_line, home_spread, spread_splits_label, ml_splits_label, total_splits_label, as_of_ts, game_date, game_time, home_ml_handle, away_ml_handle, home_ml_bets, away_ml_bets, home_spread_handle, away_spread_handle, home_spread_bets, away_spread_bets, over_handle, under_handle, over_bets, under_bets"))
-                .decodeList<NFLBettingRow>()
-        }.getOrDefault(emptyList())
         val bettingMap = HashMap<String, NFLBettingRow>()
         for (row in bettingRows) {
             val existing = bettingMap[row.trainingKey]
@@ -563,10 +650,6 @@ class GamesStore {
             }
         }
 
-        // Step 4: weather.
-        val weatherRows: List<WeatherRow> = runCatchingCancellable {
-            cfb.from("production_weather").select().decodeList<WeatherRow>()
-        }.getOrDefault(emptyList())
         val weatherMap = HashMap<String, WeatherRow>()
         for (row in weatherRows) row.trainingKey?.let { weatherMap[it] = row }
 
@@ -626,55 +709,64 @@ class GamesStore {
         "sun_late_sat" to "Sun Late", "snf" to "SNF", "monday" to "MNF",
     )
 
-    /** Slate mapped onto the card model. Spreads are home-relative. */
+    /**
+     * Slate mapped onto the card model. Spreads are home-relative. Throws when
+     * the slate can't be read, so an empty list always means "no slate" and
+     * only that falls through to the legacy tables.
+     */
     private suspend fun fetchNFLSlate(cfb: io.github.jan.supabase.SupabaseClient): List<NFLPrediction> {
-        // Team logos/abbrs come from `nfl_teams` — warm the cache first.
-        NFLTeamsService.ensureLoaded()
-        val slate = resolveFootballCurrentWeek(cfb, "nfl_slate_feed") ?: return emptyList()
-        val rows: List<JsonObject> = runCatchingCancellable {
-            cfb.from("nfl_slate_feed")
-                .select {
-                    filter {
-                        eq("season", slate.first)
-                        eq("week", slate.second)
-                    }
-                    order("kickoff", Order.ASCENDING)
-                }
-                .decodeList<JsonObject>()
-        }.getOrDefault(emptyList())
+        val rows = coroutineScope {
+            // Held as a Result so a slate error can't cancel the team load.
+            val rowsD = async { runCatchingCancellable { fetchNFLSlateRows(cfb) } }
+            // Team logos/abbrs come from `nfl_teams` — must be warm before mapping.
+            NFLTeamsService.ensureLoaded()
+            rowsD.await().getOrThrow()
+        }
         return rows.map { nflPredictionFromSlate(it) }
             .sortedWith(compareBy({ it.topConvictionRank }, { it.kickoff ?: it.gameDate }))
     }
 
-    /** Games-feed anchor: soonest upcoming kickoff (6h grace), else latest slate. */
+    private suspend fun fetchNFLSlateRows(cfb: io.github.jan.supabase.SupabaseClient): List<JsonObject> {
+        val (season, week) = resolveFootballCurrentWeek(cfb, "nfl_slate_feed") ?: return emptyList()
+        return cfb.from("nfl_slate_feed")
+            .select {
+                filter {
+                    eq("season", season)
+                    eq("week", week)
+                }
+                order("kickoff", Order.ASCENDING)
+            }
+            .decodeList<JsonObject>()
+    }
+
+    /**
+     * Games-feed anchor: soonest upcoming kickoff (6h grace), else latest slate.
+     * `null` means the table is empty; a failed lookup throws.
+     */
     private suspend fun resolveFootballCurrentWeek(
         cfb: io.github.jan.supabase.SupabaseClient,
         table: String,
     ): Pair<Int, Int>? {
         val graceIso = Instant.now().minusSeconds(6 * 60 * 60).toString()
-        val upcoming = runCatchingCancellable {
-            cfb.from(table)
-                .select(columns = Columns.raw("season,week,kickoff")) {
-                    filter { gte("kickoff", graceIso) }
-                    order("kickoff", Order.ASCENDING)
-                    limit(1)
-                }
-                .decodeList<JsonObject>()
-        }.getOrDefault(emptyList())
+        val upcoming = cfb.from(table)
+            .select(columns = Columns.raw("season,week,kickoff")) {
+                filter { gte("kickoff", graceIso) }
+                order("kickoff", Order.ASCENDING)
+                limit(1)
+            }
+            .decodeList<JsonObject>()
         upcoming.firstOrNull()?.let { row ->
             val season = jsonInt(row, "season")
             val week = jsonInt(row, "week")
             if (season != null && week != null) return season to week
         }
-        val latest = runCatchingCancellable {
-            cfb.from(table)
-                .select(columns = Columns.raw("season,week")) {
-                    order("season", Order.DESCENDING)
-                    order("week", Order.DESCENDING)
-                    limit(1)
-                }
-                .decodeList<JsonObject>()
-        }.getOrDefault(emptyList())
+        val latest = cfb.from(table)
+            .select(columns = Columns.raw("season,week")) {
+                order("season", Order.DESCENDING)
+                order("week", Order.DESCENDING)
+                limit(1)
+            }
+            .decodeList<JsonObject>()
         val row = latest.firstOrNull() ?: return null
         val season = jsonInt(row, "season") ?: return null
         val week = jsonInt(row, "week") ?: return null
@@ -726,17 +818,17 @@ class GamesStore {
 
     private suspend fun fetchCFB() = fetchCFBSlate()
 
-    private suspend fun fetchCFBSlate() {
-        val cfb = SupabaseClients.cfb
-        CFBTeamsService.ensureLoaded()
-        coroutineScope {
-            val slate = resolveFootballCurrentWeek(cfb, "cfb_slate_feed")
-                ?: run {
-                    games = games.copy(cfb = emptyList())
-                    putRanks(Sport.cfb, emptyMap())
-                    return@coroutineScope
-                }
-            val (season, week) = slate
+    private class CFBSlateFetch(
+        val season: Int,
+        val week: Int,
+        val rows: List<CFBSlateGameRow>,
+        val flags: List<CFBSlateFlagRow>,
+    )
+
+    /** `null` means the slate table is empty; a failed read throws. */
+    private suspend fun fetchCFBSlateRows(cfb: io.github.jan.supabase.SupabaseClient): CFBSlateFetch? {
+        val (season, week) = resolveFootballCurrentWeek(cfb, "cfb_slate_feed") ?: return null
+        return coroutineScope {
             val gameRowsD = async {
                 cfb.from("cfb_slate_feed").select {
                     filter {
@@ -753,22 +845,37 @@ class GamesStore {
                     }
                 }.decodeList<CFBSlateFlagRow>()
             }
-            val defsD = async { CFBSignalDefinitionsService.shared.definitionsBySource() }
-
-            val rows = gameRowsD.await()
-            val flags = flagRowsD.await()
-            val definitionsBySource = defsD.await()
-
-            val flagModels = flags.map { r ->
-                val flag = r.toModel()
-                flag.withSignalDefinition(CFBSignalDefinitionsService.definition(flag.source, definitionsBySource))
-            }
-            val flagsByGame = flagModels.groupBy { it.gameId }
-            val built = rows.map { mapCFBSlate(it, flagsByGame, season, week) }
-            games = games.copy(cfb = built)
-            val performances = SignalPerformanceService.shared.performances(SignalSport.CFB, season)
-            putRanks(Sport.cfb, cfbSignalRanks(built, performances))
+            CFBSlateFetch(season, week, gameRowsD.await(), flagRowsD.await())
         }
+    }
+
+    private suspend fun fetchCFBSlate() {
+        val cfb = SupabaseClients.cfb
+        val (slate, definitionsBySource) = coroutineScope {
+            // Held as a Result: a slate error would otherwise cancel the definitions
+            // load, and that service then caches an empty glossary for the process.
+            val slateD = async { runCatchingCancellable { fetchCFBSlateRows(cfb) } }
+            val teamsD = async { CFBTeamsService.ensureLoaded() }
+            val definitions = CFBSignalDefinitionsService.shared.definitionsBySource()
+            teamsD.await()
+            slateD.await().getOrThrow() to definitions
+        }
+        if (slate == null) {
+            games = games.copy(cfb = emptyList())
+            putRanks(Sport.cfb, emptyMap())
+            return
+        }
+
+        val flagModels = slate.flags.map { r ->
+            val flag = r.toModel()
+            flag.withSignalDefinition(CFBSignalDefinitionsService.definition(flag.source, definitionsBySource))
+        }
+        val flagsByGame = flagModels.groupBy { it.gameId }
+        val built = slate.rows.map { mapCFBSlate(it, flagsByGame, slate.season, slate.week) }
+        games = games.copy(cfb = built)
+        restoredAt = restoredAt - Sport.cfb
+        val performances = SignalPerformanceService.shared.performances(SignalSport.CFB, slate.season)
+        putRanks(Sport.cfb, cfbSignalRanks(built, performances))
     }
 
     private fun mapCFBSlate(
@@ -1256,17 +1363,34 @@ class GamesStore {
         }
         val pks = gamesRows.mapNotNull { it.gamePk }
 
-        val predRows: List<MLBPredictionsCurrentRow> = runCatchingCancellable {
-            cfb.from("mlb_predictions_current")
-                .select { filter { isIn("game_pk", pks) } }
-                .decodeList<MLBPredictionsCurrentRow>()
-        }.getOrDefault(emptyList())
+        // These three are independent and optional, so they run together.
+        val (predRows, mappingRows, signalRows) = coroutineScope {
+            val predsD = async {
+                runCatchingCancellable {
+                    cfb.from("mlb_predictions_current")
+                        .select { filter { isIn("game_pk", pks) } }
+                        .decodeList<MLBPredictionsCurrentRow>()
+                }.getOrDefault(emptyList())
+            }
+            val mappingD = async {
+                runCatchingCancellable {
+                    cfb.from("mlb_team_mapping").select().decodeList<MLBTeamMapping>()
+                }.getOrDefault(emptyList())
+            }
+            // Signals: jsonb array | text[] of JSON strings | JSON string, with
+            // case-variant keys. Decode as JsonObject and parse defensively.
+            val signalsD = async {
+                runCatchingCancellable {
+                    cfb.from("mlb_game_signals")
+                        .select { filter { isIn("game_pk", pks) } }
+                        .decodeList<JsonObject>()
+                }.getOrDefault(emptyList())
+            }
+            Triple(predsD.await(), mappingD.await(), signalsD.await())
+        }
         val predsByPk = HashMap<Int, MLBPredictionsCurrentRow>()
         for (row in predRows) row.gamePk?.let { if (!predsByPk.containsKey(it)) predsByPk[it] = row }
 
-        val mappingRows: List<MLBTeamMapping> = runCatchingCancellable {
-            cfb.from("mlb_team_mapping").select().decodeList<MLBTeamMapping>()
-        }.getOrDefault(emptyList())
         val mappingByName = HashMap<String, MLBTeamMapping>()
         val mappingById = HashMap<Int, MLBTeamMapping>()
         for (m in mappingRows) {
@@ -1275,11 +1399,6 @@ class GamesStore {
             if (!mappingById.containsKey(m.mlbApiId)) mappingById[m.mlbApiId] = m
         }
 
-        // Signals: jsonb array | text[] of JSON strings | JSON string, with
-        // case-variant keys. Decode as JsonObject and parse defensively.
-        val signalRows: List<JsonObject> = runCatchingCancellable {
-            cfb.from("mlb_game_signals").select().decodeList<JsonObject>()
-        }.getOrDefault(emptyList())
         val signalsByPk = HashMap<Int, List<MLBSignalItem>>()
         for (o in signalRows) {
             val pk = jsonInt(o, "game_pk") ?: continue
@@ -1522,22 +1641,29 @@ class GamesStore {
     ): Map<String, SignalBoardRank> {
         val season = games.firstNotNullOfOrNull { it.season } ?: return emptyMap()
         val week = games.firstNotNullOfOrNull { it.week }
-        val performances = SignalPerformanceService.shared.performances(SignalSport.NFL, season)
-        val defs = runCatchingCancellable {
-            client.from("nfl_signal_defs")
-                .select(columns = Columns.raw("signal_key,typical_hit"))
-                .decodeList<SignalDefHitRow>()
-        }.getOrDefault(emptyList())
-        val flags = if (week == null) emptyList() else runCatchingCancellable {
-            client.from("nfl_slate_flags")
-                .select(columns = Columns.raw("game_id,signal_key,source")) {
-                    filter {
-                        eq("season", season)
-                        eq("week", week)
-                    }
-                }
-                .decodeList<FootballFlagKeyRow>()
-        }.getOrDefault(emptyList())
+        val (performances, defs, flags) = coroutineScope {
+            val performancesD = async { SignalPerformanceService.shared.performances(SignalSport.NFL, season) }
+            val defsD = async {
+                runCatchingCancellable {
+                    client.from("nfl_signal_defs")
+                        .select(columns = Columns.raw("signal_key,typical_hit"))
+                        .decodeList<SignalDefHitRow>()
+                }.getOrDefault(emptyList())
+            }
+            val flagsD = async {
+                if (week == null) emptyList<FootballFlagKeyRow>() else runCatchingCancellable {
+                    client.from("nfl_slate_flags")
+                        .select(columns = Columns.raw("game_id,signal_key,source")) {
+                            filter {
+                                eq("season", season)
+                                eq("week", week)
+                            }
+                        }
+                        .decodeList<FootballFlagKeyRow>()
+                }.getOrDefault(emptyList())
+            }
+            Triple(performancesD.await(), defsD.await(), flagsD.await())
+        }
         val hitByKey = defs.mapNotNull { row -> row.typicalHit?.let { row.signalKey to it } }.toMap()
         val grouped = flags.mapNotNull { row -> row.gameId?.let { id -> id to row } }
             .groupBy({ it.first }, { it.second })

@@ -3,6 +3,42 @@ import WagerproofStores
 import WagerproofDesign
 import WagerproofModels
 
+extension EnvironmentValues {
+    // nil outside Games (e.g. search results should not reserve a strip).
+    @Entry var feedConsensusPhase: AgentConsensusStore.Phase? = nil
+}
+
+struct FeedConsensusRow: View {
+    let consensus: GameAgentConsensus?
+    @Environment(\.feedConsensusPhase) private var phase
+    @Environment(ProAccessStore.self) private var access: ProAccessStore?
+
+    var body: some View {
+        if let phase, access?.isTierRestricted(.pro) != true {
+            HStack(spacing: 4) {
+                if let consensus, consensus.agents > 0 {
+                    AgentConsensusStrip(consensus: consensus)
+                    if phase == .failed {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .accessibilityLabel("Showing previous agent picks. Refresh failed.")
+                    }
+                } else {
+                    switch phase {
+                    case .idle, .loading: Text("Loading agent picks…")
+                    case .loaded, .refreshing: Text("No agent picks yet")
+                    case .failed: Text("Agent picks unavailable")
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Color.appTextMuted)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        } else if let consensus {
+            AgentConsensusStrip(consensus: consensus)
+        }
+    }
+}
+
 /// Agent-consensus row on a game card — what the public AI agents actually bet.
 /// Native port of web's `src/features/games/components/AgentConsensusStrip.tsx`.
 /// See `.claude/docs/18_agent_consensus.md`.

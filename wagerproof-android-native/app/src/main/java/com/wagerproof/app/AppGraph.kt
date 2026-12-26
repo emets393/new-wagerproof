@@ -76,12 +76,12 @@ class AppGraph(val application: Application) {
     // --- Shell-scope stores (iOS: created in MainTabView) --------------------
 
     val mainTab = MainTabStore()
-    val games = GamesStore()
+    val games = GamesStore { application.cacheDir }
 
     // Sits beside GamesStore rather than inside it: consensus is one RPC per
     // SLATE (the flag threshold scales with the whole day's pick volume) and it
     // lives on the MAIN project, not CFB. See .claude/docs/18_agent_consensus.md.
-    val agentConsensus = AgentConsensusStore()
+    val agentConsensus = AgentConsensusStore { application.cacheDir }
 
     // Agents family. iOS keeps ONE AgentsStore at the shell (MainTabView:75)
     // and hands it to both AgentsView and SearchView; Android used to build a

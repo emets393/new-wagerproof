@@ -12,13 +12,15 @@ struct CFBGameCard: View {
     /// Public-agent consensus, looked up by the feed host. Surfaces that don't
     /// fetch it (Search) leave it nil and the strip simply doesn't render.
     var consensus: GameAgentConsensus? = nil
+    var deferPicks = false
     var onPress: () -> Void = {}
     @State private var slatePicks: [CFBSlatePickRow] = []
 
     var body: some View {
         GameRowCard(model: rowModel, onPress: onPress)
             .id("\(game.gameId)-mammoth-\(hasMammothPlay)")
-            .task(id: game.gameId) {
+            .task(id: deferPicks ? nil : game.gameId) {
+                guard !deferPicks else { return }
                 await loadSlatePicks()
             }
     }

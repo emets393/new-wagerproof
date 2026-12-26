@@ -32,9 +32,11 @@ fun NFLGameCard(
     onPress: () -> Unit,
     modifier: Modifier = Modifier,
     consensus: GameAgentConsensus? = null,
+    deferPicks: Boolean = false,
 ) {
     var picks by remember(game.gameId) { mutableStateOf<List<NFLSlatePickRow>>(emptyList()) }
-    LaunchedEffect(game.gameId, game.runId) {
+    LaunchedEffect(game.gameId, game.runId, deferPicks) {
+        if (deferPicks) return@LaunchedEffect
         if ((game.runId ?: "").contains("slate", ignoreCase = true)) {
             loadNFLSlatePicksResult(game.gameId).onSuccess { picks = it }
         }

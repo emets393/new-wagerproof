@@ -70,6 +70,7 @@ private final class GamesPresentationCache {
 ///   - Searchable + sortable per sport
 ///   - Sheet presentations for per-sport game detail (NFL/CFB/NBA/NCAAB/MLB)
 struct GamesView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(MainTabStore.self) private var tabStore
     // All stores hoisted to MainTabView so cross-tab surfaces (Outliers
     // matchups, SearchView results) drive game detail pushes via the same
@@ -180,14 +181,22 @@ struct GamesView: View {
                     // has to force it too or the strip would stay stale for up
                     // to 90s after the user explicitly asked for fresh data.
                     let request = consensusRequest
-                    await consensusStore.load(sport: request.sport, dates: request.dates, force: true)
+                    if request.active {
+                        await consensusStore.load(sport: request.sport, dates: request.dates, force: true)
+                    }
                 }
                 // Consensus is fetched ONCE PER SLATE, never per card: the flag
                 // threshold scales with the whole day's pick volume, so it can
                 // only be computed from the full set of dates on the board.
                 .task(id: consensusRequest) {
                     let request = consensusRequest
-                    await consensusStore.load(sport: request.sport, dates: request.dates)
+                    guard request.active, !request.dates.isEmpty else { return }
+                    while !Task.isCancelled {
+                        await consensusStore.load(sport: request.sport, dates: request.dates)
+                        let delay = consensusStore.refreshDelay(sport: request.sport, dates: request.dates)
+                        do { try await Task.sleep(for: .seconds(delay)) }
+                        catch { return }
+                    }
                 }
                 // Load the model-accuracy report for whichever of NBA/NCAAB is
                 // showing so `visibleTools` can drop the banner when it's empty.
@@ -500,7 +509,12 @@ struct GamesView: View {
     /// the sport-picker header.
     @ViewBuilder
     private var bodyContent: some View {
-        if store.isLoading(sport: store.selectedSport) && noCachedGames {
+        if let saved = store.restoredAt[store.selectedSport], !noCachedGames {
+            Text("Saved at \(saved, style: .time) · \(store.isLoading(sport: store.selectedSport) ? "Updating…" : "Refresh failed")")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        if (store.loadState[store.selectedSport] == .idle || store.isLoading(sport: store.selectedSport)) && noCachedGames {
             loadingSkeleton
         } else if let msg = store.errorMessage(sport: store.selectedSport), noCachedGames {
             errorState(msg)
@@ -592,6 +606,7 @@ struct GamesView: View {
     /// the server-side threshold is computed over the whole day regardless of
     /// what the user has searched for.
     private struct ConsensusRequest: Equatable {
+        let active: Bool
         let sport: GamesStore.Sport
         let dates: [String]
     }
@@ -606,7 +621,10 @@ struct GamesView: View {
         case .ncaab: raw = store.games.ncaab.map(\.gameDate)
         case .mlb:   raw = store.games.mlb.map(\.officialDate)
         }
-        return ConsensusRequest(sport: sport, dates: GameConsensusKey.dates(raw))
+        return ConsensusRequest(
+            active: scenePhase == .active && tabStore.selected == .games && !proAccess.isTierRestricted(.pro),
+            sport: sport, dates: GameConsensusKey.dates(raw)
+        )
     }
 
     private func presentationKey(for sport: GamesStore.Sport) -> GamesPresentationKey {
@@ -650,10 +668,12 @@ struct GamesView: View {
                     ForEach(section.items) { game in
                         NFLGameCard(
                             game: game,
-                            consensus: consensusStore.consensus(for: .nfl, gameId: GameConsensusKey.nfl(game))
+                            consensus: consensusStore.consensus(for: .nfl, gameId: GameConsensusKey.nfl(game)),
+                            deferPicks: store.restoredAt[.nfl] != nil && store.isLoading(sport: .nfl)
                         ) {
                             nflSheetStore.openGameSheet(game)
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .nfl, date: section.key))
                         .matchedTransitionSource(id: "nfl-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -682,10 +702,12 @@ struct GamesView: View {
                     ForEach(section.items) { game in
                         CFBGameCard(
                             game: game,
-                            consensus: consensusStore.consensus(for: .cfb, gameId: GameConsensusKey.cfb(game))
+                            consensus: consensusStore.consensus(for: .cfb, gameId: GameConsensusKey.cfb(game)),
+                            deferPicks: store.restoredAt[.cfb] != nil && store.isLoading(sport: .cfb)
                         ) {
                             cfbSheetStore.openGameSheet(game)
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .cfb, date: section.key))
                         .matchedTransitionSource(id: "cfb-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -719,6 +741,7 @@ struct GamesView: View {
                         ) {
                             ncaabSheetStore.openGameSheet(game)
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .ncaab, date: section.key))
                         .matchedTransitionSource(id: "ncaab-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -751,6 +774,7 @@ struct GamesView: View {
                         ) {
                             mlbSheetStore.openGameSheet(game)
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .mlb, date: section.key))
                         .matchedTransitionSource(id: "mlb-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -784,6 +808,7 @@ struct GamesView: View {
                         ) {
                             nbaSheetStore.openGameSheet(game)
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .nba, date: section.key))
                         .matchedTransitionSource(id: "nba-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
