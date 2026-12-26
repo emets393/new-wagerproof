@@ -31,11 +31,12 @@ struct WatchlistSwipe: ViewModifier {
     func body(content: Content) -> some View {
         let user = WatchlistStore.user(auth)
         let saved = WatchlistStore.shared.containsAll([WatchlistPick.id(pick)], for: user)
-        content.swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            WatchlistAction(saved: saved) {
-                WatchlistAction.apply([WatchlistPick(pick, priceAt: games?.lastFetched[pick.sport])], user: user)
-            }
+        let action = WatchlistAction(saved: saved) {
+            WatchlistAction.apply([WatchlistPick(pick, priceAt: games?.lastFetched[pick.sport])], user: user)
         }
+        content
+            .swipeActions(edge: .leading) { action }
+            .swipeActions(edge: .trailing) { action }
     }
 }
 

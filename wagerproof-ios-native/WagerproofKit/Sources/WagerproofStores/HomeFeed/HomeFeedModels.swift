@@ -50,6 +50,8 @@ public struct HomePick: Identifiable, Equatable, Sendable {
         public let name: String
         public let color: String
         public let spriteIndex: Int?
+        public internal(set) var confidence: Int?
+        public internal(set) var rationale: String?
 
         public init(id: String, name: String, color: String, spriteIndex: Int?) {
             self.id = id

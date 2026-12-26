@@ -10,9 +10,6 @@ import com.wagerproof.core.models.MLBPropMatchup
 import com.wagerproof.core.models.MLBPropsInsight
 import com.wagerproof.core.models.NFLPropPlayer
 import com.wagerproof.core.models.NflCheatEntry
-import com.wagerproof.core.models.NflSpotlight
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import com.wagerproof.core.models.NFLPropsInsight
 import com.wagerproof.core.models.NFLPropsInsightSummary
 import com.wagerproof.core.models.NFLTeams
@@ -205,12 +202,11 @@ class PropsStore(
     }
 
     var nflCheat by mutableStateOf<List<NflCheatEntry>>(emptyList()); private set
-    var nflRecord by mutableStateOf<List<NflSpotlight>>(emptyList()); private set
     private val reportsMutex = Mutex()
     private var reportsTime = 0L
     private var reportsWeek: Pair<Int, Int>? = null
 
-    /** These larger reports are needed only while browsing the props filter. */
+    /** The cheat sheet is needed only while browsing the props filter. */
     suspend fun refreshNFLReports(force: Boolean = false): Unit = reportsMutex.withLock {
         val player = nflPlayers.firstOrNull() ?: return
         val season = player.season ?: return
@@ -218,18 +214,12 @@ class PropsStore(
         val key = season to week
         if (!force && reportsWeek == key && System.currentTimeMillis() - reportsTime < ttlMs) return
         if (reportsWeek != key) nflCheat = emptyList()
-        coroutineScope {
-            val record = async { nflService.spotlightHistory() }
-            val sheet = async { nflService.cheatSheet(season, week) }
-            val history = record.await().filter { it.graded }
-            val cheat = sheet.await()
-            // A refresh can move to the next week while this report is in flight.
-            if (nflPlayers.firstOrNull()?.let { it.season == season && it.week == week } != true) return@coroutineScope
-            nflRecord = history
-            nflCheat = cheat
-            reportsWeek = key
-            reportsTime = if (nflRecord.isNotEmpty() && nflCheat.isNotEmpty()) System.currentTimeMillis() else 0L
-        }
+        val cheat = nflService.cheatSheet(season, week)
+        // A refresh can move to the next week while this report is in flight.
+        if (nflPlayers.firstOrNull()?.let { it.season == season && it.week == week } != true) return@withLock
+        nflCheat = cheat
+        reportsWeek = key
+        reportsTime = if (cheat.isNotEmpty()) System.currentTimeMillis() else 0L
     }
 
     private fun friendlyError(error: Throwable): String =

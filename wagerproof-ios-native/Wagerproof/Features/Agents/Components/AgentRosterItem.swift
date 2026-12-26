@@ -136,6 +136,7 @@ struct AgentRosterItem: View {
     }
 
     var body: some View {
+        let grade = AgentGradeStamp.status(entry.performance)
         Button(action: onTap) {
             switch layout {
             case .row:
@@ -148,7 +149,7 @@ struct AgentRosterItem: View {
                                 .foregroundStyle(Color.appTextPrimary)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             // Long names truncate before the grade does.
-                            AgentGradeStamp(performance: entry.performance, size: 24).layoutPriority(1)
+                            AgentGradeMark(status: grade, size: 24).layoutPriority(1)
                         }
                         HStack(spacing: 7) {
                             AgentSportCircles(sports: agent.preferredSports)
@@ -192,7 +193,7 @@ struct AgentRosterItem: View {
                 VStack(spacing: 0) {
                     mascot(size: featured ? (compactPins ? 68 : 84) : 52)
                         .overlay(alignment: .bottomTrailing) {
-                            AgentGradeStamp(performance: entry.performance, size: featured ? 24 : 20)
+                            AgentGradeMark(status: grade, size: featured ? 24 : 20)
                                 .offset(x: 8, y: 2)
                         }
                     rosterName
@@ -214,8 +215,9 @@ struct AgentRosterItem: View {
             }
         }
         .buttonStyle(.plain)
+        .task(id: entry.performance) { AgentGradeStamp.request(entry.performance) }
         // The label reads the grade. This adds the reason without a second tap target.
-        .accessibilityCustomContent(Text("Grade details"), Text(AgentGradeStamp.status(entry.performance).explanation))
+        .accessibilityCustomContent(Text("Grade details"), Text(grade.explanation))
         .modifier(AgentReaction(playing: $celebrate, duration: .milliseconds(1_230)))
         .onAppear { visibleSince = Date() }
         .onChange(of: latestPick) { _, date in

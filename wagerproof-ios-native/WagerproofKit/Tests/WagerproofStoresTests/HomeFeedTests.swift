@@ -66,12 +66,12 @@ final class HomeFeedTests: XCTestCase {
 
     private func pick(
         _ agent: String, _ selection: String, _ type: String = "spread", game: String = "1", period: String? = "full",
-        result: AgentPick.PickResultStatus = .pending, odds: String? = "-110", confidence: Int = 4
+        result: AgentPick.PickResultStatus = .pending, odds: String? = "-110", confidence: Int = 4, factors: [String]? = nil, rationale: String = ""
     ) -> AgentPick {
         AgentPick(
             id: "\(agent)-\(selection)", avatarId: agent, gameId: game, sport: .nba, matchup: "", gameDate: "2026-12-22",
-            betType: type, pickSelection: selection, odds: odds, units: 1, confidence: confidence, reasoningText: "",
-            keyFactors: nil, result: result, actualResult: nil, gradedAt: nil, createdAt: "", period: period
+            betType: type, pickSelection: selection, odds: odds, units: 1, confidence: confidence, reasoningText: rationale,
+            keyFactors: factors, result: result, actualResult: nil, gradedAt: nil, createdAt: "", period: period
         )
     }
 
@@ -123,10 +123,14 @@ final class HomeFeedTests: XCTestCase {
     func testAgentsAttachOnlyToTheExactPick() {
         let agents = [agent("a", "Line Hawk"), agent("b", "Tempo"), agent("c", "Scout"), agent("d", "Atlas")]
         let picks = build([nba()], picks: [
-            pick("a", "Boston Celtics -3.5"), pick("b", "Celtics −3.5"), pick("c", "Celtics -3"), pick("d", "Miami Heat +3.5"),
+            pick("a", "Boston Celtics -3.5", factors: [" ", "Home form"], rationale: "Longer explanation"),
+            pick("b", "Celtics −3.5", confidence: 2, rationale: "Rest advantage"),
+            pick("c", "Celtics -3"), pick("d", "Miami Heat +3.5"),
         ], agents: agents)
         XCTAssertEqual(picks.map(\.title), ["Celtics −3.5", "Heat +3.5"])
         XCTAssertEqual(picks[0].agents.map(\.name), ["Line Hawk", "Tempo"])
+        XCTAssertEqual(picks[0].agents.map(\.confidence), [4, 2])
+        XCTAssertEqual(picks[0].agents.map(\.rationale), ["Home form", "Rest advantage"])
         XCTAssertEqual(picks[0].price, -110)
         XCTAssertTrue(picks[0].reasons.contains(.init("Scout", "took it at −3")))
         XCTAssertEqual(picks[1].agents.map(\.name), ["Atlas"])

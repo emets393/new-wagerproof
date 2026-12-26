@@ -24,7 +24,34 @@ struct HomePickRow: View {
             .foregroundStyle(Color.appTextPrimary)
     }
 
+    @State private var showingAgents = false
+
     var body: some View {
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            matchup
+            if !pick.agents.isEmpty {
+                Button { showingAgents = true } label: {
+                    HomeAgentStack(pick: pick, isActive: isActive)
+                        .fixedSize()
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show agent picks for \(pick.title)")
+                .accessibilityIdentifier("home.agents.\(pick.id)")
+                .popover(isPresented: $showingAgents) {
+                    HomeAgentSummary(pick: pick)
+                        .presentationCompactAdaptation(.popover)
+                }
+            }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.appBorder.opacity(0.5)).frame(height: 0.5) }
+    }
+
+    private var matchup: some View {
         Button(action: onTap) {
             HStack(alignment: .center, spacing: 9) {
                 HomeTeamPair(pick: pick)
@@ -42,33 +69,20 @@ struct HomePickRow: View {
                             odds(price, size: titleSize)
                         }
                     }
-                    // Keep the entire agreement stack, but move it below the
-                    // matchup when larger text would squeeze out the game time.
-                    let details = typeSize >= .xxLarge
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                        : AnyLayout(HStackLayout(spacing: 8))
-                    details {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text([pick.matchup, pick.sport.label, pick.timeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.system(size: metaSize))
-                                .foregroundStyle(Color.appTextSecondary)
-                                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 3)
-                            if !pick.reasons.isEmpty {
-                                HomeReasonLine(reasons: pick.reasons, seed: pick.id, size: metaSize, isActive: isActive,
-                                               maxLines: typeSize.isAccessibilitySize ? 4 : 2)
-                                    .padding(.top, 6)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if !pick.agents.isEmpty {
-                            HomeAgentStack(pick: pick, isActive: isActive)
-                                .fixedSize()
-                                .frame(maxWidth: typeSize >= .xxLarge ? .infinity : nil, alignment: .trailing)
-                                .padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text([pick.matchup, pick.sport.label, pick.timeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.system(size: metaSize))
+                            .foregroundStyle(Color.appTextSecondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 3)
+                        if !pick.reasons.isEmpty {
+                            HomeReasonLine(reasons: pick.reasons, seed: pick.id, size: metaSize, isActive: isActive,
+                                           maxLines: typeSize.isAccessibilitySize ? 4 : 2)
+                                .padding(.top, 6)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Unmatched rows keep the price and chevron centered together.
@@ -84,12 +98,52 @@ struct HomePickRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HomeRowButtonStyle())
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.appBorder.opacity(0.5)).frame(height: 0.5) }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(pick.accessibilityText)
         .accessibilityHint("Opens the matchup")
         .accessibilityIdentifier("home.pick.\(pick.id)")
+    }
+}
+
+private struct HomeAgentSummary: View {
+    @Environment(AgentsStore.self) private var store: AgentsStore?
+    @State private var height: CGFloat = 200
+    let pick: HomePick
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(pick.title).font(.headline)
+                ForEach(pick.agents) { agent in
+                    Divider()
+                    HStack(spacing: 10) {
+                        AgentPortrait(
+                            index: agent.spriteIndex.flatMap { (0...7).contains($0) ? $0 : nil } ?? AgentSpriteIndex.forSeed(agent.id),
+                            color: AgentColorPalette.primary(for: agent.color), size: 34
+                        )
+                        .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(agent.name).font(.subheadline.bold())
+                            if let stats = store?.agents.first(where: { $0.agent.id == agent.id })?.performance {
+                                Text("\(stats.recordLabel) · \(stats.netUnitsLabel)").font(.caption)
+                            }
+                            if let confidence = agent.confidence, (1...5).contains(confidence) {
+                                Text("\(confidence)/5 confidence").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if let reason = agent.rationale, !reason.isEmpty {
+                        Text(reason).font(.subheadline)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(idealWidth: 300, idealHeight: min(height, 400), maxHeight: 400)
     }
 }
 

@@ -13,9 +13,8 @@ struct HomePropTools: View {
     let onOpenBestPicks: () -> Void
 
     @State private var showCheatSheet = false
-    @State private var showRecord = false
 
-    private var hasFootballTools: Bool { sports.contains(.nfl) && !(nflBoard.cheat.isEmpty && nflBoard.ledger.isEmpty) }
+    private var hasFootballTools: Bool { sports.contains(.nfl) && !nflBoard.cheat.isEmpty }
 
     private var isEmpty: Bool { !sports.contains(.mlb) && !hasFootballTools && visibleParlaySports.isEmpty }
 
@@ -25,10 +24,7 @@ struct HomePropTools: View {
                 MLBBestPicksBanner(store: bestPicks, onTap: onOpenBestPicks)
             }
             if hasFootballTools {
-                HStack(spacing: 8) {
-                    if !nflBoard.cheat.isEmpty { tool("NFL cheat sheet", "list.clipboard") { showCheatSheet = true } }
-                    if !nflBoard.ledger.isEmpty { tool("Spotlight record", "trophy") { showRecord = true } }
-                }
+                tool("NFL cheat sheet", "tablecells") { showCheatSheet = true }
             }
             if let parlays {
                 ForEach(visibleParlaySports, id: \.self) { sport in
@@ -41,7 +37,6 @@ struct HomePropTools: View {
         }
         .padding(.vertical, isEmpty ? 0 : 8)
         .fullScreenCover(isPresented: $showCheatSheet) { NflCheatSheetView(rows: nflBoard.cheat, trenches: nflBoard.trenches) }
-        .fullScreenCover(isPresented: $showRecord) { NflSpotlightRecordView(rows: nflBoard.ledger) }
     }
 
     /// Leagues with tickets. An empty rail would be a gap in the feed.

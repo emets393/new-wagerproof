@@ -55,6 +55,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.wagerproof.app.di.appGraph
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import com.wagerproof.core.design.components.AppModalBottomSheet
+import com.wagerproof.app.features.agents.components.AgentGradeStamp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -81,6 +88,36 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier) {
+    var showAgents by remember(pick.id) { mutableStateOf(false) }
+    if (showAgents && pick.agents.isNotEmpty()) {
+        val graph = appGraph()
+        AppModalBottomSheet(onDismissRequest = { showAgents = false }) {
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                item {
+                    Text(pick.title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("${pick.away.abbr} @ ${pick.home.abbr} · ${pick.timeLabel}", color = AppColors.appTextSecondary)
+                    Text("Agents on this pick (${pick.agents.size})", Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold)
+                }
+                itemsIndexed(pick.agents, key = { _, agent -> agent.id }) { index, agent ->
+                    val performance = graph.agents.agents.firstOrNull { it.id.equals(agent.id, true) }?.performance
+                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MatchPortrait(pick, agent, graph.agentsLeaderboard.crownRanks[agent.id.lowercase()], index, false, Modifier)
+                        Column(Modifier.weight(1f)) {
+                            Text(agent.name, fontWeight = FontWeight.SemiBold)
+                            agent.confidence?.let { Text("Confidence $it/5", color = AppColors.appPrimary) }
+                            agent.rationale?.let { Text(it, fontSize = 14.sp) }
+                            if (performance != null) {
+                                Text("${performance.recordLabel} · ${performance.netUnitsLabel}", color = AppColors.appTextSecondary)
+                            }
+                        }
+                        AgentGradeStamp(performance)
+                    }
+                    HorizontalDivider(color = AppColors.appBorder)
+                }
+            }
+        }
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -90,6 +127,9 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
             // rotating line has got.
             .clearAndSetSemantics {
                 contentDescription = pick.accessibilityText
+                if (pick.agents.isNotEmpty()) {
+                    customActions = listOf(CustomAccessibilityAction("Show agents on this pick") { showAgents = true; true })
+                }
                 role = Role.Button
                 onClick("Open the matchup") { onTap(); true }
             }
@@ -116,9 +156,9 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                         )
                         if (pick.reasons.isNotEmpty()) ReasonLine(pick.reasons, seed = pick.id, modifier = Modifier.padding(top = 6.dp))
                     }
-                    if (hasAgents && !largeText) AgentStack(pick)
+                    if (hasAgents && !largeText) AgentStack(pick) { showAgents = true }
                 }
-                if (hasAgents && largeText) AgentStack(pick, Modifier.align(Alignment.End))
+                if (hasAgents && largeText) AgentStack(pick, Modifier.align(Alignment.End)) { showAgents = true }
             }
             if (!hasAgents) {
                 pick.price?.let { Odds(it, 14) }
@@ -213,12 +253,12 @@ internal fun HomeMarketMark(pick: HomePick, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AgentStack(pick: HomePick, modifier: Modifier = Modifier) {
+private fun AgentStack(pick: HomePick, modifier: Modifier = Modifier, onTap: () -> Unit) {
     val graph = appGraph()
     val crowns = graph.agentsLeaderboard.crownRanks
     val working = graph.agentActivity.activeIds
     val agents = pick.agents
-    Row(modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.clickable(onClick = onTap).padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp), verticalAlignment = Alignment.CenterVertically) {
         agents.take(MAX_FACES).forEachIndexed { index, agent ->
             key(agent.id) {
                 MatchPortrait(pick, agent, crowns[agent.id.lowercase()], index, agent.id.lowercase() in working,
