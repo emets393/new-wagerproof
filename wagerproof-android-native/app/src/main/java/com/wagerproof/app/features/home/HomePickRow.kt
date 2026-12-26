@@ -155,7 +155,7 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                     HomeMarketMark(pick, Modifier.padding(top = 2.dp))
                     Text(pick.title, color = AppColors.appTextPrimary, fontSize = 16.sp, lineHeight = 21.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (hasAgents) pick.price?.let { Odds(it, 16) }
+                    pick.price?.let { Odds(it, 16) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
@@ -173,20 +173,20 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                             val text = lead.rationale?.trim()?.takeIf { it.length in 1..46 }
                                 ?: lead.confidence?.takeIf { it in 1..5 }?.let { "I rated this $it out of 5." }
                                 ?: "I’m on ${pick.title}."
-                            Text(text, color = AppColors.appTextPrimary, fontSize = 12.sp, lineHeight = 15.sp,
+                            Text(text, color = AppColors.appTextPrimary, fontSize = 12.sp, lineHeight = 14.sp,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)
                                     .background(AppColors.appSurfaceElevated, RoundedCornerShape(14.dp, 14.dp, 3.dp, 14.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp))
                         }
                     }
-                    if (hasAgents && !largeText) AgentStack(pick) { showAgents = true }
+                    if (!hasAgents) {
+                        Icon(AppIcon.CHEVRON_RIGHT.imageVector, contentDescription = null, tint = AppColors.appTextMuted, modifier = Modifier.size(18.dp))
+                    } else if (!largeText) {
+                        AgentStack(pick) { showAgents = true }
+                    }
                 }
                 if (hasAgents && largeText) AgentStack(pick, Modifier.align(Alignment.End)) { showAgents = true }
-            }
-            if (!hasAgents) {
-                pick.price?.let { Odds(it, 14) }
-                Icon(AppIcon.CHEVRON_RIGHT.imageVector, contentDescription = null, tint = AppColors.appTextMuted, modifier = Modifier.size(18.dp))
             }
         }
         HorizontalDivider(color = AppColors.appBorder, thickness = 0.5.dp)
@@ -283,7 +283,7 @@ private fun AgentStack(pick: HomePick, modifier: Modifier = Modifier, onTap: () 
     val working = graph.agentActivity.activeIds
     val agents = pick.agents
     val motion = LocalMatchMotion.current
-    Row(modifier.clickable(onClick = onTap).padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.clickable(onClick = onTap).padding(top = if (pick.hasMassiveSignal) 14.dp else 5.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp), verticalAlignment = Alignment.CenterVertically) {
         agents.take(MAX_FACES).forEachIndexed { index, agent ->
             key(agent.id) {
                 MatchPortrait(pick, agent, crowns[agent.id.lowercase()], index, agent.id.lowercase() in working,

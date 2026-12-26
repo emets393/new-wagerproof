@@ -67,7 +67,7 @@ internal class MatchMotion(val list: LazyListState, val reduced: Boolean) {
     // Use actual layout order, including after filtering and sorting. The key
     // excludes odds and rationale so a data refresh can't restart the queue.
     fun viewport(picks: Map<String, HomePick>): List<List<String>> {
-        if (moving || presenting) return emptyList()
+        if (presenting) return emptyList()
         val layout = list.layoutInfo
         return layout.visibleItemsInfo.mapNotNull { item ->
             val pick = picks[item.key as? String ?: return@mapNotNull null] ?: return@mapNotNull null
@@ -83,17 +83,14 @@ internal class MatchMotion(val list: LazyListState, val reduced: Boolean) {
     }
 
     suspend fun cascade(rows: List<List<String>>) {
-        var previous: String? = null
-        for (row in rows) for (key in row.drop(1)) {
-            if (key in revealed) continue
-            if (!reduced) delay(when (previous) {
-                null -> 420L
-                row.first() -> 205L
-                else -> 470L
-            })
+        val pending = rows.flatMap { it.drop(1) }.filterNot { it in revealed }
+        val start = SystemClock.elapsedRealtime()
+        val step = minOf(110L, 680L / maxOf(1, pending.size - 1))
+        pending.forEachIndexed { index, key ->
+            if (!reduced && !moving) delay(start + index * step - SystemClock.elapsedRealtime())
             revealed[key] = true
-            previous = row.first()
         }
+        if (moving) return
         val row = rows.firstOrNull { it.first() !in spoken } ?: return
         delay(maxOf(750L, nextSpeech - SystemClock.elapsedRealtime()))
         spoken.add(row.first())
@@ -119,7 +116,7 @@ internal fun HomeMatchMotion(
     LaunchedEffect(clock, lifecycle, showing) {
         if (!showing) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { clock.viewport(latest) }.collectLatest { clock.cascade(it) }
+            snapshotFlow { clock.moving to clock.viewport(latest) }.collectLatest { (_, rows) -> clock.cascade(rows) }
         }
     }
     val ticking = showing && hasMatches && !clock.reduced && !clock.moving
@@ -160,6 +157,7 @@ internal fun MatchPortrait(
     val pop = remember(motion, key) { Animatable(if (ready) 1f else 0f) }
     LaunchedEffect(ready, key, motion) {
         if (ready && pop.value == 0f) {
+            if (motion?.moving == true) { pop.snapTo(1f); return@LaunchedEffect }
             pop.snapTo(.22f)
             pop.animateTo(1f, keyframes {
                 durationMillis = 385

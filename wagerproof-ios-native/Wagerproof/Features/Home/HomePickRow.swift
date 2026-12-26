@@ -28,30 +28,38 @@ struct HomePickRow: View {
     @State private var showingAgents = false
 
     var body: some View {
-        let layout = typeSize >= .xxLarge
-            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
-            : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            matchup
-            if !pick.agents.isEmpty {
-                Button { showingAgents = true } label: {
-                    HomeAgentStack(pick: pick, isActive: isActive)
-                        .fixedSize()
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+        matchup
+            .background {
+                Button(action: onTap) {
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Show agent picks for \(pick.title)")
-                .accessibilityIdentifier("home.agents.\(pick.id)")
-                .onChange(of: showingAgents) { _, shown in arrivals?.presenting = shown ? pick.id : nil }
-                .onDisappear { if arrivals?.presenting == pick.id { arrivals?.presenting = nil } }
-                .popover(isPresented: $showingAgents) {
-                    HomeAgentSummary(pick: pick)
-                        .presentationCompactAdaptation(.popover)
-                }
+                .accessibilityLabel(pick.accessibilityText)
+                .accessibilityHint("Opens the matchup")
+                .accessibilityIdentifier("home.pick.\(pick.id)")
+            }
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.appBorder.opacity(0.5)).frame(height: 0.5) }
+    }
+
+    @ViewBuilder
+    private var agentsButton: some View {
+        if !pick.agents.isEmpty {
+            Button { showingAgents = true } label: {
+                HomeAgentStack(pick: pick, isActive: isActive)
+                    .fixedSize()
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show agent picks for \(pick.title)")
+            .accessibilityIdentifier("home.agents.\(pick.id)")
+            .onChange(of: showingAgents) { _, shown in arrivals?.presenting = shown ? pick.id : nil }
+            .onDisappear { if arrivals?.presenting == pick.id { arrivals?.presenting = nil } }
+            .popover(isPresented: $showingAgents) {
+                HomeAgentSummary(pick: pick)
+                    .presentationCompactAdaptation(.popover)
             }
         }
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.appBorder.opacity(0.5)).frame(height: 0.5) }
     }
 
     private var speech: String? {
@@ -62,23 +70,28 @@ struct HomePickRow: View {
     }
 
     private var matchup: some View {
-        Button(action: onTap) {
-            HStack(alignment: .center, spacing: 9) {
-                HomeTeamPair(pick: pick)
-                    .padding(.top, 3)
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        HomeMarketMark(market: pick.market, side: pick.side, isTouchdown: pick.prop?.marketKey == "player_anytime_td")
-                        Text(pick.title)
-                            .font(.system(size: titleSize, weight: .semibold))
-                            .foregroundStyle(Color.appTextPrimary)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !pick.agents.isEmpty, let price = pick.price {
-                            Spacer(minLength: 0)
-                            odds(price, size: titleSize)
-                        }
+        HStack(alignment: .center, spacing: 9) {
+            HomeTeamPair(pick: pick).allowsHitTesting(false).accessibilityHidden(true)
+                .padding(.top, 3)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HomeMarketMark(market: pick.market, side: pick.side, isTouchdown: pick.prop?.marketKey == "player_anytime_td")
+                    Text(pick.title)
+                        .font(.system(size: titleSize, weight: .semibold))
+                        .foregroundStyle(Color.appTextPrimary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let price = pick.price {
+                        Spacer(minLength: 0)
+                        odds(price, size: titleSize)
                     }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                let details = typeSize >= .xxLarge
+                    ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+                    : AnyLayout(HStackLayout(spacing: 8))
+                details {
                     VStack(alignment: .leading, spacing: 0) {
                         Text([pick.matchup, pick.sport.label, pick.timeLabel].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.system(size: metaSize))
@@ -102,26 +115,24 @@ struct HomePickRow: View {
                                 .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
                         }
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Unmatched rows keep the price and chevron centered together.
-                if pick.agents.isEmpty {
-                    if let price = pick.price { odds(price, size: 14) }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.appTextMuted)
-                        .frame(height: 24)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    if pick.agents.isEmpty {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.appTextMuted)
+                            .frame(height: 44)
+                            .padding(.top, 4)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    } else {
+                        agentsButton.padding(.top, pick.hasMassiveSignal ? 14 : 4)
+                    }
                 }
             }
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(HomeRowButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(pick.accessibilityText)
-        .accessibilityHint("Opens the matchup")
-        .accessibilityIdentifier("home.pick.\(pick.id)")
+        .padding(.vertical, 14)
     }
 }
 
@@ -163,12 +174,6 @@ private struct HomeAgentSummary: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(idealWidth: 300, idealHeight: min(height, 400), maxHeight: 400)
-    }
-}
-
-private struct HomeRowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.55 : 1)
     }
 }
 
@@ -289,21 +294,25 @@ final class HomeMatchArrivals {
         let queue = rows.flatMap { pick in
             var keys = pick.agents.prefix(3).map { pick.id + "|" + $0.id }
             if pick.agents.count > 3 { keys.append(pick.id + "|+more") }
-            return keys.map { (pick.id, $0) }
-        }.filter { !revealed.contains($0.1) }
-        if reduced { revealed.formUnion(queue.map(\.1)) }
-        else {
-            var previous: String?
-            for (row, key) in queue {
-                let delay = previous == nil ? 420 : (previous == row ? 205 : 470)
-                try await Task.sleep(for: .milliseconds(delay))
+            return keys
+        }.filter { !revealed.contains($0) }
+        if reduced || scrolling {
+            revealed.formUnion(queue)
+        } else {
+            // Absolute deadlines keep slow frames from extending the stagger.
+            let start = ContinuousClock.now
+            let step = min(110, 680 / max(1, queue.count - 1))
+            for (index, item) in queue.enumerated() {
+                if index > 0 {
+                    try await Task.sleep(until: start + .milliseconds(index * step), clock: .continuous)
+                }
                 try Task.checkCancellation()
                 withAnimation(.spring(response: 0.31, dampingFraction: 0.55)) {
-                    _ = revealed.insert(key)
+                    _ = revealed.insert(item)
                 }
-                previous = row
             }
         }
+        guard !scrolling else { return }
         // Speak at most once per settled viewport. An offscreen or stale
         // generation is cancelled by the parent task's visibility identity.
         try await Task.sleep(for: .milliseconds(750))
@@ -339,14 +348,15 @@ struct HomeMatchSequence: ViewModifier {
         let owner: String?
         let day: String
         let reduced: Bool
+        let scrolling: Bool
         let rows: [[String]]
     }
 
     func body(content: Content) -> some View {
-        let running = active && scene == .active && !arrivals.scrolling && arrivals.presenting == nil
+        let running = active && scene == .active && arrivals.presenting == nil
         let rows = running ? picks.filter { !$0.agents.isEmpty && arrivals.visible.contains($0.id) } : []
         let plan = Plan(owner: owner, day: HomeFeedFormat.dateKey(Date()), reduced: reduced,
-                        rows: rows.map { [$0.id] + $0.agents.map(\.id) })
+                        scrolling: arrivals.scrolling, rows: rows.map { [$0.id] + $0.agents.map(\.id) })
         content.task(id: plan) {
             guard !Task.isCancelled else { return }
             arrivals.resetIfNeeded(owner: owner, day: plan.day)
