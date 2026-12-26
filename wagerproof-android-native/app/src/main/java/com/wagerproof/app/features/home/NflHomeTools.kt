@@ -12,10 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,90 +27,105 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.NflCheatEntry
-import com.wagerproof.core.models.NflSpotlight
-import com.wagerproof.core.stores.homefeed.HomeFeedFormat
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import com.wagerproof.core.design.components.AppModalBottomSheet
 import java.util.Locale
-
-private enum class Report(val label: String) {
-    Matchups("NFL cheat sheet"), Record("Spotlight record"),
-}
 
 private fun String.readable() = removePrefix("player_").replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
 
-private fun List<NflSpotlight>.summary(): String {
-    val wins = count { it.result.equals("win", true) }
-    val losses = count { it.result.equals("loss", true) }
-    val pushes = size - wins - losses
-    val units = if (all { it.units != null }) String.format(Locale.US, " · %+.2fu", sumOf { it.units ?: 0.0 }) else ""
-    return "$wins–$losses" + (if (pushes > 0) "–$pushes" else "") + units
+private fun formatMetric(metric: String?, value: Double?): String {
+    if (value == null || !value.isFinite()) return "—"
+    return when (metric) {
+        "cpoe", "pressure_oe" -> String.format(Locale.US, "%+.1f pp", value * 100)
+        "mtf_per_att", "yac_per_att", "yoe_per_target", "targets_per_route" -> String.format(Locale.US, "%.2f", value)
+        else -> String.format(Locale.US, "%.1f%%", value * 100)
+    }
 }
 
-/** Share the same report snapshots between the banner and the drill-down. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NflHomeTools(cheat: List<NflCheatEntry>, record: List<NflSpotlight>) {
-    var report by remember { mutableStateOf<Report?>(null) }
+internal fun NflHomeTools(cheat: List<NflCheatEntry>) {
     val tables = remember(cheat) { cheat.filter { !it.tableKey.isNullOrBlank() }.groupBy { it.tableKey.orEmpty() }.toSortedMap() }
-    if (tables.isEmpty() && record.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (item in Report.entries) {
-            if (item == Report.Record && record.isEmpty() || item == Report.Matchups && tables.isEmpty()) continue
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(AppColors.appSurfaceElevated)
-                .clickable { report = item }.padding(14.dp)) {
-                Text(item.label, color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (item == Report.Record) record.summary() else "${tables.size} matchup tables",
-                    color = AppColors.appTextSecondary, fontSize = 12.sp)
-            }
-        }
+    if (tables.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        .clip(RoundedCornerShape(15.dp)).background(AppColors.appSurfaceElevated)
+        .clickable { open = true }.padding(14.dp)) {
+        Text("NFL cheat sheet", color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("${tables.size} matchup tables", color = AppColors.appTextSecondary, fontSize = 12.sp)
     }
-    val selected = report ?: return
-    ModalBottomSheet(onDismissRequest = { report = null }, containerColor = AppColors.appSurface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-            Text(selected.label, color = AppColors.appTextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            if (selected == Report.Record) {
-                val markets = remember(record) { record.groupBy { it.label ?: it.market.readable() }.toSortedMap() }
-                var market by remember(record) { mutableStateOf<String?>(null) }
-                val entries = markets[market] ?: record
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(market == null, { market = null }, { Text("All") }) }
-                    items(markets.keys.toList()) { key -> FilterChip(market == key, { market = key }, { Text(key) }) }
-                }
-                Text("${entries.summary()} · ${entries.size} graded", color = AppColors.appTextSecondary)
-                LazyColumn(Modifier.heightIn(max = 520.dp)) {
-                    items(entries) { pick ->
-                        val line = listOfNotNull(pick.side?.readable(), pick.line?.let(HomeFeedFormat::number), pick.label ?: pick.market.readable()).joinToString(" ")
-                        Entry(pick.playerName ?: pick.playerId, "${pick.season} W${pick.week} · $line") {
-                            Text(listOfNotNull(pick.result?.readable(), pick.actual?.let { "Actual ${HomeFeedFormat.number(it)}" }).joinToString(" · "),
-                                color = AppColors.appTextPrimary, fontSize = 14.sp)
-                        }
-                    }
-                }
-            } else if (tables.isNotEmpty()) {
-                var table by remember(tables) { mutableStateOf(tables.firstKey()) }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(tables.keys.toList()) { key -> FilterChip(table == key, { table = key }, { Text(key.readable()) }) }
-                }
-                LazyColumn(Modifier.heightIn(max = 520.dp)) {
-                    items(tables[table].orEmpty()) { row ->
-                        Entry(listOfNotNull(row.playerName, row.team, row.opponent?.let { "vs $it" }).joinToString(" "), row.headline ?: row.side.orEmpty().readable()) {
-                            for ((key, value, league) in row.comparisons()) {
-                                Text(String.format(Locale.US, "%s  %.3f · League %.3f", key.readable(), value, league),
-                                    color = AppColors.appTextSecondary, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
+    if (!open) return
+    AppModalBottomSheet(onDismissRequest = { open = false }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Text("NFL cheat sheet", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            var table by remember(tables) { mutableStateOf(tables.firstKey()) }
+            var query by remember { mutableStateOf("") }
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Find a player, team or opponent") })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(tables.keys.toList()) { name -> FilterChip(table == name, { table = name }, { Text(name.readable()) }) }
             }
+            key(table) { MatchupTable(tables.getValue(table), query.trim()) }
         }
     }
 }
 
+private data class Matchup(val name: String, val detail: String, val stats: Map<String, Triple<String, Double, Double>>)
+
 @Composable
-private fun Entry(title: String, subtitle: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = AppColors.appTextPrimary, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, color = AppColors.appTextSecondary, fontSize = 13.sp)
-        content()
+private fun MatchupTable(entries: List<NflCheatEntry>, query: String) {
+    val rows = remember(entries) {
+        entries.map { entry ->
+            val teams = listOfNotNull(entry.team, entry.opponent?.let { "vs $it" }).joinToString(" ")
+            val name = entry.playerName ?: teams
+            val detail = listOfNotNull(teams.takeIf { it != name }, entry.side?.readable(), entry.headline).joinToString(" · ")
+            Matchup(name, detail, entry.comparisons().associateBy { it.first })
+        }
     }
-    HorizontalDivider(color = AppColors.appBorder)
+    val metrics = remember(rows) { rows.flatMap { it.stats.keys }.distinct() }
+    var metric by remember(metrics) { mutableStateOf(metrics.firstOrNull()) }
+    var column by remember { mutableStateOf(1) }
+    var descending by remember { mutableStateOf(true) }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(metrics) { name -> FilterChip(metric == name, { metric = name }, { Text(name.readable()) }) }
+    }
+    val visible = remember(rows, query, metric, column, descending) {
+        val filtered = rows.filter { it.name.contains(query, true) || it.detail.contains(query, true) }
+        if (column == 0) filtered.sortedBy { it.name.lowercase() }.let { if (descending) it.reversed() else it }
+        else filtered.sortedBy {
+            val stat = it.stats[metric]
+            val value = if (column == 1) stat?.second else stat?.third
+            if (value == null) Double.POSITIVE_INFINITY else if (descending) -value else value
+        }
+    }
+    Row(Modifier.fillMaxWidth().background(AppColors.appSurfaceMuted), verticalAlignment = Alignment.CenterVertically) {
+        listOf("Matchup", "Actual", "League").forEachIndexed { index, label ->
+            val arrow = if (index != column) "" else if (descending) " ↓" else " ↑"
+            Text(label + arrow, Modifier.weight(if (index == 0) 1.7f else 1f)
+                .clickable { descending = if (column == index) !descending else index != 0; column = index }
+                .padding(vertical = 12.dp, horizontal = 4.dp),
+                textAlign = if (index == 0) TextAlign.Start else TextAlign.End, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (visible.isEmpty()) Text("No matching rows", Modifier.padding(vertical = 16.dp))
+    key(query, metric, column, descending) {
+        LazyColumn(Modifier.heightIn(max = 520.dp)) {
+            items(visible) { row ->
+                val stat = row.stats[metric]
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1.7f).padding(horizontal = 4.dp)) {
+                        Text(row.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        if (row.detail.isNotEmpty()) Text(row.detail, fontSize = 12.sp, lineHeight = 16.sp, color = AppColors.appTextSecondary)
+                    }
+                    Text(formatMetric(metric, stat?.second), Modifier.weight(1f).padding(horizontal = 4.dp),
+                        textAlign = TextAlign.End, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(formatMetric(metric, stat?.third), Modifier.weight(1f).padding(horizontal = 4.dp),
+                        textAlign = TextAlign.End, fontSize = 14.sp, color = AppColors.appTextSecondary)
+                }
+                HorizontalDivider(color = AppColors.appBorder)
+            }
+        }
+    }
 }

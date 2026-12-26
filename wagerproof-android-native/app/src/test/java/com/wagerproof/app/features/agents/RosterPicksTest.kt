@@ -15,11 +15,10 @@ class RosterPicksTest {
     )
 
     @Test
-    fun oneTicketFillsTheRowAndSeveralLeaveAPeek() {
-        assertEquals(360.dp, railCardWidth(360.dp, 1, 1f))
-        assertEquals(312.dp, railCardWidth(360.dp, 2, 1f))
-        assertEquals(336.dp, railCardWidth(360.dp, 2, 1.3f))
-        assertEquals(390.dp, railCardWidth(900.dp, 2, 1f))
+    fun consistentCardWidthAdaptsToTextAndCapsOnWideScreens() {
+        assertEquals(312.dp, railCardWidth(360.dp, 1f))
+        assertEquals(336.dp, railCardWidth(360.dp, 1.3f))
+        assertEquals(390.dp, railCardWidth(900.dp, 1f))
     }
 
     @Test

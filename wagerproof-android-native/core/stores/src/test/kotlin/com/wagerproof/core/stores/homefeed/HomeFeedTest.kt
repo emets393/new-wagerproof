@@ -105,11 +105,17 @@ class HomeFeedTest {
     @Test fun agentsAttachOnlyToTheExactPick() {
         val picks = build(
             listOf(nba()),
-            listOf(pick("a", "Boston Celtics -3.5"), pick("b", "Celtics −3.5"), pick("c", "Celtics -3"), pick("d", "Miami Heat +3.5")),
+            listOf(
+                pick("a", "Boston Celtics -3.5").copy(confidence = 4, keyFactors = listOf(" ", "Form"), reasoningText = "Other"),
+                pick("b", "Celtics −3.5").copy(confidence = 2, reasoningText = "Rest"),
+                pick("c", "Celtics -3"), pick("d", "Miami Heat +3.5"),
+            ),
             listOf(agent("a", "Line Hawk"), agent("b", "Tempo"), agent("c", "Scout"), agent("d", "Atlas")),
         )
         assertEquals(listOf("Celtics −3.5", "Heat +3.5"), picks.map { it.title })
         assertEquals(listOf("Line Hawk", "Tempo"), picks[0].agents.map { it.name })
+        assertEquals(listOf(4, 2), picks[0].agents.mapNotNull { it.confidence })
+        assertEquals(listOf("Form", "Rest"), picks[0].agents.mapNotNull { it.rationale })
         assertTrue(Reason("Scout", "took it at −3") in picks[0].reasons)
         assertEquals(listOf("Atlas"), picks[1].agents.map { it.name })
     }

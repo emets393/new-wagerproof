@@ -536,10 +536,12 @@ private struct AgentProfileHero: View {
             HStack(spacing: 4) {
                 Text(agent.name).font(.title.bold()).multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                if performance != nil {
-                    AgentGradeButton(performance: performance)
+                let status = AgentGradeStamp.status(performance)
+                if case .graded = status {
+                    AgentGradeButton(status: status)
                 }
             }
+                .task(id: performance) { AgentGradeStamp.request(performance) }
                 .allowsHitTesting(!scroll.compact)
                 .scaleEffect(1 - 0.38 * progress)
                 .offset(x: 14 * progress)

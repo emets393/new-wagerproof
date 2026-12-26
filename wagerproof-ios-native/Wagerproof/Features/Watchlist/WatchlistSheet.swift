@@ -128,6 +128,10 @@ struct WatchlistSheet: View {
 
     // MARK: - List
 
+    private func removeAction(_ pick: WatchlistPick) -> some View {
+        Button("Remove", systemImage: "bookmark.slash", role: .destructive) { remove([pick]) }
+    }
+
     private func list(upcoming: [WatchlistPick], started: [WatchlistPick], estimate: WatchlistEstimate, now: Date) -> some View {
         let crowded = Dictionary(grouping: upcoming, by: \.gameKey).contains { $0.value.count > 1 }
         return List {
@@ -135,9 +139,8 @@ struct WatchlistSheet: View {
                 Section {
                     ForEach(upcoming) { pick in
                         row(pick, estimate: estimate, picks: upcoming, now: now)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button("Remove", systemImage: "bookmark.slash", role: .destructive) { remove([pick]) }
-                            }
+                            .swipeActions(edge: .leading) { removeAction(pick) }
+                            .swipeActions(edge: .trailing) { removeAction(pick) }
                     }
                 } footer: {
                     if crowded {
@@ -149,9 +152,8 @@ struct WatchlistSheet: View {
                 Section {
                     ForEach(started) { pick in
                         startedRow(pick, now: now)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button("Remove", systemImage: "bookmark.slash", role: .destructive) { remove([pick]) }
-                            }
+                            .swipeActions(edge: .leading) { removeAction(pick) }
+                            .swipeActions(edge: .trailing) { removeAction(pick) }
                     }
                 } header: {
                     HStack {

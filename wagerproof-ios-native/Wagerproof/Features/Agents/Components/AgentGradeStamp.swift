@@ -3,25 +3,17 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
-/// A letter grade that looks stamped by hand. It has no action, so it's safe
-/// inside a row button. Use `AgentGradeButton` where a tap should explain it.
-///
-/// Reads the shared `AgentGradeStore`, so every screen shows the same grade.
-struct AgentGradeStamp: View {
-    let performance: AgentPerformance?
-    var size: CGFloat = 26
-
-    var body: some View {
-        AgentGradeMark(status: Self.status(performance), size: size)
-            .task(id: performance) {
-                #if DEBUG
-                if Self.usesSamples { return }
-                #endif
-                AgentGradeStore.shared.request(performance)
-            }
+/// Request grades from the persistent row or header. A missing stamp can't
+/// start its own load and should take no space while waiting for a grade.
+@MainActor
+enum AgentGradeStamp {
+    static func request(_ performance: AgentPerformance?) {
+        #if DEBUG
+        if usesSamples { return }
+        #endif
+        AgentGradeStore.shared.request(performance)
     }
 
-    @MainActor
     static func status(_ performance: AgentPerformance?) -> AgentGradeStatus {
         #if DEBUG
         if usesSamples { return .init(performance: performance, ledger: performance.map(sample)) }
@@ -56,73 +48,48 @@ struct AgentGradeMark: View {
         self.size = size
     }
 
-    private var ink: Color {
-        guard case .graded(let grade) = status else { return .appTextSecondary }
-        return grade.letter.ink
-    }
-
-    private var text: String {
-        switch status {
-        case .loading: ""
-        // A real minus sign is easier to see at this size than a hyphen.
-        case .graded(let grade): grade.letter.rawValue.replacingOccurrences(of: "-", with: "−")
-        case .unrated: "NR"
-        }
-    }
-
-    /// Dashed when there is no grade or the results behind it are old.
-    private var dashed: Bool {
-        if case .graded(let grade) = status { return grade.isStale }
-        return true
-    }
-
     var body: some View {
-        let height = size * min(scale, 1.6)
-        let shape = RoundedRectangle(cornerRadius: height * 0.24, style: .continuous)
-        let graded = if case .graded = status { true } else { false }
-        Text(text)
-            .font(.system(size: height * (graded ? 0.6 : 0.42), weight: .black, design: .rounded))
-            .foregroundStyle(ink)
-            .fixedSize()
-            .frame(width: height * 1.24, height: height)
-            .background {
-                shape.fill(Color.appSurface)
-                shape.fill(ink.opacity(graded ? 0.12 : 0.05))
-            }
-            .overlay {
-                shape.strokeBorder(ink.opacity(graded ? 1 : 0.55), style: StrokeStyle(
-                    lineWidth: height * (graded ? 0.075 : 0.05), dash: dashed ? [height * 0.12, height * 0.09] : []
-                ))
-                if graded {
+        if case .graded(let grade) = status {
+            let height = size * min(scale, 1.6)
+            let shape = RoundedRectangle(cornerRadius: height * 0.24, style: .continuous)
+            let ink = grade.letter.ink
+            Text(grade.letter.rawValue.replacingOccurrences(of: "-", with: "−"))
+                .font(.system(size: height * 0.6, weight: .black, design: .rounded))
+                .foregroundStyle(ink)
+                .fixedSize()
+                .frame(width: height * 1.24, height: height)
+                .background {
+                    shape.fill(Color.appSurface)
+                    shape.fill(ink.opacity(0.12))
+                }
+                .overlay {
+                    shape.strokeBorder(ink, style: StrokeStyle(
+                        lineWidth: height * 0.075, dash: grade.isStale ? [height * 0.12, height * 0.09] : []
+                    ))
                     shape.inset(by: height * 0.125).strokeBorder(ink.opacity(0.4), lineWidth: height * 0.03)
                 }
-            }
-            .rotationEffect(.degrees(graded ? -8 : 0))
-            // Keep the space while loading so names don't move.
-            .opacity(status == .loading ? 0 : 1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(status.spoken)
-            .accessibilityHidden(status == .loading)
+                .rotationEffect(.degrees(-8))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(status.spoken)
+        }
     }
 }
 
 /// The same stamp with a tap that explains the score. For the detail screen.
 struct AgentGradeButton: View {
-    let performance: AgentPerformance?
+    let status: AgentGradeStatus
     var size: CGFloat = 32
 
     @State private var showsDetails = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let status = AgentGradeStamp.status(performance)
         Button { showsDetails = true } label: {
-            AgentGradeStamp(performance: performance, size: size)
+            AgentGradeMark(status: status, size: size)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(status == .loading)
         .accessibilityLabel(status.spoken)
         .accessibilityHint("Explains the score")
         .popover(isPresented: $showsDetails) {

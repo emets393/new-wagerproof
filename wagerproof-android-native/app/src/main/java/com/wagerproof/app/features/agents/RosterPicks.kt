@@ -12,6 +12,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -100,9 +103,8 @@ internal fun RosterTicketDrawer(ticket: RosterTicket, onClose: () -> Unit) {
 private val SIDE = 18.dp
 private val GAP = 10.dp
 
-/** One ticket fills the row. Several leave the next one peeking in. */
-internal fun railCardWidth(room: Dp, count: Int, fontScale: Float): Dp {
-    if (count == 1) return room
+/** Keep all rails aligned, leaving room for a peek when there are more tickets. */
+internal fun railCardWidth(room: Dp, fontScale: Float): Dp {
     val peek = if (fontScale >= 1.2f) 24.dp else 48.dp
     return minOf(390.dp, maxOf(room - peek, room * 0.86f))
 }
@@ -143,7 +145,7 @@ internal fun RosterPicks(
             )
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val card = railCardWidth(maxWidth - SIDE * 2, items.size, density.fontScale)
+            val card = railCardWidth(maxWidth - SIDE * 2, density.fontScale)
             val scroll = rememberScrollState()
             val step = with(density) { (card + GAP).toPx() }
             val minFling = with(density) { 400.dp.toPx() }
@@ -161,7 +163,7 @@ internal fun RosterPicks(
             // Not lazy: the row takes the height of its tallest ticket up front, so
             // the list below never jumps when a longer one scrolls in.
             Row(
-                Modifier.horizontalScroll(scroll, flingBehavior = rememberSnapFlingBehavior(snap)).padding(horizontal = SIDE),
+                Modifier.horizontalScroll(scroll, flingBehavior = rememberSnapFlingBehavior(snap)).height(IntrinsicSize.Min).padding(horizontal = SIDE),
                 horizontalArrangement = Arrangement.spacedBy(GAP),
             ) {
                 items.forEachIndexed { index, item ->
@@ -174,7 +176,7 @@ internal fun RosterPicks(
                     }
                     RosterTicketCard(
                         item, accent, today, visible,
-                        Modifier.width(card).clip(RoundedCornerShape(16.dp)).background(AppColors.appSurfaceMuted)
+                        Modifier.width(card).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(AppColors.appSurfaceMuted)
                             .clickable(role = Role.Button, onClickLabel = "Open pick") { onOpen(RosterTicket(agent, items, index)) }
                             .semantics { stateDescription = "${index + 1} of ${items.size}" }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -390,7 +392,7 @@ private fun RosterReasonLine(reasons: List<HomePick.Reason>, seed: String, isAct
                 append("  ${reason.detail}")
             },
             color = AppColors.appTextSecondary, fontSize = 13.sp, lineHeight = 18.sp,
-            maxLines = maxLines, overflow = TextOverflow.Ellipsis, style = Tabular,
+            minLines = maxLines, maxLines = maxLines, overflow = TextOverflow.Ellipsis, style = Tabular,
         )
     }
 }

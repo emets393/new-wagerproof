@@ -769,7 +769,10 @@ class HomeFeedBuilder(private val input: Input) {
 
         for (pick in input.agentPicks) {
             if (pick.result != AgentPick.PickResultStatus.PENDING) continue
-            val agent = agents[pick.avatarId.lowercase()] ?: continue
+            val agent = agents[pick.avatarId.lowercase()]?.copy(
+                confidence = pick.confidence.takeIf { it in 1..5 },
+                rationale = pick.keyFactors?.firstOrNull { it.isNotBlank() } ?: pick.reasoningText.takeIf { it.isNotBlank() },
+            ) ?: continue
             val sport = Sport.entries.firstOrNull { it.name == pick.sport.raw } ?: continue
             val game = games[HomeFeedStore.gameKey(sport, pick.gameId)]?.takeIf(::isUpcoming) ?: continue
             val confidence = Reason(agent.name, "${pick.confidence}/5 confidence")

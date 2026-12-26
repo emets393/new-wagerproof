@@ -63,7 +63,9 @@ data class HomePick(
     }
 
     /** One of the user's own agents that made exactly this pick. */
-    data class AgentRef(val id: String, val name: String, val color: String, val spriteIndex: Int)
+    data class AgentRef(val id: String, val name: String, val color: String, val spriteIndex: Int,
+        val confidence: Int? = null, val rationale: String? = null,
+    )
 
     data class Prop(
         val playerId: String,

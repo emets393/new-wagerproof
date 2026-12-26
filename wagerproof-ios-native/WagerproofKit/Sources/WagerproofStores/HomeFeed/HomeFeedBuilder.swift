@@ -904,8 +904,12 @@ public struct HomeFeedBuilder {
         }
 
         for pick in input.agentPicks where pick.result == .pending {
-            guard let agent = agents[pick.avatarId.lowercased()], let sport = GamesStore.Sport(rawValue: pick.sport.rawValue),
+            guard var agent = agents[pick.avatarId.lowercased()], let sport = GamesStore.Sport(rawValue: pick.sport.rawValue),
                   let game = games[Self.key(sport, pick.gameId)], isUpcoming(game) else { continue }
+            // Keep the summary tied to this exact ticket, including its line and side.
+            agent.confidence = pick.confidence
+            agent.rationale = (pick.keyFactors ?? []).first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                ?? pick.reasoningText.trimmingCharacters(in: .whitespacesAndNewlines)
             let isFullGame = ["", "full"].contains((pick.period ?? "").lowercased())
             let confidence = HomePick.Reason(agent.name, "\(pick.confidence)/5 confidence")
             let odds = pick.odds.flatMap { Int($0.replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "+", with: "").trimmingCharacters(in: .whitespaces)) }

@@ -42,7 +42,6 @@ struct RosterPicks: View {
     var body: some View {
         let accent = AgentColorPalette.primary(for: agent.avatarColor)
         let peek: CGFloat = typeSize >= .xxLarge ? 24 : 48
-        let single = items.count == 1
         VStack(alignment: .leading, spacing: 8) {
             if pinned {
                 Text(agent.name)
@@ -61,7 +60,7 @@ struct RosterPicks: View {
                         } label: {
                             RosterPickPreview(item: item, accent: accent)
                                 .containerRelativeFrame(.horizontal) { width, _ in
-                                    single ? width : min(390, max(width - peek, width * 0.86))
+                                    min(390, max(width - peek, width * 0.86))
                                 }
                         }
                         .buttonStyle(.plain)
@@ -69,6 +68,7 @@ struct RosterPicks: View {
                         .accessibilityValue("\(index + 1) of \(items.count)")
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .scrollTargetLayout()
             }
             .contentMargins(.horizontal, 18, for: .scrollContent)
@@ -86,12 +86,13 @@ private struct RosterPickPreview: View {
     let item: AgentBetItem
     let accent: Color
     @State private var visible = false
+    @ScaledMetric(relativeTo: .callout) private var minimumHeight: CGFloat = 104
 
     var body: some View {
         AgentTicketSummary(item: item, accent: accent, day: AgentDay.slate.today, isActive: visible)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: minimumHeight, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 16))
             .contentShape(Rectangle())
             // Off-screen cards must not keep running reason animations.

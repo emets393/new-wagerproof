@@ -31,19 +31,24 @@ struct AgentTicketSwipe<Content: View>: View {
     private var user: String { WatchlistStore.user(auth) }
     private var canDelete: Bool { ownerStore != nil && item.result == .pending }
 
+    @ViewBuilder private var saveAction: some View {
+        if !bets.isEmpty {
+            WatchlistAction(saved: WatchlistStore.shared.containsAll(bets.map(\.id), for: user)) {
+                // Recheck at commit in case a leg started while the menu was open.
+                bets = WatchlistPick.from(item, feed: feed, games: games)
+                WatchlistAction.apply(bets, user: user)
+            }
+        }
+    }
+
     var body: some View {
         Button(action: onSelect) { content }
             .buttonStyle(.plain)
             .accessibilityIdentifier((inHistory ? "history.ticket." : "agent.ticket.") + item.id)
             .task(id: item) { bets = WatchlistPick.from(item, feed: feed, games: games) }
+            .swipeActions(edge: .leading) { saveAction }
             .swipeActions(edge: .trailing, allowsFullSwipe: !bets.isEmpty) {
-                if !bets.isEmpty {
-                    WatchlistAction(saved: WatchlistStore.shared.containsAll(bets.map(\.id), for: user)) {
-                        // Recheck at commit in case a leg started while the menu was open.
-                        bets = WatchlistPick.from(item, feed: feed, games: games)
-                        WatchlistAction.apply(bets, user: user)
-                    }
-                }
+                saveAction
                 if canDelete {
                     // Destructive roles remove the cell before the user confirms.
                     Button { confirm = true } label: { Label("Delete", systemImage: "trash") }

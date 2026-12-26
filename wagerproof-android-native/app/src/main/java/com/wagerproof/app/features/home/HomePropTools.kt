@@ -48,7 +48,7 @@ internal fun HomePropTools(sports: List<GamesStore.Sport>, bestPicks: MLBPlayerP
         .filter { (sport, parlay) -> sport in sports && graph.parlayGod.propsTickets(parlay).isNotEmpty() }
     val hasBestPicks = GamesStore.Sport.mlb in sports
     if (GamesStore.Sport.nfl in sports && !graph.homeFeed.isFixture && graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)) {
-        NflHomeTools(graph.props.nflCheat, graph.props.nflRecord)
+        NflHomeTools(graph.props.nflCheat)
     }
     if (rails.isNotEmpty() || hasBestPicks) {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

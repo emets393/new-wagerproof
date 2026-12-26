@@ -75,15 +75,12 @@ private fun rememberGradeStatus(performance: AgentPerformance?): AgentGradeStatu
 /** The stamp drawing on its own, for a status that is already known. */
 @Composable
 internal fun AgentGradeMark(status: AgentGradeStatus, modifier: Modifier = Modifier, size: Dp = 26.dp) {
+    if (status is AgentGradeStatus.Unrated) return
     val density = LocalDensity.current
     val height = size * density.fontScale.coerceAtMost(1.6f)
     val grade = (status as? AgentGradeStatus.Graded)?.grade
     val ink = grade?.letter?.ink ?: AppColors.appTextSecondary
-    val text = when (status) {
-        AgentGradeStatus.Loading -> ""
-        is AgentGradeStatus.Graded -> status.grade.letter.display
-        is AgentGradeStatus.Unrated -> "NR"
-    }
+    val text = grade?.letter?.display.orEmpty()
     val loading = status == AgentGradeStatus.Loading
     // Keeps its space while loading so names don't move, and says nothing.
     val semantics = Modifier.clearAndSetSemantics { if (!loading) contentDescription = status.spoken }
@@ -124,7 +121,9 @@ private fun DrawScope.drawStamp(ink: Color, graded: Boolean, dashed: Boolean) {
 /** The same stamp with a tap that explains the score. For the detail screen. */
 @Composable
 internal fun AgentGradeButton(performance: AgentPerformance?, modifier: Modifier = Modifier, size: Dp = 32.dp) {
+    LaunchedEffect(performance) { AgentGradeStore.shared.request(performance) }
     val status = rememberGradeStatus(performance)
+    if (status is AgentGradeStatus.Unrated) return
     var showsDetails by rememberSaveable(performance?.avatarId) { mutableStateOf(false) }
     Box(
         modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -132,7 +131,7 @@ internal fun AgentGradeButton(performance: AgentPerformance?, modifier: Modifier
                 showsDetails = true
             },
         contentAlignment = Alignment.Center,
-    ) { AgentGradeStamp(performance, size = size) }
+    ) { AgentGradeMark(status, size = size) }
     if (showsDetails) {
         AppModalBottomSheet(onDismissRequest = { showsDetails = false }) { AgentGradeDetails(status) }
     }

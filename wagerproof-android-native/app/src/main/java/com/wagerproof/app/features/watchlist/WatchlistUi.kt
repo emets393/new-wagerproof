@@ -102,7 +102,7 @@ private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Un
     val label = if (remove) "Remove from Watchlist" else "Save to Watchlist"
     SwipeToDismissBox(
         state = state,
-        enableDismissFromStartToEnd = onDelete != null,
+        enableDismissFromStartToEnd = onDelete != null || allowSave,
         enableDismissFromEndToStart = allowSave,
         modifier = Modifier.semantics {
             customActions = buildList {
@@ -117,9 +117,10 @@ private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Un
                     Icon(Icons.Filled.Delete, null)
                     Text("Delete", fontWeight = FontWeight.Bold)
                 }
-            } else if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart && allowSave) {
+            } else if (state.dismissDirection != SwipeToDismissBoxValue.Settled && allowSave) {
                 Row(Modifier.fillMaxSize().background(if (remove) AppColors.appLoss else AppColors.appAccentBlue)
-                    .padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Arrangement.Start else Arrangement.End) {
                     Icon(if (remove) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, null, tint = AppColors.appTextPrimary)
                     Text(if (remove) "Remove" else "Save", color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold)
                 }
@@ -129,7 +130,7 @@ private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Un
     LaunchedEffect(state.settledValue) {
         val perform = when (state.settledValue) {
             SwipeToDismissBoxValue.EndToStart -> action.takeIf { allowSave }
-            SwipeToDismissBoxValue.StartToEnd -> onDelete
+            SwipeToDismissBoxValue.StartToEnd -> onDelete ?: action.takeIf { allowSave }
             else -> return@LaunchedEffect
         }
         state.snapTo(SwipeToDismissBoxValue.Settled)
