@@ -418,8 +418,19 @@ public enum HomeFeedFormat {
     /// one could mark a game as started when it has not.
     public static func instant(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        return isoFractional.date(from: raw) ?? isoPlain.date(from: raw)
+        let key = raw as NSString
+        if let cached = instants.object(forKey: key) { return cached as Date }
+        guard let value = isoFractional.date(from: raw) ?? isoPlain.date(from: raw) else { return nil }
+        instants.setObject(value as NSDate, forKey: key)
+        return value
     }
+
+    // Every prop for a matchup carries the same start time.
+    private static let instants: NSCache<NSString, NSDate> = {
+        let cache = NSCache<NSString, NSDate>()
+        cache.countLimit = 1024
+        return cache
+    }()
 
     public static func timeLabel(_ date: Date, now: Date) -> String {
         let today = dateKey(now)
