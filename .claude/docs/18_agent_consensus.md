@@ -326,16 +326,11 @@ whole slate's volume, so it cannot be derived inside a per-sport adapter.
   is the port of `GameConsensusKey.swift` (same NFL/CFB `trainingKey` rule).
   The store lives beside `GamesStore` in the graph rather than inside it —
   `GamesStore` talks to the CFB project, this talks to MAIN. Search passes no
-  consensus (the parameter defaults to null), so its strips stay hidden. Like
-  iOS it coalesces overlapping fetches on a per-sport `Deferred` and exposes
-  `ensureLoaded(sport, date(s))` for feed-less surfaces (no caller yet — the
-  detail widget is not ported). That `Deferred` slot is released by the task's
-  own `invokeOnCompletion`, never by the joining caller: the feed's
-  `LaunchedEffect(sport, dates)` is cancelled on every sport tap, and releasing
-  from a `finally` around `join()` freed the slot mid-fetch and fired a
-  duplicate RPC. A joiner also re-checks that the open call covered ITS dates
-  (`containsAll`) before skipping its own fetch, so a widening MLB slate still
-  requests tomorrow.
+  consensus (the parameter defaults to null), so its strips stay hidden.
+
+Both native stores share open requests by sport and date. A wider slate
+requests only the missing dates. Detail can refresh one date without
+dropping the other dates. The request outlives a cancelled view task.
 
 **All three platforms** map `market_agents` / `market_label` (falling back to
 `agents` / `""` on pre-migration rows) and all three decode the runner-up and
@@ -345,12 +340,16 @@ rank line, not fail the whole slate fetch. The counting fields stay strict on
 purpose — see `AgentConsensusService`'s KDoc for why a defaulted count is worse
 than a throw.
 
-TTL is 90s (vs the feed's 5min): counts move through the day as agents
-generate — roughly 1 new pick/minute on a busy MLB slate — while the slate does not.
-iOS and Android pull-to-refresh force past that TTL; a failed RPC is not cached,
-so the next tick retries instead of showing nothing for 90s.
+The active native Games feed refreshes public agent counts every 90 seconds
+even when the game dates stay the same. Pull-to-refresh bypasses the TTL.
+A disk snapshot can populate each date for 15 minutes after its last live
+response. Restoring a snapshot always triggers live revalidation.
 
-Failure is non-fatal everywhere: no strip, feed renders normally.
+Eligible Games cards reserve a row for attribution. A pending lookup shows
+“Loading agent picks…”. A successful empty response shows “No agent picks yet”
+and keeps that label during a refresh. Failed requests keep previous picks
+with a stale indicator, or show “Agent picks unavailable” without prior rows.
+The next refresh retries failed dates.
 
 ### MCP connector
 

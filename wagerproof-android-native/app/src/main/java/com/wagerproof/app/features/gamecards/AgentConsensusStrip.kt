@@ -1,6 +1,9 @@
 package com.wagerproof.app.features.gamecards
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.compositionLocalOf
+import com.wagerproof.core.stores.LoadState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +32,36 @@ import com.wagerproof.app.features.agents.components.AgentAvatarChip
 import com.wagerproof.app.features.agents.components.AgentAvatarStack
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.GameAgentConsensus
+
+// Search and other reuse sites do not reserve a feed row.
+internal val LocalConsensusState = compositionLocalOf<LoadState?> { null }
+
+@Composable
+internal fun FeedConsensusRow(consensus: GameAgentConsensus?) {
+    val state = LocalConsensusState.current
+    if (state == null) {
+        consensus?.let { AgentConsensusStrip(it) }
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (consensus != null && consensus.agents > 0) {
+            AgentConsensusStrip(consensus, Modifier.weight(1f))
+            if (state is LoadState.Failed) {
+                Text("Saved", fontSize = 10.sp, color = AppColors.appTextMuted)
+            }
+        } else {
+            val label = when (state) {
+                LoadState.Loaded, LoadState.Refreshing -> "No agent picks yet"
+                LoadState.Idle, is LoadState.Failed -> "Agent picks unavailable"
+                else -> "Loading agent picks…"
+            }
+            Text(label, color = AppColors.appTextMuted, fontSize = 12.sp)
+        }
+    }
+}
 
 /** Avatars the RPC returns per game; the rest of the side becomes "+N". */
 private const val MAX_VISIBLE = 4

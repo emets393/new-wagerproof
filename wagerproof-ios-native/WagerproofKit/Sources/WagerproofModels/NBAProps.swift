@@ -356,7 +356,7 @@ public struct NbaBookQuote: Decodable, Hashable, Sendable {
     }
 }
 
-public struct NBASlateSignal: Identifiable, Hashable, Sendable {
+public struct NBASlateSignal: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let side: String?
@@ -455,7 +455,7 @@ public enum BasketballSignalMarket {
     }
 }
 
-public struct NBAFirstHalfMarket: Identifiable, Hashable, Sendable {
+public struct NBAFirstHalfMarket: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let modelNumber: Double?

@@ -108,6 +108,7 @@ data class NbaBookQuote(
     @SerialName("snapshot_time") val snapshotTime: String? = null,
 )
 
+@kotlinx.serialization.Serializable
 data class NBASlateSignal(
     val id: String,
     val title: String,
@@ -185,6 +186,7 @@ object BasketballSignalMarket {
     }
 }
 
+@kotlinx.serialization.Serializable
 data class NBAFirstHalfMarket(
     val id: String,
     val title: String,

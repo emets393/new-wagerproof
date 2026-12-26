@@ -12,6 +12,7 @@ struct NFLGameCard: View {
     /// Public-agent consensus, looked up by the feed host. Surfaces that don't
     /// fetch it (Search) leave it nil and the strip simply doesn't render.
     var consensus: GameAgentConsensus? = nil
+    var deferPicks = false
     var onPress: () -> Void = {}
     @State private var slatePicks: [NFLSlatePickRow] = []
     /// Mammoth bets live on the flags. The model total can say the other side.
@@ -21,7 +22,8 @@ struct NFLGameCard: View {
     var body: some View {
         GameRowCard(model: rowModel, onPress: onPress)
             .id("\(game.gameId)-mammoth-\(mammothCallout ?? "")")
-            .task(id: game.gameId) {
+            .task(id: deferPicks ? nil : game.gameId) {
+                guard !deferPicks else { return }
                 await loadSlatePicks()
             }
     }

@@ -145,7 +145,7 @@ fun MainScaffold(modifier: Modifier = Modifier) {
     // all five multi-query pipelines.
     LaunchedEffect(Unit) {
         syncSlatePreview(graph)
-        if (!graph.homeFeed.isFixture) graph.games.refreshAll()
+        if (!graph.homeFeed.isFixture) graph.games.loadAtLaunch()
     }
 
     // force=true belongs to an ACTUAL admin transition — the Secret Settings

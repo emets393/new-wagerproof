@@ -87,6 +87,7 @@ struct GamesView: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(RevenueCatStore.self) private var revenueCat
     @Environment(AdminModeStore.self) private var adminMode
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(ProAccessStore.self) private var proAccess
     @Environment(NFLGameSheetStore.self) private var nflSheetStore
     @Environment(CFBGameSheetStore.self) private var cfbSheetStore
@@ -217,9 +218,21 @@ struct GamesView: View {
             // Consensus is fetched ONCE PER SLATE, never per card: the flag
             // threshold scales with the whole day's pick volume, so it can
             // only be computed from the full set of dates on the board.
-            .task(id: consensusRequests) {
-                guard !HomeFeedEnvironment.isFixture else { return }
-                for request in consensusRequests { await consensusStore.load(sport: request.sport, dates: request.dates) }
+            .task(id: activeConsensusRequests) {
+                let requests = activeConsensusRequests
+                guard !requests.isEmpty else { return }
+                while !Task.isCancelled {
+                    await withTaskGroup(of: Void.self) { group in
+                        for request in requests {
+                            group.addTask { @MainActor in
+                                await consensusStore.load(sport: request.sport, dates: request.dates)
+                            }
+                        }
+                    }
+                    let delay = requests.map { consensusStore.refreshDelay(sport: $0.sport, dates: $0.dates) }.min() ?? 90
+                    do { try await Task.sleep(for: .seconds(delay)) }
+                    catch { return }
+                }
             }
             .task(id: propLoadKey) { await loadProps(force: false) }
             .task(id: rebuildKey) {
@@ -317,7 +330,10 @@ struct GamesView: View {
             .onChange(of: feed.filter.sport) { _, sport in
                 toolPage = 0
                 // Tools and chat open on the league last looked at.
-                if let sport { store.selectedSport = sport }
+                if let sport {
+                    store.selectedSport = sport
+                    if !HomeFeedEnvironment.isFixture { Task { await store.refresh(sport: sport) } }
+                }
             }
             .onChange(of: openMatchupId) { _, id in
                 if id == nil {
@@ -651,7 +667,7 @@ struct GamesView: View {
 
     private var isLoadingPicks: Bool {
         if !feed.hasBuilt || proAccess.isLoading { return true }
-        let gamesPending = GamesStore.Sport.allCases.contains { store.isLoading(sport: $0) && gameCount($0) == 0 }
+        let gamesPending = GamesStore.Sport.allCases.contains { (store.loadState[$0] == .idle || store.isLoading(sport: $0)) && gameCount($0) == 0 }
         // A prop needs its game too: until both slates are in, it cannot be listed.
         if feed.filter.kind == .prop { return isLoadingProps || gamesPending }
         return feed.filter.kind == .game ? gamesPending : gamesPending || isLoadingProps
@@ -660,8 +676,11 @@ struct GamesView: View {
     /// Named when a league failed to refresh and its older numbers are showing.
     private var staleNote: String? {
         let stale = GamesStore.Sport.displayOrder().filter { store.errorMessage(sport: $0) != nil && gameCount($0) > 0 }
-        guard !stale.isEmpty else { return nil }
-        let oldest = stale.compactMap { store.lastFetched[$0] }.min()
+        guard !stale.isEmpty else {
+            guard let saved = store.restoredAt.filter({ gameCount($0.key) > 0 }).values.min() else { return nil }
+            return "Saved at \(saved.formatted(date: .omitted, time: .shortened)) · Updating…"
+        }
+        let oldest = stale.compactMap { store.lastFetched[$0] ?? store.restoredAt[$0] }.min()
         let since = oldest.map { " Showing lines from \($0.formatted(date: .omitted, time: .shortened))." } ?? ""
         return "Couldn't refresh \(stale.map(\.label).joined(separator: ", "))." + since
     }
@@ -820,7 +839,7 @@ struct GamesView: View {
         if feed.filter.kind == .prop, !canSeeProps, !proAccess.isLoading {
             propsGate.padding(.horizontal, 16)
         } else if let sport = feed.filter.sport, gameCount(sport) == 0 {
-            if store.isLoading(sport: sport) {
+            if store.loadState[sport] == .idle || store.isLoading(sport: sport) {
                 loadingSkeleton
             } else if let message = store.errorMessage(sport: sport) {
                 errorState(message)
@@ -934,6 +953,11 @@ struct GamesView: View {
         let dates: [String]
     }
 
+    private var activeConsensusRequests: [ConsensusRequest] {
+        guard scenePhase == .active, tabStore.selected == .games, !HomeFeedEnvironment.isFixture else { return [] }
+        return consensusRequests
+    }
+
     private var consensusRequests: [ConsensusRequest] {
         sportsWithGames.map { sport in
             let raw: [String]
@@ -975,10 +999,12 @@ struct GamesView: View {
                     ForEach(section.items) { game in
                         NFLGameCard(
                             game: game,
-                            consensus: consensusStore.consensus(for: .nfl, gameId: GameConsensusKey.nfl(game))
+                            consensus: consensusStore.consensus(for: .nfl, gameId: GameConsensusKey.nfl(game)),
+                            deferPicks: store.restoredAt[.nfl] != nil && store.isLoading(sport: .nfl)
                         ) {
                             open(nil) { nflSheetStore.openGameSheet(game) }
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .nfl, date: section.key))
                         .matchedTransitionSource(id: "nfl-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -1005,10 +1031,12 @@ struct GamesView: View {
                     ForEach(section.items) { game in
                         CFBGameCard(
                             game: game,
-                            consensus: consensusStore.consensus(for: .cfb, gameId: GameConsensusKey.cfb(game))
+                            consensus: consensusStore.consensus(for: .cfb, gameId: GameConsensusKey.cfb(game)),
+                            deferPicks: store.restoredAt[.cfb] != nil && store.isLoading(sport: .cfb)
                         ) {
                             open(nil) { cfbSheetStore.openGameSheet(game) }
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .cfb, date: section.key))
                         .matchedTransitionSource(id: "cfb-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -1040,6 +1068,7 @@ struct GamesView: View {
                         ) {
                             open(nil) { ncaabSheetStore.openGameSheet(game) }
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .ncaab, date: section.key))
                         .matchedTransitionSource(id: "ncaab-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -1070,6 +1099,7 @@ struct GamesView: View {
                         ) {
                             open(nil) { mlbSheetStore.openGameSheet(game) }
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .mlb, date: section.key))
                         .matchedTransitionSource(id: "mlb-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }
@@ -1101,6 +1131,7 @@ struct GamesView: View {
                         ) {
                             open(nil) { nbaSheetStore.openGameSheet(game) }
                         }
+                        .environment(\.feedConsensusPhase, consensusStore.phase(for: .nba, date: section.key))
                         .matchedTransitionSource(id: "nba-\(game.id)", in: cardTransition)
                         .padding(.horizontal, 12)
                     }

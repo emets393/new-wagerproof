@@ -333,7 +333,11 @@ struct MainTabView: View {
             // (Outliers matchup taps, SearchView results) can resolve a
             // gameId to a typed game on first interaction — not only after
             // the user has visited the Games tab.
-            await gamesStore.refreshAll()
+            await gamesStore.loadAtLaunch()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, !HomeFeedEnvironment.isFixture else { return }
+            Task { await gamesStore.refresh(sport: gamesStore.selectedSport) }
         }
         .task(id: currentUserId) {
             agentsStore.bind(userId: currentUserId)

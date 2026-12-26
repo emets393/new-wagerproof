@@ -92,6 +92,12 @@ import java.text.DateFormat
 import java.time.Instant
 import java.util.Date
 import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.wagerproof.app.features.gamecards.LocalConsensusState
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
@@ -138,7 +144,10 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) { if (!feed.isFixture) store.retryFailed() }
     LaunchedEffect(feed.filter.sport) {
         // Tools and chat open on the league last looked at.
-        feed.filter.sport?.let { store.selectedSport = it }
+        feed.filter.sport?.let {
+            store.selectedSport = it
+            if (!feed.isFixture) store.refresh(it)
+        }
     }
     LaunchedEffect(isMatchups, matchupSports) {
         // needsInitialLoad, not `is Idle`: one failed fetch would otherwise hide
@@ -151,9 +160,21 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     // inside a per-sport adapter. MLB's feed spans today AND tomorrow, so every
     // distinct date goes into the same call or the next day's cards stay bare.
     // See .claude/docs/18_agent_consensus.md.
-    LaunchedEffect(store.games) {
-        if (feed.isFixture) return@LaunchedEffect
-        sportsWithGames.forEach { graph.agentConsensus.refresh(it, slateDates(store, it)) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val requests = remember(store.games) { sportsWithGames.associateWith { slateDates(store, it) } }
+    val active = graph.mainTab.selected == MainTabStore.Tab.Games && !feed.isFixture
+    LaunchedEffect(requests, lifecycle, active) {
+        if (!active || requests.isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            requests.forEach { (sport, dates) ->
+                launch {
+                    while (isActive) {
+                        graph.agentConsensus.refresh(sport, dates)
+                        delay(graph.agentConsensus.refreshDelayMillis(sport, dates))
+                    }
+                }
+            }
+        }
     }
     val isBrowsingProps = feed.filter.kind == HomePick.Kind.PROP
     val leagues = propSports(feed)
@@ -174,7 +195,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
         }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { feedInput(graph) to listOf(feed.agentPicks, feed.nbaRows, feed.nbaDefs, consensusRevision(graph, store)) }
+        snapshotFlow { feedInput(graph) to listOf(feed.agentPicks, feed.nbaRows, feed.nbaDefs, graph.agentConsensus.bySport) }
             .conflate()
             .collect { (input, _) ->
                 feed.rebuild(input)
@@ -291,14 +312,6 @@ private fun feedInput(graph: AppGraph): HomeFeedBuilder.Input {
     )
 }
 
-/** Touches the consensus slates the builder reads lazily, so a late one rebuilds the feed. */
-private fun consensusRevision(graph: AppGraph, store: GamesStore): Int =
-    store.games.nfl.count { graph.agentConsensus.consensus(GamesStore.Sport.nfl, GameConsensusKey.of(it)) != null } +
-        store.games.cfb.count { graph.agentConsensus.consensus(GamesStore.Sport.cfb, GameConsensusKey.of(it)) != null } +
-        store.games.nba.count { graph.agentConsensus.consensus(GamesStore.Sport.nba, GameConsensusKey.of(it)) != null } +
-        store.games.ncaab.count { graph.agentConsensus.consensus(GamesStore.Sport.ncaab, GameConsensusKey.of(it)) != null } +
-        store.games.mlb.count { graph.agentConsensus.consensus(GamesStore.Sport.mlb, GameConsensusKey.of(it)) != null }
-
 /** Leagues whose props are loaded: those in season, plus one the user picked. */
 private fun propSports(feed: HomeFeedStore): List<GamesStore.Sport> =
     listOf(GamesStore.Sport.nfl, GamesStore.Sport.nba, GamesStore.Sport.mlb)
@@ -339,8 +352,11 @@ private suspend fun refreshEverything(graph: AppGraph, bestPicks: MLBPlayerPropP
 /** Named when a league failed to refresh and its older numbers are showing. */
 private fun staleNote(store: GamesStore): String? {
     val stale = GamesStore.Sport.displayOrder().filter { store.errorMessage(it) != null && store.games.count(it) > 0 }
-    if (stale.isEmpty()) return null
-    val since = stale.mapNotNull { store.lastFetched[it] }.minOrNull()?.let {
+    if (stale.isEmpty()) {
+        val saved = store.restoredAt.filterKeys { store.games.count(it) > 0 }.values.minOrNull() ?: return null
+        return "Saved at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(saved))} · Updating…"
+    }
+    val since = stale.mapNotNull { store.lastFetched[it] ?: store.restoredAt[it] }.minOrNull()?.let {
         " Showing lines from ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))}."
     }.orEmpty()
     return "Couldn't refresh ${stale.joinToString { it.label }}.$since"
@@ -450,7 +466,7 @@ private fun isLoadingPicks(graph: AppGraph, canSeeProps: Boolean): Boolean {
         (graph.props.isLoadingMLB && !graph.props.hasLoadedMLB) || (graph.props.isLoadingNFL && !graph.props.hasLoadedNFL) ||
             (feed.isLoadingNba && feed.nbaRows.isEmpty())
         )
-    val games = GamesStore.Sport.entries.any { graph.games.isLoading(it) && graph.games.games.count(it) == 0 }
+    val games = GamesStore.Sport.entries.any { (graph.games.isLoading(it) || graph.games.loadState[it] is LoadState.Idle) && graph.games.games.count(it) == 0 }
     return when (feed.filter.kind) {
         // A prop needs its game too: until both slates are in, it cannot be listed.
         HomePick.Kind.PROP -> props || games
@@ -729,8 +745,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
-                        NFLGameCard(game = game, onPress = {
+                    itemsIndexedKeyed(section.items, sport, section.key, { "${sport.name}-${it.id}" }) { index, game ->
+                        NFLGameCard(game = game, deferPicks = store.restoredAt[sport] != null && store.isLoading(sport), onPress = {
                             graph.homeFeed.openedPick = null
                             graph.nflGameSheet.openGameSheet(game)
                             nav.openGameDetail("nfl", game.id)
@@ -746,8 +762,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
-                        CFBGameCard(game = game, onPress = {
+                    itemsIndexedKeyed(section.items, sport, section.key, { "${sport.name}-${it.id}" }) { index, game ->
+                        CFBGameCard(game = game, deferPicks = store.restoredAt[sport] != null && store.isLoading(sport), onPress = {
                             graph.homeFeed.openedPick = null
                             graph.cfbGameSheet.openGameSheet(game)
                             nav.openGameDetail("cfb", game.id)
@@ -763,7 +779,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
+                    itemsIndexedKeyed(section.items, sport, section.key, { "${sport.name}-${it.id}" }) { index, game ->
                         NCAABGameCard(game = game, onPress = {
                             graph.homeFeed.openedPick = null
                             graph.ncaabGameSheet.openGameSheet(game)
@@ -781,7 +797,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.officialDate) }, { GameCardFormatting.formatCompactDate(it.officialDate) })
                 sections.forEach { section ->
                     item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
+                    itemsIndexedKeyed(section.items, sport, section.key, { "${sport.name}-${it.id}" }) { index, game ->
                         MLBGameCard(game = game, onPress = {
                             graph.homeFeed.openedPick = null
                             graph.mlbGameSheet.openGameSheet(game)
@@ -798,7 +814,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
                 val sections = GameDateGrouping.group(games, { GameDateGrouping.dateKey(it.gameDate) }, { GameCardFormatting.formatCompactDate(it.gameDate) })
                 sections.forEach { section ->
                     item(key = "${sport.name}-hdr-${section.key}") { DateSectionHeader(section.label) }
-                    itemsIndexedKeyed(section.items, { "${sport.name}-${it.id}" }) { index, game ->
+                    itemsIndexedKeyed(section.items, sport, section.key, { "${sport.name}-${it.id}" }) { index, game ->
                         NBAGameCard(game = game, onPress = {
                             graph.homeFeed.openedPick = null
                             graph.nbaGameSheet.openGameSheet(game)
@@ -816,10 +832,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sportDateSections(
 /** items() with a stable string key + zero-based index passed to the content. */
 private inline fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
     list: List<T>,
+    sport: GamesStore.Sport,
+    date: String,
     crossinline key: (T) -> String,
     crossinline content: @Composable (index: Int, item: T) -> Unit,
 ) {
     list.forEachIndexed { index, item ->
-        item(key = key(item)) { content(index, item) }
+        item(key = key(item)) {
+            val graph = appGraph()
+            val state = if (graph.proAccess.isTierRestricted(SubscriptionTier.PRO)) null
+                else graph.agentConsensus.loadState(sport, date)
+            CompositionLocalProvider(LocalConsensusState provides state) { content(index, item) }
+        }
     }
 }
