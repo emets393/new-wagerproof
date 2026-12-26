@@ -71,10 +71,24 @@ either way.
 
 **It fails loud, without crying wolf.** Games-but-no-rows exits non-zero rather than writing
 blanks — see the `bookIds` note in `fetch_action.py`, where a bad query returns games with
-`markets: {}`, no odds and no error. The one case that is NOT a defect is a date whose games
-are too far out for any book to have posted a market, which is real on an NCAAB November
-morning, so the hard failure needs a game tipping inside 36 hours; further out prints a
-warning and moves on. A failed scheduled workflow emails the repo owner, and
+`markets: {}`, no odds and no error. Two cases are NOT that defect. A date too far out for
+any book to have posted a market is real on an NCAAB November morning, so the emptiness only
+counts when a game tips inside 36 hours. And a league is only *one* of four: all four share
+the endpoint, the `bookIds` list and the parser, so a query break cannot hit one and spare
+three. ⛔ Both conditions together, never either alone — a league is forgiven only when its
+board is also under five games, because a full 16-game NFL board that parses nothing is a
+defect however healthy its siblings are, and siblings-parsed on its own would quietly
+downgrade that to a log line. Judgement is deferred until every league has run, so a dead
+league no longer aborts the run before the healthy ones capture.
+
+The alarm fired hourly over nothing on 2026-12-26: college basketball was dark for the
+Christmas break (0 games Dec 24-26, one game on the 27th with no book posted) and the
+36-hour escape lapsed mid-morning as that lone game approached, failing ~20 consecutive runs
+while NFL, CFB and NBA wrote normally every time. The board-plus-siblings rule is what
+replaced it; `EMPTY_BOARD_GAMES` cannot lapse as a tip-off approaches, which is how the bare
+clock came to cry wolf.
+
+A failed scheduled workflow emails the repo owner, and
 `health_sweep.py` carries a staleness probe besides, because an Actions failure does not
 reach the Render alert channel the other football jobs use. ⛔ That probe is PER SPORT: one
 overall `max(snap_ts)` would let a live NBA slate mask the football endpoint having died.
