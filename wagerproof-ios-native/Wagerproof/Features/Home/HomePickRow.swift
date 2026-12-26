@@ -24,6 +24,7 @@ struct HomePickRow: View {
             .foregroundStyle(Color.appTextPrimary)
     }
 
+    @Environment(\.matchArrivals) private var arrivals
     @State private var showingAgents = false
 
     var body: some View {
@@ -42,6 +43,8 @@ struct HomePickRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show agent picks for \(pick.title)")
                 .accessibilityIdentifier("home.agents.\(pick.id)")
+                .onChange(of: showingAgents) { _, shown in arrivals?.presenting = shown ? pick.id : nil }
+                .onDisappear { if arrivals?.presenting == pick.id { arrivals?.presenting = nil } }
                 .popover(isPresented: $showingAgents) {
                     HomeAgentSummary(pick: pick)
                         .presentationCompactAdaptation(.popover)
@@ -49,6 +52,13 @@ struct HomePickRow: View {
             }
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Color.appBorder.opacity(0.5)).frame(height: 0.5) }
+    }
+
+    private var speech: String? {
+        guard isActive, !showingAgents, typeSize < .xxLarge, let lead = pick.agents.first,
+              let arrivals, !arrivals.scrolling, arrivals.visible.contains(pick.id),
+              let message = arrivals.speech, message.key == pick.id + "|" + lead.id else { return nil }
+        return message.text
     }
 
     private var matchup: some View {
@@ -83,6 +93,15 @@ struct HomePickRow: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(speech == nil ? 1 : 0)
+                    .overlay(alignment: .trailing) {
+                        if let speech, let lead = pick.agents.first {
+                            AgentSpeechBubble(text: speech, accent: AgentColorPalette.primary(for: lead.color), compact: true)
+                                .offset(x: 6, y: 2)
+                                .allowsHitTesting(false)
+                                .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Unmatched rows keep the price and chevron centered together.
@@ -240,55 +259,102 @@ struct HomeMarketMark: View {
     }
 }
 
-/// Track exact matches across the whole slate. Filtering and lazy row reuse
-/// must never make an existing agreement look like a newly delivered pick.
+/// A single owner for the visible list. Lazy rows report visibility, but never
+/// start their own timers or compete for the next entrance.
 @MainActor
 @Observable
 final class HomeMatchArrivals {
     var scrolling = false
-    // Only reserve a slot when the caller is still visible and ready. A fast
-    // scroll can cancel dozens of cells without delaying the ones that remain.
-    @ObservationIgnored private var nextStart = ContinuousClock.now
-
-    func waitForTurn(position: Int) async throws {
-        // Let the text paint first. Give leading faces a head start over the
-        // overlapping second and third agents, even across different rows.
-        try await Task.sleep(for: .milliseconds(45 + position * 85))
-        while nextStart > .now {
-            try await Task.sleep(until: nextStart, clock: .continuous)
-        }
-        try Task.checkCancellation()
-        nextStart = .now + .milliseconds(32)
-    }
-
-    @ObservationIgnored private var known = Set<String>()
-    @ObservationIgnored private var pending: [String: ContinuousClock.Instant] = [:]
+    var visible: Set<String> = []
+    var presenting: String?
+    private(set) var revealed: Set<String> = []
+    private(set) var speech: (key: String, text: String)?
+    @ObservationIgnored private var spoken: Set<String> = []
     @ObservationIgnored private var owner: String?
     @ObservationIgnored private var day = ""
+    @ObservationIgnored private var lastSpeech: ContinuousClock.Instant?
 
-    func record(_ picks: [HomePick], owner: String?, visible: Bool) {
-        let today = HomeFeedFormat.dateKey(Date())
-        if self.owner != owner || day != today {
-            known.removeAll()
-            pending.removeAll()
-            self.owner = owner
-            day = today
-        }
-        let now = ContinuousClock.now
-        pending = pending.filter { $0.value > now }
-        for pick in picks {
-            for agent in pick.agents {
-                let key = pick.id + "|" + agent.id
-                if known.insert(key).inserted && visible {
-                    pending[key] = now + .seconds(2)
-                }
-            }
-        }
+    func resetIfNeeded(owner: String?, day: String) {
+        guard self.owner != owner || self.day != day else { return }
+        self.owner = owner
+        self.day = day
+        revealed.removeAll()
+        spoken.removeAll()
+        lastSpeech = nil
+        speech = nil
     }
 
-    func claim(_ key: String) -> Bool {
-        guard let deadline = pending.removeValue(forKey: key) else { return false }
-        return deadline > .now
+    func run(_ rows: [HomePick], reduced: Bool) async throws {
+        speech = nil
+        let queue = rows.flatMap { pick in
+            var keys = pick.agents.prefix(3).map { pick.id + "|" + $0.id }
+            if pick.agents.count > 3 { keys.append(pick.id + "|+more") }
+            return keys.map { (pick.id, $0) }
+        }.filter { !revealed.contains($0.1) }
+        if reduced { revealed.formUnion(queue.map(\.1)) }
+        else {
+            var previous: String?
+            for (row, key) in queue {
+                let delay = previous == nil ? 420 : (previous == row ? 205 : 470)
+                try await Task.sleep(for: .milliseconds(delay))
+                try Task.checkCancellation()
+                withAnimation(.spring(response: 0.31, dampingFraction: 0.55)) {
+                    _ = revealed.insert(key)
+                }
+                previous = row
+            }
+        }
+        // Speak at most once per settled viewport. An offscreen or stale
+        // generation is cancelled by the parent task's visibility identity.
+        try await Task.sleep(for: .milliseconds(750))
+        guard let pick = rows.first(where: { !spoken.contains($0.id) }),
+              let agent = pick.agents.first else { return }
+        if let lastSpeech {
+            try await Task.sleep(until: lastSpeech + .seconds(9), clock: .continuous)
+        }
+        let line = await AgentVoice.pickLine(pick, agent: agent)
+        try Task.checkCancellation()
+        guard visible.contains(pick.id), !scrolling, presenting == nil else { return }
+        lastSpeech = .now
+        spoken.insert(pick.id)
+        withAnimation(reduced ? nil : .spring(duration: 0.3, bounce: 0.15)) {
+            speech = (pick.id + "|" + agent.id, line)
+        }
+        try await Task.sleep(for: .seconds(3.2))
+        withAnimation(reduced ? nil : .easeOut(duration: 0.18)) { speech = nil }
+    }
+
+    func dismiss() { speech = nil }
+}
+
+struct HomeMatchSequence: ViewModifier {
+    let arrivals: HomeMatchArrivals
+    let picks: [HomePick]
+    let owner: String?
+    let active: Bool
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private struct Plan: Equatable {
+        let owner: String?
+        let day: String
+        let reduced: Bool
+        let rows: [[String]]
+    }
+
+    func body(content: Content) -> some View {
+        let running = active && scene == .active && !arrivals.scrolling && arrivals.presenting == nil
+        let rows = running ? picks.filter { !$0.agents.isEmpty && arrivals.visible.contains($0.id) } : []
+        let plan = Plan(owner: owner, day: HomeFeedFormat.dateKey(Date()), reduced: reduced,
+                        rows: rows.map { [$0.id] + $0.agents.map(\.id) })
+        content.task(id: plan) {
+            guard !Task.isCancelled else { return }
+            arrivals.resetIfNeeded(owner: owner, day: plan.day)
+            arrivals.dismiss()
+            guard !rows.isEmpty else { return }
+            try? await arrivals.run(rows, reduced: reduced)
+        }
+        .onDisappear { arrivals.dismiss() }
     }
 }
 
@@ -303,54 +369,22 @@ private struct MatchPortrait: View {
     let rank: Int?
     let position: Int
     @Environment(\.matchArrivals) private var arrivals
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.rosterMotionEnabled) private var visible
-    @State private var mountedKey: String?
-    @State private var pop = false
-
-    private struct Request: Equatable {
-        let key: String
-        let active: Bool
-        let scrolling: Bool
-    }
 
     var body: some View {
         let color = AgentColorPalette.primary(for: agent.color)
-        let request = Request(key: key, active: visible && scene == .active, scrolling: arrivals?.scrolling == true)
-        Group {
-            if mountedKey == key {
+        let shown = reduced || arrivals?.revealed.contains(key) != false
+        ZStack {
+            if shown {
                 InlineAgentMascot(id: agent.id, size: 34, color: color, spriteIndex: agent.spriteIndex,
                                   crownRank: rank, pickID: key, hasFire: hasFire)
-                    .environment(\.rosterMotionEnabled, request.active && !request.scrolling)
+                    .environment(\.rosterMotionEnabled, visible && arrivals?.scrolling != true)
                     .environment(\.secondaryPickPortrait, position > 0)
-            } else {
-                // The saved shape and tint, with no timeline, projection or
-                // particle system. Keep the row geometry stable during startup.
-                let index = agent.spriteIndex.flatMap { (0...7).contains($0) ? $0 : nil } ?? AgentSpriteIndex.forSeed(agent.id)
-                AgentPortrait(index: index, color: color, size: 34)
-                    .scaleEffect(x: -1, y: 1)
+                    .transition(.scale(scale: 0.22, anchor: .bottom).combined(with: .opacity))
             }
         }
-            .keyframeAnimator(initialValue: 1.0, trigger: pop) { face, scale in
-                face.scaleEffect(scale)
-                    .offset(x: (1 - scale) * 9, y: (1 - scale) * 5)
-                    .rotationEffect(.degrees((1 - scale) * 14))
-            } keyframes: { _ in
-                MoveKeyframe(0.18)
-                CubicKeyframe(1.28, duration: 0.18)
-                CubicKeyframe(0.94, duration: 0.11)
-                SpringKeyframe(1, duration: 0.21, spring: .snappy)
-            }
-            .task(id: request) {
-                guard request.active, !request.scrolling, mountedKey != key else { return }
-                do { try await arrivals?.waitForTurn(position: position) }
-                catch { return }
-                guard !Task.isCancelled else { return }
-                mountedKey = key
-                if arrivals?.claim(key) == true && !reduceMotion { pop.toggle() }
-            }
-            .onDisappear { mountedKey = nil }
+        .frame(width: 34, height: 34)
     }
 }
 
@@ -359,6 +393,8 @@ struct HomeAgentStack: View {
     let isActive: Bool
     private var agents: [HomePick.AgentRef] { pick.agents }
     @State private var inViewport = false
+    @Environment(\.matchArrivals) private var arrivals
+    @Environment(\.accessibilityReduceMotion) private var reduced
     private let shown = 3
     @Environment(LeaderboardStore.self) private var rankings: LeaderboardStore?
 
@@ -375,10 +411,16 @@ struct HomeAgentStack: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.appTextSecondary)
                     .padding(.leading, 12)
+                    .opacity(reduced || arrivals?.revealed.contains(pick.id + "|+more") != false ? 1 : 0)
             }
         }
         // A lazy stack can keep offscreen rows mounted. Stop those clocks too.
-        .onScrollVisibilityChange(threshold: 0.1) { inViewport = $0 }
+        .onScrollVisibilityChange(threshold: 0.65) { visible in
+            inViewport = visible
+            if visible { arrivals?.visible.insert(pick.id) }
+            else { arrivals?.visible.remove(pick.id) }
+        }
+        .onDisappear { arrivals?.visible.remove(pick.id) }
         .environment(\.rosterMotionEnabled, isActive && inViewport)
     }
 }

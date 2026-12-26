@@ -186,6 +186,9 @@ struct GamesView: View {
                             }
                         }
                         .pickListStyle()
+                        .modifier(HomeMatchSequence(arrivals: matchArrivals, picks: feed.visible + feed.otherProps,
+                                                    owner: agentsStore?.userId,
+                                                    active: isOnScreen && openMatchupId == nil && !showSortSheet && !showBestPicks))
                         .onScrollPhaseChange { _, phase in matchArrivals.scrolling = phase.isScrolling }
                         .onDisappear { matchArrivals.scrolling = false }
                     } else {
@@ -241,8 +244,6 @@ struct GamesView: View {
                 if feed.hasBuilt { try? await Task.sleep(for: .milliseconds(150)) }
                 guard !Task.isCancelled else { return }
                 feed.rebuild(feedInput)
-                matchArrivals.record(feed.picks, owner: agentsStore?.userId,
-                                     visible: isOnScreen && openMatchupId == nil && feed.mode == .picks)
             }
             .task(id: isOnScreen) {
                 guard isOnScreen else { return }

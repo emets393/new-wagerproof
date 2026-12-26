@@ -243,7 +243,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                 if (graph.mainTab.selected == MainTabStore.Tab.Games) (if (isMatchups) matchupsState else picksState).scrollToItem(0)
             }
             LaunchedEffect(feed.filter) { picksState.scrollToItem(0) }
-            HomeMatchMotion(picksState, feed.picks, graph.agents.userId,
+            HomeMatchMotion(picksState, feed.visible + feed.otherProps, graph.agents.userId,
                 showing = !isMatchups && !showSortSheet && !showBestPicks && selectedTool == null,
             ) {
                 LazyColumn(

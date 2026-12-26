@@ -12,6 +12,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,7 +92,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier) {
     var showAgents by remember(pick.id) { mutableStateOf(false) }
+    val motion = LocalMatchMotion.current
     if (showAgents && pick.agents.isNotEmpty()) {
+        DisposableEffect(motion) {
+            motion?.presenting = true
+            onDispose { motion?.presenting = false }
+        }
         val graph = appGraph()
         AppModalBottomSheet(onDismissRequest = { showAgents = false }) {
             LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -102,7 +110,7 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                     val performance = graph.agents.agents.firstOrNull { it.id.equals(agent.id, true) }?.performance
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MatchPortrait(pick, agent, graph.agentsLeaderboard.crownRanks[agent.id.lowercase()], index, false, Modifier)
+                        MatchPortrait(pick, agent, graph.agentsLeaderboard.crownRanks[agent.id.lowercase()], index, false, Modifier, inFeed = false)
                         Column(Modifier.weight(1f)) {
                             Text(agent.name, fontWeight = FontWeight.SemiBold)
                             agent.confidence?.let { Text("Confidence $it/5", color = AppColors.appPrimary) }
@@ -139,6 +147,9 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
             HomeTeamPair(pick)
             val hasAgents = pick.agents.isNotEmpty()
             val largeText = LocalDensity.current.fontScale >= 1.3f
+            val speaking = !largeText && pick.agents.firstOrNull()?.let {
+                LocalMatchMotion.current?.speaker == pick.id + "|" + it.id
+            } == true
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HomeMarketMark(pick, Modifier.padding(top = 2.dp))
@@ -147,14 +158,27 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                     if (hasAgents) pick.price?.let { Odds(it, 16) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            listOf(pick.matchup, pick.sport.label, pick.timeLabel.replace(" ", "\u00a0")).filter { it.isNotEmpty() }.joinToString(" · "),
-                            color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
-                            maxLines = if (largeText) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 3.dp),
-                        )
-                        if (pick.reasons.isNotEmpty()) ReasonLine(pick.reasons, seed = pick.id, modifier = Modifier.padding(top = 6.dp))
+                    Box(Modifier.weight(1f)) {
+                        Column(Modifier.fillMaxWidth().alpha(if (speaking) 0f else 1f)) {
+                            Text(
+                                listOf(pick.matchup, pick.sport.label, pick.timeLabel.replace(" ", "\u00a0")).filter { it.isNotEmpty() }.joinToString(" · "),
+                                color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
+                                maxLines = if (largeText) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 3.dp),
+                            )
+                            if (pick.reasons.isNotEmpty()) ReasonLine(pick.reasons, seed = pick.id, modifier = Modifier.padding(top = 6.dp))
+                        }
+                        if (speaking) {
+                            val lead = pick.agents.first()
+                            val text = lead.rationale?.trim()?.takeIf { it.length in 1..46 }
+                                ?: lead.confidence?.takeIf { it in 1..5 }?.let { "I rated this $it out of 5." }
+                                ?: "I’m on ${pick.title}."
+                            Text(text, color = AppColors.appTextPrimary, fontSize = 12.sp, lineHeight = 15.sp,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)
+                                    .background(AppColors.appSurfaceElevated, RoundedCornerShape(14.dp, 14.dp, 3.dp, 14.dp))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
                     }
                     if (hasAgents && !largeText) AgentStack(pick) { showAgents = true }
                 }
@@ -258,6 +282,7 @@ private fun AgentStack(pick: HomePick, modifier: Modifier = Modifier, onTap: () 
     val crowns = graph.agentsLeaderboard.crownRanks
     val working = graph.agentActivity.activeIds
     val agents = pick.agents
+    val motion = LocalMatchMotion.current
     Row(modifier.clickable(onClick = onTap).padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy((-8).dp), verticalAlignment = Alignment.CenterVertically) {
         agents.take(MAX_FACES).forEachIndexed { index, agent ->
             key(agent.id) {
@@ -267,12 +292,13 @@ private fun AgentStack(pick: HomePick, modifier: Modifier = Modifier, onTap: () 
         }
         if (agents.size > MAX_FACES) {
             Text("+${agents.size - MAX_FACES}", color = AppColors.appTextSecondary, fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp))
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp)
+                    .alpha(if (motion == null || motion.reduced || motion.revealed[pick.id + "|+more"] == true) 1f else 0f))
         }
     }
 }
 
-private const val MAX_FACES = 3
+internal const val MAX_FACES = 3
 
 /**
  * Shows up to four facts one at a time. Each line changes on its own beat, so the

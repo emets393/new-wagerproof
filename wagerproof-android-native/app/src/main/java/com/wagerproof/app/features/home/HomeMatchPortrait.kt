@@ -1,6 +1,10 @@
 package com.wagerproof.app.features.home
 
 import android.os.SystemClock
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.Canvas
@@ -50,39 +54,56 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** One clock for every visible face. Read only in Canvas so frames never recompose a pick row. */
-private class MatchMotion(val list: LazyListState, val reduced: Boolean) {
+internal class MatchMotion(val list: LazyListState, val reduced: Boolean) {
     val lead = mutableLongStateOf(0)
     val behind = mutableLongStateOf(0)
     val moving by derivedStateOf { list.isScrollInProgress }
-    private val known = hashSetOf<String>()
-    private val pending = hashMapOf<String, Long>()
-    private var next = 0L
+    val revealed = mutableStateMapOf<String, Boolean>()
+    var speaker by mutableStateOf<String?>(null)
+    var presenting by mutableStateOf(false)
+    private val spoken = hashSetOf<String>()
+    private var nextSpeech = 0L
 
-    fun record(picks: List<HomePick>, active: Boolean) {
-        val now = SystemClock.elapsedRealtime()
-        pending.entries.removeAll { it.value < now }
-        for (pick in picks) for (agent in pick.agents) {
-            val key = pick.id + "|" + agent.id
-            if (known.add(key) && active) pending[key] = now + 2000
+    // Use actual layout order, including after filtering and sorting. The key
+    // excludes odds and rationale so a data refresh can't restart the queue.
+    fun viewport(picks: Map<String, HomePick>): List<List<String>> {
+        if (moving || presenting) return emptyList()
+        val layout = list.layoutInfo
+        return layout.visibleItemsInfo.mapNotNull { item ->
+            val pick = picks[item.key as? String ?: return@mapNotNull null] ?: return@mapNotNull null
+            val height = minOf(item.offset + item.size, layout.viewportEndOffset) -
+                maxOf(item.offset, layout.viewportStartOffset)
+            if (height < item.size * .65f || pick.agents.isEmpty()) return@mapNotNull null
+            buildList {
+                add(pick.id)
+                pick.agents.take(MAX_FACES).forEach { add(pick.id + "|" + it.id) }
+                if (pick.agents.size > MAX_FACES) add(pick.id + "|+more")
+            }
         }
     }
 
-    // Scrolling cancels prefetches before they take a slot. Text paints first.
-    suspend fun mount(position: Int, key: String): Boolean {
-        if (reduced) return false
-        delay(45L + position * 85L)
-        while (true) {
-            val now = SystemClock.elapsedRealtime()
-            if (now >= next) {
-                next = now + 32
-                return (pending.remove(key) ?: 0) > now
-            }
-            delay(next - now)
+    suspend fun cascade(rows: List<List<String>>) {
+        var previous: String? = null
+        for (row in rows) for (key in row.drop(1)) {
+            if (key in revealed) continue
+            if (!reduced) delay(when (previous) {
+                null -> 420L
+                row.first() -> 205L
+                else -> 470L
+            })
+            revealed[key] = true
+            previous = row.first()
         }
+        val row = rows.firstOrNull { it.first() !in spoken } ?: return
+        delay(maxOf(750L, nextSpeech - SystemClock.elapsedRealtime()))
+        spoken.add(row.first())
+        nextSpeech = SystemClock.elapsedRealtime() + 9_000
+        speaker = row[1]
+        try { delay(3_200) } finally { speaker = null }
     }
 }
 
-private val LocalMatchMotion = staticCompositionLocalOf<MatchMotion?> { null }
+internal val LocalMatchMotion = staticCompositionLocalOf<MatchMotion?> { null }
 
 @Composable
 internal fun HomeMatchMotion(
@@ -94,8 +115,12 @@ internal fun HomeMatchMotion(
     val day = HomeFeedFormat.dateKey(Instant.now())
     val clock = remember(list, owner, day, reduced) { MatchMotion(list, reduced) }
     val hasMatches = remember(picks) { picks.any { it.agents.isNotEmpty() } }
-    LaunchedEffect(clock, picks) {
-        clock.record(picks, showing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    val latest by rememberUpdatedState(remember(picks) { picks.associateBy { it.id } })
+    LaunchedEffect(clock, lifecycle, showing) {
+        if (!showing) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { clock.viewport(latest) }.collectLatest { clock.cascade(it) }
+        }
     }
     val ticking = showing && hasMatches && !clock.reduced && !clock.moving
     LaunchedEffect(clock, lifecycle, ticking) {
@@ -121,9 +146,9 @@ internal fun HomeMatchMotion(
 
 @Composable
 internal fun MatchPortrait(
-    pick: HomePick, agent: HomePick.AgentRef, rank: Int?, position: Int, working: Boolean, modifier: Modifier,
+    pick: HomePick, agent: HomePick.AgentRef, rank: Int?, position: Int, working: Boolean, modifier: Modifier, inFeed: Boolean = true,
 ) {
-    val motion = LocalMatchMotion.current
+    val motion = LocalMatchMotion.current.takeIf { inFeed }
     val key = pick.id + "|" + agent.id
     val color = remember(agent.color) { agentMascotColor(AgentColorPalette.primary(agent.color)) }
     val metal = remember(rank, color) { CrownMetal.forRank(rank, color) }
@@ -131,32 +156,26 @@ internal fun MatchPortrait(
     val visible by remember(motion, pick.id) {
         derivedStateOf { motion == null || motion.list.layoutInfo.visibleItemsInfo.any { it.key == pick.id } }
     }
-    var ready by remember(motion, key) { mutableStateOf(false) }
-    val pop = remember(key) { Animatable(1f) }
-    val active = visible && motion?.moving != true
-    LaunchedEffect(motion, key, active) {
-        if (ready || !active) return@LaunchedEffect
-        val arrived = motion?.mount(position, key) == true
-        ready = true
-        if (arrived) {
-            pop.snapTo(.18f)
-            try {
-                pop.animateTo(1f, keyframes {
-                    durationMillis = 500
-                    1.28f at 180
-                    .94f at 290
-                })
-            } finally {
-                pop.snapTo(1f)
-            }
+    val ready = motion == null || motion.reduced || motion.revealed[key] == true
+    val pop = remember(motion, key) { Animatable(if (ready) 1f else 0f) }
+    LaunchedEffect(ready, key, motion) {
+        if (ready && pop.value == 0f) {
+            pop.snapTo(.22f)
+            pop.animateTo(1f, keyframes {
+                durationMillis = 385
+                1.13f at 177
+                .97f at 285
+            })
         }
     }
     Box(modifier.size(34.dp).graphicsLayer {
+        alpha = (pop.value * 2).coerceAtMost(1f)
+        translationY = (1 - pop.value) * 7.dp.toPx()
         scaleX = pop.value
         scaleY = pop.value
         rotationZ = (1 - pop.value) * 14
     }) {
-        if (ready) {
+        if (ready && visible && motion?.moving != true) {
             val renderer = remember { AgentRenderer() }
             val path = remember { Path() }
             val frame = remember { AgentFrame() }
@@ -175,7 +194,7 @@ internal fun MatchPortrait(
                 if (pick.hasMassiveSignal) drawFlame(t, path, position == 0)
                 renderer.draw(this, agent.spriteIndex, color, frame, metal = metal, glint = crownGlint(ms, seed))
             }
-        } else {
+        } else if (ready) {
             Canvas(Modifier.size(34.dp)) {
                 scale(-1f, 1f) { drawStaticAgentMascot(agent.spriteIndex, color) }
             }
