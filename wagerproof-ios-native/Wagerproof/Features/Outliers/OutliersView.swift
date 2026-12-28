@@ -25,6 +25,7 @@ struct OutliersView: View {
             ScrollView {
                 OutliersTrendsView(store: trendsStore)
             }
+            .scrollDismissesKeyboard(.immediately)
             .background(Color.appSurface.ignoresSafeArea())
             .navigationTitle("Outliers")
             .navigationBarTitleDisplayMode(.large)

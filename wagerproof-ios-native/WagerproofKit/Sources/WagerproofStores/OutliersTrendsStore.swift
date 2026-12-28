@@ -31,7 +31,8 @@ public final class OutliersTrendsStore {
         let subject: OutliersTrendsSubject
     }
 
-    @ObservationIgnored private var marketSectionsDataVersion = 0
+    private var marketSectionsDataVersion = 0
+    @ObservationIgnored private var requestID = UUID()
     @ObservationIgnored private var marketSectionsCacheKey: MarketSectionsCacheKey?
     @ObservationIgnored private var cachedMarketSections: [OutliersTrendsMarketSection] = []
 
@@ -52,7 +53,19 @@ public final class OutliersTrendsStore {
 
     public init() {}
 
+    #if DEBUG
+    public func debugSet(games: [OutliersTrendsGame], cards: [OutliersTrendsCard]) {
+        slateGames = games
+        precomputedCards = cards
+        loadState = .loaded
+        invalidateMarketSections()
+    }
+    #endif
+
     public func refresh() async {
+        let sport = self.sport
+        let request = UUID()
+        requestID = request
         guard sport.hasTrendsData else {
             loadState = .loaded
             precomputedCards = []
@@ -86,8 +99,10 @@ public final class OutliersTrendsStore {
                 break
             }
 
+            guard request == requestID, sport == self.sport else { return }
             if sport == .mlb {
                 let bundle = try await OutliersTrendsService.shared.fetchMLBBundle()
+                guard request == requestID, sport == self.sport else { return }
                 mlbBundle = bundle
                 slateGames = bundle.games
                 precomputedCards = []
@@ -100,6 +115,7 @@ public final class OutliersTrendsStore {
 
             mlbBundle = nil
             let games = try await OutliersTrendsService.shared.fetchSlateGames(sport: sport)
+            guard request == requestID, sport == self.sport else { return }
             slateGames = games
             loadState = .loaded
 
@@ -109,15 +125,18 @@ public final class OutliersTrendsStore {
                 return
             }
 
-            precomputedCards = try await OutliersTrendsService.shared.fetchPrecomputedCards(
+            let cards = try await OutliersTrendsService.shared.fetchPrecomputedCards(
                 sport: sport,
                 season: first.season,
                 week: first.week
             )
+            guard request == requestID, sport == self.sport else { return }
+            precomputedCards = cards
             lastRefreshedAt = Date()
             isLoadingTrends = false
             invalidateMarketSections()
         } catch {
+            guard request == requestID, sport == self.sport else { return }
             isLoadingTrends = false
             if slateGames.isEmpty {
                 loadState = .failed(error.localizedDescription)
@@ -174,7 +193,8 @@ public final class OutliersTrendsStore {
             )
         }
 
-        let sections = OutliersTrendsMarketSection.sections(from: source, cap: Self.sectionCardCap)
+        // Apply the rail cap in the view, after search and the selected sort.
+        let sections = OutliersTrendsMarketSection.sections(from: source, cap: .max)
         marketSectionsCacheKey = key
         cachedMarketSections = sections
         return sections

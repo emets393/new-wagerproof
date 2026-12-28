@@ -521,8 +521,39 @@ struct ScreenshotHarnessView: View {
         rc.debugSet(status: .granted, subscriptionType: "monthly", isLoading: false)
         let admin = AdminModeStore()
         admin.debugSet(isAdmin: false)
+        let trends = OutliersTrendsStore()
+        if ScreenshotHarness.target == .outliersLoaded {
+            let game = OutliersTrendsGame(id: "qa", season: 2026, week: 16, awayAb: "DET", homeAb: "MIN",
+                awayTeam: "Detroit Lions", homeTeam: "Minnesota Vikings", fgSpreadClose: 3.5, fgTotalClose: 47.5,
+                kickoff: "2026-12-28T21:25:00Z", slot: nil, assignedReferee: nil)
+            let rows: [OutliersTrendsCardRow] = [
+                .init(id: "1", text: "Won 5 of last 5 vs this opponent", coverageNote: nil, dominantPct: 1, sampleN: 5),
+                .init(id: "2", text: "Won 8 of last 10 on the road", coverageNote: nil, dominantPct: 0.8, sampleN: 10),
+                .init(id: "3", text: "Won 6 of last 8 as favorite", coverageNote: nil, dominantPct: 0.75, sampleN: 8),
+                .init(id: "4", text: "Won 7 of last 10 in division", coverageNote: nil, dominantPct: 0.7, sampleN: 10)
+            ]
+            func card(_ title: String, _ key: String, _ label: String, _ line: String, player: Bool = false) -> OutliersTrendsCard {
+                OutliersTrendsCard(id: key, gameId: game.id, matchupLabel: "DET @ MIN",
+                    subjectKind: player ? .player : .team, subjectName: title, subjectDetail: player ? "DET · WR" : nil,
+                    teamAbbr: "DET", playerId: nil, marketKey: key, betTypeLabel: label, trendValue: 1, trendSampleN: 5,
+                    lineContext: nil, bettingLines: [.init(id: key, label: label, lineText: line, oddsText: "-110", teamAbbr: "DET")],
+                    rows: rows)
+            }
+            let total = OutliersTrendsCard(id: "total", gameId: game.id, matchupLabel: "DET @ MIN",
+                subjectKind: .team, subjectName: "Minnesota Vikings", subjectDetail: nil,
+                teamAbbr: "MIN", playerId: nil, marketKey: "total", betTypeLabel: "Total", trendValue: 1, trendSampleN: 5,
+                lineContext: nil, bettingLines: [
+                    .init(id: "over", label: "Over", lineText: "Over 47.5", oddsText: "-110"),
+                    .init(id: "under", label: "Under", lineText: "Under 47.5", oddsText: "-105")
+                ], rows: rows)
+            trends.debugSet(games: [game], cards: [
+                card("Detroit Lions", "h1_spread", "1st Half Spread", "DET −3.5"),
+                card("Detroit Lions", "moneyline", "Moneyline", "DET ML"),
+                card("Amon-Ra St. Brown", "player_reception_yds", "Receiving Yards", "Over 72.5", player: true), total
+            ])
+        }
         return OutliersView()
-            .environment(OutliersTrendsStore())
+            .environment(trends)
             .environment(ParlayGodStore())
             .environment(ProAccessStore(revenueCat: rc, adminMode: admin))
             .environment(MainTabStore())
