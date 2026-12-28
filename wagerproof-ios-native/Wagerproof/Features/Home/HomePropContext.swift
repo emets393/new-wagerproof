@@ -1,146 +1,157 @@
 import SwiftUI
-import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
-/// The existing prop page a Home prop row leads to.
-enum HomePropDestination: Identifiable, Hashable {
-    case mlb(PlayerPropSelection)
-    case nfl(NFLPlayerPropSelection)
-    case nflBoard(NflBoardSelection)
-    case nba(NbaSlateProp)
+/// A tapped prop carries enough context to retry against a refreshed board.
+/// Never substitute another game when the original event leaves the slate.
+struct PlayerPropRoute: Hashable {
+    let sport: GamesStore.Sport
+    let gameID: String
+    let date: String
+    let playerID: String?
+    let player: String
+    let market: String
+    let line: Double?
+    let title: String
+    var rowID: String?
 
-    var id: String {
-        switch self {
-        case .mlb(let selection): return selection.id
-        case .nfl(let selection): return selection.id
-        case .nflBoard(let selection): return selection.transitionID
-        case .nba(let row): return row.id
+    init?(_ pick: HomePick) {
+        guard let prop = pick.prop else { return nil }
+        sport = pick.sport
+        gameID = pick.gameId
+        date = pick.dateKey
+        playerID = prop.playerId
+        player = prop.playerName
+        market = prop.marketKey
+        line = pick.line
+        title = pick.title
+        rowID = prop.sourceRowId
+    }
+
+    init?(_ pick: WatchlistPick) {
+        guard let parts = pick.propKey?.split(separator: "|", maxSplits: 1), parts.count == 2,
+              let league = GamesStore.Sport(rawValue: pick.sport) else { return nil }
+        sport = league
+        gameID = String(pick.gameKey.dropFirst(pick.sport.count + 1))
+        date = pick.dateKey
+        playerID = nil
+        player = String(parts[0])
+        market = String(parts[1])
+        line = pick.line
+        title = pick.title
+    }
+
+    init?(sport league: AgentSport, game: String, date: String, name: String?, market: String?, line: Double?, title: String) {
+        guard let name, let market, let sport = GamesStore.Sport(rawValue: league.rawValue) else { return nil }
+        self.sport = sport
+        gameID = game
+        self.date = String(date.prefix(10))
+        playerID = nil
+        player = name
+        self.market = market
+        self.line = line
+        self.title = title
+    }
+
+    private func matches(_ id: String?, _ name: String?) -> Bool {
+        if let playerID { return playerID == (id ?? name) }
+        return name.map(HomeFeedFormat.fold) == HomeFeedFormat.fold(player)
+    }
+
+    private func sameDay(_ key: String?, _ kickoff: String?) -> Bool {
+        let localDate = HomeFeedFormat.instant(kickoff).map(HomeFeedFormat.dateKey)
+        return localDate.map { $0 == date } ?? (key.map { String($0.prefix(10)) == date } ?? false)
+    }
+
+    @MainActor
+    func resolve(_ props: PropsStore, _ football: NflPropBoardStore, _ basketball: NbaPropBoardStore) -> Destination? {
+        switch sport {
+        case .mlb:
+            guard let id = Int(gameID), let matchup = props.matchup(for: id) else { return nil }
+            let items = PlayerPropFeed.items(from: [matchup], filters: MLBPropFeedFilters(market: market))
+            guard let item = items.first(where: { matches(String($0.selection.playerId), $0.selection.playerName) }) else { return nil }
+            return .mlb(item.selection)
+        case .nfl:
+            if let row = props.nflPlayers.first(where: {
+                matches($0.playerId, $0.playerName) && ($0.gameId.lowercased() == gameID.lowercased() || sameDay($0.gameDate, $0.kickoff))
+                    && $0.markets.contains { $0.market == market }
+            }) {
+                return .nfl(NFLPlayerPropSelection(player: row, preferredMarket: market, transitionID: "prop-\(row.id)-\(market)"))
+            }
+            guard let page = football.pages.first(where: {
+                matches($0.playerId, $0.playerName) && sameDay(nil, $0.kickoff) && $0.markets.contains { $0.key == market }
+            }) else { return nil }
+            return .board(NflBoardSelection(playerId: page.playerId, market: market))
+        case .nba:
+            guard let row = basketball.rows.first(where: {
+                $0.market == market && matches($0.athleteId, $0.playerName) &&
+                    (rowID == $0.id || (rowID == nil && sameDay($0.gameDate, $0.commenceTime)))
+            }) else { return nil }
+            return .nba(row)
+        case .cfb, .ncaab: return nil
         }
     }
 
-    /// Finds the loaded board entry behind a pick, opened on the same market.
-    /// Nil means the slate changed since the row was drawn.
-    @MainActor
-    static func resolve(
-        _ pick: HomePick, props: PropsStore, nflBoard: NflPropBoardStore, nbaBoard: NbaPropBoardStore
-    ) -> HomePropDestination? {
-        guard let prop = pick.prop else { return nil }
-        switch pick.sport {
-        case .mlb:
-            guard let playerId = Int(prop.playerId) else { return nil }
-            let matchups = Int(pick.gameId).flatMap(props.matchup(for:)).map { [$0] } ?? props.matchups
-            return PlayerPropFeed.items(from: matchups, filters: MLBPropFeedFilters(market: prop.marketKey))
-                .first { $0.selection.playerId == playerId }
-                .map { .mlb($0.selection) }
-        case .nfl:
-            if let player = props.nflPlayers.first(where: { ($0.playerId ?? $0.playerName) == prop.playerId }),
-               player.markets.contains(where: { $0.market == prop.marketKey }) {
-                return .nfl(NFLPlayerPropSelection(player: player, preferredMarket: prop.marketKey, transitionID: "home-\(player.id)"))
-            }
-            guard nflBoard.page(id: prop.playerId) != nil else { return nil }
-            return .nflBoard(NflBoardSelection(playerId: prop.playerId, market: prop.marketKey))
-        case .nba:
-            return nbaBoard.rows.first { $0.id == prop.sourceRowId }.map { .nba($0) }
-        case .cfb, .ncaab:
-            return nil
-        }
+    enum Destination {
+        case mlb(PlayerPropSelection)
+        case nfl(NFLPlayerPropSelection)
+        case board(NflBoardSelection)
+        case nba(NbaSlateProp)
     }
 }
 
-struct HomePropPage: View {
-    let destination: HomePropDestination
-    let nflBoard: NflPropBoardStore
-    let nbaBoard: NbaPropBoardStore
+struct RoutedPlayerProp: View {
+    let route: PlayerPropRoute
+    @Environment(PropsStore.self) private var props
+    @Environment(NflPropBoardStore.self) private var football
+    @Environment(NbaPropBoardStore.self) private var basketball
+    @State private var destination: PlayerPropRoute.Destination?
+    @State private var failed = false
+    @State private var retry = 0
 
     var body: some View {
-        Group {
-            switch destination {
-            case .mlb(let selection): PlayerPropDetailView(selection: selection)
-            case .nfl(let selection): NFLPropDetailView(selection: selection)
-            case .nflBoard(let selection): NflPropLiveCardView(selection: selection, board: nflBoard)
-            case .nba(let row): NbaPropDetailPage(row: row, store: nbaBoard)
+        TieredAccessGate(minimum: .premium, title: "Player Props") {
+            Group {
+                switch destination {
+                case .mlb(let selection): PlayerPropDetailView(selection: selection, initialLine: route.line)
+                case .nfl(let selection): NFLPropDetailView(selection: selection)
+                case .board(let selection): NflPropLiveCardView(selection: selection, board: football)
+                case .nba(let row): NbaPropDetailPage(row: row, store: basketball)
+                case nil:
+                    if failed {
+                        ContentUnavailableView {
+                            Label(route.title, systemImage: "person.crop.circle")
+                        } description: {
+                            Text("This player’s market is no longer on the loaded slate.")
+                        } actions: {
+                            Button("Try Again") { retry += 1 }
+                        }
+                    } else {
+                        ProgressView(route.title)
+                    }
+                }
+            }
+            .task(id: retry) {
+                guard destination == nil else { return }
+                failed = false
+                if let cached = route.resolve(props, football, basketball) {
+                    destination = cached
+                    return
+                }
+                switch route.sport {
+                case .mlb: await props.refreshMLB(force: true)
+                case .nfl:
+                    async let feed: Void = props.refreshNFL(force: true)
+                    async let board: Void = football.refresh(force: true)
+                    _ = await (feed, board)
+                case .nba: await basketball.refresh()
+                case .cfb, .ncaab: break
+                }
+                guard !Task.isCancelled else { return }
+                destination = route.resolve(props, football, basketball)
+                failed = destination == nil
             }
         }
         .onDisappear { ReviewPromptCoordinator.shared.recordResearchDetailViewed() }
-    }
-}
-
-/// Something pinned above the matchup strip on the game that was tapped.
-struct MatchupAccessory {
-    static let height: CGFloat = 56
-    let content: AnyView
-}
-
-private struct MatchupAccessoryKey: EnvironmentKey {
-    static let defaultValue: MatchupAccessory? = nil
-}
-
-extension EnvironmentValues {
-    /// Read by `GameDetailCarousel`, which reserves room for it and hides it as
-    /// soon as the user swipes to a different game.
-    var matchupAccessory: MatchupAccessory? {
-        get { self[MatchupAccessoryKey.self] }
-        set { self[MatchupAccessoryKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Carries the tapped prop into the matchup page: the page opens on its game
-    /// with the prop pinned at the bottom, one tap from its full history.
-    func matchupPropContext(_ pick: HomePick?, destination: HomePropDestination?, onOpen: @escaping (HomePropDestination) -> Void) -> some View {
-        let accessory = pick.flatMap { pick in
-            destination.map { target in
-                MatchupAccessory(content: AnyView(HomePropContextBar(pick: pick) { onOpen(target) }))
-            }
-        }
-        return environment(\.matchupAccessory, accessory)
-    }
-}
-
-private struct HomePropContextBar: View {
-    let pick: HomePick
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 10) {
-                HomeMarketMark(market: pick.market, side: pick.side, isTouchdown: pick.prop?.marketKey == "player_anytime_td")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pick.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if let reason = pick.reasons.first {
-                        Text("\(reason.highlight) · \(reason.detail)")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.appTextSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 4)
-                if let price = pick.price {
-                    Text(HomeFeedFormat.price(price))
-                        .font(.system(size: 13, weight: .medium)).monospacedDigit()
-                        .foregroundStyle(Color.appTextPrimary)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.appTextMuted)
-            }
-            .padding(.horizontal, 16)
-            .frame(height: MatchupAccessory.height - 8)
-            .contentShape(Capsule())
-            // Opaque: page text scrolls right behind this bar.
-            .background(Color.appSurfaceElevated, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.appBorder, lineWidth: 0.5))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(pick.accessibilityText)
-        .accessibilityHint("Opens the player's prop history")
-        .accessibilityIdentifier("home.propContext")
     }
 }

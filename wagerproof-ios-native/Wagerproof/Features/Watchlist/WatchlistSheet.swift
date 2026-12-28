@@ -37,6 +37,7 @@ struct WatchlistSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("watchlist.wager") private var storedWager = 10
     @State private var copied = 0
+    @State private var propRoute: PlayerPropRoute?
     #if DEBUG
     @State private var handoff: WatchlistBookHandoffSheet.Source?
     #endif
@@ -82,6 +83,7 @@ struct WatchlistSheet: View {
                     if !upcoming.isEmpty { totals(estimate, picks: upcoming, now: now) }
                 }
             }
+            .navigationDestination(item: $propRoute) { RoutedPlayerProp(route: $0) }
             .navigationTitle("Watchlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -170,10 +172,34 @@ struct WatchlistSheet: View {
         .animation(.snappy, value: upcoming.map(\.id))
     }
 
-    private func row(_ pick: WatchlistPick, estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date) -> some View {
+    @ViewBuilder private func row(_ pick: WatchlistPick, estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date) -> some View {
         let isCounted = estimate.countedIDs.contains(pick.id)
         let rival = isCounted ? nil : picks.first { $0.gameKey == pick.gameKey && estimate.countedIDs.contains($0.id) }
-        return Button { store.setCounted(pick, !isCounted, for: user) } label: {
+        if let route = PlayerPropRoute(pick) {
+            HStack(spacing: 8) {
+                Button { store.setCounted(pick, !isCounted, for: user) } label: {
+                    Image(systemName: isCounted ? "checkmark.circle.fill" : pick.canCount ? "circle" : "circle.dashed")
+                        .font(.title3).foregroundStyle(isCounted ? Color.appPrimary : Color.appTextMuted)
+                        .frame(width: 40, height: 44)
+                }
+                .disabled(!pick.canCount)
+                .accessibilityLabel(isCounted ? "Exclude from estimate" : "Count in estimate")
+                Button { propRoute = route } label: {
+                    details(pick, now: now, note: note(pick, rival: rival)).contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(Color.appSurfaceElevated)
+            .sensoryFeedback(.selection, trigger: isCounted)
+            .accessibilityAction(named: "Remove from Watchlist") { remove([pick]) }
+            .accessibilityIdentifier("watchlist.pick.\(pick.id)")
+        } else {
+            gameRow(pick, isCounted: isCounted, rival: rival, now: now)
+        }
+    }
+
+    private func gameRow(_ pick: WatchlistPick, isCounted: Bool, rival: WatchlistPick?, now: Date) -> some View {
+        Button { store.setCounted(pick, !isCounted, for: user) } label: {
             HStack(spacing: 12) {
                 Image(systemName: isCounted ? "checkmark.circle.fill" : pick.canCount ? "circle" : "circle.dashed")
                     .font(.title3)
@@ -195,7 +221,13 @@ struct WatchlistSheet: View {
     }
 
     private func startedRow(_ pick: WatchlistPick, now: Date) -> some View {
-        details(pick, now: now, note: nil)
+        Group {
+            if let route = PlayerPropRoute(pick) {
+                Button { propRoute = route } label: { details(pick, now: now, note: nil) }.buttonStyle(.plain)
+            } else {
+                details(pick, now: now, note: nil)
+            }
+        }
             .opacity(0.6)
             .listRowBackground(Color.appSurfaceElevated)
             .accessibilityElement(children: .combine)
@@ -205,7 +237,7 @@ struct WatchlistSheet: View {
     private func note(_ pick: WatchlistPick, rival: WatchlistPick?) -> String? {
         if pick.side == .undecided { return "No side picked, so it isn’t counted" }
         if pick.price == nil { return "No price yet, so it isn’t counted" }
-        if let rival { return "Same game as \(rival.title). Tap to swap" }
+        if let rival { return "Same game as \(rival.title). Tap the circle to swap" }
         if let old = pick.savedPrice, old != pick.price { return "Was \(HomeFeedFormat.price(old)) when saved" }
         return nil
     }

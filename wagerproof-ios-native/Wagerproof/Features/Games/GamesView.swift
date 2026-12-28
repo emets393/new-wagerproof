@@ -69,8 +69,7 @@ private final class GamesPresentationCache {
 /// **Picks** (default) mixes game picks and player props from the slates the app
 /// already loads, ranked by `HomeFeedRanking`. **Matchups** is the full game
 /// list with its cards, tools and sorts. One search field and one row of pills
-/// drive both. Every row opens the existing matchup page; a prop row carries its
-/// prop along (`matchupPropContext`).
+/// drive both. Props open their player and market directly.
 ///
 /// This view still owns the stack all game details push onto, so Search, Chat
 /// and Outliers keep opening matchups by setting the sport sheet stores.
@@ -144,8 +143,7 @@ struct GamesView: View {
 
     /// The pick whose row opened the matchup on screen. Nil for any other route.
     @State private var openedPick: HomePick?
-    @State private var openedProp: HomePropDestination?
-    @State private var pushedProp: HomePropDestination?
+    @State private var pushedProp: PlayerPropRoute?
     @State private var bestPicksStore = MLBPlayerPropPicksStore()
     @State private var showBestPicks = false
     /// Moves once a minute so a game leaves Picks when it starts.
@@ -188,7 +186,7 @@ struct GamesView: View {
                         .pickListStyle()
                         .modifier(HomeMatchSequence(arrivals: matchArrivals, picks: feed.visible + feed.otherProps,
                                                     owner: agentsStore?.userId,
-                                                    active: isOnScreen && openMatchupId == nil && !showSortSheet && !showBestPicks))
+                                                    active: isOnScreen && pushedProp == nil && openMatchupId == nil && !showSortSheet && !showBestPicks))
                         .onScrollPhaseChange { _, phase in matchArrivals.scrolling = phase.isScrolling }
                         .onDisappear { matchArrivals.scrolling = false }
                     } else {
@@ -271,7 +269,6 @@ struct GamesView: View {
                     nflSheetStore.closeGameSheet()
                 }
                 .navigationTransition(.zoom(sourceID: zoomSource ?? "nfl-\(game.id)", in: cardTransition))
-                .matchupPropContext(openedPick, destination: openedProp) { pushedProp = $0 }
                 .onDisappear { ReviewPromptCoordinator.shared.recordResearchDetailViewed() }
             }
             .navigationDestination(item: $cfbSheet.selectedGame) { game in
@@ -286,7 +283,6 @@ struct GamesView: View {
                     nbaSheetStore.closeGameSheet()
                 }
                 .navigationTransition(.zoom(sourceID: zoomSource ?? "nba-\(game.id)", in: cardTransition))
-                .matchupPropContext(openedPick, destination: openedProp) { pushedProp = $0 }
                 .onDisappear { ReviewPromptCoordinator.shared.recordResearchDetailViewed() }
             }
             .navigationDestination(item: $ncaabSheet.selectedGame) { game in
@@ -308,7 +304,6 @@ struct GamesView: View {
                     mlbSheetStore.closeGameSheet()
                 }
                 .navigationTransition(.zoom(sourceID: zoomSource ?? "mlb-\(game.id)", in: cardTransition))
-                .matchupPropContext(openedPick, destination: openedProp) { pushedProp = $0 }
                 .onDisappear { ReviewPromptCoordinator.shared.recordResearchDetailViewed() }
             }
             // Settings pushes onto this stack (tapping the trailing gear) instead
@@ -324,9 +319,10 @@ struct GamesView: View {
                 ToolRouter.leafView(for: tool.category)
             }
             .navigationDestination(isPresented: $showBestPicks) { MLBBestPicksView(store: bestPicksStore) }
-            // The player's prop history, over the matchup it was opened from.
+            // Prop and matchup pushes are mutually exclusive.
             .navigationDestination(item: $pushedProp) { destination in
-                HomePropPage(destination: destination, nflBoard: nflBoard, nbaBoard: nbaBoard)
+                RoutedPlayerProp(route: destination)
+                    .environment(propsStore).environment(nflBoard).environment(nbaBoard).environment(feed)
             }
             .onChange(of: feed.filter.sport) { _, sport in
                 toolPage = 0
@@ -340,7 +336,6 @@ struct GamesView: View {
                 if id == nil {
                     // Back on the feed: the next matchup may come from another tab.
                     openedPick = nil
-                    openedProp = nil
                 }
             }
             .onChange(of: tabStore.pendingPropsLink, initial: true) { _, link in
@@ -380,7 +375,6 @@ struct GamesView: View {
     private func open(_ pick: HomePick?, _ push: () -> Void) {
         searchFocused = false
         openedPick = pick
-        openedProp = pick.flatMap { HomePropDestination.resolve($0, props: propsStore, nflBoard: nflBoard, nbaBoard: nbaBoard) }
         push()
     }
 
@@ -388,6 +382,11 @@ struct GamesView: View {
     /// games, so a miss means the slate changed under this tap; the rebuild takes
     /// the row away.
     private func openPick(_ pick: HomePick) {
+        if let prop = PlayerPropRoute(pick) {
+            searchFocused = false
+            pushedProp = prop
+            return
+        }
         let id = pick.gameId.lowercased()
         func matches(_ key: String) -> Bool { key.lowercased() == id }
         switch pick.sport {
@@ -519,7 +518,7 @@ struct GamesView: View {
     }
 
     private func pickRow(_ pick: HomePick) -> some View {
-        HomePickRow(pick: pick, isActive: isOnScreen && openMatchupId == nil) { openPick(pick) }
+        HomePickRow(pick: pick, isActive: isOnScreen && pushedProp == nil && openMatchupId == nil) { openPick(pick) }
             .matchedTransitionSource(id: "pick-\(pick.id)", in: cardTransition)
             .modifier(WatchlistSwipe(pick: pick))
     }

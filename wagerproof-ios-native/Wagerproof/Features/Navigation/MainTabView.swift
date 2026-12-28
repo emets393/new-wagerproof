@@ -193,6 +193,8 @@ struct MainTabView: View {
         .overlay(alignment: .top) {
             OfflineBanner()
         }
+        // Saved picks. Opened by the bookmark on Picks and Agents.
+        .watchlistSheet(auth: auth, feed: homeFeedStore, games: gamesStore)
         .environment(tabStore)
         .environment(gamesStore)
         .environment(propsStore)
@@ -286,8 +288,6 @@ struct MainTabView: View {
         }
         // Newly settled picks since the last visit. Waits its turn behind medals.
         .agentResultsRecap(userId: currentUserId, agents: agentsStore, tabs: tabStore)
-        // Saved picks. Opened by the bookmark on Picks and Agents.
-        .watchlistSheet(auth: auth, feed: homeFeedStore, games: gamesStore)
         // B21 — global Learn WagerProof walkthrough sheet.
         .sheet(item: Bindable(learnStore).activeTopic) { _ in
             LearnWagerProofBottomSheet(store: learnStore)

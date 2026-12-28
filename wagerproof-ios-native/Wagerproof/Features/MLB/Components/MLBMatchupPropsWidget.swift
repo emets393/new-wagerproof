@@ -52,7 +52,9 @@ struct MLBMatchupPropsWidget: View {
 
                     if let active, let item = itemsById[active.playerId] {
                         FeaturedPropSignalCard(signal: active, item: item) {
-                            onSelect(item.selection)
+                            var selection = item.selection
+                            selection.preferredMarket = active.headline.row.market
+                            onSelect(selection)
                         }
                         .matchedTransitionSource(id: item.selection.transitionID, in: namespace)
                         .id(active.playerId)

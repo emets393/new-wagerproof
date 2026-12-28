@@ -298,7 +298,17 @@ struct ExpandedAgentParlayTicket: View {
                             .background(leg.legStatusColor.opacity(0.14), in: Circle())
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(leg.pickSelection).font(.subheadline.weight(.semibold))
+                                if !forSharing, let route = PlayerPropRoute(sport: leg.sport, game: leg.gameId, date: leg.gameDate,
+                                    name: leg.propPlayer, market: leg.propMarket, line: leg.propLine, title: leg.pickSelection) {
+                                    NavigationLink { RoutedPlayerProp(route: route) } label: {
+                                        HStack(spacing: 4) {
+                                            Text(leg.pickSelection)
+                                            Image(systemName: "chevron.right").font(.caption)
+                                        }.font(.subheadline.weight(.semibold))
+                                    }.buttonStyle(.plain)
+                                } else {
+                                    Text(leg.pickSelection).font(.subheadline.weight(.semibold))
+                                }
                                 Spacer()
                                 Text(leg.odds ?? "—").font(.subheadline.monospacedDigit())
                             }
