@@ -245,6 +245,7 @@ object ParlayGodEngine {
             odds: Double?,
             evidence: String,
             backed: String?,
+            line: Double? = null,
             totalsFam: String? = null,
             totalsSide: String? = null,
         ): ParlayLeg? {
@@ -268,6 +269,7 @@ object ParlayGodEngine {
                 backedTeamAbbr = backed,
                 totalsFamily = totalsFam,
                 totalsSide = totalsSide,
+                teamLine = line,
             )
         }
 
@@ -317,7 +319,7 @@ object ParlayGodEngine {
                     build(
                         subject = teamNick, subjectAbbr = abbr,
                         bet = "$pfx$abbr ${spreadText(spread)}", odds = juice,
-                        evidence = "Covered $hits straight $contextText", backed = abbr,
+                        evidence = "Covered $hits straight $contextText", backed = abbr, line = spread,
                     )
                 } else {
                     val spread = when {
@@ -336,7 +338,7 @@ object ParlayGodEngine {
                     build(
                         subject = oppNick, subjectAbbr = oppAbbr,
                         bet = "$pfx$oppAbbr ${spreadText(spread)}", odds = juice,
-                        evidence = "$abbr failed to cover $hits straight $contextText", backed = oppAbbr,
+                        evidence = "$abbr failed to cover $hits straight $contextText", backed = oppAbbr, line = spread,
                     )
                 }
             }
@@ -349,7 +351,7 @@ object ParlayGodEngine {
                         subject = teamNick, subjectAbbr = abbr,
                         bet = "${pfx}Over ${lineText(total)}",
                         odds = if (isF5) ctx.f5TotalOverOdds else ctx.totalOverOdds,
-                        evidence = "Over hit $hits straight $abbr $contextText", backed = null,
+                        evidence = "Over hit $hits straight $abbr $contextText", backed = null, line = total,
                         totalsFam = family, totalsSide = "over",
                     )
                 } else {
@@ -357,7 +359,7 @@ object ParlayGodEngine {
                         subject = teamNick, subjectAbbr = abbr,
                         bet = "${pfx}Under ${lineText(total)}",
                         odds = if (isF5) ctx.f5TotalUnderOdds else ctx.totalUnderOdds,
-                        evidence = "Under hit $hits straight $abbr $contextText", backed = null,
+                        evidence = "Under hit $hits straight $abbr $contextText", backed = null, line = total,
                         totalsFam = family, totalsSide = "under",
                     )
                 }
@@ -531,6 +533,7 @@ object ParlayGodEngine {
             odds: Double?,
             evidence: String,
             backed: String?,
+            line: Double? = null,
             totalsFam: String? = null,
             totalsSide: String? = null,
         ): ParlayLeg? {
@@ -555,6 +558,7 @@ object ParlayGodEngine {
                 backedTeamAbbr = backed,
                 totalsFamily = totalsFam,
                 totalsSide = totalsSide,
+                teamLine = line,
             )
         }
 
@@ -589,7 +593,7 @@ object ParlayGodEngine {
                     build(
                         subject = teamNick, subjectAbbr = abbr,
                         bet = "$pfx$abbr ${spreadText(spread)}", odds = juice,
-                        evidence = "Covered $hits straight $contextText", backed = abbr,
+                        evidence = "Covered $hits straight $contextText", backed = abbr, line = spread,
                     )
                 } else {
                     val spread = if (isHome) -close else close
@@ -601,7 +605,7 @@ object ParlayGodEngine {
                     build(
                         subject = oppNick, subjectAbbr = oppAbbr,
                         bet = "$pfx$oppAbbr ${spreadText(spread)}", odds = juice,
-                        evidence = "$abbr failed to cover $hits straight $contextText", backed = oppAbbr,
+                        evidence = "$abbr failed to cover $hits straight $contextText", backed = oppAbbr, line = spread,
                     )
                 }
             }
@@ -614,7 +618,7 @@ object ParlayGodEngine {
                         subject = teamNick, subjectAbbr = abbr,
                         bet = "${pfx}Over ${lineText(total)}",
                         odds = if (isH1) ctx.h1TotalOverPrice else NFL_DEFAULT_JUICE,
-                        evidence = "Over hit $hits straight $abbr $contextText", backed = null,
+                        evidence = "Over hit $hits straight $abbr $contextText", backed = null, line = total,
                         totalsFam = family, totalsSide = "over",
                     )
                 } else {
@@ -622,7 +626,7 @@ object ParlayGodEngine {
                         subject = teamNick, subjectAbbr = abbr,
                         bet = "${pfx}Under ${lineText(total)}",
                         odds = if (isH1) ctx.h1TotalUnderPrice else NFL_DEFAULT_JUICE,
-                        evidence = "Under hit $hits straight $abbr $contextText", backed = null,
+                        evidence = "Under hit $hits straight $abbr $contextText", backed = null, line = total,
                         totalsFam = family, totalsSide = "under",
                     )
                 }
@@ -673,6 +677,8 @@ object ParlayGodEngine {
                         evidence = evidence,
                         streakN = n,
                         marketKey = row.market,
+                        propLine = line,
+                        propOver = over,
                     )
                 }
 
@@ -789,6 +795,9 @@ object ParlayGodEngine {
                         evidence = evidence,
                         streakN = n,
                         marketKey = market.market,
+                        propPlayerId = player.playerId ?: player.playerName,
+                        propLine = line,
+                        propOver = over,
                     )
                 }
 
@@ -884,6 +893,9 @@ object ParlayGodEngine {
 
     internal fun conflicts(a: ParlayLeg, b: ParlayLeg): Boolean {
         if (a.gameKey != b.gameKey) return false
+        // Two ladder lines for one player and stat are alternatives, never separate legs.
+        if (a.kind == ParlayLeg.Kind.PROP && b.kind == ParlayLeg.Kind.PROP && a.propPlayerId != null &&
+            a.propPlayerId == b.propPlayerId && a.marketKey == b.marketKey) return true
         val fa = a.totalsFamily
         if (fa != null && fa == b.totalsFamily && a.totalsSide != b.totalsSide) return true
         val ta = a.backedTeamAbbr

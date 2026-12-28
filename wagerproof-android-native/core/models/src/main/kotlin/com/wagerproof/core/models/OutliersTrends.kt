@@ -218,6 +218,8 @@ data class OutliersTrendsGame(
     val slot: String?,
     val assignedReferee: String?,
     val mlbContext: OutliersTrendsMLBContext? = null,
+    /** Slate closes only. Never attribute these to a particular book. */
+    val nflClose: SportsbookBookRow? = null,
 ) {
     val label: String get() = "$awayAb @ $homeAb"
 }

@@ -2,6 +2,11 @@ package com.wagerproof.core.stores.homefeed
 
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
+import com.wagerproof.core.models.AgentSport
+import com.wagerproof.core.models.ParlayGodCategory
+import com.wagerproof.core.models.ParlayLeg
+import com.wagerproof.core.models.ParlaySport
+import com.wagerproof.core.models.ParlayTicket
 import com.wagerproof.core.stores.GamesStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
@@ -67,6 +72,112 @@ class WatchlistTest {
         val under = leg.copy(market = "prop", side = "under", line = 7.5, playerMarket = "sam|rebounds")
         assertTrue(under.covers(under.copy(line = 8.5)))
         assertFalse(under.covers(under.copy(line = 8.5, playerMarket = "max|rebounds")))
+    }
+
+    // Same-game tickets
+
+    private val judge = SameGameLeg("100", "batter_hits", "over", "A. Judge · 2+ Hits", 135, 1.5, "9")
+    private val yankees = SameGameLeg("100", "moneyline", "away", "NYY ML", -118)
+    private val over = SameGameLeg("100", "total", "over", "Over 8.5", -105, 8.5)
+
+    private fun save(legs: List<SameGameLeg>, time: String? = "2026-12-24T23:00:00Z", date: String = "2026-12-24", book: String? = null) =
+        SavedPick.sameGame(GamesStore.Sport.mlb, "100", date, time, "NYY", "BOS", legs, book, now)
+
+    @Test fun ticketIdentityIgnoresOrderAndPriceButNotTheLine() {
+        val saved = assertNotNull(save(listOf(judge, yankees, over)))
+        assertEquals(saved.id, save(listOf(over, judge.copy(odds = 150), yankees))?.id)
+        assertNotEquals(saved.id, save(listOf(over.copy(line = 9.5), judge, yankees))?.id)
+        assertNotEquals(saved.id, save(listOf(judge, yankees))?.id)
+    }
+
+    @Test fun unsafeTicketsAreRefused() {
+        assertNull(save(listOf(judge)))
+        assertNull(save(listOf(judge, judge.copy(line = 0.5))), "Alternate lines are one market")
+        assertNull(save(listOf(over, over.copy(side = "under"))))
+        assertNull(save(listOf(yankees, SameGameLeg("100", "f5_spread", "home", "F5 BOS -0.5", 110, -0.5))), "Opposite teams")
+        assertNull(save(listOf(judge, over.copy(gameId = "101"))))
+        assertNull(save(listOf(judge, over.copy(odds = 50))))
+        assertNull(save(listOf(judge, over.copy(line = null))))
+        assertNull(save(listOf(judge.copy(playerId = null), over)))
+        assertNull(save(listOf(judge, yankees, over, judge.copy(playerId = "10"), judge.copy(playerId = "11"))), "Four legs at most")
+    }
+
+    @Test fun ticketNeedsAKnownStartOnGameDay() {
+        assertNull(save(listOf(judge, over), time = null))
+        val later = assertNotNull(save(listOf(judge, over), time = null, date = "2026-12-25"))
+        assertTrue(later.upcoming(now))
+        assertFalse(later.upcoming(Instant.parse("2026-12-25T06:00:00Z")))
+        assertTrue(later.timeLabel.endsWith("Time TBD"))
+    }
+
+    @Test fun ticketIsStoredSharedAndNeverPriced() {
+        val ticket = assertNotNull(save(listOf(judge, over), book = "FanDuel"))
+        assertEquals(listOf(ticket), Json.decodeFromString<List<SavedPick>>(Json.encodeToString(listOf(ticket))))
+        assertNull(ticket.price)
+        val estimate = WatchlistEstimate(listOf(ticket, leg, second))
+        assertEquals(setOf(leg.id, second.id), estimate.ids)
+        assertEquals(330, estimate.odds)
+        val text = estimate.share(25)
+        assertTrue("A. Judge · 2+ Hits (+135)" in text)
+        assertTrue("Individual prices at FanDuel. No combined quote." in text)
+        assertNull(WatchlistEstimate(listOf(ticket)).odds)
+        val sameGame = leg.copy(game = ticket.game)
+        assertEquals(ticket, listOf(ticket, sameGame).choose(sameGame, true).first())
+    }
+
+    @Test fun picksSavedBeforeTicketsStillLoad() {
+        val old = Json.encodeToString(listOf(leg)).replace(",\"sameGame\":null", "")
+        assertEquals(listOf(leg), Json.decodeFromString<List<SavedPick>>(old))
+    }
+
+    private fun parlayLeg(kind: ParlayLeg.Kind, market: String, sport: ParlaySport = ParlaySport.MLB, over: Boolean? = null, line: Double? = null, player: String? = null) =
+        ParlayLeg(kind, sport, ParlayGodCategory.RECENT_FORM, "100", "NYY @ BOS", "2026-12-25T00:10:00Z", if (player == null) "Yankees" else "A. Judge",
+            "NYY", playerId = null, betText = if (player == null) "NYY ML" else "2+ Hits", odds = -118, evidence = "", streakN = 5, marketKey = market, backedTeamAbbr = if (player == null) "NYY" else null,
+            propPlayerId = player, propLine = line, propOver = over)
+
+    private fun parlay(vararg legs: ParlayLeg) = ParlayTicket("t", legs.map { it.sport }.distinct(), ParlayGodCategory.RECENT_FORM, legs.toList(), "+300")
+
+    @Test fun engineTicketConvertsOnlyWhenEveryLegIsExact() {
+        val team = parlayLeg(ParlayLeg.Kind.TEAM, "ml")
+        val prop = parlayLeg(ParlayLeg.Kind.PROP, "batter_hits", over = true, line = 1.5, player = "9")
+        val legs = assertNotNull(parlay(team, prop).sameGameLegs("100", "100", "NYY", "BOS"))
+        assertEquals(listOf("moneyline" to "away", "batter_hits" to "over"), legs.map { it.market to it.side })
+        assertNotNull(save(legs))
+        assertNull(parlay(team, prop.copy(propOver = null)).sameGameLegs("100", "100", "NYY", "BOS"))
+        assertNull(parlay(team, prop).sameGameLegs("100", "101", "NYY", "BOS"), "Another game")
+        assertNull(parlay(team.copy(sport = ParlaySport.NFL), prop.copy(sport = ParlaySport.NFL)).sameGameLegs("100", "100", "NYY", "BOS"),
+            "NFL team legs carry assumed juice, not a quote")
+    }
+
+    // Player page routes
+
+    @Test fun everySourceOfAPropLeadsToTheSamePlayer() {
+        val prop = parlayLeg(ParlayLeg.Kind.PROP, "batter_hits", over = true, line = 1.5, player = "9")
+        val route = assertNotNull(PlayerPropRoute.of(prop))
+        assertEquals("2026-12-24", route.date, "A late start is still the Eastern day")
+        assertTrue(route.matchesPlayer("9", "Somebody Else"))
+        assertFalse(route.matchesPlayer("10", "A. Judge"))
+        assertNull(PlayerPropRoute.of(parlayLeg(ParlayLeg.Kind.TEAM, "ml")))
+
+        val pick = AgentPick("t", "a", "100", AgentSport.MLB, "NYY @ BOS", "2026-12-24", "prop", "Judge over 1.5 hits", "+135",
+            propPlayer = "José Ramírez", propMarket = "batter_hits", propLine = 1.5)
+        val named = assertNotNull(PlayerPropRoute.of(AgentBetItem.Pick(pick)))
+        assertTrue(named.matchesPlayer("5", "Jose Ramirez"))
+        assertNull(PlayerPropRoute.of(AgentBetItem.Pick(pick.copy(result = AgentPick.PickResultStatus.WON))))
+        assertNull(PlayerPropRoute.of(pick.copy(propPlayer = null)))
+
+        val saved = PlayerPropRoute.of(leg.copy(game = "mlb|100", market = "prop", playerMarket = "jose ramirez|batter_hits"))
+        assertEquals("100", saved?.gameId)
+        assertEquals("batter_hits", saved?.market)
+        assertNull(PlayerPropRoute.of(leg))
+    }
+
+    @Test fun routeDayComesFromTheStart() {
+        val route = PlayerPropRoute(GamesStore.Sport.nfl, "g", "2026-12-24", null, "x", "m", null, "")
+        assertTrue(route.matchesDay("2026-12-25", "2026-12-25T01:15:00Z"))
+        assertFalse(route.matchesDay("2026-12-24", "2026-12-25T18:00:00Z"))
+        assertTrue(route.matchesDay("2026-12-24", null))
+        assertFalse(route.matchesDay(null, null))
     }
 
     @Test fun expiredPollAndFailureCauseARefresh() = runBlocking {

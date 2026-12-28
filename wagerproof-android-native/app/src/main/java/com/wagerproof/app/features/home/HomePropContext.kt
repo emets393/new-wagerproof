@@ -47,6 +47,7 @@ import com.wagerproof.core.stores.PropsStore
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import com.wagerproof.core.stores.homefeed.HomeFeedStore
 import com.wagerproof.core.stores.homefeed.HomePick
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 
 /** The existing prop page a Home prop row leads to. */
 sealed interface HomePropDestination {
@@ -55,36 +56,38 @@ sealed interface HomePropDestination {
     data class Nba(val row: NbaSlateProp) : HomePropDestination
 
     companion object {
-        /**
-         * Finds the loaded board entry behind a pick, opened on the same market.
-         * Null means the slate changed since the row was drawn.
-         */
-        fun resolve(pick: HomePick, props: PropsStore, feed: HomeFeedStore): HomePropDestination? {
-            val prop = pick.prop ?: return null
-            return when (pick.sport) {
-                GamesStore.Sport.mlb -> {
-                    val matchups = pick.gameId.toIntOrNull()?.let(props::matchup)?.let(::listOf) ?: props.matchups
-                    PlayerPropFeed.items(matchups, MLBPropFeedFilters(market = prop.marketKey))
-                        .firstOrNull { it.selection.playerId.toString() == prop.playerId }?.let { Mlb(it.selection) }
-                }
-                GamesStore.Sport.nfl -> props.nflPlayers
-                    .firstOrNull { (it.playerId ?: it.playerName) == prop.playerId && it.markets.any { market -> market.market == prop.marketKey } }
-                    ?.let { Nfl(NFLPlayerPropSelection(player = it, preferredMarket = prop.marketKey, transitionID = "home-${it.id}")) }
-                GamesStore.Sport.nba -> feed.nbaRows.firstOrNull { it.id == prop.sourceRowId }?.let(::Nba)
-                GamesStore.Sport.cfb, GamesStore.Sport.ncaab -> null
+        fun resolve(pick: HomePick, props: PropsStore, feed: HomeFeedStore): HomePropDestination? =
+            PlayerPropRoute.of(pick)?.let { resolve(it, props, feed) }
+
+        /** The loaded board entry behind a prop, opened on the same market. Null means it is not on the slate. */
+        fun resolve(route: PlayerPropRoute, props: PropsStore, feed: HomeFeedStore): HomePropDestination? = when (route.sport) {
+            // The game id is exact here: a name and a day fit both halves of a doubleheader.
+            GamesStore.Sport.mlb -> route.gameId.toIntOrNull()?.let(props::matchup)?.let { matchup ->
+                PlayerPropFeed.items(listOf(matchup), MLBPropFeedFilters(market = route.market))
+                    .firstOrNull { route.matchesPlayer(it.selection.playerId.toString(), it.selection.playerName) }?.let { Mlb(it.selection) }
             }
+            GamesStore.Sport.nfl -> props.nflPlayers.firstOrNull { player ->
+                route.matchesPlayer(player.playerId, player.playerName) &&
+                    (player.gameId.equals(route.gameId, ignoreCase = true) || route.matchesDay(player.gameDate, player.kickoff)) &&
+                    player.markets.any { it.market == route.market }
+            }?.let { Nfl(NFLPlayerPropSelection(player = it, preferredMarket = route.market, transitionID = "prop-${it.id}-${route.market}")) }
+            GamesStore.Sport.nba -> feed.nbaRows.firstOrNull { row ->
+                row.market == route.market && route.matchesPlayer(row.athleteId, row.playerName) &&
+                    (if (route.rowId != null) row.id == route.rowId else route.matchesDay(row.gameDate, row.commenceTime))
+            }?.let(::Nba)
+            GamesStore.Sport.cfb, GamesStore.Sport.ncaab -> null
         }
     }
 }
 
 @Composable
-internal fun HomePropPage(destination: HomePropDestination, feed: HomeFeedStore, onBack: () -> Unit) {
+internal fun HomePropPage(destination: HomePropDestination, feed: HomeFeedStore, initialLine: Double? = null, onBack: () -> Unit) {
     when (destination) {
-        is HomePropDestination.Mlb -> PlayerPropDetailScreen(selection = destination.selection, onBack = onBack)
-        is HomePropDestination.Nfl -> NflPropDetailScreen(selection = destination.selection, onBack = onBack)
+        is HomePropDestination.Mlb -> PlayerPropDetailScreen(selection = destination.selection, initialLine = initialLine, onBack = onBack)
+        is HomePropDestination.Nfl -> NflPropDetailScreen(selection = destination.selection, initialLine = initialLine, onBack = onBack)
         is HomePropDestination.Nba -> {
             var row by remember(destination) { mutableStateOf(destination.row) }
-            NbaPropDetailScreen(row = row, rows = feed.nbaRows, defs = feed.nbaDefs, onMarket = { row = it }, onBack = onBack)
+            NbaPropDetailScreen(row = row, rows = feed.nbaRows, defs = feed.nbaDefs, onMarket = { row = it }, initialLine = initialLine, onBack = onBack)
         }
     }
 }

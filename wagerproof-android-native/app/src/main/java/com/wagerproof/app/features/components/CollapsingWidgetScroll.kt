@@ -13,105 +13,211 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import com.wagerproof.app.features.gamecards.MatchupHelp
+import com.wagerproof.app.features.gamecards.MatchupInfoButton
+import com.wagerproof.app.features.paywall.isReduceMotionEnabled
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
+import kotlinx.coroutines.launch
+
+/** True inside a matchup page, where [WidgetCollapsingSection] drops its card and gains help. */
+internal val LocalMatchupSurface = staticCompositionLocalOf { false }
+
+/** Lets a matchup page hide the floating game strip while the reader scrolls down. */
+internal val LocalMatchupStripVisible = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+/** Ordered sections of one matchup page. A keyed section can be scrolled to with [jump]. */
+class MatchupSections internal constructor(private val scrollTo: (Int) -> Unit) {
+    internal class Section(val key: String?, val content: @Composable () -> Unit)
+
+    internal val sections = mutableListOf<Section>()
+
+    fun item(key: String? = null, content: @Composable () -> Unit) {
+        sections += Section(key, content)
+    }
+
+    fun jump(key: String) {
+        val index = sections.indexOfFirst { it.key == key }
+        // The hero is list item 0.
+        if (index >= 0) scrollTo(index + 1)
+    }
+}
+
+/** Space the pinned bar takes, and where it sits against the page's top inset. */
+private val CompactHeight = 52.dp
+private val CompactTopLift = 40.dp
 
 /**
- * Detail-page scroll engine — port of iOS `Components/CollapsingWidgetScroll.swift`.
+ * Matchup-page scroll engine, matching iOS. The expanded [hero] scrolls away with
+ * the page while it shrinks and fades, and [compact] takes its place beside the
+ * floating back button. Tapping the pinned bar returns to the top.
  *
- * A [LazyColumn] whose content is offset below a collapsing hero overlay. Scroll
- * progress (0 = expanded … 1 = collapsed) drives the hero height between
- * [heroMaxHeight] and [heroMinHeight]; the [background] builder bleeds behind
- * everything so content masks cleanly as it scrolls under the hero.
- *
- * FIDELITY-WAIVER #201: the per-widget iOS-Weather "pin under header → fade in
- * place" handoff is approximated — the hero collapse is faithful, but individual
- * [WidgetCollapsingSection] cards scroll as normal cards rather than pinning.
- * The visible structure, header accessories, and interactions match.
+ * The page paints no background: GameDetailCarousel owns one fixed aura behind
+ * every page, so team color does not slide with a swipe. Rows fade out under the
+ * bar through an alpha mask instead of an opaque block, which would cut that aura.
  */
 @Composable
-fun CollapsingWidgetScroll(
-    heroMaxHeight: Dp,
-    heroMinHeight: Dp,
+fun MatchupWidgetScroll(
+    topInset: Dp,
+    bottomInset: Dp,
     modifier: Modifier = Modifier,
-    heroTopInset: Dp = 12.dp,
-    bottomInset: Dp = 24.dp,
-    transparentPage: Boolean = false,
-    background: @Composable (progress: Float) -> Unit,
-    hero: @Composable (progress: Float) -> Unit,
-    content: LazyListScope.() -> Unit,
+    hero: @Composable () -> Unit,
+    compact: @Composable () -> Unit,
+    content: MatchupSections.() -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val collapseRangePx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        (heroMaxHeight - heroMinHeight).toPx()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
+    val minimumRange = with(density) { 60.dp.toPx() }
+    val compactPx = with(density) { CompactHeight.toPx() }
+    val barTop = topInset - CompactTopLift
+    val barBottomPx = with(density) { (barTop + CompactHeight).toPx() }
+    val jumpOffset = with(density) { -(CompactHeight - CompactTopLift).roundToPx() }
+
+    fun scrollTo(index: Int) {
+        scope.launch {
+            if (reduceMotion) listState.scrollToItem(index, jumpOffset) else listState.animateScrollToItem(index, jumpOffset)
+        }
     }
-    val progress by remember {
+
+    // Read only inside draw lambdas, so a scroll frame never recomposes the page.
+    val collapse = remember(listState, minimumRange, compactPx) {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) 1f
-            else (listState.firstVisibleItemScrollOffset / collapseRangePx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            else {
+                val height = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size ?: 0
+                (listState.firstVisibleItemScrollOffset / (height - compactPx).coerceAtLeast(minimumRange)).coerceIn(0f, 1f)
+            }
         }
     }
-    val heroHeight = heroMaxHeight - (heroMaxHeight - heroMinHeight) * progress
+    val isPinned by remember(collapse) { derivedStateOf { collapse.value > 0.7f } }
 
-    Box(modifier.fillMaxSize()) {
-        if (!transparentPage) {
-            Box(Modifier.fillMaxSize()) { background(progress) }
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = heroMaxHeight + heroTopInset + 12.dp,
-                bottom = bottomInset,
-            ),
-        ) {
-            content()
-        }
-        // Hero overlay (masks content scrolling underneath).
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(heroHeight + heroTopInset)
-                .clip(RoundedCornerShape(bottomStart = 0.dp, bottomEnd = 0.dp)),
-        ) {
-            // Carousel pages must not paint their own team aura here: this
-            // overlay translates with HorizontalPager and made the background
-            // color visibly swipe with the matchup. Use a neutral opaque mask
-            // to hide scrolled widgets; GameDetailCarousel draws the one fixed
-            // additive aura above every page, matching iOS.
-            if (transparentPage) {
-                Box(Modifier.fillMaxSize().background(AppColors.appSurface))
-            } else {
-                background(progress)
+    val setStripVisible = LocalMatchupStripVisible.current
+    val stripScroll = remember(setStripVisible) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // The dead zone ignores finger jitter, which made the strip flicker.
+                if (available.y < -4f) setStripVisible(false) else if (available.y > 4f) setStripVisible(true)
+                return Offset.Zero
             }
-            Box(Modifier.padding(top = heroTopInset)) { hero(progress) }
+        }
+    }
+    val sections = MatchupSections(::scrollTo).apply(content).sections
+
+    CompositionLocalProvider(LocalMatchupSurface provides true) {
+        Box(modifier.fillMaxSize().nestedScroll(stripScroll)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val covered = Color.Black.copy(alpha = 1f - collapse.value)
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to covered,
+                                0.8f to covered,
+                                1f to Color.Black,
+                                endY = barBottomPx + 14.dp.toPx(),
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+                contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
+            ) {
+                item(key = "hero") {
+                    Box(
+                        Modifier.graphicsLayer {
+                            val p = collapse.value
+                            alpha = 1f - ((p - 0.15f) / 0.58f).coerceIn(0f, 1f)
+                            if (!reduceMotion) {
+                                transformOrigin = TransformOrigin(0.5f, 0f)
+                                scaleX = 1f - 0.26f * p
+                                scaleY = scaleX
+                                translationY = 0.36f * p * (size.height - compactPx).coerceAtLeast(0f)
+                            }
+                        },
+                    ) { hero() }
+                }
+                sections.forEachIndexed { index, section ->
+                    item(key = section.key ?: "section-$index") { section.content() }
+                }
+            }
+            Box(
+                Modifier
+                    .padding(top = barTop.coerceAtLeast(0.dp))
+                    .fillMaxWidth()
+                    .height(CompactHeight)
+                    .graphicsLayer {
+                        val p = collapse.value
+                        alpha = ((p - 0.46f) / 0.5f).coerceIn(0f, 1f)
+                        if (!reduceMotion) {
+                            scaleX = 1.08f - 0.08f * p
+                            scaleY = scaleX
+                            translationY = 26.dp.toPx() * (1f - p)
+                        }
+                    }
+                    // Invisible at the top of the page, so it must not take taps or
+                    // be announced there.
+                    .then(
+                        if (isPinned) Modifier.clickable(onClickLabel = "Scroll to top") { scrollTo(0) }
+                        else Modifier.clearAndSetSemantics { },
+                    )
+                    // Clears the carousel host's floating back button.
+                    .padding(start = 66.dp, end = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) { compact() }
         }
     }
 }
@@ -151,7 +257,9 @@ fun TeamAuraBackground(
 }
 
 /**
- * The iOS-Weather widget card — port of `WidgetCollapsingSection`. A 48pt glass
+ * On a matchup page this is an open section: large title, help button and a fade
+ * that starts at the top edge instead of a boxed card. Everywhere else it is
+ * the iOS-Weather widget card — port of `WidgetCollapsingSection`. A 48pt glass
  * header band (uppercase title + icon + accessory) over a padded body inside a
  * rounded-16 glass card. `showsHeader = false` renders a bare body (NFL/CFB
  * pick cards).
@@ -175,6 +283,10 @@ fun WidgetCollapsingSection(
     bodyPadding: Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
+    if (LocalMatchupSurface.current) {
+        MatchupSection(title, modifier, accessory, showsHeader, onHeaderTap, headline, bodyPadding, content)
+        return
+    }
     val shape = RoundedCornerShape(WidgetCard.corner)
     Column(
         modifier
@@ -209,24 +321,89 @@ fun WidgetCollapsingSection(
                 AccessoryView(accessory)
             }
         }
-        val trimmedHeadline = headline?.takeIf { it.isNotBlank() }
-        Column(
-            Modifier.padding(bodyPadding),
-            verticalArrangement = Arrangement.spacedBy(if (trimmedHeadline == null) 0.dp else 14.dp),
-        ) {
-            trimmedHeadline?.let {
-                Text(
-                    it,
-                    color = AppColors.appTextPrimary,
-                    fontSize = 17.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { contentDescription = "Summary: $it" },
-                )
-            }
-            content()
-        }
+        SectionBody(headline, Modifier.padding(bodyPadding), content)
     }
+}
+
+@Composable
+private fun SectionBody(headline: String?, modifier: Modifier, content: @Composable () -> Unit) {
+    val trimmedHeadline = headline?.takeIf { it.isNotBlank() }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (trimmedHeadline == null) 0.dp else 14.dp)) {
+        trimmedHeadline?.let {
+            Text(
+                it,
+                color = AppColors.appTextPrimary,
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { contentDescription = "Summary: $it" },
+            )
+        }
+        content()
+    }
+}
+
+private val MatchupCorner = 21.dp
+
+@Composable
+private fun MatchupSection(
+    title: String,
+    modifier: Modifier,
+    accessory: WidgetHeaderAccessory,
+    showsHeader: Boolean,
+    onHeaderTap: (() -> Unit)?,
+    headline: String?,
+    bodyPadding: Dp,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = WidgetCard.hInset)
+            .padding(top = 19.dp, bottom = 20.dp)
+            .drawBehind { drawMatchupFade() }
+            .padding(top = 12.dp),
+    ) {
+        if (showsHeader) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (onHeaderTap != null) Modifier.clickable(onClick = onHeaderTap) else Modifier)
+                    .heightIn(min = 44.dp)
+                    .padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    color = AppColors.appTextPrimary,
+                    fontSize = 22.sp,
+                    lineHeight = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                AccessoryView(accessory)
+                MatchupHelp.forTitle(title)?.let { MatchupInfoButton(title, it) }
+            }
+        }
+        SectionBody(headline, Modifier.padding(horizontal = bodyPadding).padding(top = 8.dp), content)
+    }
+}
+
+/** Top-edge fade and hairline that separate open sections without boxing them. */
+private fun DrawScope.drawMatchupFade() {
+    val height = size.height.coerceAtMost(188.dp.toPx())
+    val corner = CornerRadius(MatchupCorner.toPx())
+    val ink = Color.White
+    drawRoundRect(
+        Brush.verticalGradient(
+            0f to ink.copy(alpha = 0.115f), 0.32f to ink.copy(alpha = 0.066f), 1f to Color.Transparent, endY = height,
+        ),
+        size = Size(size.width, height), cornerRadius = corner,
+    )
+    drawRoundRect(
+        Brush.verticalGradient(0f to ink.copy(alpha = 0.17f), 1f to Color.Transparent, endY = height * 0.6f),
+        size = Size(size.width, height), cornerRadius = corner, style = Stroke(0.6.dp.toPx()),
+    )
 }
 
 @Composable

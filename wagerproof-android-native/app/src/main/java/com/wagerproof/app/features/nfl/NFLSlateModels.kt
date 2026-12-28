@@ -361,13 +361,6 @@ suspend fun loadNFLMatchupHistory(awayAbbr: String, homeAbbr: String): List<NFLM
 
 // MARK: - Shared color helpers
 
-fun nflConvictionColor(raw: String?): Color = when ((raw ?: "").lowercase()) {
-    "mammoth", "high" -> hexColor(0xF97316)
-    "med", "medium" -> AppColors.appPrimary
-    "low", "lean" -> AppColors.appAccentBlue
-    else -> AppColors.appTextSecondary
-}
-
 fun nflTrendChipColor(value: String): Color = when (value.uppercase()) {
     "W", "O", "COVER", "OVER" -> hexColor(0x22C55E)
     "L", "U", "UNDER" -> AppColors.appAccentRed

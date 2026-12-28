@@ -33,28 +33,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.components.AgentPickRationaleWidget
-import com.wagerproof.app.features.components.CollapsingWidgetScroll
-import com.wagerproof.app.features.components.TeamAuraBackground
+import com.wagerproof.app.features.analytics.GamePublicBettingCard
+import com.wagerproof.app.features.components.MatchupWidgetScroll
 import com.wagerproof.app.features.components.WidgetCollapsingSection
 import com.wagerproof.app.features.components.WidgetHeaderAccessory
-import com.wagerproof.app.features.analytics.GamePublicBettingCard
 import com.wagerproof.app.features.gamecards.BestBookChip
-import com.wagerproof.app.features.gamecards.HeroStat
-import com.wagerproof.app.features.gamecards.MatchupGlassHero
-import com.wagerproof.app.features.gamecards.MatchupHeroSide
+import com.wagerproof.app.features.gamecards.Matchup
+import com.wagerproof.app.features.gamecards.MatchupCompactBar
+import com.wagerproof.app.features.gamecards.MatchupHero
+import com.wagerproof.app.features.gamecards.matchupWeather
+import com.wagerproof.app.features.gamecards.MatchupMarketContent
+import com.wagerproof.app.features.gamecards.MatchupRecommendedPlays
+import com.wagerproof.app.features.gamecards.MatchupScoreSection
 import com.wagerproof.app.features.games.GameConsensusKey
 import com.wagerproof.app.features.gamewidgets.AgentConsensusSection
 import com.wagerproof.app.features.gamewidgets.GameWidgetHeadlines
 import com.wagerproof.app.features.gamewidgets.InsightWidgetSkeleton
+import com.wagerproof.app.features.gamewidgets.MatchupAgentPicks
 import com.wagerproof.app.features.gamewidgets.TrendSignalRow
 import com.wagerproof.app.features.mlb.f5.F5SplitsDetailSheet
 import com.wagerproof.app.features.mlb.f5.F5SplitsInsightWidget
@@ -71,38 +74,30 @@ import com.wagerproof.app.features.paywall.PaywallDialogHost
 import com.wagerproof.app.features.paywall.ProContentSection
 import com.wagerproof.app.features.props.PlayerPropSelection
 import com.wagerproof.app.features.shared.hexColor
-import com.wagerproof.core.design.components.EdgeScale
-import com.wagerproof.core.design.components.ModelEdgeRail
-import com.wagerproof.core.design.components.MoneylineEdgeBar
-import com.wagerproof.core.design.components.MoneylineOutcome
-import com.wagerproof.core.design.components.liquidGlassBackground
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.MLBF5Insight
 import com.wagerproof.core.models.MLBF5Matchup
 import com.wagerproof.core.models.MLBGame
-import com.wagerproof.core.models.MLBGameTrends
 import com.wagerproof.core.models.MLBPropMatchup
 import com.wagerproof.core.models.MLBSignalItem
 import com.wagerproof.core.models.MLBTrendsInsight
 import com.wagerproof.core.models.ParlayTicket
 import com.wagerproof.core.models.SportsbookGameOdds
 import com.wagerproof.core.models.SportsbookMarket
+import com.wagerproof.core.models.SportsbookMarketQuotes
 import com.wagerproof.core.models.TrendsSignal
 import com.wagerproof.core.services.RevenueCatService
 import com.wagerproof.core.services.SportsbookOddsService
 import com.wagerproof.core.stores.GamesStore
-import com.wagerproof.core.stores.SportsbookPreferenceStore
 import com.wagerproof.core.stores.MLBBettingTrendsStore
 import com.wagerproof.core.stores.MLBBucketAccuracyStore
-import com.wagerproof.core.stores.MLBBucketHelper
 import com.wagerproof.core.stores.MLBF5SplitsStore
 import com.wagerproof.core.stores.MLBRegressionReportStore
 import com.wagerproof.core.stores.PropsStore
-import java.util.Locale
-import kotlin.math.abs
-
-private enum class ProjectionView { FULL, F5 }
+import com.wagerproof.core.stores.SportsbookPreferenceStore
+import com.wagerproof.core.stores.homefeed.SavedPick
+import com.wagerproof.core.stores.homefeed.sameGameLegs
 
 private sealed interface MLBInsightDetail {
     data class Props(val matchup: MLBPropMatchup) : MLBInsightDetail
@@ -139,25 +134,19 @@ fun MLBGameDetailPage(
     val graph = appGraph()
     val parlayGod = graph.parlayGod
 
-    var projection by remember(game.id) { mutableStateOf(ProjectionView.FULL) }
-    var mlExpanded by remember(game.id) { mutableStateOf(false) }
-    var ouExpanded by remember(game.id) { mutableStateOf(false) }
     var trendsDetailOpen by remember(game.id) { mutableStateOf(false) }
     var insightDetail by remember(game.id) { mutableStateOf<MLBInsightDetail?>(null) }
     var selectedParlay by remember(game.id) { mutableStateOf<ParlayTicket?>(null) }
     var showParlayPaywall by remember(game.id) { mutableStateOf(false) }
-    // Polymarket pushes its own prose read up once price history lands.
     var bookOdds by remember(game.gamePk) { mutableStateOf<SportsbookGameOdds?>(null) }
 
     LaunchedEffect(game.gamePk) {
         bookOdds = SportsbookOddsService.mlbOdds(game.gamePk)
     }
 
-    val awayName = game.awayTeamName ?: game.awayTeam ?: "Away"
-    val homeName = game.homeTeamName ?: game.homeTeam ?: "Home"
-    val awayColors = mlbTeamColorPair(awayName.ifEmpty { game.awayAbbr })
-    val homeColors = mlbTeamColorPair(homeName.ifEmpty { game.homeAbbr })
-    val hasWeather = game.temperatureF != null || game.sky != null || game.windSpeedMph != null
+    val matchup = remember(game) { mlbMatchup(game) }
+    val selectedBooks = SportsbookPreferenceStore.selectedKeys
+    val markets = remember(matchup, game, bookOdds, selectedBooks) { mlbMarkets(matchup, game, bookOdds, selectedBooks) }
     val trends = trendsStore.trends(game.gamePk)
     val trendsSummary = trends?.let(MLBTrendsInsight::summary)
     val mlTrendSignals = trendsSummary?.signals.orEmpty().filter { it.kind is TrendsSignal.Kind.Side }.take(2)
@@ -175,80 +164,82 @@ fun MLBGameDetailPage(
 
     LaunchedEffect(game.gamePk) { parlayGod.refreshIfNeeded() }
 
-    CollapsingWidgetScroll(
-        heroMaxHeight = if (hasWeather) 272.dp else 236.dp,
-        heroMinHeight = 122.dp,
-        heroTopInset = topInset,
+    fun savedParlay(ticket: ParlayTicket): SavedPick? {
+        val legs = ticket.sameGameLegs(matchup.gameId, matchup.gameId, matchup.away.abbr, matchup.home.abbr) ?: return null
+        return SavedPick.sameGame(
+            matchup.sport, matchup.gameId, matchup.date, matchup.time, matchup.away.abbr, matchup.home.abbr, legs,
+        )
+    }
+
+    MatchupWidgetScroll(
+        topInset = topInset,
         bottomInset = bottomInset,
-        transparentPage = true,
-        modifier = modifier.fillMaxSize(),
-        background = { progress -> TeamAuraBackground(awayColors.primary, homeColors.primary, progress) },
-        hero = { progress -> MLBHero(game, progress, awayColors, homeColors, hasWeather) },
+        modifier = modifier,
+        hero = {
+            MatchupHero(
+                modifier = Modifier.matchupWeather(game.sky),
+                matchup = matchup,
+                date = MLBFormatting.dateLabel(game.officialDate),
+                time = MLBFormatting.gameTime(game.gameTimeEt),
+                awayMl = game.awayMl, homeMl = game.homeMl,
+                awaySpread = game.awaySpread, homeSpread = game.homeSpread, total = game.totalLine,
+                spreadLabel = "Run line",
+                chips = { game.isFinalPrediction?.let { PredictionStatusPill(it) } },
+                footer = {
+                    if (game.awaySpName != null || game.homeSpName != null) StartingPitchers(game)
+                    if (game.temperatureF != null || game.sky != null || game.windSpeedMph != null) WeatherRow(game)
+                },
+            )
+        },
+        compact = { MatchupCompactBar(matchup, game.awayMl, game.homeMl, game.homeSpread, game.totalLine) },
     ) {
-        // FIRST, above every per-sport section — sport-agnostic crowd read,
-        // same placement as web's detail grid and iOS's sheets.
+        val main = markets.filterNot { it.isFirstFive }
+        if (main.isNotEmpty()) {
+            item { MatchupRecommendedPlays(matchup, main.map { it.pick }) { jump(it) } }
+        }
+
         item {
             AgentConsensusSection(
+                matchup = matchup,
                 sport = GamesStore.Sport.mlb,
                 gameId = GameConsensusKey.of(game),
                 gameDate = game.officialDate,
             )
         }
 
-        item {
-            WidgetCollapsingSection(
-                "Public Betting",
-                icon = AppIcon.CHART_BAR_FILL,
-                iconTint = AppColors.appPrimary,
-                headline = "Tickets and money",
-            ) {
-                GamePublicBettingCard(
-                    sport = "mlb",
-                    awayTeam = awayName,
-                    homeTeam = homeName,
-                    awayColor = awayColors.primary,
-                    homeColor = homeColors.primary,
-                    gameDate = game.officialDate,
-                )
-            }
-        }
-
-        if (game.fullGameRuns != null || game.f5Runs != null) {
-            item {
-                ProjectedScoreSection(game, projection) { projection = it }
-            }
-        }
-
-        moneylineProjection(game, projection)?.let { pick ->
-            item {
-                MoneylineSection(
-                    game = game,
-                    projection = projection,
-                    pick = pick,
-                    expanded = mlExpanded,
-                    accuracyStore = accuracyStore,
-                    trends = mlTrendSignals,
-                    bookOdds = bookOdds,
-                    onToggle = { mlExpanded = !mlExpanded },
-                )
-            }
-        }
-
-        totalProjection(game, projection)?.let { pick ->
-            item {
-                TotalSection(
-                    projection = projection,
-                    pick = pick,
-                    expanded = ouExpanded,
-                    accuracyStore = accuracyStore,
-                    trends = totalTrendSignals,
-                    bookOdds = bookOdds,
-                    onToggle = { ouExpanded = !ouExpanded },
-                )
-            }
-        }
-
         val f5Matchup = f5Store.matchup(game.gamePk)
+        fun marketSection(id: String) {
+            val market = markets.firstOrNull { it.pick.id == id } ?: return
+            val pick = market.pick
+            item(key = id) {
+                WidgetCollapsingSection(pick.label) {
+                    MatchupMarketContent(matchup, pick) {
+                        market.board?.let { board ->
+                            BestBookChip(
+                                quotes = board,
+                                selectedBookKeys = selectedBooks,
+                                marketTitle = pick.label,
+                                selectionTitle = pick.title,
+                                formatLine = { MLBFormatting.line(it) },
+                            )
+                        }
+                        Records(mlbRecords(market, accuracyStore.data, trends, f5Matchup, matchup))
+                        if (!market.isFirstFive) SituationalSignals(if (pick.isOver == null) mlTrendSignals else totalTrendSignals)
+                    }
+                }
+            }
+        }
+
+        marketSection("moneyline")
+        game.fullGameRuns?.let { runs -> item { MatchupScoreSection(matchup, runs.away, runs.home) } }
+        marketSection("total")
+        marketSection("f5-moneyline")
+        marketSection("f5-total")
+        // Leading after five is not winning the game, so nobody carries the winner check here.
+        game.f5Runs?.let { runs ->
+            item { MatchupScoreSection(matchup, runs.away, runs.home, title = "1st 5 Projected Score", winnerIsHome = null) }
+        }
+
         val f5Summary = f5Matchup?.let(MLBF5Insight::summary)
         if (f5Matchup != null && f5Summary != null) {
             item {
@@ -295,7 +286,22 @@ fun MLBGameDetailPage(
             }
         }
 
-        // Same-game perfect-streak tickets sit between Player Props and Betting
+        item {
+            GamePublicBettingCard(
+                sport = "mlb",
+                awayTeam = matchup.away.name,
+                homeTeam = matchup.home.name,
+                awayColor = matchup.away.colors.primary,
+                homeColor = matchup.home.colors.primary,
+                gameDate = game.officialDate,
+            )
+        }
+
+        if (mlbBookGroups(bookOdds, matchup).isNotEmpty()) {
+            item { SportsbookLines(mlbBookGroups(bookOdds, matchup), selectedBooks) }
+        }
+
+        // Same-game perfect-streak tickets sit between the books and Betting
         // Trends. Until the shared pool first lands, mirror iOS's generic
         // collapsing-widget skeleton rather than showing a misleading empty card.
         when {
@@ -305,6 +311,7 @@ fun MLBGameDetailPage(
                     onTicketClick = { selectedParlay = it },
                     accessState = parlayAccess,
                     onRequestPro = { showParlayPaywall = true },
+                    saveFor = ::savedParlay,
                 )
             }
             parlayGod.isLoading && !parlayGod.hasContent -> item {
@@ -335,6 +342,8 @@ fun MLBGameDetailPage(
         }
 
         item { SignalsSection(game.signals) }
+
+        item { MatchupAgentPicks(matchup, GameConsensusKey.of(game)) }
 
         item {
             AgentPickRationaleWidget(
@@ -402,7 +411,7 @@ fun MLBGameDetailPage(
 
 
     selectedParlay?.let { ticket ->
-        ParlayGodDetailSheet(ticket = ticket, onDismiss = { selectedParlay = null })
+        ParlayGodDetailSheet(ticket = ticket, onDismiss = { selectedParlay = null }, saveTicket = { savedParlay(ticket) })
     }
 
     PaywallDialogHost(
@@ -415,7 +424,7 @@ fun MLBGameDetailPage(
 @Composable
 private fun PostponedPage(game: MLBGame, topInset: Dp, bottomInset: Dp, modifier: Modifier) {
     Box(
-        modifier.fillMaxSize().background(AppColors.appSurface).padding(top = topInset + 64.dp, bottom = bottomInset, start = 16.dp, end = 16.dp),
+        modifier.fillMaxSize().padding(top = topInset + 64.dp, bottom = bottomInset, start = 16.dp, end = 16.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -437,58 +446,6 @@ private fun PostponedPage(game: MLBGame, topInset: Dp, bottomInset: Dp, modifier
                 Icon(AppIcon.EXCLAMATION_TRIANGLE.imageVector, null, tint = AppColors.appAccentRed, modifier = Modifier.size(18.dp))
                 Text("Postponed", color = AppColors.appAccentRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
-        }
-    }
-}
-
-@Composable
-private fun MLBHero(
-    game: MLBGame,
-    progress: Float,
-    awayColors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    homeColors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    hasWeather: Boolean,
-) {
-    val detail = (1f - progress * 1.9f).coerceIn(0f, 1f)
-    val awayName = game.awayTeamName ?: game.awayTeam ?: "Away"
-    val homeName = game.homeTeamName ?: game.homeTeam ?: "Home"
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(lerp(12f, 6f, progress).dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(MLBFormatting.dateLabel(game.officialDate), color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                MLBFormatting.gameTime(game.gameTimeEt),
-                color = AppColors.appTextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.liquidGlassBackground(CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            game.isFinalPrediction?.let { final -> PredictionStatusPill(final) }
-        }
-        MatchupGlassHero(
-            away = MatchupHeroSide(game.awayLogoUrl, game.awayAbbr, awayColors, game.awayMl),
-            home = MatchupHeroSide(game.homeLogoUrl, game.homeAbbr, homeColors, game.homeMl),
-            progress = progress,
-            expandedStats = listOf(
-                HeroStat("ML", "${MLBFormatting.moneyline(game.awayMl)} / ${MLBFormatting.moneyline(game.homeMl)}"),
-                HeroStat("Run Line", "${MLBFormatting.spread(game.awaySpread)} / ${MLBFormatting.spread(game.homeSpread)}"),
-                HeroStat("O/U", MLBFormatting.line(game.totalLine)),
-            ),
-            collapsedStats = listOf(
-                HeroStat("Run Line", "${MLBFormatting.spread(game.awaySpread)} / ${MLBFormatting.spread(game.homeSpread)}"),
-                HeroStat("O/U", MLBFormatting.line(game.totalLine)),
-            ),
-            fusedTitle = "${game.awayAbbr} @ ${game.homeAbbr}",
-        )
-        if ((game.awaySpName != null || game.homeSpName != null) && detail > 0.04f) {
-            StartingPitchers(game, Modifier.alpha(detail))
-        }
-        if (hasWeather && detail > 0.08f) {
-            WeatherRow(game, Modifier.alpha(detail))
         }
     }
 }
@@ -558,326 +515,66 @@ private fun WeatherChip(text: String, icon: AppIcon, tint: Color) {
     }
 }
 
-@Composable
-private fun ProjectedScoreSection(game: MLBGame, projection: ProjectionView, onProjection: (ProjectionView) -> Unit) {
-    val scores = when (projection) {
-        ProjectionView.FULL -> game.fullGameRuns?.let { it.away to it.home }
-        ProjectionView.F5 -> game.f5Runs?.let { it.away to it.home }
-    }
-    WidgetCollapsingSection(
-        "Projected Score",
-        icon = AppIcon.SPORTSCOURT,
-        iconTint = AppColors.appPrimary,
-        headline = GameWidgetHeadlines.projectedScore(
-            segment = if (projection == ProjectionView.F5) "f5" else "full",
-            awayName = game.awayTeamName ?: game.awayAbbr,
-            homeName = game.homeTeamName ?: game.homeAbbr,
-            awayScore = scores?.first,
-            homeScore = scores?.second,
-        ),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ProjectionToggle(projection, onProjection)
-            if (scores == null) {
-                Text(
-                    "Projection unavailable for ${if (projection == ProjectionView.FULL) "full game" else "1st 5"}",
-                    color = AppColors.appTextSecondary,
-                    fontSize = 13.sp,
-                    fontStyle = FontStyle.Italic,
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MLBTeamLogo(game.awayLogoUrl, game.awayAbbr, game.awayTeamName.orEmpty(), 36.dp)
-                    Text(fmt1(scores.first), color = AppColors.appTextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Black)
-                    Text("–", color = AppColors.appTextSecondary, fontSize = 24.sp, fontWeight = FontWeight.Light)
-                    Text(fmt1(scores.second), color = AppColors.appTextPrimary, fontSize = 28.sp, fontWeight = FontWeight.Black)
-                    MLBTeamLogo(game.homeLogoUrl, game.homeAbbr, game.homeTeamName.orEmpty(), 36.dp)
-                }
-            }
+/** Each market's two sides with the number the reader can get. */
+internal data class MLBBookGroup(val title: String, val lines: List<Line>) {
+    data class Line(val selection: String, val isSpread: Boolean, val quotes: SportsbookMarketQuotes)
+}
+
+internal fun mlbBookGroups(odds: SportsbookGameOdds?, matchup: Matchup): List<MLBBookGroup> {
+    val away = matchup.away.abbr
+    val home = matchup.home.abbr
+    return listOf(
+        "Moneyline" to listOf(away to SportsbookMarket.Moneyline(false), home to SportsbookMarket.Moneyline(true)),
+        "Run line" to listOf(away to SportsbookMarket.Spread(false), home to SportsbookMarket.Spread(true)),
+        "Total" to listOf("Over" to SportsbookMarket.Total(true), "Under" to SportsbookMarket.Total(false)),
+        "1st 5 Moneyline" to listOf(away to SportsbookMarket.FirstFiveMoneyline(false), home to SportsbookMarket.FirstFiveMoneyline(true)),
+        "1st 5 Run line" to listOf(away to SportsbookMarket.FirstFiveSpread(false), home to SportsbookMarket.FirstFiveSpread(true)),
+        "1st 5 Total" to listOf("Over" to SportsbookMarket.FirstFiveTotal(true), "Under" to SportsbookMarket.FirstFiveTotal(false)),
+    ).mapNotNull { (title, sides) ->
+        val lines = sides.mapNotNull { (selection, market) ->
+            val quotes = odds?.quotes(market)?.takeIf { it.quotes.isNotEmpty() } ?: return@mapNotNull null
+            MLBBookGroup.Line(selection, title.endsWith("Run line"), quotes)
         }
+        if (lines.isEmpty()) null else MLBBookGroup(title, lines)
     }
 }
 
 @Composable
-private fun ProjectionToggle(projection: ProjectionView, onProjection: (ProjectionView) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(AppColors.appSurfaceMuted).padding(3.dp)) {
-        ProjectionToggleButton("Full Game", projection == ProjectionView.FULL) { onProjection(ProjectionView.FULL) }
-        ProjectionToggleButton("1st 5", projection == ProjectionView.F5) { onProjection(ProjectionView.F5) }
-    }
-}
-
-@Composable
-private fun ProjectionToggleButton(label: String, active: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (active) Color.White else AppColors.appTextSecondary,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (active) AppColors.appPrimary else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp),
-    )
-}
-
-private data class MoneylinePick(
-    val side: String,
-    val abbr: String,
-    val logo: String?,
-    val teamName: String,
-    val probability: Double,
-    val implied: Double?,
-    val edge: Double?,
-    val strong: Boolean,
-    /** Raw American odds for the picked side — feeds `MoneylineEdgeBar`'s no-de-vig break-even math. */
-    val price: Int?,
-)
-
-private fun moneylineProjection(game: MLBGame, projection: ProjectionView): MoneylinePick? {
-    val homeEdge = if (projection == ProjectionView.FULL) game.homeMlEdgePct else game.f5HomeMlEdgePct
-    val awayEdge = if (projection == ProjectionView.FULL) game.awayMlEdgePct else game.f5AwayMlEdgePct
-    val homeProb = if (projection == ProjectionView.FULL) game.mlHomeWinProb else game.f5HomeWinProb
-    val awayProb = if (projection == ProjectionView.FULL) game.mlAwayWinProb else game.f5AwayWinProb
-    val side = when {
-        homeEdge != null && awayEdge != null -> if (homeEdge >= awayEdge) "home" else "away"
-        homeProb != null && awayProb != null -> if (homeProb >= awayProb) "home" else "away"
-        else -> return null
-    }
-    val prob = if (side == "home") homeProb else awayProb ?: return null
-    val edge = if (side == "home") homeEdge else awayEdge
-    val implied = if (projection == ProjectionView.FULL) {
-        if (side == "home") game.homeImpliedProb else game.awayImpliedProb
-    } else if (prob != null && edge != null) {
-        prob - edge / 100.0
-    } else null
-    val price = if (projection == ProjectionView.FULL) {
-        if (side == "home") game.homeMl else game.awayMl
-    } else {
-        if (side == "home") game.f5HomeMl else game.f5AwayMl
-    }
-    return MoneylinePick(
-        side = side,
-        abbr = if (side == "home") game.homeAbbr else game.awayAbbr,
-        logo = if (side == "home") game.homeLogoUrl else game.awayLogoUrl,
-        teamName = if (side == "home") game.homeTeamName.orEmpty() else game.awayTeamName.orEmpty(),
-        probability = prob ?: return null,
-        implied = implied,
-        edge = edge,
-        strong = when {
-            projection == ProjectionView.FULL && side == "home" -> game.homeMlStrongSignal == true
-            projection == ProjectionView.FULL -> game.awayMlStrongSignal == true
-            side == "home" -> game.f5HomeMlStrongSignal == true
-            else -> game.f5AwayMlStrongSignal == true
-        },
-        price = price,
-    )
-}
-
-@Composable
-private fun MoneylineSection(
-    game: MLBGame,
-    projection: ProjectionView,
-    pick: MoneylinePick,
-    expanded: Boolean,
-    accuracyStore: MLBBucketAccuracyStore,
-    trends: List<TrendsSignal>,
-    bookOdds: SportsbookGameOdds?,
-    onToggle: () -> Unit,
-) {
-    val selectedKeys = SportsbookPreferenceStore.selectedKeys
-    val market = if (projection == ProjectionView.FULL) {
-        SportsbookMarket.Moneyline(pick.side == "home")
-    } else {
-        SportsbookMarket.FirstFiveMoneyline(pick.side == "home")
-    }
-    val board = bookOdds?.quotes(market)?.takeIf { it.quotes.isNotEmpty() }
-    val bookPrice = board?.preferred(selectedKeys)?.price
-    val price = bookPrice ?: pick.price
-    val outcome = if (price != null && pick.probability > 0.0 && pick.probability < 1.0) {
-        MoneylineOutcome(price, pick.probability, EdgeScale.mlb)
-    } else null
-    val displayImplied = outcome?.let { it.breakEvenPercent / 100.0 } ?: pick.implied
-    val displayEdge = outcome?.edge ?: pick.edge
-    val tint = if (pick.strong) AppColors.appPrimary else hexColor(0xEAB308L)
-    WidgetCollapsingSection(
-        title = if (projection == ProjectionView.FULL) "Moneyline Projection" else "1st 5 Moneyline",
-        icon = AppIcon.BASEBALL,
-        iconTint = AppColors.appPrimary,
-        accessory = WidgetHeaderAccessory.Chevron(expanded),
-        onHeaderTap = onToggle,
-        headline = GameWidgetHeadlines.moneyline(
-            segment = if (projection == ProjectionView.F5) "f5" else "full",
-            pickAbbr = pick.abbr,
-            pickProbability = pick.probability,
-            impliedProbability = displayImplied,
-            pickEdgePct = displayEdge,
-        ),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (price != null) {
-                MoneylineEdgeBar(
-                    price = price,
-                    modelProbability = pick.probability,
-                    scale = EdgeScale.mlb,
-                    teamAbbrev = pick.abbr,
-                )
-            } else {
-                ComparisonRow("Vegas", displayImplied?.let(::fmtPct) ?: "–", "Our Model", fmtPct(pick.probability), tint)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MLBTeamLogo(pick.logo, pick.abbr, pick.teamName, 36.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Edge to ${pick.abbr}", color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    displayEdge?.let {
-                        Text("${if (it >= 0) "+" else ""}${fmt1(it)}% delta", color = if (it >= 0) tint else AppColors.appAccentRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+private fun SportsbookLines(groups: List<MLBBookGroup>, selectedBooks: Set<String>) {
+    WidgetCollapsingSection("Sportsbook Lines") {
+        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            groups.forEach { group ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(group.title, color = AppColors.appTextSecondary, fontSize = 13.sp)
+                    group.lines.forEach { line ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(line.selection, color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            BestBookChip(
+                                quotes = line.quotes,
+                                selectedBookKeys = selectedBooks,
+                                marketTitle = group.title,
+                                selectionTitle = line.selection,
+                                formatLine = { if (line.isSpread) MLBFormatting.spread(it) else MLBFormatting.line(it) },
+                            )
+                        }
                     }
                 }
-                if (board != null) {
-                    BestBookChip(
-                        quotes = board,
-                        selectedBookKeys = selectedKeys,
-                        marketTitle = if (projection == ProjectionView.FULL) "Moneyline" else "1st 5 Moneyline",
-                        selectionTitle = "${pick.abbr} moneyline",
-                        formatLine = { MLBFormatting.line(it) },
-                    )
-                }
-                AccuracyBadge(
-                    lookup = pick.edge?.let {
-                        MLBBucketHelper.lookup(accuracyStore.data, if (projection == ProjectionView.FULL) "full_ml" else "f5_ml", it, side = pick.side)
-                    },
-                )
-            }
-            SituationalSignals(trends)
-            if (expanded) {
-                DividerLine()
-                Text(
-                    buildString {
-                        append("The model gives ${pick.abbr} a ${fmtPct(pick.probability)} chance to win")
-                        if (projection == ProjectionView.F5) append(" through 5 innings")
-                        displayImplied?.let { append(" vs Vegas implied ${fmtPct(it)}") }
-                        displayEdge?.let { append(", a ${if (it >= 0) "+" else ""}${fmt1(it)}% edge.") } ?: append(".")
-                    },
-                    color = AppColors.appTextSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
-            }
-        }
-    }
-}
-
-private data class TotalPick(val direction: String, val fairTotal: Double?, val line: Double?, val edge: Double?)
-
-private fun totalProjection(game: MLBGame, projection: ProjectionView): TotalPick? {
-    val fair = if (projection == ProjectionView.FULL) game.ouFairTotal else game.f5FairTotal
-    val line = if (projection == ProjectionView.FULL) game.totalLine else game.f5TotalLine
-    val edge = if (projection == ProjectionView.FULL) game.ouEdge else game.f5OuEdge
-    val direction = if (projection == ProjectionView.FULL) game.ouDirection else edge?.let { if (it >= 0) "OVER" else "UNDER" }
-    return direction?.let { TotalPick(it.uppercase(), fair, line, edge) }
-}
-
-@Composable
-private fun TotalSection(
-    projection: ProjectionView,
-    pick: TotalPick,
-    expanded: Boolean,
-    accuracyStore: MLBBucketAccuracyStore,
-    trends: List<TrendsSignal>,
-    bookOdds: SportsbookGameOdds?,
-    onToggle: () -> Unit,
-) {
-    val over = pick.direction == "OVER"
-    val selectedKeys = SportsbookPreferenceStore.selectedKeys
-    val market = if (projection == ProjectionView.FULL) {
-        SportsbookMarket.Total(isOver = over)
-    } else {
-        SportsbookMarket.FirstFiveTotal(isOver = over)
-    }
-    val board = bookOdds?.quotes(market)?.takeIf { it.quotes.isNotEmpty() }
-    val line = board?.preferred(selectedKeys)?.line ?: pick.line
-    val tint = if (over) AppColors.appPrimary else AppColors.appAccentRed
-    WidgetCollapsingSection(
-        title = if (projection == ProjectionView.FULL) "Total Projection" else "1st 5 Total",
-        icon = if (over) AppIcon.ARROW_UP else AppIcon.ARROW_DOWN,
-        iconTint = tint,
-        accessory = WidgetHeaderAccessory.Chevron(expanded),
-        onHeaderTap = onToggle,
-        headline = GameWidgetHeadlines.total(
-            segment = if (projection == ProjectionView.F5) "f5" else "full",
-            direction = pick.direction,
-            modelTotal = pick.fairTotal,
-            marketTotal = line,
-        ),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (line != null && pick.fairTotal != null) {
-                ModelEdgeRail(market = line, model = pick.fairTotal, scale = EdgeScale.mlb)
-            } else {
-                ComparisonRow("Vegas O/U", MLBFormatting.line(line), "Our Model", pick.fairTotal?.let(::fmt1) ?: "–", tint)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(if (over) AppIcon.CHEVRON_UP_FORWARD.imageVector else AppIcon.CHEVRON_DOWN.imageVector, null, tint = tint, modifier = Modifier.size(32.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Edge to ${if (over) "Over" else "Under"}", color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    if (pick.fairTotal != null && line != null) {
-                        Text("${fmt1(abs(pick.fairTotal - line))} pts delta", color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (board != null) {
-                    BestBookChip(
-                        quotes = board,
-                        selectedBookKeys = selectedKeys,
-                        marketTitle = if (projection == ProjectionView.FULL) "Total" else "1st 5 Total",
-                        selectionTitle = "${pick.direction} ${MLBFormatting.line(line)}",
-                        formatLine = { MLBFormatting.line(it) },
-                    )
-                }
-                AccuracyBadge(
-                    lookup = pick.edge?.let {
-                        MLBBucketHelper.lookup(accuracyStore.data, if (projection == ProjectionView.FULL) "full_ou" else "f5_ou", it, direction = pick.direction)
-                    },
-                )
-            }
-            SituationalSignals(trends)
-            if (expanded) {
-                DividerLine()
-                Text(
-                    "The model projects a fair${if (projection == ProjectionView.F5) " F5" else ""} total of ${pick.fairTotal?.let(::fmt1) ?: "N/A"} vs the market line of ${MLBFormatting.line(line)}, suggesting the ${if (over) "Over" else "Under"}.",
-                    color = AppColors.appTextSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun ComparisonRow(leftLabel: String, leftValue: String, rightLabel: String, rightValue: String, rightColor: Color) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ComparisonBox(leftLabel, leftValue, AppColors.appTextPrimary, false, Modifier.weight(1f))
-        Icon(AppIcon.ARROW_RIGHT.imageVector, null, tint = AppColors.appTextSecondary, modifier = Modifier.size(18.dp))
-        ComparisonBox(rightLabel, rightValue, rightColor, true, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun ComparisonBox(label: String, value: String, color: Color, highlight: Boolean, modifier: Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(if (highlight) color.copy(alpha = 0.1f) else AppColors.appSurfaceMuted.copy(alpha = 0.5f)).then(
-            if (highlight) Modifier.border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(12.dp)) else Modifier,
-        ).padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(label.uppercase(), color = if (highlight) color else color.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp)
-        Text(value, color = color, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun AccuracyBadge(lookup: com.wagerproof.core.models.MLBBucketLookup?) {
-    if (lookup == null) return
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(String.format(Locale.US, "%.0f%%", lookup.winPct), color = AppColors.appPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text(lookup.record, color = AppColors.appTextSecondary, fontSize = 10.sp)
+private fun Records(records: List<MLBRecord>) {
+    if (records.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Records", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        records.forEach { record ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                Text(record.label, color = AppColors.appTextSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(record.value, color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -977,7 +674,3 @@ private fun temperatureTint(temp: Double): Color = when {
     temp >= 80 -> AppColors.appAccentRed
     else -> AppColors.appAccentAmber
 }
-
-private fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
-private fun fmtPct(value: Double): String = String.format(Locale.US, "%.1f%%", value * 100)
-private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)

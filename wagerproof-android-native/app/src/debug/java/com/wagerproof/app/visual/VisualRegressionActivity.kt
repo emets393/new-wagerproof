@@ -35,6 +35,12 @@ import com.wagerproof.app.features.nba.NBAGameDetailPage
 import com.wagerproof.app.features.ncaab.NCAABGameDetailPage
 import com.wagerproof.app.features.nfl.NFLGameDetailPage
 import com.wagerproof.app.features.outliers.OutliersScreen
+import com.wagerproof.core.models.NbaSlateProp
+import com.wagerproof.core.models.OutliersTrendsGame
+import com.wagerproof.core.models.OutliersTrendsCard
+import com.wagerproof.core.models.OutliersTrendsSubjectKind
+import com.wagerproof.core.models.OutliersTrendsCardRow
+import com.wagerproof.core.models.OutliersTrendsBettingLine
 import com.wagerproof.app.features.paywall.PaywallScreen
 import com.wagerproof.app.features.props.PropsFixtures
 import com.wagerproof.app.features.props.detail.NflPropDetailScreen
@@ -234,13 +240,43 @@ private object VisualFixtureSeeder {
                     firstRun = scenario.slug == "agent-first-picks",
                 )
             }
-            VisualSurface.Outliers -> Unit // New trend store has no mutation hook; capture its deterministic first-load seam.
+            VisualSurface.Outliers -> if (scenario.state == VisualState.Loaded) {
+                val game = OutliersTrendsGame("qa", 2026, 16, "DET", "MIN", "Detroit Lions", "Minnesota Vikings",
+                    3.5, 47.5, "2026-12-28T21:25:00Z", null, null)
+                val team = OutliersTrendsCard("spread", game.id, game.label, OutliersTrendsSubjectKind.TEAM, "Detroit Lions",
+                    null, "DET", null, "spread", "Spread", 0.8, 10, null,
+                    bettingLines = listOf(OutliersTrendsBettingLine("spread", "Spread", "-3.5", "-110", "FanDuel")),
+                    rows = listOf(OutliersTrendsCardRow("1", "Covered 8 of last 10 on the road", null, 0.8, 10)))
+                val player = team.copy(id = "yards", subjectKind = OutliersTrendsSubjectKind.PLAYER,
+                    subjectName = "Amon-Ra St. Brown", subjectDetail = "DET · WR", playerId = "qa",
+                    marketKey = "player_reception_yds", betTypeLabel = "Receiving Yards",
+                    bettingLines = listOf(OutliersTrendsBettingLine("over", "Over", "72.5", "-110")),
+                    rows = listOf(OutliersTrendsCardRow("2", "Over in 8 of last 10 games", null, 0.8, 10)))
+                val total = team.copy(id = "total", marketKey = "total", betTypeLabel = "Total", bettingLines = emptyList(),
+                    rows = listOf(OutliersTrendsCardRow("3", "Under in 8 of last 10 games", null, 0.8, 10)))
+                graph.outliersTrends.debugSet(listOf(game), listOf(team, player, total))
+            }
             VisualSurface.Search -> {
                 graph.games.debugSet(
                     nba = if (scenario.state == VisualState.Loaded) listOf(VisualFixtures.nba) else emptyList(),
                     sport = GamesStore.Sport.nba,
                     state = scenario.loadState,
                 )
+                if (scenario.state == VisualState.Loaded && scenario.slug != "agent-search") {
+                    HomeFeedFixtures.seed(graph, scenario)
+                    val points = NbaSlateProp(
+                        athleteId = "3112335", playerName = "Nikola Jokić", team = "DEN", opponent = "LAL",
+                        awayAbbr = "DEN", homeAbbr = "LAL", market = "player_points", marketLabel = "Points",
+                        line = 27.5, overPrice = -110.0, underPrice = -115.0,
+                    )
+                    graph.homeFeed.debugSet(graph.homeFeed.agentPicks, listOf(
+                        points,
+                        points.copy(market = "player_rebounds", marketLabel = "Rebounds", line = 11.5),
+                        points.copy(market = "player_assists", marketLabel = "Assists", line = 9.5),
+                        points.copy(market = "player_threes", marketLabel = "Threes", line = 1.5),
+                    ))
+                    props?.let { graph.search.applyRecent(it) }
+                }
                 if (scenario.slug == "agent-search") {
                     graph.agents.debugSet(VisualFixtures.agents)
                     graph.search.debugSetPublicAgents(VisualFixtures.leaderboard)

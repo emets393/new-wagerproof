@@ -44,8 +44,22 @@ class OutliersTrendsStore {
     val isLoading: Boolean get() = loadState.isLoading || isLoadingTrends
     val lastError: String? get() = loadState.errorMessage
 
+    /** Keep the visual test host on its in-memory slate. */
+    fun debugSet(games: List<OutliersTrendsGame>, cards: List<OutliersTrendsCard>) {
+        generation++
+        slateGames = games
+        precomputedCards = cards
+        isLoadingTrends = false
+        loadState = LoadState.Loaded
+    }
+
+    private var generation = 0L
     suspend fun refresh() {
+        val sport = this.sport
+        val request = ++generation
+        fun stale() = request != generation || sport != this.sport
         if (!sport.hasTrendsData) {
+            isLoadingTrends = false
             loadState = LoadState.Loaded
             precomputedCards = emptyList()
             mlbBundle = null
@@ -70,8 +84,10 @@ class OutliersTrendsStore {
                 OutliersTrendsSport.NBA, OutliersTrendsSport.MLB -> {}
             }
 
+            if (stale()) return
             if (sport == OutliersTrendsSport.MLB) {
                 val bundle = OutliersTrendsService.shared.fetchMLBBundle()
+                if (stale()) return
                 mlbBundle = bundle
                 slateGames = bundle.games
                 precomputedCards = emptyList()
@@ -83,6 +99,7 @@ class OutliersTrendsStore {
 
             mlbBundle = null
             val games = OutliersTrendsService.shared.fetchSlateGames(sport = sport)
+            if (stale()) return
             slateGames = games
             loadState = LoadState.Loaded
 
@@ -93,14 +110,17 @@ class OutliersTrendsStore {
                 return
             }
 
-            precomputedCards = OutliersTrendsService.shared.fetchPrecomputedCards(
+            val cards = OutliersTrendsService.shared.fetchPrecomputedCards(
                 sport = sport,
                 season = first.season,
                 week = first.week,
             )
+            if (stale()) return
+            precomputedCards = cards
             lastRefreshedAt = System.currentTimeMillis()
             isLoadingTrends = false
         } catch (cancellation: CancellationException) {
+            if (stale()) throw cancellation
             // Tab teardown / sport switch mid-fetch — not a data failure. Fall
             // back to Idle so the next appearance re-fetches, and rethrow so
             // the parent job sees the child as cancelled.
@@ -108,6 +128,7 @@ class OutliersTrendsStore {
             loadState = LoadState.Idle
             throw cancellation
         } catch (e: Exception) {
+            if (stale()) return
             isLoadingTrends = false
             val message = e.message ?: e.toString()
             loadState = if (slateGames.isEmpty()) {
@@ -148,7 +169,7 @@ class OutliersTrendsStore {
                         gameMarket = OutliersTrendsGameMarket.ALL,
                         visibleLimit = Int.MAX_VALUE,
                     ),
-                    cap = sectionCardCap,
+                    cap = Int.MAX_VALUE,
                 )
             }
         } else if (precomputedCards.isEmpty()) {
@@ -167,7 +188,7 @@ class OutliersTrendsStore {
                     includeAllPlayers = true,
                     visibleLimit = Int.MAX_VALUE,
                 ),
-                cap = sectionCardCap,
+                cap = Int.MAX_VALUE,
             )
         }
     }

@@ -186,12 +186,12 @@ private fun ModeMenu(feed: HomeFeedStore, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PillButton(title: String, isOn: Boolean, tag: String, isAll: Boolean = false, onClick: () -> Unit) {
+internal fun PillButton(title: String, isOn: Boolean, tag: String, isAll: Boolean = false, namespace: String = "home", onClick: () -> Unit) {
     val fill = if (!isOn) Color.Transparent else if (isAll) AppColors.appTextPrimary else AppColors.appPrimary.copy(alpha = 0.14f)
     val stroke = if (!isOn) AppColors.appBorder else if (isAll) Color.Transparent else AppColors.appPrimary.copy(alpha = 0.45f)
     val ink = if (!isOn) AppColors.appTextSecondary else if (isAll) AppColors.appSurface else AppColors.appPrimary
     Box(
-        Modifier.heightIn(min = 48.dp).testTag("home.pill.$tag").selectable(selected = isOn, role = Role.Button, onClick = onClick),
+        Modifier.heightIn(min = 48.dp).testTag("$namespace.pill.$tag").selectable(selected = isOn, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -246,7 +246,7 @@ private val MATCHUP_SORTS = listOf(
 )
 
 @Composable
-private fun SheetHeading(title: String) {
+internal fun SheetHeading(title: String) {
     Text(
         title, color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
@@ -254,7 +254,7 @@ private fun SheetHeading(title: String) {
 }
 
 @Composable
-private fun SheetOption(title: String, isOn: Boolean, color: Color = AppColors.appTextPrimary, onClick: () -> Unit) {
+internal fun SheetOption(title: String, isOn: Boolean, color: Color = AppColors.appTextPrimary, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = isOn, role = Role.Button, onClick = onClick).padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,

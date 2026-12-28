@@ -28,8 +28,8 @@ import com.wagerproof.core.models.MLBPropChartBar
  * Recent-form bar chart for a player prop — hand-drawn with Compose [Canvas]
  * (no external chart lib). As the selected line changes upstream, the dashed
  * threshold line slides (animated via [animateFloatAsState], easeInOut ~250ms)
- * and bars recolor green/red live against the animated threshold. Fixed
- * x-domain (oldest→newest); value annotations sit on each bar.
+ * while bars recolor against the target line: green over, red under, gray on a
+ * push. Fixed x-domain (oldest→newest); value annotations sit on each bar.
  * Port of iOS `RecentPropBarChart.swift`.
  */
 @Composable
@@ -51,9 +51,8 @@ fun RecentPropBarChart(bars: List<MLBPropChartBar>, line: Double, modifier: Modi
         label = "propChartLine",
     )
     // Domain uses the target line so bars don't rescale mid-slide (RN parity).
-    val maxVal = maxOf(line * 1.5, bars.maxOf { it.value }, line + 1, 1.0)
+    val maxVal = maxOf(line * 1.5, bars.maxOf { it.value } * 1.14, line + 1, 1.0)
 
-    val green = AppColors.appPrimary.toArgb()
     val loss = AppColors.appLoss
     val primary = AppColors.appPrimary
 
@@ -71,19 +70,23 @@ fun RecentPropBarChart(bars: List<MLBPropChartBar>, line: Double, modifier: Modi
         }
 
         bars.forEachIndexed { i, bar ->
-            val cleared = bar.value > animatedLine
+            // Compare with the exact line: the animated one is a Float and lags the slider.
+            val tone = when {
+                bar.value == line -> AppColors.appTextMuted
+                bar.value > line -> primary
+                else -> loss
+            }
             val h = (bar.value / maxVal).toFloat() * (size.height - topInset)
             val cx = slot * i + slot / 2f
             val left = cx - barW / 2f
             val top = size.height - h
-            val color = if (cleared) primary else loss.copy(alpha = 0.7f)
             drawRoundRect(
-                color = color,
+                color = if (tone == loss) loss.copy(alpha = 0.7f) else tone,
                 topLeft = Offset(left, top),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(2.dp.toPx()),
             )
-            valuePaint.color = if (cleared) green else loss.toArgb()
+            valuePaint.color = tone.toArgb()
             drawContext.canvas.nativeCanvas.drawText(
                 MLBPlayerProps.formatBarValue(bar.value),
                 cx,
@@ -100,19 +103,6 @@ fun RecentPropBarChart(bars: List<MLBPropChartBar>, line: Double, modifier: Modi
             end = Offset(size.width, ty),
             strokeWidth = 1.2.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-        )
-        val labelPaint = Paint().apply {
-            isAntiAlias = true
-            textSize = 9.sp.toPx()
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
-            color = primary.toArgb()
-        }
-        drawContext.canvas.nativeCanvas.drawText(
-            "Line ${MLBPlayerProps.formatBarValue(animatedLine.toDouble())}",
-            size.width,
-            ty - 3.dp.toPx(),
-            labelPaint,
         )
     }
 }

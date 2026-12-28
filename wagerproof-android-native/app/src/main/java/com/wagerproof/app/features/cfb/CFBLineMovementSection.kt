@@ -453,7 +453,16 @@ private fun MovementPanel(market: MovementSeries) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(market.title, color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(market.title, color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            val open = market.open
+            val now = market.current
+            if (open != null && now != null && open.isFinite() && now.isFinite()) {
+                val label = when { now > open -> "Moved up ↑"; now < open -> "Moved down ↓"; else -> "Unchanged" }
+                val tint = when { now > open -> AppColors.appWin; now < open -> AppColors.appLoss; else -> AppColors.appTextSecondary }
+                Text(label, color = tint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         val currentLabel = if (market.isLive) "Now" else SLATE_CLOSE_LABEL
         Text(
             "Open: ${fmt(market.open)}  →  $currentLabel: ${fmt(market.current)}",

@@ -88,6 +88,7 @@ import com.wagerproof.core.stores.homefeed.HomeFeedBuilder
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import com.wagerproof.core.stores.homefeed.HomeFeedStore
 import com.wagerproof.core.stores.homefeed.HomePick
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import java.text.DateFormat
 import java.time.Instant
 import java.util.Date
@@ -109,8 +110,7 @@ import kotlinx.coroutines.launch
  * **Picks** (default) mixes game picks and player props from the slates the app
  * already loads, ranked by `HomeFeedRanking`. **Matchups** is the full game list
  * with its cards, tools and sorts. One search field and one row of pills drive
- * both. Every row opens the existing matchup page; a prop row carries its prop
- * along (see `GameDetailScreen`).
+ * both. A game row opens its matchup page and a prop row its player page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -441,10 +441,13 @@ private fun propsError(graph: AppGraph): String? {
 }
 
 /**
- * Opens the existing matchup page for a pick. Rows are only built for loaded games,
+ * A prop opens its player page. Anything else opens the matchup page. Rows are only built for loaded games,
  * so a miss means the slate changed under this tap; the rebuild takes the row away.
  */
 private fun openPick(graph: AppGraph, nav: AppNavigator, pick: HomePick) {
+    // The user has chosen, so a link still waiting for its slate must not open later.
+    graph.homeFeed.clearPropLink()
+    PlayerPropRoute.of(pick)?.let { return nav.openPlayerProp(it) }
     val games = graph.games.games
     fun matches(key: String) = key.equals(pick.gameId, ignoreCase = true)
     graph.homeFeed.openedPick = pick

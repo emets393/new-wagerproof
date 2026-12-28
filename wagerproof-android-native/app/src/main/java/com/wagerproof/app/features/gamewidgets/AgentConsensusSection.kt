@@ -1,5 +1,17 @@
 package com.wagerproof.app.features.gamewidgets
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentMotionProvider
+import com.wagerproof.app.features.gamecards.Matchup
+import com.wagerproof.app.features.gamecards.MatchupInfoButton
+import com.wagerproof.app.features.gamecards.MatchupTeamAvatar
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +86,7 @@ fun AgentConsensusSection(
     gameId: String,
     gameDate: String,
     modifier: Modifier = Modifier,
+    matchup: Matchup? = null,
 ) {
     if (com.wagerproof.app.di.appGraph().proAccess.isTierRestricted(com.wagerproof.core.models.SubscriptionTier.PRO)) return
 
@@ -94,7 +107,68 @@ fun AgentConsensusSection(
     val consensus = store.consensus(sport, gameId) ?: return
     if (consensus.agents <= 0) return
 
-    ConsensusCard(consensus, modifier)
+    if (matchup != null) MatchupAgreement(consensus, matchup, modifier)
+    else ConsensusCard(consensus, modifier)
+}
+
+/** The same-market population is the denominator, including when avatars are capped. */
+@Composable
+private fun MatchupAgreement(c: GameAgentConsensus, matchup: Matchup, modifier: Modifier) {
+    if (c.sideAgents <= 0 || c.marketAgents < c.sideAgents || c.side.isBlank()) return
+    val team = listOf(matchup.away, matchup.home).singleOrNull { team ->
+        listOf(team.name, team.abbr, team.name.substringAfterLast(' ')).any { name ->
+            name.isNotBlank() && (c.side.equals(name, true) || c.side.startsWith("$name ", true))
+        }
+    }
+    val avatars = c.avatars.distinctBy { it.avatarId }.take(minOf(5, c.sideAgents))
+    val color = when {
+        c.agreementPercent >= 70 -> AppColors.appConsensusEmerald
+        c.agreementPercent >= 50 -> AppColors.appConsensusAmber
+        else -> AppColors.appLoss
+    }
+    WidgetCollapsingSection("Agents agree on", modifier = modifier, showsHeader = false) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Agents agree on", modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                    color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
+                if (team != null) {
+                    MatchupTeamAvatar(team, 28.dp, isWinner = matchup.winnerIsHome == (team == matchup.home))
+                }
+                Text(c.side, modifier = Modifier.weight(0.83f), color = AppColors.appTextPrimary,
+                    fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
+                MatchupInfoButton("Agents agree on", listOf(c.headline,
+                    "The percentage compares agents on this pick with everyone who picked this market and period. It is not the chance of winning."))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (avatars.isNotEmpty()) {
+                    AgentMotionProvider(enabled = true) {
+                        Row(horizontalArrangement = Arrangement.spacedBy((-9).dp)) {
+                            avatars.forEachIndexed { i, avatar ->
+                                val pop = remember(c.gameId, avatar.avatarId) { Animatable(0f) }
+                                LaunchedEffect(pop) {
+                                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                                        kotlinx.coroutines.delay(65L * i)
+                                        pop.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f))
+                                    } else pop.snapTo(1f)
+                                }
+                                Box(Modifier.zIndex(-i.toFloat()).graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                                    AgentMascot(avatar.resolvedSpriteIndex,
+                                        avatar.color?.takeIf { it.isNotBlank() } ?: FALLBACK_AVATAR_COLOR,
+                                        32.dp, identity = avatar.avatarId)
+                                }
+                            }
+                        }
+                    }
+                    if (c.sideAgents > avatars.size) {
+                        Text("+" + (c.sideAgents - avatars.size), color = AppColors.appTextSecondary, fontSize = 14.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text(c.agreementPercent.toString() + "%", color = color, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text(c.sideAgents.toString() + "/" + c.marketAgents, color = AppColors.appTextSecondary, fontSize = 14.sp)
+            }
+        }
+    }
 }
 
 @Composable

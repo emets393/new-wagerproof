@@ -75,7 +75,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.app.features.paywall.isReduceMotionEnabled
+import com.wagerproof.app.nav.propOpener
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
@@ -139,6 +141,8 @@ fun AgentPickFocusView(
     }
 
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // The page opens behind this sheet, so close it on the way.
+    val openProp = propOpener()?.let { open -> { prop: PlayerPropRoute -> onClose(); open(prop) } }
     fun close() {
         scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) onClose() }
     }
@@ -215,6 +219,7 @@ fun AgentPickFocusView(
                                         factorTicket = item.id
                                     },
                                     onAudit = onAudit,
+                                    onProp = openProp,
                                 )
                             }
                         }
@@ -239,14 +244,15 @@ private fun TicketView(
     forSharing: Boolean,
     onFactor: ((PickFactor) -> Unit)? = null,
     onAudit: ((AgentPick) -> Unit)? = null,
+    onProp: ((PlayerPropRoute) -> Unit)? = null,
 ) {
     when (item) {
         is AgentBetItem.Pick -> ExpandedAgentPickTicket(
             item.pick, reasoning, agent, showsBranding = true, forSharing = forSharing,
-            onFactor = onFactor, onAudit = onAudit?.let { audit -> { audit(item.pick) } },
+            onFactor = onFactor, onAudit = onAudit?.let { audit -> { audit(item.pick) } }, onProp = onProp,
         )
         is AgentBetItem.Parlay -> ExpandedAgentParlayTicket(
-            item.parlay, reasoning, agent, showsBranding = true, forSharing = forSharing, onFactor = onFactor,
+            item.parlay, reasoning, agent, showsBranding = true, forSharing = forSharing, onFactor = onFactor, onProp = onProp,
         )
     }
 }

@@ -8,6 +8,9 @@ package com.wagerproof.core.models
  * sports fall back to the generic substring + initials matcher.
  */
 object SearchTeamAliases {
+    private val accents = Regex("\\p{M}+")
+    private fun folded(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replace(accents, "").lowercase()
+
     data class Match(val score: Int)
 
     /**
@@ -16,15 +19,15 @@ object SearchTeamAliases {
      * 30 initials.
      */
     fun match(query: String, teamName: String, abbr: String?, sport: SearchStoreSport): Match? {
-        val q = query.trim().lowercase()
+        val q = folded(query.trim())
         if (q.isEmpty() || teamName.isEmpty()) return null
 
         if (!abbr.isNullOrEmpty() && abbr.lowercase() == q) {
             return Match(score = 100)
         }
 
-        val full = teamName.lowercase()
-        val (city, mascot) = split(teamName, sport)
+        val full = folded(teamName)
+        val (city, mascot) = split(full, sport)
 
         if (q == mascot || (city.isNotEmpty() && q == city)) {
             return Match(score = 90)
@@ -37,7 +40,7 @@ object SearchTeamAliases {
         if (full.contains(q)) {
             return Match(score = 40)
         }
-        val initials = teamName
+        val initials = full
             .split(" ")
             .filter { it.isNotEmpty() }
             .mapNotNull { it.firstOrNull()?.toString()?.lowercase() }

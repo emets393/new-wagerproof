@@ -396,7 +396,7 @@ chip, in `AppColors`), never inline hex.
 - **iOS has no Outliers-tile consensus surface.** Web shows the row on
   `MatchupTile`; iOS's Outliers board does not. `AgentConsensusStore.ensureLoaded(sport:dates:)`
   (the multi-date variant) exists for exactly that grid and currently has no
-  caller. Android has neither the Outliers tile nor the detail widget.
+  caller. Android has the detail widget but no Outliers tile.
 - **MLB-only in practice today.** NFL/CFB feeds are empty and NBA/NCAAB are
   stale (offseason as of 2026-07-26), so only MLB exercises this path. On iOS
   the NFL/CFB feeds additionally serve the **2025-dated slate slates**, so

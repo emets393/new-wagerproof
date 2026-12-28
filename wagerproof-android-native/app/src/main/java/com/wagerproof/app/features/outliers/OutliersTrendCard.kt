@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +19,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
+import com.wagerproof.core.models.SportsbookCatalog
+import com.wagerproof.core.models.SportsbookGameOdds
+import com.wagerproof.core.models.SportsbookMarket
+import com.wagerproof.core.models.SportsbookBookRow
+import com.wagerproof.core.services.SportsbookOddsService
+import com.wagerproof.core.stores.SportsbookPreferenceStore
+import com.wagerproof.core.stores.homefeed.HomeFeedFormat
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,26 +123,37 @@ private fun CardContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (isCompact) Modifier.height(COMPACT_CARD_HEIGHT) else Modifier)
+            .then(if (isCompact && !marqueeStyle) Modifier.heightIn(min = COMPACT_CARD_HEIGHT) else Modifier)
             .clip(shape)
             .background(AppColors.appSurfaceElevated, shape)
             .border(0.5.dp, AppColors.appBorder.copy(alpha = 0.35f), shape)
             .padding(if (marqueeStyle) 9.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (marqueeStyle) 6.dp else 9.dp),
     ) {
-        // Header + right-aligned schedule label.
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (isCompact && !marqueeStyle) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SubjectAvatar(card, sport)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(card.subjectName, color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(card.betTypeLabel, color = AppColors.appPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                GameScheduleLabel(game)
+            }
+            Text(listOfNotNull(displaySubjectDetail(card), displayMatchupLabel(card, sport, game)).joinToString(" · "),
+                color = AppColors.appTextSecondary, fontSize = 12.sp)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Header(card, sport, game, isCompact, Modifier.weight(1f))
             GameScheduleLabel(game)
         }
 
-        if (card.bettingLines.isNotEmpty()) {
-            BettingLinesBlock(card)
+        val lines = if (marqueeStyle) card.bettingLines else preferredLines(card, sport, game)
+        if (lines.isNotEmpty()) {
+            BettingLinesBlock(card, lines, marqueeStyle)
         } else if (card.lineContext != null) {
             Text(
                 text = card.lineContext!!,
                 color = AppColors.appPrimary,
-                fontSize = 11.sp,
+                fontSize = if (marqueeStyle) 11.sp else 18.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -283,58 +307,124 @@ private fun SubjectIcon(name: String) {
 
 // MARK: - Betting lines
 
-@Composable
-private fun BettingLinesBlock(card: OutliersTrendsCard) {
-    if (card.bettingLines.size >= 2) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
-            card.bettingLines.forEach { line ->
-                BettingLineChip(card, line, showBookName = false, modifier = Modifier.weight(1f))
-            }
-        }
-    } else {
-        card.bettingLines.forEach { line ->
-            BettingLineChip(card, line, showBookName = card.bettingLines.size < 2)
-        }
-    }
-}
+// Coalesce concurrent requests for the same game across visible market carousels.
+// The service holds the actual slate cache and handles book selection independently.
+private val quoteLocks = Array(32) { Mutex() }
 
 @Composable
-private fun BettingLineChip(
-    card: OutliersTrendsCard,
-    line: OutliersTrendsBettingLine,
-    showBookName: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val isPair = card.bettingLines.size >= 2
-    Row(
-        modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(AppColors.appSurfaceMuted.copy(alpha = 0.35f))
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (isPair) SportsbookTrailingBlock(line, showBookName = false)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-            Text(
-                overUnderChipLabel(card, line),
-                color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                teamPrefix(card, line)?.let {
-                    Text(it, color = AppColors.appTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Black)
+private fun preferredLines(card: OutliersTrendsCard, sport: OutliersTrendsSport, game: OutliersTrendsGame?): List<OutliersTrendsBettingLine> {
+    if (game == null || card.subjectKind == OutliersTrendsSubjectKind.PLAYER ||
+        (sport != OutliersTrendsSport.NFL && sport != OutliersTrendsSport.NCAAF) ||
+        card.marketKey !in listOf("spread", "moneyline", "total", "h1_spread", "h1_total")) return card.bettingLines
+    val preview = LocalFeatureGatePreview.current
+    val odds = androidx.compose.runtime.key(sport, game.id, preview) {
+        produceState<SportsbookGameOdds?>(null) {
+            if (preview) return@produceState
+            value = quoteLocks[game.id.hashCode() and 31].withLock {
+                if (sport == OutliersTrendsSport.NCAAF)
+                    SportsbookOddsService.cfbOdds(game.id, game.awayTeam, game.homeTeam, game.kickoff)
+                else SportsbookOddsService.odds(game.id, game.awayTeam, game.homeTeam, game.kickoff)
+            }
+        }
+    }.value
+    val books = SportsbookPreferenceStore.selectedKeys
+    return remember(card, game, odds, books) { displayedLines(card, game, odds, books) }
+}
+
+internal fun displayedLines(card: OutliersTrendsCard, game: OutliersTrendsGame,
+                            odds: SportsbookGameOdds?, books: Set<String>): List<OutliersTrendsBettingLine> {
+    if (card.subjectKind == OutliersTrendsSubjectKind.PLAYER) return card.bettingLines
+    val total = card.marketKey == "total" || card.marketKey == "h1_total"
+    val original = card.bettingLines
+    val source = original.ifEmpty {
+        (if (total) listOf("Over", "Under") else listOf(card.betTypeLabel)).map {
+            OutliersTrendsBettingLine(card.id + it, it, "", teamAbbr = card.teamAbbr)
+        }
+    }
+    val close = (game.nflClose ?: SportsbookBookRow("")).copy(
+        spreadHome = game.fgSpreadClose, spreadAway = game.fgSpreadClose?.let { -it }, totalPoint = game.fgTotalClose)
+    val snapshot = SportsbookGameOdds(listOf(close), null)
+    val lines = source.mapNotNull { line ->
+        val fallback = line.takeIf { original.isNotEmpty() }
+        val team = (line.teamAbbr ?: card.teamAbbr)?.takeIf { it.isNotBlank() }
+        val home = when {
+            total -> false
+            team == null -> return@mapNotNull fallback
+            team.equals(game.homeAb, true) || team.equals(game.homeTeam, true) -> true
+            team.equals(game.awayAb, true) || team.equals(game.awayTeam, true) -> false
+            else -> return@mapNotNull fallback
+        }
+        val side = overUnderChipLabel(card, line)
+        if (total && side != "OVER" && side != "UNDER") return@mapNotNull fallback
+        val market = when (card.marketKey) {
+            "spread" -> SportsbookMarket.Spread(home)
+            "h1_spread" -> SportsbookMarket.FirstHalfSpread(home)
+            "moneyline" -> SportsbookMarket.Moneyline(home)
+            "total" -> SportsbookMarket.Total(side == "OVER")
+            "h1_total" -> SportsbookMarket.FirstHalfTotal(side == "OVER")
+            else -> return@mapNotNull fallback
+        }
+        val ml = market is SportsbookMarket.Moneyline
+        val live = odds?.quotes(market)?.preferred(books)?.takeIf { if (ml) it.price != null else it.line != null }
+        if (live == null && fallback != null) return@mapNotNull fallback
+        val quote = live ?: snapshot.quotes(market).best ?: return@mapNotNull null
+        val price = quote.price?.let(HomeFeedFormat::price)
+        val value = if (ml) {
+            if (price == null) return@mapNotNull null
+            "ML"
+        } else {
+            val point = quote.line?.takeIf { it.isFinite() } ?: return@mapNotNull null
+            val number = point.toString().removeSuffix(".0")
+            when {
+                total -> side.lowercase().replaceFirstChar { it.uppercase() } + " " + number
+                point == 0.0 -> "PK"
+                point > 0 -> "+" + number
+                else -> number
+            }
+        }
+        line.copy(lineText = value, oddsText = price, bookName = live?.bookName, bookLogoUrl = null, teamAbbr = team)
+    }
+    if (books.isEmpty()) return lines
+    return lines.filter { SportsbookCatalog.key(it.bookName) in books }.ifEmpty { lines }
+}
+
+internal fun lineHeadline(card: OutliersTrendsCard, line: OutliersTrendsBettingLine): String {
+    val text = displayLineText(card, line)
+    val side = overUnderChipLabel(card, line)
+    val prefix = if ((side == "OVER" || side == "UNDER") && !text.contains(side, ignoreCase = true))
+        side.lowercase().replaceFirstChar { it.uppercase() } else teamPrefix(card, line)
+    val price = line.oddsText?.takeIf { isMoneyline(card.marketKey) && !text.contains(it) }
+    return listOfNotNull(prefix, text, price).joinToString(" ")
+}
+
+private fun isMoneyline(key: String) = key in listOf("moneyline", "h1_ml", "ml", "f5_ml")
+
+@Composable
+private fun BettingLinesBlock(card: OutliersTrendsCard, lines: List<OutliersTrendsBettingLine>, marquee: Boolean) {
+    val paired = lines.size > 1
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        lines.forEach { line ->
+            val price = line.oddsText?.takeUnless { isMoneyline(card.marketKey) }
+            Column(Modifier.weight(1f).background(AppColors.appPrimary.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                .padding(if (marquee) 4.dp else 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(lineHeadline(card, line), color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold,
+                        fontSize = when { marquee -> 12.sp; paired -> 17.sp; else -> 20.sp })
+                    if (!paired) {
+                        if (price != null) Text(price, color = AppColors.appTextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        SportsbookTrailingBlock(line, showBookName = !marquee)
+                    }
                 }
-                Text(
-                    displayLineText(card, line),
-                    color = AppColors.appTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                line.oddsText?.let {
-                    Text(it, color = AppColors.appPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                if (paired && (price != null || line.bookName != null || line.bookLogoUrl != null)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (price != null) Text(price, color = AppColors.appTextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        SportsbookTrailingBlock(line, showBookName = false)
+                    }
                 }
             }
         }
-        if (!isPair) SportsbookTrailingBlock(line, showBookName = showBookName)
     }
 }
 
@@ -346,7 +436,7 @@ private fun SportsbookTrailingBlock(line: OutliersTrendsBettingLine, showBookNam
             Text("@", color = AppColors.appTextMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
         SportsbookLogoView(
-            bookKey = line.bookName.orEmpty(),
+            bookKey = SportsbookCatalog.key(line.bookName) ?: line.bookName.orEmpty(),
             logoURL = line.bookLogoUrl,
             style = SportsbookLogoStyle.COMPACT,
         )
@@ -516,8 +606,9 @@ private fun displayLineText(card: OutliersTrendsCard, line: OutliersTrendsBettin
 /** Coach/referee spread/ML lines need a team tag so the side is obvious. */
 private fun teamPrefix(card: OutliersTrendsCard, line: OutliersTrendsBettingLine): String? {
     if (isOverUnderMarket(card.marketKey)) return null
-    if (card.subjectKind != OutliersTrendsSubjectKind.COACH && card.subjectKind != OutliersTrendsSubjectKind.REFEREE) return null
+    if (card.subjectKind == OutliersTrendsSubjectKind.PLAYER) return null
     val abbr = (line.teamAbbr ?: card.teamAbbr) ?: return null
+    if (card.subjectKind == OutliersTrendsSubjectKind.TEAM && abbr.length > 5) return null
     val upper = abbr.uppercase()
     val lineUpper = line.lineText.uppercase()
     if (lineUpper.startsWith(upper) || lineUpper.contains(" $upper ") || lineUpper.contains("$upper ML")) return null

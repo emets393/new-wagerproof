@@ -87,6 +87,8 @@ import com.wagerproof.core.design.tokens.AppTypography
 import com.wagerproof.core.stores.AuthStore
 import com.wagerproof.core.stores.LoadState
 import com.wagerproof.core.stores.MainTabStore
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
+import com.wagerproof.app.features.home.RoutedPlayerProp
 import com.wagerproof.core.stores.RootRouter
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.yield
@@ -132,6 +134,7 @@ fun MainScaffold(modifier: Modifier = Modifier) {
         // it IS full-screen, and iOS hides the tab bar under it.
         AgentCopyBuildPresentation.isPresented ||
         activeRoute is AppRoute.GameDetail ||
+        activeRoute is AppRoute.PlayerProp ||
         activeRoute is AppRoute.AgentDetail ||
         activeRoute is AppRoute.AgentEdit ||
         activeRoute == AppRoute.AgentCreate ||
@@ -180,6 +183,17 @@ fun MainScaffold(modifier: Modifier = Modifier) {
         backStacks.popToRoot(MainTabStore.Tab.Games)
         graph.homeFeed.open(link)
         tabStore.pendingPropsLink = null
+    }
+
+    // A widget or chat link that named one prop opens it once the slate has it. If the
+    // user has already gone elsewhere, the filtered list is waiting on Home instead.
+    val linkedProp = graph.homeFeed.linkedProp
+    LaunchedEffect(linkedProp) {
+        if (linkedProp == null) return@LaunchedEffect
+        if (tabStore.selected == MainTabStore.Tab.Games && !backStacks.canPop(MainTabStore.Tab.Games)) {
+            PlayerPropRoute.of(linkedProp)?.let { navigator.openPlayerProp(it) }
+        }
+        graph.homeFeed.clearPropLink()
     }
 
     AgentHomeEffects(graph, currentUserId)
@@ -251,7 +265,8 @@ fun MainScaffold(modifier: Modifier = Modifier) {
         backStacks.popToRoot(visibleTab)
     }
 
-    CompositionLocalProvider(LocalAppNavigator provides navigator) {
+    val openProp = remember(navigator) { { prop: PlayerPropRoute -> navigator.openPlayerProp(prop) } }
+    CompositionLocalProvider(LocalAppNavigator provides navigator, LocalPropOpener provides openProp) {
         // No app-wide LiquidGlassScene: hazeEffect pills can't sample a source
         // they're nested inside (the whole Scaffold was the source, so every
         // pill under it rendered with NO fill at all). Screens that want real
@@ -305,7 +320,11 @@ fun MainScaffold(modifier: Modifier = Modifier) {
 
     // --- Shell-level modal hosts (single source of truth) --------------------
 
-    com.wagerproof.app.features.watchlist.WatchlistHost()
+    com.wagerproof.app.features.watchlist.WatchlistHost(
+        // A modal sheet draws over every page, so it steps aside for the prop it opened.
+        hidden = (activeRoute as? AppRoute.PlayerProp)?.fromWatchlist == true,
+        onOpenProp = { navigator.openPlayerProp(it, fromWatchlist = true) },
+    )
 
     if (tabStore.isRoastPresented) {
         FullScreenOverlay(onDismiss = { tabStore.isRoastPresented = false }) {
@@ -393,6 +412,14 @@ private fun TabNavHost(
     // — the user came back to a feed scrolled to the top. The holder lives
     // above AnimatedContent so it outlives the content it is saving for.
     val stateHolder = rememberSaveableStateHolder()
+    // A pushed page keeps its state while another page covers it, and loses it once popped.
+    val pushed = TabBackStacks.BAR_TABS.flatMap(backStacks::stackFor).filter { it.tabRootStateKey == null }.mapTo(HashSet()) { it.pushedStateKey }
+    val kept = remember { HashSet<String>() }
+    LaunchedEffect(pushed) {
+        (kept - pushed).forEach(stateHolder::removeState)
+        kept.clear()
+        kept.addAll(pushed)
+    }
     val stack = backStacks.stackFor(tab)
     val depth = stack.size
     val top = stack.last()
@@ -419,19 +446,7 @@ private fun TabNavHost(
                 AgentHeroTransition(layout, this, selection, route is AppRoute.AgentDetail)
             }
             CompositionLocalProvider(LocalAgentHero provides hero) {
-                // Only the tab roots get a saved slot: their keys are a closed set,
-                // so nothing accumulates. Detail routes carry an id and would leak an
-                // entry per visited game/agent with no pop hook to release it.
-                val savedKey = route.tabRootStateKey
-                if (savedKey != null) {
-                    stateHolder.SaveableStateProvider(savedKey) {
-                        RouteContent(
-                            route = route,
-                            isFullScreen = isFullScreen,
-                            onSearchFullScreenChanged = onSearchFullScreenChanged,
-                        )
-                    }
-                } else {
+                stateHolder.SaveableStateProvider(route.tabRootStateKey ?: route.pushedStateKey) {
                     RouteContent(
                         route = route,
                         isFullScreen = isFullScreen,
@@ -457,6 +472,9 @@ private val AppRoute.tabRootStateKey: String?
         else -> null
     }
 
+/** Data-class text names the page and its ids. */
+private val AppRoute.pushedStateKey: String get() = "pushed:$this"
+
 /** AppRoute → screen composable dispatch. Later agents wire real nav callbacks. */
 @Composable
 private fun RouteContent(
@@ -475,6 +493,7 @@ private fun RouteContent(
         AppRoute.Scoreboard -> TabRootContent { ScoreboardScreen() }
         AppRoute.AgentCreate -> AgentCreateScreen()
         is AppRoute.GameDetail -> GameDetailScreen(route.sport, route.gameId)
+        is AppRoute.PlayerProp -> RoutedPlayerProp(route.prop, onBack = navigator::popCurrent)
         is AppRoute.AgentDetail -> Box(Modifier.fillMaxSize()) {
             AgentDetailScreen(route.agentId, route.isPublic)
             com.wagerproof.app.features.agents.LoadingAgentFace(route.agentId)

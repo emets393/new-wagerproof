@@ -3,18 +3,18 @@ package com.wagerproof.app.features.cfb
 import androidx.compose.ui.graphics.Color
 import com.wagerproof.app.features.gamecards.GameCardFormatting
 import com.wagerproof.core.design.tokens.AppColors
-import com.wagerproof.core.models.CFBSlateFlag
 import com.wagerproof.core.models.CFBFlagConviction
 import com.wagerproof.core.models.CFBPrediction
 import com.wagerproof.core.models.CFBSignalDefinition
+import com.wagerproof.core.models.CFBSlateFlag
 import com.wagerproof.core.models.CFBTeamAssets
 import com.wagerproof.core.models.FootballBlanketSignals
 import com.wagerproof.core.models.SignalPerformance
 import com.wagerproof.core.services.CFBSignalDefinitionsService
 import com.wagerproof.core.services.SupabaseClients
 import io.github.jan.supabase.postgrest.from
+import java.time.LocalDate
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -22,173 +22,27 @@ import kotlin.math.roundToInt
 // Bet-board model
 // ============================================================================
 
-/** One of the seven CFB market rows. Strings are pre-formatted for display. */
+/** One CFB market and the side the game row stores for it. Signals are matched against it. */
 data class CFBMarketRow(
     val id: String,
-    val sectionTitle: String,
-    val iconName: String,
-    val tint: Color,
-    val vegasLabel: String,
-    val vegas: String,
-    val modelLabel: String,
-    val model: String,
-    /** Direction/side token — drives coloring + support/contradict matching. */
+    /** HOME, AWAY, OVER, UNDER, or a dash when nothing is stored. */
     val pick: String,
     val pickTeamName: String?,
-    val pickTitle: String,
-    val pickSubtitle: String,
-    val isNoPlay: Boolean,
-    val isDisplayOnly: Boolean,
-    val showComparison: Boolean,
 )
 
-fun buildMarketRows(game: CFBPrediction): List<CFBMarketRow> = listOf(
-    spreadRow(game),
-    totalRow(game),
-    teamTotalRow(game, home = true),
-    teamTotalRow(game, home = false),
-    h1SpreadRow(game),
-    h1TotalRow(game),
-    moneylineRow(game),
-)
-
-private fun spreadRow(game: CFBPrediction): CFBMarketRow {
-    val capped = game.fgSpreadCapped == true
-    val pickSide = game.fgSpreadPick
-    return CFBMarketRow(
-        id = "spread",
-        sectionTitle = "Spread Prediction",
-        iconName = "target",
-        tint = AppColors.appPrimary,
-        vegasLabel = if (pickSide.isNullOrEmpty()) "Vegas line" else "Vegas ${teamAbbrForSide(game, pickSide)}",
-        vegas = if (pickSide.isNullOrEmpty()) GameCardFormatting.formatSpread(game.fgSpreadClose) else spreadLineForSide(game, pickSide, model = false),
-        modelLabel = "Model line",
-        model = if (pickSide.isNullOrEmpty()) GameCardFormatting.formatSpread(game.fgPredSpread) else spreadLineForSide(game, pickSide, model = true),
-        pick = if (capped) "No Play" else spreadPickText(game),
-        pickTeamName = teamName(game, pickSide),
-        pickTitle = spreadPickTitle(game),
-        pickSubtitle = spreadPickSubtitle(game),
-        isNoPlay = capped,
-        isDisplayOnly = false,
-        showComparison = true,
-    )
-}
-
-private fun totalRow(game: CFBPrediction): CFBMarketRow {
-    val dir = pickDirection(game.fgTotalPick)
-    return CFBMarketRow(
-        id = "total",
-        sectionTitle = "Over/Under Prediction",
-        iconName = if (dir == "UNDER") "arrow.down.circle.fill" else "arrow.up.circle.fill",
-        tint = totalTint(game.fgTotalPick),
-        vegasLabel = "Vegas total",
-        vegas = num(game.fgTotalClose),
-        modelLabel = "Model total",
-        model = num(game.fgPredTotal),
-        pick = pickText(game.fgTotalPick),
-        pickTeamName = null,
-        pickTitle = dir?.let { "$it ${num(game.fgTotalClose)}" } ?: "No total play",
-        pickSubtitle = "Projected total: ${num(game.fgPredTotal)} points.",
-        isNoPlay = false,
-        isDisplayOnly = false,
-        showComparison = true,
-    )
-}
-
-private fun teamTotalRow(game: CFBPrediction, home: Boolean): CFBMarketRow {
-    val team = if (home) game.homeTeam else game.awayTeam
-    val pick = if (home) game.ttHomePick else game.ttAwayPick
-    val pred = if (home) game.ttHomePred else game.ttAwayPred
-    val close = if (home) game.ttHomeClose else game.ttAwayClose
-    val over = if (home) game.ttHomeBestOver else game.ttAwayBestOver
-    val under = if (home) game.ttHomeBestUnder else game.ttAwayBestUnder
-    val line = bestTeamTotalLine(pick, close, over, under)
-    val dir = pickDirection(pick)
-    return CFBMarketRow(
-        id = if (home) "tt-home" else "tt-away",
-        sectionTitle = "${CFBTeamAssets.abbr(team)} Team Total",
-        iconName = "sum",
-        tint = totalTint(pick),
-        vegasLabel = "Best Vegas TT",
-        vegas = num(line),
-        modelLabel = "Predicted pts",
-        model = num(pred),
-        pick = pickOrNoBet(pick),
-        pickTeamName = team,
-        pickTitle = dir?.let { "$team $it ${num(line)}" } ?: "$team team total",
-        pickSubtitle = "$team predicted team total: ${num(pred)} pts · Difference vs best line: ${derivativeEdge(pred, line)}.",
-        isNoPlay = false,
-        isDisplayOnly = false,
-        showComparison = true,
-    )
-}
-
-private fun h1SpreadRow(game: CFBPrediction): CFBMarketRow {
-    val pickSide = game.h1SpreadPick
-    return CFBMarketRow(
-        id = "h1-spread",
-        sectionTitle = "1H Spread Prediction",
-        iconName = "clock.badge",
-        tint = AppColors.appPrimary,
-        vegasLabel = if (pickSide.isNullOrEmpty()) "Vegas 1H" else "Vegas ${teamAbbrForSide(game, pickSide)}",
-        vegas = h1SpreadVegasLine(game),
-        modelLabel = "Model margin",
-        model = signedNum(game.h1PredMargin),
-        pick = pickText(pickSide),
-        pickTeamName = teamName(game, pickSide),
-        pickTitle = teamName(game, pickSide)?.let { "$it ${h1SpreadVegasLine(game)}" } ?: "No 1H spread play",
-        pickSubtitle = teamName(game, pickSide)?.let { "$it is the first-half side." } ?: "Model 1H margin: ${signedNum(game.h1PredMargin)}.",
-        isNoPlay = false,
-        isDisplayOnly = false,
-        showComparison = true,
-    )
-}
-
-private fun h1TotalRow(game: CFBPrediction): CFBMarketRow {
-    val dir = pickDirection(game.h1TotalPick)
-    return CFBMarketRow(
-        id = "h1-total",
-        sectionTitle = "1H Total Prediction",
-        iconName = if (dir == "UNDER") "arrow.down.circle.fill" else "arrow.up.circle.fill",
-        tint = totalTint(game.h1TotalPick),
-        vegasLabel = "Vegas 1H",
-        vegas = num(game.h1TotalClose),
-        modelLabel = "Model 1H",
-        model = num(game.h1PredTotal),
-        pick = pickText(game.h1TotalPick),
-        pickTeamName = null,
-        pickTitle = dir?.let { "$it ${num(game.h1TotalClose)}" } ?: "No 1H total play",
-        pickSubtitle = "Projected first-half total: ${num(game.h1PredTotal)} points.",
-        isNoPlay = false,
-        isDisplayOnly = false,
-        showComparison = true,
-    )
-}
-
-private fun moneylineRow(game: CFBPrediction): CFBMarketRow {
-    val score = game.predictedScore
-    val winner = when {
-        score == null -> null
-        score.home > score.away -> game.homeTeam
-        score.away > score.home -> game.awayTeam
-        else -> null
-    }
-    return CFBMarketRow(
-        id = "moneyline",
-        sectionTitle = "Moneyline Prediction",
-        iconName = "dollarsign.circle.fill",
-        tint = AppColors.appTextSecondary,
-        vegasLabel = "Vegas ML",
-        vegas = "${CFBTeamAssets.abbr(game.awayTeam)} ${GameCardFormatting.formatMoneyline(game.awayMl)} / ${CFBTeamAssets.abbr(game.homeTeam)} ${GameCardFormatting.formatMoneyline(game.homeMl)}",
-        modelLabel = "Projected winner",
-        model = moneylineLean(game),
-        pick = "ML",
-        pickTeamName = winner,
-        pickTitle = winner?.let { "$it projected winner" } ?: "Moneyline context",
-        pickSubtitle = "Best available moneyline for the projected winner.",
-        isNoPlay = false,
-        isDisplayOnly = true,
-        showComparison = false,
+fun buildMarketRows(game: CFBPrediction): List<CFBMarketRow> {
+    fun side(id: String, raw: String?) = CFBMarketRow(id, normalizedHomeAway(raw.orEmpty()) ?: "—", teamName(game, raw))
+    fun total(id: String, raw: String?, team: String? = null) = CFBMarketRow(id, pickDirection(raw) ?: "—", team)
+    val winner = game.predictedScore?.let { if (it.home > it.away) "HOME" else if (it.away > it.home) "AWAY" else null }
+    return listOf(
+        side("spread", game.fgSpreadPick.takeIf { game.fgSpreadCapped != true }),
+        total("total", game.fgTotalPick),
+        total("tt-home", game.ttHomePick, game.homeTeam),
+        total("tt-away", game.ttAwayPick, game.awayTeam),
+        side("h1-spread", game.h1SpreadPick),
+        total("h1-total", game.h1TotalPick),
+        side("moneyline", winner),
+        side("h1-ml", game.h1MlPick),
     )
 }
 
@@ -285,29 +139,11 @@ fun cfbSlatePickForRow(
     }
 }
 
-private fun relevantGameFlags(game: CFBPrediction, row: CFBMarketRow): List<CFBSlateFlag> {
-    val market = marketKey(row.id)
-    return game.activeFlags
-        .filter { it.market.lowercase(Locale.US) == market }
-        .filter { flag ->
-            if (row.id != "tt-home" && row.id != "tt-away") return@filter true
-            val team = if (row.id == "tt-home") game.homeTeam else game.awayTeam
-            val abbr = CFBTeamAssets.abbr(team)
-            val hay = "${flag.side} ${flag.source} ${flag.signalDefinition?.displayName ?: ""}".uppercase(Locale.US)
-            hay.contains(team.uppercase(Locale.US)) || hay.contains(abbr.uppercase(Locale.US)) ||
-                hay.contains(if (row.id == "tt-home") "HOME" else "AWAY")
-        }
-        .sortedWith(
-            compareBy<CFBSlateFlag> { it.convictionTier.sortRank }
-                .thenByDescending { it.stakeUnits ?: 0.0 },
-        )
-}
-
 private fun marketKey(rowId: String): String = when (rowId) {
     "tt-home", "tt-away" -> "team_total"
     "h1-spread" -> "h1_spread"
     "h1-total" -> "h1_total"
-    "moneyline" -> "moneyline"
+    "h1-ml" -> "h1_ml"
     else -> rowId
 }
 
@@ -342,8 +178,7 @@ private fun pickSide(game: CFBPrediction, row: CFBMarketRow): String? {
         if (it == game.homeTeam) return "HOME"
         if (it == game.awayTeam) return "AWAY"
     }
-    teamSideMentioned(game, row.pick)?.let { return it }
-    return teamSideMentioned(game, row.pickTitle)
+    return teamSideMentioned(game, row.pick)
 }
 
 private fun teamSideMentioned(game: CFBPrediction, value: String): String? {
@@ -533,13 +368,16 @@ private fun trendDateText(raw: String?, week: Int?): String {
 // Data loading
 // ============================================================================
 
-/** `cfb_team_trends` for both teams, season 2025 hardcoded (see doc §4.6). */
+/** Bowl games run into January, so the season year turns over in March. */
+fun currentFootballSeason(today: LocalDate = LocalDate.now()): Int = if (today.monthValue >= 3) today.year else today.year - 1
+
+/** `cfb_team_trends` for both teams in the game's own season. */
 suspend fun loadTeamTrends(game: CFBPrediction): Map<String, CFBTeamTrendRow> = runCatching {
     SupabaseClients.cfb
         .from("cfb_team_trends")
         .select {
             filter {
-                eq("season", 2025)
+                eq("season", game.season ?: currentFootballSeason())
                 isIn("team_name", listOf(game.awayTeam, game.homeTeam))
             }
         }
@@ -553,7 +391,6 @@ suspend fun loadTeamTrends(game: CFBPrediction): Map<String, CFBTeamTrendRow> = 
 
 fun num(value: Double?): String = value?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
 fun fmt1(value: Double): String = String.format(Locale.US, "%.1f", value)
-fun signedNum(value: Double?): String = value?.let { if (it >= 0) "+${num(it)}" else num(it) } ?: "—"
 fun signed(value: Double): String = if (value >= 0) "+${num(value)}" else num(value)
 
 fun fmtHalf(value: Double?): String {
@@ -566,85 +403,9 @@ fun pickDirection(raw: String?): String? {
     return when { u.contains("UNDER") -> "UNDER"; u.contains("OVER") -> "OVER"; else -> null }
 }
 
-private fun pickText(pick: String?): String {
-    if (pick.isNullOrEmpty()) return "—"
-    return pickDirection(pick) ?: pick.uppercase(Locale.US)
-}
-
-private fun pickOrNoBet(pick: String?): String {
-    if (pick.isNullOrEmpty()) return "No bet"
-    return pickDirection(pick) ?: pick.uppercase(Locale.US)
-}
-
-fun directionTint(direction: String?, fallback: Color): Color = when (direction) {
-    "UNDER" -> AppColors.appAccentRed
-    "OVER" -> AppColors.appPrimary
-    else -> fallback
-}
-
-private fun totalTint(pick: String?): Color =
-    if ((pick ?: "").uppercase(Locale.US).contains("UNDER")) AppColors.appAccentRed else AppColors.appPrimary
-
-private fun derivativeEdge(pred: Double?, line: Double?): String {
-    if (pred == null || line == null) return "—"
-    return signed(pred - line)
-}
-
 private fun teamName(game: CFBPrediction, side: String?): String? {
     val u = (side ?: "").uppercase(Locale.US)
     return when { u.contains("HOME") -> game.homeTeam; u.contains("AWAY") -> game.awayTeam; else -> null }
-}
-
-private fun teamAbbrForSide(game: CFBPrediction, side: String): String =
-    if (side.uppercase(Locale.US) == "HOME") CFBTeamAssets.abbr(game.homeTeam) else CFBTeamAssets.abbr(game.awayTeam)
-
-private fun spreadLineForSide(game: CFBPrediction, side: String, model: Boolean): String {
-    val v = (if (model) game.fgPredSpread else game.fgSpreadClose) ?: return "—"
-    return GameCardFormatting.formatSpread(if (side.uppercase(Locale.US) == "HOME") v else -v)
-}
-
-private fun spreadPickText(game: CFBPrediction): String {
-    val pick = game.fgSpreadPick
-    if (pick.isNullOrEmpty()) return "—"
-    return "${teamAbbrForSide(game, pick)} ${spreadLineForSide(game, pick, model = false)}"
-}
-
-private fun spreadPickTitle(game: CFBPrediction): String {
-    val side = game.fgSpreadPick
-    if (game.fgSpreadCapped == true || side.isNullOrEmpty()) return "No spread play"
-    val team = teamName(game, side) ?: return "No spread play"
-    return "$team ${spreadLineForSide(game, side, model = false)}"
-}
-
-private fun spreadPickSubtitle(game: CFBPrediction): String {
-    val side = game.fgSpreadPick
-    if (game.fgSpreadCapped == true || side.isNullOrEmpty()) return "Model is off-market here, so this is not a bet."
-    val team = teamName(game, side) ?: return "Model is off-market here, so this is not a bet."
-    return "$team is the side we think covers."
-}
-
-private fun h1SpreadVegasLine(game: CFBPrediction): String {
-    val pick = game.h1SpreadPick
-    val close = game.h1SpreadClose ?: return GameCardFormatting.formatSpread(game.h1SpreadClose)
-    if (pick.isNullOrEmpty()) return GameCardFormatting.formatSpread(game.h1SpreadClose)
-    return GameCardFormatting.formatSpread(if (pick.uppercase(Locale.US) == "HOME") close else -close)
-}
-
-private fun bestTeamTotalLine(pick: String?, close: Double?, over: Double?, under: Double?): Double? =
-    when ((pick ?: "").uppercase(Locale.US)) {
-        "OVER" -> over ?: close
-        "UNDER" -> under ?: close
-        else -> close
-    }
-
-private fun moneylineLean(game: CFBPrediction): String {
-    val score = game.predictedScore ?: return "—"
-    val margin = score.home - score.away
-    return when {
-        margin > 0 -> "${CFBTeamAssets.abbr(game.homeTeam)} by ${num(margin)}"
-        margin < 0 -> "${CFBTeamAssets.abbr(game.awayTeam)} by ${num(abs(margin))}"
-        else -> "Pick'em"
-    }
 }
 
 // ============================================================================
@@ -680,12 +441,3 @@ fun tempTint(temp: Double): Color = when {
     temp >= 82 -> Color(0xFFF97316)
     else -> Color(0xFF22C55E)
 }
-
-fun heroNameFont(team: String): Int = when (team.length) {
-    in 0..11 -> 14
-    in 12..17 -> 13
-    in 18..24 -> 12
-    else -> 11
-}
-
-fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)

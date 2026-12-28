@@ -1,6 +1,7 @@
 package com.wagerproof.app.features.agents.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +34,10 @@ import com.wagerproof.app.features.agents.agentSymbol
 import com.wagerproof.app.features.agents.iconVector
 import com.wagerproof.app.features.agents.ticketColor
 import com.wagerproof.app.features.agents.ticketLabel
+import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
+import androidx.compose.ui.semantics.Role
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentParlayLeg
@@ -227,6 +231,7 @@ internal fun ExpandedAgentParlayTicket(
     showsBranding: Boolean = false,
     forSharing: Boolean = false,
     onFactor: ((PickFactor) -> Unit)? = null,
+    onProp: ((PlayerPropRoute) -> Unit)? = null,
 ) {
     AgentPlayTicket(
         title = "${parlay.displayLegsCount}-leg ${if (parlay.isWeekly) "weekly " else ""}parlay",
@@ -244,11 +249,22 @@ internal fun ExpandedAgentParlayTicket(
                     Text("${index + 1}", color = tint, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val open = onProp?.takeIf { !forSharing }
+                    val prop = if (open == null) null else PlayerPropRoute.of(leg)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            leg.pickSelection, Modifier.weight(1f), color = AppColors.appTextPrimary,
-                            fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            Modifier.weight(1f).then(
+                                if (prop == null) Modifier
+                                else Modifier.clickable(role = Role.Button, onClickLabel = "Open player prop") { open?.invoke(prop) },
+                            ),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                leg.pickSelection, Modifier.weight(1f, fill = false), color = AppColors.appTextPrimary,
+                                fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                            )
+                            if (prop != null) Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, Modifier.size(14.dp), tint = AppColors.appTextSecondary)
+                        }
                         Text(leg.odds ?: "—", color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, style = TabularFigures)
                     }
                     Text(
