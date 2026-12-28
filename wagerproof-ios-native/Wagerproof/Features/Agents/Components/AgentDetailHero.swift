@@ -224,6 +224,14 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                 .listSectionSeparator(.hidden)
             }
             .pickListStyle()
+            #if DEBUG
+            .task {
+                guard AgentProfilePreview.enabled, UserDefaults.standard.bool(forKey: "agentDetailScrollQA") else { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo("agent.panel", anchor: .top)
+            }
+            #endif
             .modifier(TicketDeleteFailure(store: owner ? store : nil))
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.height
@@ -240,13 +248,20 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                 headerHeight > 0 && geometry.contentOffset.y + geometry.contentInsets.top >= headerHeight - 1
             } action: { _, pinned in scroll.tabsPinned = pinned }
             .toolbar {
-                ToolbarItem(placement: .principal) {
+                let title = ToolbarItem(placement: .principal) {
                     AgentProfileToolbarTitle(agent: agent, accent: accent, activity: celebrate ? .happy : status,
                                              crown: crown, scroll: scroll) {
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.35)) {
                             proxy.scrollTo("agent.hero", anchor: .top)
                         }
                     }
+                }
+                // Duo can move the actions to its vertical rail. Keep the avatar
+                // and name together over the list, even with a long agent name.
+                if #available(iOS 27.1, *) {
+                    title.axisBehavior(.horizontalOnly)
+                } else {
+                    title
                 }
             }
         }
@@ -310,17 +325,25 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
     }
 
     private var stats: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
-                                 count: textSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
-            stat("Record", (performance?.recordLabel ?? "0-0").replacingOccurrences(of: "-", with: "–"))
-            stat("Net units", canSeePicks ? AgentTally.units(performance?.netUnits ?? 0) : nil,
-                 color: AgentTally.tint(performance?.netUnits ?? 0))
-            stat("Win rate", winRate)
-            stat("Streak", (performance?.currentStreak ?? 0) == 0 ? "—" : performance?.currentStreakLabel ?? "—",
-                 color: AgentTally.tint(Double(performance?.currentStreak ?? 0)))
+        ViewThatFits(in: .horizontal) {
+            if !textSize.isAccessibilitySize {
+                HStack(spacing: 12) { metrics }
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                metrics
+            }
         }
         .padding(.top, 12)
         .padding(.bottom, 14)
+    }
+
+    @ViewBuilder private var metrics: some View {
+        stat("Record", (performance?.recordLabel ?? "0-0").replacingOccurrences(of: "-", with: "–"))
+        stat("Net units", canSeePicks ? AgentTally.units(performance?.netUnits ?? 0) : nil,
+             color: AgentTally.tint(performance?.netUnits ?? 0))
+        stat("Win rate", winRate)
+        stat("Streak", (performance?.currentStreak ?? 0) == 0 ? "—" : performance?.currentStreakLabel ?? "—",
+             color: AgentTally.tint(Double(performance?.currentStreak ?? 0)))
     }
 
     private func stat(_ title: String, _ value: String?, color: Color = .primary) -> some View {
@@ -332,6 +355,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
             .font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
             Text(title).font(.caption).foregroundStyle(Color.appTextSecondary)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
@@ -525,6 +549,9 @@ private struct AgentProfileHero: View {
                             .id(message)
                             .dynamicTypeSize(...DynamicTypeSize.xLarge)
                             .frame(maxWidth: 175)
+                            // Borrow a little of the outer gutter when the
+                            // side toolbar narrows the available speech area.
+                            .padding(.leading, -10)
                             .frame(width: space, height: bounds.size.height, alignment: .trailing)
                             .offset(y: -8)
                     }
@@ -535,6 +562,7 @@ private struct AgentProfileHero: View {
             }
             HStack(spacing: 4) {
                 Text(agent.name).font(.title.bold()).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 let status = AgentGradeStamp.status(performance)
                 if case .graded = status {
@@ -566,7 +594,9 @@ private struct AgentProfileToolbarTitle: View {
             HStack(spacing: 8) {
                 AgentMascot(index: agent.spriteIndex, color: accent, size: 27,
                             identity: agent.id, activity: activity, crownRank: crown)
-                Text(agent.name).font(.headline).lineLimit(1)
+                Text(agent.name).font(.headline).lineLimit(2)
+                    .multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                    .allowsTightening(true)
             }
             .contentShape(Rectangle())
         }
