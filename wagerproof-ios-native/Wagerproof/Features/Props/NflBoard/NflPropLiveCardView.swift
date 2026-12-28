@@ -7,6 +7,7 @@ import WagerproofStores
 struct NflPropLiveCardView: View {
     let playerId: String
     let board: NflPropBoardStore
+    private let initialMarket: String
     @State private var marketKey: String
     @State private var trends: NFLPropTrendsDetail?
     @State private var fetchedPage: NFLPropPlayerPage?
@@ -15,6 +16,7 @@ struct NflPropLiveCardView: View {
     init(selection: NflBoardSelection, board: NflPropBoardStore) {
         self.playerId = selection.playerId
         self.board = board
+        initialMarket = selection.market
         _marketKey = State(initialValue: selection.market)
     }
 
@@ -27,39 +29,18 @@ struct NflPropLiveCardView: View {
     var body: some View {
         Group {
             if let page {
+                let markets = page.markets.filter { $0.key == initialMarket } + page.markets.filter { $0.key != initialMarket }
                 PropDetailPage(name: page.playerName,
-                               subtitle: [page.position, matchupTitle(page), NflPropBoardCopy.kickoffLabel(page.kickoff)]
+                               subtitle: [page.position, LiveMarketWidget.matchupTitle(page), NflPropBoardCopy.kickoffLabel(page.kickoff)]
                                    .compactMap { $0 }.joined(separator: " · "),
                                team: NFLTeamColors.colors(for: page.team ?? "").primary,
                                opponent: NFLTeamColors.colors(for: page.opponent ?? "").primary,
-                               markets: page.markets.map { PropMarketOption(id: $0.key, label: $0.label, enabled: $0.isPosted) },
+                               markets: markets.map { PropMarketOption(id: $0.key, label: $0.label) },
                                selected: $marketKey) { size in
                     NFLPlayerHeadshot(playerName: page.playerName, playerId: playerId, headshotUrl: page.headshotUrl, size: size)
-                } content: { _ in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let market = page.markets.first(where: { $0.key == marketKey }) {
-                            let team = page.team ?? ""
-                            let opponent = page.opponent ?? ""
-                            let game = NFLPlayerProps.synthesizedGameId(season: page.season, week: page.week,
-                                                                          team: team, opponent: opponent, isHome: page.isHome)
-                            let quote = board.quote(playerId: playerId, market: marketKey)
-                            PropPrices(sport: .nfl, player: page.playerName, playerID: playerId,
-                                       gameID: game, team: team, opponent: opponent,
-                                       date: "", time: page.kickoff, market: marketKey, label: market.label,
-                                       line: market.isPosted ? market.line : nil, over: market.overPrice, under: market.underPrice,
-                                       overBook: quote?.overLine == market.line && quote?.overPrice == market.overPrice.map(Double.init) ? quote?.overBook : nil,
-                                       underBook: quote?.underLine == market.line && quote?.underPrice == market.underPrice.map(Double.init) ? quote?.underBook : nil)
-                        }
-                        if let spot = board.spotlight(playerId: playerId, market: marketKey) {
-                            spotlightCard(spot)
-                        }
-                        numberBlock(page)
-                        gameLogBlock(page)
-                        contextBlock(page)
-                        trenchesBlock(page)
-                        coverageBlock(page)
-                        if wheel(page) != nil { usageBlock(page) }
-                        matchupBlock(page)
+                } content: { key in
+                    if let market = markets.first(where: { $0.key == key }) {
+                        LiveMarketWidget(page: page, market: market, board: board, trends: trends)
                     }
                 }
             } else {
@@ -84,6 +65,45 @@ struct NflPropLiveCardView: View {
             if let page, !page.markets.contains(where: { $0.key == marketKey }), let first = page.markets.first(where: \.isPosted)?.key ?? page.markets.first?.key {
                 marketKey = first
             }
+        }
+    }
+}
+
+private struct LiveMarketWidget: View {
+    let page: NFLPropPlayerPage
+    let market: NFLPropPageMarket
+    let board: NflPropBoardStore
+    let trends: NFLPropTrendsDetail?
+    private var playerId: String { page.playerId }
+    private var marketKey: String { market.key }
+
+    var body: some View {
+        let values = (trends?.recentGameLog ?? []).prefix(10).reversed().compactMap { $0.actuals[marketKey] }
+        let line = marketKey == "player_anytime_td" ? 0.5 : market.line
+        PropMarketWidget(label: market.label, values: values, threshold: line,
+                         projection: page.projection[marketKey], isTouchdown: marketKey == "player_anytime_td") {
+            let team = page.team ?? ""
+            let opponent = page.opponent ?? ""
+            let game = NFLPlayerProps.synthesizedGameId(season: page.season, week: page.week,
+                                                          team: team, opponent: opponent, isHome: page.isHome)
+            let quote = board.quote(playerId: playerId, market: marketKey)
+            PropPrices(sport: .nfl, player: page.playerName, playerID: playerId,
+                       gameID: game, team: team, opponent: opponent,
+                       date: "", time: page.kickoff, market: marketKey, label: market.label,
+                       line: market.isPosted ? market.line : nil, over: market.overPrice, under: market.underPrice,
+                       overBook: quote?.overLine == market.line && quote?.overPrice == market.overPrice.map(Double.init) ? quote?.overBook : nil,
+                       underBook: quote?.underLine == market.line && quote?.underPrice == market.underPrice.map(Double.init) ? quote?.underBook : nil)
+        } analysis: {
+            if let spot = board.spotlight(playerId: playerId, market: marketKey) {
+                spotlightCard(spot)
+            }
+            numberBlock(page)
+            gameLogBlock(page)
+            contextBlock(page)
+            trenchesBlock(page)
+            coverageBlock(page)
+            if wheel(page) != nil { usageBlock(page) }
+            matchupBlock(page)
         }
     }
 
@@ -119,7 +139,7 @@ struct NflPropLiveCardView: View {
         return card("Context") {
             HStack(spacing: 8) {
                 GameCardTeamAvatar(teamName: page.team ?? "", sport: "nfl", size: 28)
-                Text(matchupTitle(page))
+                Text(Self.matchupTitle(page))
                     .font(.system(size: 15, weight: .bold))
                 GameCardTeamAvatar(teamName: page.opponent ?? "", sport: "nfl", size: 28)
             }
@@ -390,7 +410,7 @@ struct NflPropLiveCardView: View {
         return out
     }
 
-    private func matchupTitle(_ page: NFLPropPlayerPage) -> String {
+    static func matchupTitle(_ page: NFLPropPlayerPage) -> String {
         let away = page.isHome == true ? (page.opponent ?? "") : (page.team ?? "")
         let home = page.isHome == true ? (page.team ?? "") : (page.opponent ?? "")
         return "\(away) at \(home)"
@@ -575,7 +595,7 @@ struct NflPropLiveCardView: View {
 
     private func gradedWeeks() -> [LogWeek] {
         let games = trends?.recentGameLog ?? []
-        let current = games.filter { $0.season == (page?.season ?? 0) && $0.actuals[marketKey] != nil && $0.lines[marketKey] != nil }
+        let current = games.filter { $0.season == page.season && $0.actuals[marketKey] != nil && $0.lines[marketKey] != nil }
         let source = current.count >= 8 ? current : games
         let weeks = source.compactMap { game -> LogWeek? in
             guard let actual = game.actuals[marketKey], let line = game.lines[marketKey] else { return nil }

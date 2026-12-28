@@ -48,7 +48,7 @@ struct PlayerPropDetailView: View {
                            .filter { !$0.isEmpty && $0 != "TBD" }.joined(separator: " · "),
                        team: teamColor, opponent: oppColor,
                        markets: markets.map { PropMarketOption(id: $0.market, label: MLBPlayerProps.marketLabel($0.market)) },
-                       selected: $activeMarket, stacked: true, onScroll: collapseLineIfExpanded) { size in
+                       selected: $activeMarket, onScroll: collapseLineIfExpanded) { size in
             PlayerHeadshot(playerId: selection.playerId, size: size)
         } content: { key in
             if let row = markets.first(where: { $0.market == key }) {
@@ -71,13 +71,14 @@ struct PlayerPropDetailView: View {
         lineExpanded = false
     }
 
-    // MARK: - Per-market collapsing widget
+    // MARK: - Market cards
 
     @ViewBuilder
     private func marketWidget(_ row: MLBPlayerPropRow) -> some View {
         let l = line(for: row.market)
         if let c = MLBPlayerProps.computePropAtLine(row, line: l) {
-            VStack(spacing: 0) {
+            PropMarketWidget(label: MLBPlayerProps.marketLabel(row.market), values: c.chartGames.map(\.value),
+                             threshold: c.line) {
                 PropPrices(sport: .mlb, player: selection.playerName, playerID: String(selection.playerId),
                            gameID: String(selection.gamePk), team: selection.teamAbbr, opponent: selection.opponentAbbr,
                            date: selection.officialDate, time: selection.gameTimeEt, market: row.market,
@@ -88,6 +89,7 @@ struct PlayerPropDetailView: View {
                                      isExpanded: Binding(get: { lineExpanded && activeMarket == row.market },
                                                          set: { activeMarket = row.market; lineExpanded = $0 }))
                 }
+            } analysis: {
                 PropSection(title: "Recent Games", help: "Each bar shows one game against the selected line. Use the line selector above the chart to compare available thresholds.",
                             headline: MLBPlayerProps.buildVerdict(row, c)) {
                     RecentPropBarChart(bars: c.chartGames, line: l)

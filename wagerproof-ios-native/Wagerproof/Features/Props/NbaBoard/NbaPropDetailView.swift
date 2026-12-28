@@ -4,35 +4,78 @@ import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
-/// One player's NBA prop history. Switching market stays on the page instead of
-/// pushing another copy.
 struct NbaPropDetailPage: View {
+    let row: NbaSlateProp
     let store: NbaPropBoardStore
-    @State private var row: NbaSlateProp
+    @State private var selected: String
+    #if DEBUG
+    var samples: [NbaSlateProp]?
+    #endif
 
     init(row: NbaSlateProp, store: NbaPropBoardStore) {
+        self.row = row
         self.store = store
-        _row = State(initialValue: row)
+        _selected = State(initialValue: row.id)
+    }
+
+    private var rows: [NbaSlateProp] {
+        #if DEBUG
+        if let samples { return samples }
+        #endif
+        return store.rows
     }
 
     var body: some View {
-        NbaPropDetailView(row: row, rows: store.rows, defs: store.defs) { row = $0 }
+        let siblings = NbaPropCopy.siblings(rows, of: row)
+        let first = siblings.first { $0.id == row.id } ?? row
+        let choices = [first] + siblings.filter { $0.id != row.id }
+        let names = NbaPropCopy.athleteNames(rows)
+        PropDetailPage(name: row.playerName ?? "Player", subtitle: (row.isOut ? "Out · " : "") + headerMeta,
+                       team: NBATeams.colorPair(for: row.team ?? "").primary,
+                       opponent: NBATeams.colorPair(for: row.opponent ?? "").primary,
+                       markets: choices.map { PropMarketOption(id: $0.id, label: $0.marketLabel ?? $0.market ?? "Prop") },
+                       selected: $selected) { size in
+            NbaHeadshot(url: row.headshotURL, fallback: row.position ?? "NBA", size: size)
+        } content: { key in
+            if let market = choices.first(where: { $0.id == key }) {
+                NbaMarketWidget(row: market, names: names, defs: store.defs)
+            }
+        }
+    }
+
+    private var headerMeta: String {
+        let matchup = (row.team?.isEmpty == false && row.opponent?.isEmpty == false)
+            ? "\(row.team!) vs \(row.opponent!)"
+            : (row.game ?? "")
+        return [row.position, matchup, tipLabel(row.commenceTime)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func tipLabel(_ iso: String?) -> String? {
+        guard let iso else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        guard let date = fractional.date(from: iso) ?? plain.date(from: iso) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = TimeZone(identifier: "America/New_York")
+        formatter.setLocalizedDateFormatFromTemplate("EEE MMM d jmm")
+        return "\(formatter.string(from: date)) ET"
     }
 }
 
-private struct NbaPropDetailView: View {
+private struct NbaMarketWidget: View {
     let row: NbaSlateProp
-    let rows: [NbaSlateProp]
+    let names: [String: String]
     let defs: [String: NbaPropDef]
-    var onMarket: (NbaSlateProp) -> Void
     @State private var loadedID: String?
     @State private var currentBooks: [NbaBookQuote] = []
     private var books: [NbaBookQuote] { booksLoading ? [] : currentBooks }
     @State private var history: [NbaBookQuote] = []
     private var booksLoading: Bool { loadedID != row.id }
 
-    private var names: [String: String] { NbaPropCopy.athleteNames(rows) }
-    private var siblings: [NbaSlateProp] { NbaPropCopy.siblings(rows, of: row) }
+    @State private var requested = false
     private var form: NbaRecentForm { NbaPropCopy.recentForm(row) }
     private var last5: NbaRecentForm { NbaPropCopy.recentForm(row, limit: 5) }
     private var side: NbaPickSide? { NbaPropCopy.pickSide(row, defs: defs) }
@@ -42,63 +85,50 @@ private struct NbaPropDetailView: View {
         let prices = books.filter { $0.line == row.line }
         let over = NbaPropCopy.bestQuote(prices, side: .over)
         let under = NbaPropCopy.bestQuote(prices, side: .under)
-        let choices = siblings.isEmpty ? [row] : siblings
-        let selection = Binding<String>(get: { row.id }, set: { key in
-            if let next = choices.first(where: { $0.id == key }) { onMarket(next) }
-        })
-        PropDetailPage(name: row.playerName ?? "Player", subtitle: (row.isOut ? "Out · " : "") + headerMeta,
-                       team: NBATeams.colorPair(for: row.team ?? "").primary,
-                       opponent: NBATeams.colorPair(for: row.opponent ?? "").primary,
-                       markets: choices.map { PropMarketOption(id: $0.id, label: $0.marketLabel ?? $0.market ?? "Prop") },
-                       selected: selection) { size in
-            NbaHeadshot(url: row.headshotURL, fallback: row.position ?? "NBA", size: size)
-        } content: { _ in
-            VStack(alignment: .leading, spacing: 0) {
-                if !row.isOut {
-                    PropPrices(sport: .nba, player: row.playerName ?? "", playerID: row.athleteId,
-                               gameID: row.gameKey, team: row.awayAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.team ?? "",
-                               opponent: row.homeAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.opponent ?? "",
-                               date: row.gameDate ?? "", time: row.commenceTime, market: row.market ?? "",
-                               label: market, line: row.line,
-                               over: (over?.price ?? row.overPrice).flatMap { Int(exactly: $0.rounded()) },
-                               under: (under?.price ?? row.underPrice).flatMap { Int(exactly: $0.rounded()) },
-                               lean: side.map { $0 == .over ? .over : .under }, overBook: over?.book, underBook: under?.book)
-                }
-                if !row.flags.isEmpty {
-                    PropSection(title: "Prop Signals", help: "These patterns come from the player’s current role, teammate availability and past games. Read each signal’s conditions before interpreting its record.") {
-                        ForEach(row.flags, id: \.self) { key in signalCard(key) }
-                    }
-                }
-                PropSection(title: "Recent Games", help: "The bars show the player’s actual totals against the current line. The percentage counts games above the line, regardless of which side is highlighted.") {
-                    hitRate
-                    formChart
-                }
-                PropSection(title: "Form", help: "Compare the average and number of games above this line across short and long samples.") {
-                    HStack(alignment: .top, spacing: 8) {
-                        formStat("Last 5", avg: row.l5Avg, hits: last5.games > 0 ? last5.hits : nil, games: last5.games > 0 ? last5.games : nil)
-                        formStat("Last 10", avg: row.l10Avg, hits: form.games > 0 ? form.hits : nil, games: form.games > 0 ? form.games : nil)
-                        formStat("Season", avg: row.sznAvg, hits: NbaPropCopy.clearedCount(rate: row.overRateSzn, games: row.gpPrior), games: row.gpPrior.map { Int($0) })
-                    }
-                }
-                shop(bestOver: over, bestUnder: under)
-                movement
+        PropMarketWidget(label: market, values: form.bars.map(\.value), threshold: row.line, signals: row.flags.count) {
+            if !row.isOut {
+                PropPrices(sport: .nba, player: row.playerName ?? "", playerID: row.athleteId,
+                           gameID: row.gameKey, team: row.awayAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.team ?? "",
+                           opponent: row.homeAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.opponent ?? "",
+                           date: row.gameDate ?? "", time: row.commenceTime, market: row.market ?? "",
+                           label: market, line: row.line,
+                           over: (over?.price ?? row.overPrice).flatMap { Int(exactly: $0.rounded()) },
+                           under: (under?.price ?? row.underPrice).flatMap { Int(exactly: $0.rounded()) },
+                           lean: side.map { $0 == .over ? .over : .under }, overBook: over?.book, underBook: under?.book)
+            } else {
+                Text(market + " · Out").matchupTitle()
             }
+        } analysis: {
+            if !row.flags.isEmpty {
+                PropSection(title: "Prop Signals", help: "These patterns come from the player’s current role, teammate availability and past games. Read each signal’s conditions before interpreting its record.") {
+                    ForEach(row.flags, id: \.self) { key in signalCard(key) }
+                }
+            }
+            PropSection(title: "Recent Games", help: "The bars show the player’s actual totals against the current line. The percentage counts games above the line, regardless of which side is highlighted.") {
+                hitRate
+                formChart
+            }
+            PropSection(title: "Form", help: "Compare the average and number of games above this line across short and long samples.") {
+                HStack(alignment: .top, spacing: 8) {
+                    formStat("Last 5", avg: row.l5Avg, hits: last5.games > 0 ? last5.hits : nil, games: last5.games > 0 ? last5.games : nil)
+                    formStat("Last 10", avg: row.l10Avg, hits: form.games > 0 ? form.hits : nil, games: form.games > 0 ? form.games : nil)
+                    formStat("Season", avg: row.sznAvg, hits: NbaPropCopy.clearedCount(rate: row.overRateSzn, games: row.gpPrior), games: row.gpPrior.map { Int($0) })
+                }
+            }
+            shop(bestOver: over, bestUnder: under)
+            movement
         }
-        .task(id: row.id) {
-            guard loadedID != row.id else { return }
+        .onScrollVisibilityChange(threshold: 0.1) { visible in
+            if visible { requested = true }
+        }
+        .task(id: requested) {
+            guard requested, !row.isOut, loadedID != row.id else { return }
             let result = await NBAPropsService.shared.books(for: row)
             guard !Task.isCancelled else { return }
             currentBooks = result.current
             history = result.history
             loadedID = row.id
         }
-    }
-
-    private var headerMeta: String {
-        let matchup = (row.team?.isEmpty == false && row.opponent?.isEmpty == false)
-            ? "\(row.team!) vs \(row.opponent!)"
-            : (row.game ?? "")
-        return [row.position, matchup, tipLabel(row.commenceTime)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func signalCard(_ key: String) -> some View {
@@ -238,19 +268,7 @@ private struct NbaPropDetailView: View {
         .background(Color.appSurfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private func tipLabel(_ iso: String?) -> String? {
-        guard let iso else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = fractional.date(from: iso) ?? plain.date(from: iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = TimeZone(identifier: "America/New_York")
-        formatter.setLocalizedDateFormatFromTemplate("EEE MMM d jmm")
-        return "\(formatter.string(from: date)) ET"
-    }
+
 }
 
 private enum NbaMarketEmoji {

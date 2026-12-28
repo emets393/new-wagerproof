@@ -650,7 +650,7 @@ struct ScreenshotHarnessView: View {
                             }
                         }
                 case "nba":
-                    NbaPropDetailPage(row: Self.nbaSample, store: NbaPropBoardStore())
+                    Self.nbaCards
                 case "board":
                     Self.livePropSample
                 default:
@@ -693,12 +693,26 @@ struct ScreenshotHarnessView: View {
         return view
     }
 
-    private static var nbaSample: NbaSlateProp {
+    private static var nbaCards: NbaPropDetailPage {
+        let points = nbaSample("player_points", "Points", 26.5, [22,31,19,28,33,30,28,31,22,29])
+        var view = NbaPropDetailPage(row: points, store: NbaPropBoardStore())
+        view.samples = [
+            points,
+            nbaSample("player_rebounds", "Rebounds", 6.5, [9,4,8,9,8,6,5,7,8,10]),
+            nbaSample("player_assists", "Assists", 4.5, [3,6,3,2,7,4,5,7,2,3]),
+            nbaSample("player_threes", "3-Pointers Made", 2.5, [3,4,2,0,3,4,2,1,4,3]),
+            nbaSample("player_points_rebounds_assists", "Pts + Reb + Ast", 38.5, [34,41,30,39,48,40,38,45,32,42]),
+            nbaSample("player_rebounds_assists", "Reb + Ast", 10.5, [12,10,11,11,15,10,10,14,10,13])
+        ]
+        return view
+    }
+
+    private static func nbaSample(_ market: String, _ label: String, _ line: Double, _ games: [Int]) -> NbaSlateProp {
         NbaSlateProp(
             gameDate: "2026-12-30", athleteId: "qa", playerName: "Jaylen Brown", position: "G", team: "BOS", opponent: "MIA", headshotURL: nil,
-            market: "player_points", marketLabel: "Points", line: 26.5, lastGame: nil, l3Avg: nil, l5Avg: 28, l10Avg: 27.3,
+            market: market, marketLabel: label, line: line, lastGame: nil, l3Avg: nil, l5Avg: Double(games.suffix(5).reduce(0, +)) / 5, l10Avg: Double(games.reduce(0, +)) / 10,
             sznAvg: 25.8, priorSznAvg: nil, priorSznGp: nil, gpPrior: 20, minL5: nil, overRateL5: nil, overRateL10: nil, overRateSzn: 0.5,
-            recentGames: [22, 31, 19, 28, 33, 30, 28, 31, 22, 29].enumerated().map {
+            recentGames: games.enumerated().map {
                 NbaRecentGame(date: "2026-12-\(10 + $0.offset)", opp: nil, value: Double($0.element), line: nil)
             }, baseline: nil, baselineGap: nil, rankPos: nil, flags: [], flagDetail: [:], reportStatus: nil,
             homeAbbr: "MIA", awayAbbr: "BOS", overPrice: -105, underPrice: -115)

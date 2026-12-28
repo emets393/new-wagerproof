@@ -81,25 +81,16 @@ struct NFLPropDetailView: View {
                        subtitle: [subtitle, player.opponentLabel, heroDateLabel].filter { !$0.isEmpty }.joined(separator: " · "),
                        team: teamColor, opponent: oppColor,
                        markets: markets.map { PropMarketOption(id: $0.key, label: $0.label) },
-                       selected: $activeMarket, stacked: true) { size in
+                       selected: $activeMarket) { size in
             NFLPlayerHeadshot(playerName: player.playerName, playerId: player.playerId, headshotUrl: player.headshotUrl, size: size)
         } content: { key in
             if let market = markets.first(where: { $0.key == key }) {
-                VStack(spacing: 0) {
-                    marketStack(market)
-                    if key == markets.last?.key { footnote }
-                }
+                marketStack(market)
             }
         }
         .task(id: selection.id) {
             await loadDetail()
             if !displayMarkets.isEmpty { await achievements.record(.props) }
-        }
-        .sheet(item: $selectedSignal) { selection in
-            NFLPropSignalDetailSheet(
-                signal: selection.signal,
-                seasonRecord: selection.performanceKey.flatMap { propPerfByKey[$0] }
-            )
         }
     }
 
@@ -242,6 +233,37 @@ struct NFLPropDetailView: View {
 
     @ViewBuilder
     private func marketStack(_ market: DisplayMarket) -> some View {
+        let page = detail?.page
+        let line = chartLine(for: market)
+        let values = trendGames(for: market.key).prefix(10).reversed().compactMap { $0.actuals[market.key] }
+        let count = market.pageMarket?.signals.count ?? 0
+        PropMarketWidget(label: market.label, values: values, threshold: line,
+                         projection: page?.projection[market.key],
+                         signals: count > 0 ? count : market.feedMarket?.flags.count ?? 0, isTouchdown: market.isYesNo) {
+            let posted = market.pageMarket?.isPosted == true
+            let offer = posted ? market.pageMarket?.line : market.feedMarket?.closeLine
+            let over = posted ? market.pageMarket?.overPrice : market.feedMarket?.overPrice
+            let under = posted ? market.pageMarket?.underPrice : market.feedMarket?.underPrice
+            PropPrices(sport: .nfl, player: player.playerName, playerID: player.playerId ?? player.playerName,
+                       gameID: player.gameId, team: player.team ?? "", opponent: player.opponent ?? "",
+                       date: player.gameDate, time: player.kickoff ?? page?.kickoff, market: market.key,
+                       label: market.label, line: offer, over: over, under: under)
+        } analysis: {
+            VStack(spacing: 0) {
+                research(market)
+                footnote
+            }
+            .sheet(item: $selectedSignal) { selection in
+                NFLPropSignalDetailSheet(
+                    signal: selection.signal,
+                    seasonRecord: selection.performanceKey.flatMap { propPerfByKey[$0] }
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func research(_ market: DisplayMarket) -> some View {
         let line = chartLine(for: market)
         let odds = bestOverOdds(for: market)
         let page = detail?.page
@@ -259,15 +281,6 @@ struct NFLPropDetailView: View {
             },
             uniquingKeysWith: { first, _ in first }
         )
-
-        let posted = market.pageMarket?.isPosted == true
-        let offer = posted ? market.pageMarket?.line : market.feedMarket?.closeLine
-        let over = posted ? market.pageMarket?.overPrice : market.feedMarket?.overPrice
-        let under = posted ? market.pageMarket?.underPrice : market.feedMarket?.underPrice
-        PropPrices(sport: .nfl, player: player.playerName, playerID: player.playerId ?? player.playerName,
-                   gameID: player.gameId, team: player.team ?? "", opponent: player.opponent ?? "",
-                   date: player.gameDate, time: player.kickoff ?? page?.kickoff, market: market.key,
-                   label: market.label, line: offer, over: over, under: under)
 
         // 0. Fired prop signals for THIS market (web chips under market toggle).
         if !flags.isEmpty {
