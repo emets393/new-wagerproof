@@ -351,7 +351,7 @@ private struct CompactMatchup<Bar: View>: View {
     @ViewBuilder private var inlineBack: some View {
         let button = Button { layout.goBack?() } label: {
             Image(systemName: "chevron.backward").font(.system(size: 18, weight: .semibold))
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }.accessibilityLabel("Back").tint(Color.primary)
         if #available(iOS 26, *) {
             button.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())

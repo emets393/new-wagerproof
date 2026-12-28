@@ -18,15 +18,15 @@ public enum SearchTeamAliases {
     /// 30 initials.
     public static func match(query: String, teamName: String, abbr: String?,
                              sport: SearchStoreSport) -> Match? {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
         guard !q.isEmpty, !teamName.isEmpty else { return nil }
 
         if let abbr, !abbr.isEmpty, abbr.lowercased() == q {
             return Match(score: 100)
         }
 
-        let full = teamName.lowercased()
-        let (city, mascot) = split(teamName: teamName, sport: sport)
+        let full = teamName.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let (city, mascot) = split(teamName: full, sport: sport)
 
         if q == mascot || (!city.isEmpty && q == city) {
             return Match(score: 90)
@@ -39,7 +39,7 @@ public enum SearchTeamAliases {
         if full.contains(q) {
             return Match(score: 40)
         }
-        let initials = teamName
+        let initials = full
             .split(separator: " ")
             .compactMap { $0.first }
             .map { String($0).lowercased() }

@@ -81,6 +81,16 @@ struct SearchView: View {
     // the other shell stores — without it the section simply doesn't render.
     @Environment(ParlayGodStore.self) private var parlayGodEnv: ParlayGodStore?
 
+    @Environment(NbaPropBoardStore.self) private var nba: NbaPropBoardStore?
+    // A search line is a plain list row, with no player-card zoom source.
+    private enum MarketDestination: Hashable {
+        case nba(NbaSlateProp), mlb(PlayerPropSelection), nfl(NFLPlayerPropSelection)
+    }
+    @State private var selectedMarket: MarketDestination?
+    @State private var markets: [SearchMarket] = []
+    @State private var showAllMarkets = false
+    @State private var indexedVersions: [Int] = []
+    @State private var marketUnavailable = false
     @State private var store: SearchStore
 
     /// MLB player-prop detail pushed locally (Players row tap, props chip tap).
@@ -125,7 +135,7 @@ struct SearchView: View {
         @Bindable var binding = store
         NavigationStack {
             List {
-                if !store.debouncedQuery.isEmpty {
+                if !store.debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     activeSearchSections
                 } else if let browse = store.browseScope {
                     // Explore card tapped → keep the rail as a category switcher
@@ -187,6 +197,21 @@ struct SearchView: View {
             } content: {
                 trendsDrawer
             }
+            .alert("Market unavailable", isPresented: $marketUnavailable) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("This line is no longer on the current board.") }
+            .task(id: marketVersions) { await indexMarkets() }
+            .navigationDestination(item: $selectedMarket) { market in
+                Group {
+                    switch market {
+                    case .nba(let row):
+                        if let nba { NbaPropDetailPage(row: row, store: nba) }
+                    case .mlb(let selection): PlayerPropDetailView(selection: selection)
+                    case .nfl(let selection): NFLPropDetailView(selection: selection)
+                    }
+                }
+                .environment(\.propDetailBack, { selectedMarket = nil })
+            }
             .navigationDestination(item: $selectedProp) { selection in
                 PlayerPropDetailView(selection: selection)
                     .navigationTransition(.zoom(sourceID: selection.transitionID, in: propNS))
@@ -199,6 +224,7 @@ struct SearchView: View {
                 OutliersTrendDetailSheet(card: trend.card, sport: trend.sport, game: trend.game)
             }
             .onChange(of: store.debouncedQuery) { _, newQuery in
+                showAllMarkets = false
                 // First real keystroke that produces a debounced query →
                 // fetch the public agents leaderboard so cross-user agent
                 // matches start surfacing, plus the MLB insight slates that
@@ -214,7 +240,7 @@ struct SearchView: View {
         // NavigationStack on iOS 27.
         .searchable(
             text: $binding.query,
-            prompt: "Search games, players, agents\u{2026}"
+            prompt: "Search teams, players, markets, agents\u{2026}"
         )
         .searchScopes($binding.scope, activation: .onTextEntry) {
             ForEach(SearchStore.SearchScope.allCases, id: \.self) { scope in
@@ -268,11 +294,10 @@ struct SearchView: View {
         if let f5 = mlbF5Env {
             Task { await f5.refreshIfStale() }
         }
-        if let props = propsEnv {
-            Task {
-                await props.refreshMLB()
-                await props.refreshNFL()
-            }
+        if !tierAccess.isTierRestricted(.premium) {
+            Task { await propsEnv?.refreshMLB() }
+            Task { await propsEnv?.refreshNFL() }
+            Task { await nba?.refreshIfNeeded() }
         }
         if let parlayGod = parlayGodEnv {
             Task { await parlayGod.refreshIfNeeded() }
@@ -286,10 +311,6 @@ struct SearchView: View {
     /// surface never looks barren.
     @ViewBuilder
     private var emptyStateSections: some View {
-        exploreCardsSection
-
-        parlayGodSection
-
         if !store.recentQueries.isEmpty {
             Section {
                 // Recents as a single edge-to-edge chip rail (tap to re-run).
@@ -339,6 +360,9 @@ struct SearchView: View {
                 .foregroundStyle(.secondary)
             }
         }
+
+        exploreCardsSection
+        parlayGodSection
 
         Section {
             sportChipsRow
@@ -572,28 +596,31 @@ struct SearchView: View {
 
     @ViewBuilder
     private var activeSearchSections: some View {
-        // The Outliers cross-sport index loads over the network; the other sources
-        // are in-memory, so this is the one section that needs a real loading state.
-        let trendsLoading = trendsEnv?.isLoadingSearchIndex ?? false
-
-        // Outliers is the only async scope; its in-flight load should suppress
-        // the empty state only when the user is actually viewing it (or All).
-        let outliersScopeLoading = trendsLoading && (store.scope == .all || store.scope == .outliers)
-
-        if store.isDebouncing && store.totalResultCount == 0 {
-            // Card-shaped scaffold while the 200ms debounce settles, so the loading
-            // state reads as result cards arriving rather than a spinner.
+        let premium = !tierAccess.isLoading && !tierAccess.isTierRestricted(.premium)
+        let trendsLoading = premium && showsScope(.outliers) && (trendsEnv?.isLoadingSearchIndex ?? false)
+        let lines = matchingMarkets
+        let games = showsScope(.games) ? store.gameResults : []
+        let players = premium && showsScope(.players) ? store.playerResults : []
+        let agents = showsScope(.agents) && !tierAccess.isTierRestricted(.pro) ? store.agentResults : []
+        let trends = premium && showsScope(.outliers) ? store.trendResults : []
+        let empty = lines.isEmpty && games.isEmpty && players.isEmpty && agents.isEmpty && trends.isEmpty
+        if empty && (store.isDebouncing || (showsScope(.players) && marketsLoading)) {
             searchLoadingScaffold
-        } else if visibleResultCount == 0 && !outliersScopeLoading && !store.isDebouncing {
-            // Scope-aware: when a specific tab (Matchup / Props / Agents /
-            // Outliers) has no matches we still show the empty state, even if a
-            // *different* scope has results.
-            ContentUnavailableView.search(text: store.debouncedQuery)
-                .listRowBackground(Color.clear)
+        } else if empty && !trendsLoading {
+            ContentUnavailableView {
+                Label("No matches", systemImage: "magnifyingglass")
+            } description: {
+                Text("Try both teams with vs, or a player and market.")
+            } actions: {
+                Button(store.scope == .all ? "Clear search" : "Search all") {
+                    if store.scope == .all { store.applyRecent("") }
+                    store.scope = .all
+                }
+            }.listRowBackground(Color.clear)
         } else {
-            if showsScope(.games) && !store.gameResults.isEmpty {
-                Section(header: sectionHeader("Matchup", icon: "sportscourt.fill", count: store.gameResults.count)) {
-                    ForEach(store.gameResults) { result in
+            if showsScope(.games) && !games.isEmpty {
+                Section(header: sectionHeader("Matchup", icon: "sportscourt.fill", count: games.count)) {
+                    ForEach(games) { result in
                         // Render the EXACT per-sport matchup card from the Games feed.
                         matchupCard(result)
                             .padding(.horizontal, 12)
@@ -604,8 +631,8 @@ struct SearchView: View {
                     }
                 }
             }
+            if !lines.isEmpty { marketRows(lines) }
             if showsScope(.players) && !tierAccess.isTierRestricted(.premium) {
-                let players = store.playerResults
                 if !players.isEmpty {
                     Section(header: sectionHeader("Props", icon: "figure.run", count: players.count)) {
                         ForEach(players) { player in
@@ -614,9 +641,9 @@ struct SearchView: View {
                     }
                 }
             }
-            if !tierAccess.isTierRestricted(.pro) && showsScope(.agents) && !store.agentResults.isEmpty {
-                Section(header: sectionHeader("Agents", icon: "brain.head.profile", count: store.agentResults.count)) {
-                    ForEach(store.agentResults) { result in
+            if !tierAccess.isTierRestricted(.pro) && showsScope(.agents) && !agents.isEmpty {
+                Section(header: sectionHeader("Agents", icon: "brain.head.profile", count: agents.count)) {
+                    ForEach(agents) { result in
                         AgentRowCard(
                             agent: result.model,
                             animationsActive: searchAnimationsActive,
@@ -629,9 +656,9 @@ struct SearchView: View {
                 }
             }
             if showsScope(.outliers) && !tierAccess.isTierRestricted(.premium) {
-                if !store.trendResults.isEmpty {
-                    Section(header: sectionHeader("Outliers", icon: "chart.line.uptrend.xyaxis", count: store.trendResults.count)) {
-                        outliersRail(store.trendResults)
+                if !trends.isEmpty {
+                    Section(header: sectionHeader("Outliers", icon: "chart.line.uptrend.xyaxis", count: trends.count)) {
+                        outliersRail(trends)
                     }
                 } else if trendsLoading {
                     // Cross-sport index still fetching → shimmer rail in its place.
@@ -726,11 +753,15 @@ struct SearchView: View {
         switch scope {
         case .players:
             let players = store.browsePlayerResults
-            if !players.isEmpty {
-                Section(header: browseHeader("Props", icon: "figure.run", count: players.count)) {
-                    ForEach(players) { playerResultRow($0) }
+            let basketball = Array(markets.lazy.filter { if case .nba = $0.source { return true }; return false }.prefix(12))
+            if !players.isEmpty || !basketball.isEmpty {
+                if !players.isEmpty {
+                    Section(header: browseHeader("Props", icon: "figure.run")) {
+                        ForEach(players) { playerResultRow($0) }
+                    }
                 }
-            } else if (propsEnv?.isLoadingMLB ?? false) || (propsEnv?.isLoadingNFL ?? false) {
+                if !basketball.isEmpty { marketRows(basketball, browse: players.isEmpty) }
+            } else if marketsLoading {
                 Section(header: browseHeader("Props", icon: "figure.run")) {
                     ForEach(0..<4, id: \.self) { _ in
                         PropCardShimmer()
@@ -833,20 +864,89 @@ struct SearchView: View {
         .listRowBackground(Color.clear)
     }
 
-    private func showsScope(_ s: SearchStore.SearchScope) -> Bool {
-        store.scope == .all || store.scope == s
+    private var marketsLoading: Bool {
+        tierAccess.isLoading || (!tierAccess.isTierRestricted(.premium) &&
+            (marketVersions != indexedVersions || propsEnv?.isLoadingMLB == true ||
+             propsEnv?.isLoadingNFL == true || nba?.isLoading == true))
     }
 
-    /// Result count for the currently selected scope — drives the scope-aware
-    /// empty state. `.all` sums every scope; a single scope counts only itself.
-    private var visibleResultCount: Int {
-        switch store.scope {
-        case .all: return store.totalResultCount
-        case .games: return store.gameResults.count
-        case .players: return store.playerResults.count
-        case .agents: return store.agentResults.count
-        case .outliers: return store.trendResults.count
+    private var marketVersions: [Int] {
+        guard !tierAccess.isLoading, !tierAccess.isTierRestricted(.premium),
+              !store.debouncedQuery.isEmpty || store.browseScope == .players else { return [] }
+        return [propsEnv?.matchupsVersion ?? 0, propsEnv?.nflPlayersVersion ?? 0, nba?.revision ?? 0, gamesEnv?.games.nba.count ?? 0]
+    }
+
+    private func indexMarkets() async {
+        let versions = marketVersions
+        guard !versions.isEmpty else { markets = []; indexedVersions = []; return }
+        let teams = Dictionary((gamesEnv?.games.nba ?? []).flatMap { [($0.awayAbbr, $0.awayTeam), ($0.homeAbbr, $0.homeTeam)] }, uniquingKeysWith: { first, _ in first })
+        let nfl = propsEnv?.nflPlayers ?? [], mlb = propsEnv?.matchups ?? [], rows = nba?.rows ?? []
+        let index = await Task.detached(priority: .userInitiated) {
+            SearchMarket.index(nfl: nfl, mlb: mlb, nba: rows, teams: teams)
+        }.value
+        if !Task.isCancelled { markets = index; indexedVersions = versions }
+    }
+
+    private var matchingMarkets: [SearchMarket] {
+        guard showsScope(.players), !tierAccess.isLoading, !tierAccess.isTierRestricted(.premium), store.debouncedQuery.count >= 2 else { return [] }
+        return SearchMarket.results(markets, query: store.debouncedQuery, limit: 24)
+    }
+
+    private func marketRows(_ lines: [SearchMarket], browse: Bool = false) -> some View {
+        Section {
+            ForEach(lines.prefix(showAllMarkets ? lines.count : 3)) { line in
+                Button { openMarket(line) } label: {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(line.player).font(.headline)
+                            Text(line.context).font(.caption).foregroundStyle(Color.appTextSecondary)
+                        }
+                        Spacer(minLength: 4)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(line.line.formatted(.number.precision(.fractionLength(0...2))))
+                                .font(.title3.bold()).monospacedDigit().foregroundStyle(Color.appPrimary)
+                            Text(line.title).font(.caption.weight(.semibold)).multilineTextAlignment(.trailing)
+                        }
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 5).contentShape(Rectangle())
+                }.buttonStyle(.plain).listRowBackground(Color.clear)
+            }
+            if lines.count > 3 {
+                Button(showAllMarkets ? "Show fewer lines" : "More lines") { showAllMarkets.toggle() }
+                    .tint(Color.appPrimary).listRowBackground(Color.clear)
+            }
+        } header: {
+            if browse { browseHeader("Props", icon: "figure.run") }
+            else { sectionHeader("Player lines", icon: "chart.bar.fill") }
         }
+    }
+
+    private func openMarket(_ line: SearchMarket) {
+        guard !tierAccess.isTierRestricted(.premium) else { return }
+        switch line.source {
+        case .nba(let id):
+            selectedMarket = nba?.rows.first { $0.id == id && $0.line == line.line && !$0.isOut }.map(MarketDestination.nba)
+        case .nfl(let id):
+            if let player = propsEnv?.nflPlayers.first(where: { $0.id == id }),
+               player.markets.contains(where: { $0.market == line.market && $0.closeLine == line.line }) {
+                selectedMarket = .nfl(NFLPlayerPropSelection(player: player, preferredMarket: line.market, transitionID: line.id))
+            }
+        case .mlb(let game, let id):
+            if let matchup = propsEnv?.matchup(for: game),
+               matchup.props.contains(where: { $0.playerId == id && $0.market == line.market && MLBPlayerProps.defaultLine($0.lines) == line.line }) {
+                selectedMarket = PlayerPropFeed.items(from: [matchup], filters: MLBPropFeedFilters(market: line.market))
+                    .first { $0.selection.playerId == id }.map { .mlb($0.selection) }
+            }
+        }
+        if selectedMarket != nil {
+            store.commitCurrentQueryToRecents()
+        } else {
+            marketUnavailable = true
+        }
+    }
+
+    private func showsScope(_ s: SearchStore.SearchScope) -> Bool {
+        store.scope == .all || store.scope == s
     }
 
     private func sectionHeader(_ title: String, icon: String, count: Int? = nil) -> some View {

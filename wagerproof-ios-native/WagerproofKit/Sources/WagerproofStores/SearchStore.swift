@@ -217,7 +217,7 @@ public final class SearchStore {
         didSet {
             guard query != oldValue else { return }
             // A real query takes over from any Explore browse session.
-            if !query.isEmpty { browseScope = nil }
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { browseScope = nil } else { scope = .all }
             scheduleDebounce()
         }
     }
@@ -407,11 +407,21 @@ public final class SearchStore {
         // 90 → prefix 70 → substring 40 → initials 30). The generic fallback
         // covers everything the old substring+initials predicate matched, so
         // there's no result regression — just ordering by score.
+        let pair = q.replacingOccurrences(of: #"\s*(?:@|\bvs\b\.?|\bversus\b)\s*"#, with: "@", options: .regularExpression)
+            .split(separator: "@").map { String($0).trimmingCharacters(in: .whitespaces) }
         func matchSides(
             awayName: String, homeName: String,
             awayAbbr: String?, homeAbbr: String?,
             sport: SearchStoreSport
         ) -> (score: Int, matchedAbbr: String?)? {
+            if pair.count == 2 {
+                func matches(_ token: String, _ name: String, _ abbr: String?) -> Bool {
+                    SearchTeamAliases.match(query: token, teamName: name, abbr: abbr, sport: sport) != nil
+                }
+                guard (matches(pair[0], awayName, awayAbbr) && matches(pair[1], homeName, homeAbbr)) ||
+                      (matches(pair[1], awayName, awayAbbr) && matches(pair[0], homeName, homeAbbr)) else { return nil }
+                return (110, nil)
+            }
             let away = SearchTeamAliases.match(query: q, teamName: awayName, abbr: awayAbbr, sport: sport)
             let home = SearchTeamAliases.match(query: q, teamName: homeName, abbr: homeAbbr, sport: sport)
             switch (away, home) {
@@ -425,7 +435,7 @@ public final class SearchStore {
 
         for g in games.games.nfl {
             if let m = matchSides(awayName: g.awayTeam, homeName: g.homeTeam,
-                                  awayAbbr: nil, homeAbbr: nil, sport: .nfl) {
+                                  awayAbbr: NFLTeamAssets.abbr(for: g.awayTeam), homeAbbr: NFLTeamAssets.abbr(for: g.homeTeam), sport: .nfl) {
                 out.append(.init(
                     id: "nfl-\(g.id)", sport: .nfl,
                     awayTeam: g.awayTeam, homeTeam: g.homeTeam,
@@ -648,7 +658,7 @@ public final class SearchStore {
     }
 
     private func playerScore(query q: String, name: String) -> Int? {
-        let lower = name.lowercased()
+        let lower = HomeFeedFormat.fold(name)
         let tokens = lower.split(separator: " ").map(String.init)
         guard let last = tokens.last else { return nil }
         if last.hasPrefix(q) { return 100 }
@@ -668,18 +678,18 @@ public final class SearchStore {
         var out: [SearchResult.Agent] = []
         // Own agents first (private to the signed-in user) — full model, full card.
         if let agents = agentsRef {
-            for a in agents.agents where a.agent.name.lowercased().contains(q) || a.agent.preferredSports.contains(where: { $0.label.lowercased().contains(q) }) {
+            for a in agents.agents where HomeFeedFormat.fold(a.agent.name).contains(q) || a.agent.preferredSports.contains(where: { $0.label.lowercased().contains(q) }) {
                 out.append(.init(id: "own-\(a.agent.id)", model: a, isPublic: false))
             }
         }
         // Public agents — leaderboard cache, adapted to a card model. Exclude any
         // avatar id already surfaced from the own-agents pass so a user searching
         // their own public agent doesn't get a duplicate row.
-        for follow in followingRef?.follows ?? [] where !out.contains(where: { $0.agentId == follow.avatarId }) && (follow.name.lowercased().contains(q) || follow.preferredSports.contains { $0.label.lowercased().contains(q) }) {
+        for follow in followingRef?.follows ?? [] where !out.contains(where: { $0.agentId == follow.avatarId }) && (HomeFeedFormat.fold(follow.name).contains(q) || follow.preferredSports.contains { $0.label.lowercased().contains(q) }) {
             out.append(.init(id: "public-\(follow.avatarId)", model: follow.agentWithPerformance, isPublic: true))
         }
         let seen = Set(out.map { $0.agentId })
-        for entry in publicAgents where entry.name.lowercased().contains(q) && !seen.contains(entry.avatarId) {
+        for entry in publicAgents where HomeFeedFormat.fold(entry.name).contains(q) && !seen.contains(entry.avatarId) {
             out.append(.init(
                 id: "public-\(entry.avatarId)",
                 model: AgentWithPerformance(leaderboard: entry),
@@ -762,19 +772,21 @@ public final class SearchStore {
     /// Match a trend card: subject name (player/coach/team/ref) > team abbr >
     /// matchup (so searching one team surfaces its whole game) > bet type.
     private func trendMatchScore(_ card: OutliersTrendsCard, q: String) -> Int? {
-        let subject = card.subjectName.lowercased()
+        let subject = HomeFeedFormat.fold(card.subjectName)
         if subject.hasPrefix(q) { return 100 }
         if let abbr = card.teamAbbr?.lowercased(), !abbr.isEmpty, abbr == q { return 95 }
         if subject.contains(q) { return 85 }
         if card.matchupLabel.lowercased().contains(q) { return 70 }
         if card.betTypeLabel.lowercased().contains(q) { return 50 }
+        let text = HomeFeedFormat.fold([subject, card.teamAbbr ?? "", card.matchupLabel, card.betTypeLabel].joined(separator: " "))
+        if q.split(separator: " ").allSatisfy({ text.contains($0) }) { return 45 }
         return nil
     }
 
     // MARK: - Matching helpers
 
     private var normalizedQuery: String {
-        debouncedQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        HomeFeedFormat.fold(debouncedQuery)
     }
 
     // MARK: - Debug helpers

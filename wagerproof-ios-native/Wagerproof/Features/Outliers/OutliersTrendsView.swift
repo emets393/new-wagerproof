@@ -80,6 +80,7 @@ struct OutliersTrendsView: View {
     @State private var market: String?
     @State private var sortMode: OutliersSortMode = .strongest
     @State private var quickFilterText = ""
+    @State private var filteredQuery = ""
     @State private var presentationCache = OutliersPresentationCache()
     @FocusState private var quickFilterFocused: Bool
     /// Tapped trend card → presented full in a bottom sheet (no longer grows the
@@ -203,6 +204,11 @@ struct OutliersTrendsView: View {
             ForEach(store.marketSections.filter { $0.id != market }) { marketPill($0) }
         }
         .clipped()
+        .task(id: quickFilterText) {
+            if !quickFilterText.isEmpty { try? await Task.sleep(for: .milliseconds(160)) }
+            guard !Task.isCancelled else { return }
+            filteredQuery = HomeFeedFormat.fold(quickFilterText)
+        }
         .onSubmit { quickFilterFocused = false }
         .onChange(of: store.marketSections.map(\.id)) { _, ids in
             if !store.isLoading, let market, !ids.contains(market) { self.market = nil }
@@ -371,7 +377,7 @@ struct OutliersTrendsView: View {
     }
 
     private var displaySections: [OutliersTrendsMarketSection] {
-        let query = HomeFeedFormat.fold(quickFilterText)
+        let query = filteredQuery
         let key = OutliersPresentationKey(
             revision: store.presentationRevision,
             sport: store.sport,
