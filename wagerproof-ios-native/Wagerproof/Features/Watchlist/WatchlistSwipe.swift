@@ -89,6 +89,9 @@ struct WatchlistToolbarButton: View {
 private struct MatchupSave: ViewModifier {
     let open: (() -> Void)?
     let pick: @MainActor () -> WatchlistPick?
+    var isTicket = false
+    var saveButton = false
+    @Environment(\.isFeatureGatePreview) private var lockedPreview
     @Environment(AuthStore.self) private var auth: AuthStore?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var message: String?
@@ -118,7 +121,9 @@ private struct MatchupSave: ViewModifier {
     }
 
     @ViewBuilder private func interactive<V: View>(_ view: V) -> some View {
-        if let open {
+        if saveButton {
+            Button(action: save) { view }.buttonStyle(.plain)
+        } else if let open {
             view.gesture(TapGesture(count: 2).onEnded { save() }
                 .exclusively(before: TapGesture().onEnded { open() }))
                 .accessibilityElement(children: .combine)
@@ -134,7 +139,11 @@ private struct MatchupSave: ViewModifier {
     #endif
 
     private func save() {
-        guard let selection = pick() else { announce("No line available"); return }
+        guard !lockedPreview else { return }
+        guard let selection = pick() else {
+            announce(isTicket ? "Ticket unavailable" : "No line available")
+            return
+        }
         #if DEBUG
         let store = ScreenshotHarness.isActive ? Self.previewStore : WatchlistStore.shared
         #else
@@ -146,7 +155,7 @@ private struct MatchupSave: ViewModifier {
             announce("Game already started")
             return
         }
-        store.toggle([selection], for: user)
+        guard store.toggle([selection], for: user) else { announce("Couldn’t save"); return }
         announce("Added to wishlist")
     }
 
@@ -158,6 +167,11 @@ private struct MatchupSave: ViewModifier {
 }
 
 extension View {
+    func sameGameSave(open: (() -> Void)? = nil, saveButton: Bool = false,
+                      pick: @escaping @MainActor () -> WatchlistPick?) -> some View {
+        modifier(MatchupSave(open: open, pick: pick, isTicket: true, saveButton: saveButton))
+    }
+
     func matchupSave(open: (() -> Void)? = nil, pick: @escaping @MainActor () -> WatchlistPick?) -> some View {
         modifier(MatchupSave(open: open, pick: pick))
     }

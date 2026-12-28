@@ -943,17 +943,39 @@ struct NBAGameBottomSheet: View {
     /// Two picks with posted prices: the projected winner's moneyline, when it
     /// has value, and the matchup's first signal-backed prop. Spreads and totals
     /// stay out because the NBA feed carries no price for them.
-    private func parlayLegs(_ props: [NbaSlateProp]) -> [(team: String?, label: String, price: Double)]? {
-        guard let (team, outcome) = moneyline, outcome.isPositiveValue else { return nil }
+    private struct ParlayOffer {
+        let team: String?
+        let label: String
+        let leg: WatchlistPick.SameGameLeg
+        var price: Double { Double(leg.odds) }
+    }
+
+    private func parlayLegs(_ props: [NbaSlateProp]) -> [ParlayOffer]? {
+        guard let (team, outcome) = moneyline, outcome.isPositiveValue,
+              let ml = WatchlistPick.valid(outcome.price) else { return nil }
         let defs = propBoard?.defs ?? [:]
+        let id = GameConsensusKey.nba(game)
+        let day = GameDateGrouping.dateKey(from: game.gameDate)
         for row in props where !row.isOut {
-            guard let side = NbaPropCopy.pickSide(row, defs: defs),
-                  let price = side == .over ? row.overPrice : row.underPrice, abs(price) >= 100 else { continue }
-            let name = row.playerName?.split(separator: " ").last.map(String.init) ?? "Player"
+            // matchupProps matches the two teams, but allows missing dates for display.
+            let date = HomeFeedFormat.instant(row.commenceTime).map(HomeFeedFormat.dateKey)
+                ?? row.gameDate.map { GameDateGrouping.dateKey(from: $0) }
+            guard date == day, !day.isEmpty, let player = row.playerName,
+                  let name = player.split(separator: " ").last, !row.athleteId.isEmpty,
+                  let market = row.market, !market.isEmpty, let line = row.line, line.isFinite,
+                  let side = NbaPropCopy.pickSide(row, defs: defs),
+                  let raw = side == .over ? row.overPrice : row.underPrice,
+                  let price = WatchlistPick.valid(Int(exactly: raw.rounded())) else { continue }
+            let winner = "\(NBAMatchupStyle.nickname(team)) ML"
+            let pick = NbaPropCopy.pickLabel(row, defs: defs)
+            let club = row.team.flatMap { code in [game.awayTeam, game.homeTeam].first { abbr($0) == abbr(code) } }
             return [
-                (team, "\(NBAMatchupStyle.nickname(team)) ML", Double(outcome.price)),
-                (row.team.flatMap { code in [game.awayTeam, game.homeTeam].first { abbr($0) == abbr(code) } },
-                 "\(name) \(NbaPropCopy.pickLabel(row, defs: defs))", price),
+                ParlayOffer(team: team, label: winner,
+                            leg: .init(gameID: id, market: "moneyline", side: team == game.homeTeam ? .home : .away,
+                                       title: winner, odds: ml)),
+                ParlayOffer(team: club, label: "\(name) \(pick)",
+                            leg: .init(gameID: id, market: market, side: side == .over ? .over : .under,
+                                       title: "\(player) · \(pick)", odds: price, line: line, playerID: row.athleteId))
             ]
         }
         return nil
@@ -983,6 +1005,11 @@ struct NBAGameBottomSheet: View {
                         }
                         Text("Estimate from individual prices").font(.system(size: 12)).foregroundStyle(.secondary)
                     }
+                    .sameGameSave {
+                        .sameGame(.nba, id: GameConsensusKey.nba(game), date: game.gameDate, time: game.gameTime,
+                                  away: game.awayTeam, home: game.homeTeam, awayCode: abbr(game.awayTeam),
+                                  homeCode: abbr(game.homeTeam), legs: legs.map(\.leg))
+                    }
                 }
             }
         }
@@ -997,7 +1024,7 @@ struct NBAGameBottomSheet: View {
 
     private func parlayHelp(_ decimal: Double) -> NBAHelp {
         NBAHelp(title: "Same Game Parlay", lead: "Both legs have to hit",
-                intro: "It pairs WagerProof's moneyline pick with this matchup's first signal-backed player prop.",
+                intro: "It pairs WagerProof's moneyline pick with this matchup's first signal-backed player prop. Double-tap the ticket to save it to your wishlist.",
                 notes: [
                     ("How we estimated the price", "We multiplied the two posted prices. Your book may pay less because outcomes in the same game are related."),
                     ("Implied chance", "The break-even rate at these odds is \(String(format: "%.1f", 100 / decimal))%. It comes from the prices, not a model forecast."),

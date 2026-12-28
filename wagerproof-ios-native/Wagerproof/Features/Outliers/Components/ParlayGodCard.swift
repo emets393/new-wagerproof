@@ -2,6 +2,7 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
+import WagerproofStores
 
 /// One assembled Parlay God ticket: category header, 3-5 legs (each backed by
 /// a 100% streak), combined odds. Compact = fixed-height rail card; expanded =
@@ -445,6 +446,8 @@ struct ParlayGodRail: View {
 /// Outliers trend detail sheet.
 struct ParlayGodDetailSheet: View {
     let ticket: ParlayTicket
+    var saveTicket: (@MainActor () -> WatchlistPick?)?
+    @Environment(ProAccessStore.self) private var access: ProAccessStore?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -472,9 +475,55 @@ struct ParlayGodDetailSheet: View {
                     .buttonStyle(.plain)
                 }
                 ParlayGodCard(ticket: ticket, displayMode: .expanded)
+                if let saveTicket, access?.hasAccess(to: .premium) == true {
+                    Label("Save to wishlist", systemImage: "bookmark")
+                        .font(.subheadline.bold()).foregroundStyle(Color.appPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .sameGameSave(saveButton: true, pick: saveTicket)
+                }
             }
             .padding(Spacing.lg)
         }
         .background(Color.appSurface)
+    }
+}
+
+extension ParlayTicket {
+    /// Preserve the displayed ticket as one unit. Team lines and prop direction
+    /// come from the engine, never from parsing abbreviated labels.
+    func wishlistLegs(sport: ParlaySport, gameID: String, sourceID: String,
+                      away: String, home: String) -> [WatchlistPick.SameGameLeg]? {
+        guard sports == [sport], !sourceID.isEmpty else { return nil }
+        var result: [WatchlistPick.SameGameLeg] = []
+        for leg in legs {
+            guard leg.gameKey == sourceID, leg.sport == sport else { return nil }
+            switch leg.kind {
+            case .prop:
+                guard let player = leg.propPlayerID, let over = leg.propOver else { return nil }
+                result.append(.init(gameID: gameID, market: leg.marketKey, side: over ? .over : .under,
+                                    title: "\(leg.subject) · \(leg.betText)", odds: leg.odds,
+                                    line: leg.propLine, playerID: player))
+            case .team:
+                guard sport == .mlb else { return nil }
+                let prefix = leg.marketKey.hasPrefix("f5_") ? "f5_" : ""
+                let market: String
+                let side: WatchlistPick.Side
+                switch String(leg.marketKey.dropFirst(prefix.count)) {
+                case "ml", "rl":
+                    guard let team = leg.backedTeamAbbr?.uppercased(),
+                          team == home.uppercased() || team == away.uppercased() else { return nil }
+                    side = team == home.uppercased() ? .home : .away
+                    market = leg.marketKey.hasSuffix("ml") ? "moneyline" : "spread"
+                case "ou":
+                    guard leg.totalsSide == "over" || leg.totalsSide == "under" else { return nil }
+                    side = leg.totalsSide == "over" ? .over : .under
+                    market = "total"
+                default: return nil
+                }
+                result.append(.init(gameID: gameID, market: prefix + market, side: side,
+                                    title: leg.betText, odds: leg.odds, line: leg.teamLine))
+            }
+        }
+        return result
     }
 }

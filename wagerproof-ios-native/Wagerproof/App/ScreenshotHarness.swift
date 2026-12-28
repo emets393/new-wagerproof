@@ -588,7 +588,16 @@ struct ScreenshotHarnessView: View {
         case .gamesError:
             makeGames(nfl: [], cfb: [], sport: .nfl, state: .failed("Network error: could not reach v_input_values_with_epa"))
         case .nflGameSheet:
-            if UserDefaults.standard.string(forKey: "matchupQA") == "sf" {
+            if UserDefaults.standard.string(forKey: "matchupQA") == "parlay" {
+                // Keep the matchup in sync with HomeFeedFixtures.matchupProps.
+                let start = Date().addingTimeInterval(5 * 3600)
+                NflGameSheetHarnessHost(game: NFLPrediction(
+                    id: "nfl-fixture-1", awayTeam: "Dallas Cowboys", homeTeam: "Philadelphia Eagles",
+                    homeMl: -180, awayMl: 150, homeSpread: -3.5, awaySpread: 3.5, overLine: 48.5,
+                    gameDate: HomeFeedFormat.dateKey(start), gameTime: start.ISO8601Format(),
+                    trainingKey: "nfl-fixture-1", uniqueId: "nfl-fixture-1", homeAwayMlProb: 0.65,
+                    predTotal: 45, runId: "fixture", week: 16))
+            } else if UserDefaults.standard.string(forKey: "matchupQA") == "sf" {
                 // Exercise successful saves without depending on the reference game's date.
                 let saveTest = UserDefaults.standard.bool(forKey: "matchupSaveQA")
                 let kickoff = Date().addingTimeInterval(86400)

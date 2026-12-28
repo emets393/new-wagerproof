@@ -193,7 +193,7 @@ struct MLBGameBottomSheet: View {
             }
         }
         .sheet(item: $selectedParlay) { ticket in
-            ParlayGodDetailSheet(ticket: ticket)
+            ParlayGodDetailSheet(ticket: ticket, saveTicket: { savedParlay(ticket) })
         }
         .sheet(item: $bookBoard) { line in
             SportsbookLinesSheet(
@@ -1234,13 +1234,22 @@ struct MLBGameBottomSheet: View {
 
     // MARK: - Parlays
 
+    private func savedParlay(_ ticket: ParlayTicket) -> WatchlistPick? {
+        let id = GameConsensusKey.mlb(game)
+        guard game.isPostponed != true, parlayGodStore.tickets(forGameKey: id).contains(ticket),
+              let legs = ticket.wishlistLegs(sport: .mlb, gameID: id, sourceID: id,
+                                             away: away.abbr, home: home.abbr) else { return nil }
+        return .sameGame(.mlb, id: id, date: game.officialDate, time: game.gameTimeEt,
+                         away: away.name, home: home.name, awayCode: away.abbr, homeCode: home.abbr, legs: legs)
+    }
+
     @ViewBuilder
     private var parlaysSection: some View {
         let tickets = parlayGodStore.tickets(forGameKey: String(game.gamePk))
         if !tickets.isEmpty {
             MLBMatchupWidget(title: "Same Game Parlay\(tickets.count == 1 ? "" : "s")", info: .parlays) {
                 ProContentSection(title: "Matchup Parlays", minHeight: 236, minimumTier: .premium) {
-                    MLBParlayBoard(tickets: tickets) { selectedParlay = $0 }
+                    MLBParlayBoard(tickets: tickets, save: savedParlay) { selectedParlay = $0 }
                 }
             }
         } else if parlayGodStore.isLoading, !parlayGodStore.hasContent {
@@ -1384,6 +1393,7 @@ private struct MLBBookLine: Identifiable {
 /// Pick a ticket, read its legs, see what the price means.
 private struct MLBParlayBoard: View {
     let tickets: [ParlayTicket]
+    let save: (ParlayTicket) -> WatchlistPick?
     let onOpen: (ParlayTicket) -> Void
     @State private var selectedId: String?
 
@@ -1413,14 +1423,11 @@ private struct MLBParlayBoard: View {
                     .scrollIndicators(.hidden)
                     .sensoryFeedback(.selection, trigger: selectedId)
                 }
-                Button { onOpen(ticket) } label: {
-                    VStack(alignment: .leading, spacing: 24) {
-                        ForEach(ticket.legs) { leg in legRow(leg) }
-                        payout(ticket)
-                    }
-                    .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 24) {
+                    ForEach(ticket.legs) { leg in legRow(leg) }
+                    payout(ticket)
                 }
-                .buttonStyle(.plain)
+                .sameGameSave(open: { onOpen(ticket) }) { save(ticket) }
                 .accessibilityHint("Opens the full ticket")
             }
         }

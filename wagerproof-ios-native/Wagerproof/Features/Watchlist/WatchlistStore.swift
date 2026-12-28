@@ -81,8 +81,9 @@ final class WatchlistStore {
     /// Ticking a pick swaps it in for whatever else counts from its game.
     /// Unticking leaves the whole game out, so nothing takes its place unasked.
     func setCounted(_ pick: WatchlistPick, _ counted: Bool, for user: String) {
+        guard pick.canCount else { return }
         var saved = picks(for: user)
-        for index in saved.indices where saved[index].gameKey == pick.gameKey {
+        for index in saved.indices where saved[index].gameKey == pick.gameKey && saved[index].sameGameTicket == nil {
             if !counted {
                 saved[index].isExcluded = true
                 saved[index].chosenAt = nil
@@ -106,7 +107,8 @@ final class WatchlistStore {
         let starts = Dictionary(rows.compactMap { row in row.startsAt.map { (row.gameKey, $0) } }, uniquingKeysWith: { first, _ in first })
         for index in saved.indices {
             if let start = starts[saved[index].gameKey] { saved[index].startsAt = start }
-            guard !saved[index].hasStarted(now: now, today: today), let row = live[saved[index].id],
+            guard saved[index].sameGameTicket == nil, !saved[index].hasStarted(now: now, today: today),
+                  let row = live[saved[index].id],
                   let price = WatchlistPick.valid(row.price) else { continue }
             saved[index].price = price
             saved[index].priceAt = games.lastFetched[row.sport] ?? now

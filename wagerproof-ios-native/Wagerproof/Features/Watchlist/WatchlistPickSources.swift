@@ -228,3 +228,29 @@ extension WatchlistPick {
                     startsAt: start, dateKey: day, savedAt: now)
     }
 }
+
+extension WatchlistPick {
+    /// Save the ticket intact. A .custom, .undecided item also stays out of
+    /// estimates and book links in app versions predating grouped tickets.
+    @MainActor
+    static func sameGame(_ sport: GamesStore.Sport, id: String, date: String, time: String?,
+                         away: String, home: String, awayCode: String, homeCode: String,
+                         legs: [SameGameLeg], book: String? = nil) -> Self? {
+        guard let ticket = SameGameTicket(gameID: id, legs: legs, book: book),
+              [away, home, awayCode, homeCode].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              awayCode.caseInsensitiveCompare(homeCode) != .orderedSame else { return nil }
+        let now = Date()
+        let start = HomeFeedFormat.instant(time)
+        let day = start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10))
+        guard day.count == 10, let parsed = HomeFeedFormat.day(day), HomeFeedFormat.dateKey(parsed) == day,
+              start != nil || day != HomeFeedFormat.dateKey(now) else { return nil }
+
+        let key = HomeFeedStore.gameKey(sport, id)
+        return Self(id: ticket.id(gameKey: key), sport: sport.rawValue, sportLabel: sport.label, gameKey: key,
+                    market: .custom, side: .undecided, line: nil, propKey: nil,
+                    title: "Same Game Parlay", matchup: "\(awayCode) @ \(homeCode)",
+                    away: Team(name: away, abbr: awayCode), home: Team(name: home, abbr: homeCode),
+                    price: nil, savedPrice: nil, priceAt: nil, startsAt: start, dateKey: day, savedAt: now,
+                    sameGameTicket: ticket)
+    }
+}

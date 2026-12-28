@@ -104,9 +104,10 @@ struct NFLGameBottomSheet: View {
                     .accessibilityLabel("Back to top")
             }
             #if DEBUG
-            .task(id: picks.count) {
-                guard ScreenshotHarness.isActive, !picks.isEmpty,
-                      let section = UserDefaults.standard.string(forKey: "nflSection"), section != "top" else { return }
+            .task(id: [picks.count, matchupParlayTickets.count]) {
+                guard ScreenshotHarness.isActive,
+                      let section = UserDefaults.standard.string(forKey: "nflSection"), section != "top",
+                      section == "parlay" ? !matchupParlayTickets.isEmpty : !picks.isEmpty else { return }
                 try? await Task.sleep(for: .milliseconds(450))
                 proxy.scrollTo("detail-" + section, anchor: .top)
             }
@@ -171,7 +172,7 @@ struct NFLGameBottomSheet: View {
             signalDefinitionSheet(signal)
         }
         .sheet(item: $selectedParlay) { ticket in
-            ParlayGodDetailSheet(ticket: ticket)
+            ParlayGodDetailSheet(ticket: ticket, saveTicket: { savedParlay(ticket) })
         }
         .sheet(item: $selectedTrendDetail) { selection in
             trendDetailSheet(selection)
@@ -1288,7 +1289,7 @@ struct NFLGameBottomSheet: View {
                 widgetTitle(MatchupInfo("Same Game Parlay",
                     "One game, multiple legs\nAll legs must win for the full payout. A push is handled according to the sportsbook’s rules.",
                     "Estimated odds\nWagerProof multiplies the legs’ individual decimal prices. A sportsbook may adjust the combined price for related outcomes. The implied chance is the break-even rate from these prices.",
-                    "$100 to win\nThe green amount is profit on a $100 stake. Your stake is returned separately on a win. Tap the ticket to see each leg’s history."))
+                    "$100 to win\nThe green amount is profit on a $100 stake. Your stake is returned separately on a win. Tap for history. Double-tap to save the whole ticket to your wishlist."))
                 ProContentSection(title: "Same Game Parlay", minHeight: 180, minimumTier: .premium) {
                     VStack(spacing: 0) {
                         parlay(ticket)
@@ -1304,32 +1305,42 @@ struct NFLGameBottomSheet: View {
 
     private func parlay(_ ticket: ParlayTicket) -> some View {
         let combined = ticket.legs.reduce(1.0) { $0 * ParlayGodEngine.decimalOdds($1.odds) }
-        return Button { selectedParlay = ticket } label: {
-            VStack(spacing: 0) {
-                ForEach(ticket.legs) { leg in
-                    HStack(spacing: 10) {
-                        Circle().stroke(.secondary, lineWidth: 1.5).frame(width: 9, height: 9)
-                        if let abbr = leg.teamAbbr { avatar(abbr == homeAbbr ? game.homeTeam : game.awayTeam, 26, checked: true) }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(leg.subject).font(.caption).foregroundStyle(.secondary)
-                            Text(leg.betText).matchupTitle()
-                        }
-                        Spacer(minLength: 0)
-                        Text(GameCardFormatting.formatMoneyline(leg.odds)).font(.subheadline)
-                    }.frame(minHeight: 58)
-                }
-                Divider().padding(.vertical, 18)
-                HStack {
-                    payout("Est. odds", ticket.combinedOddsText, .leading)
-                    Divider().frame(height: 42)
-                    payout("Implied chance", String(format: "%.1f%%", 100 / combined), .center)
-                    Divider().frame(height: 42)
-                    payout("$100 to win", String(format: "$%.2f", (combined - 1)*100), .trailing)
-                }
-                Text("Estimate from individual prices").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 15)
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        return VStack(spacing: 0) {
+            ForEach(ticket.legs) { leg in
+                HStack(spacing: 10) {
+                    Circle().stroke(.secondary, lineWidth: 1.5).frame(width: 9, height: 9)
+                    if let abbr = leg.teamAbbr { avatar(abbr == homeAbbr ? game.homeTeam : game.awayTeam, 26, checked: true) }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(leg.subject).font(.caption).foregroundStyle(.secondary)
+                        Text(leg.betText).matchupTitle()
+                    }
+                    Spacer(minLength: 0)
+                    Text(GameCardFormatting.formatMoneyline(leg.odds)).font(.subheadline)
+                }.frame(minHeight: 58)
+            }
+            Divider().padding(.vertical, 18)
+            HStack {
+                payout("Est. odds", ticket.combinedOddsText, .leading)
+                Divider().frame(height: 42)
+                payout("Implied chance", String(format: "%.1f%%", 100 / combined), .center)
+                Divider().frame(height: 42)
+                payout("$100 to win", String(format: "$%.2f", (combined - 1)*100), .trailing)
+            }
+            Text("Estimate from individual prices").font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 15)
+        }
+        .sameGameSave(open: { selectedParlay = ticket }) { savedParlay(ticket) }
+        .accessibilityHint("Opens the ticket. Double-tap to save it to your wishlist.")
+    }
+
+    private func savedParlay(_ ticket: ParlayTicket) -> WatchlistPick? {
+        let id = GameConsensusKey.nfl(game)
+        guard matchupParlayTickets.contains(ticket), let source = ticket.legs.first?.gameKey,
+              let legs = ticket.wishlistLegs(sport: .nfl, gameID: id, sourceID: source,
+                                             away: awayAbbr, home: homeAbbr) else { return nil }
+        return .sameGame(.nfl, id: id, date: game.gameDate, time: game.kickoff ?? game.gameTime,
+                         away: game.awayTeam, home: game.homeTeam, awayCode: awayAbbr, homeCode: homeAbbr,
+                         legs: legs)
     }
 
     private func payout(_ label: String, _ value: String, _ alignment: HorizontalAlignment) -> some View {
@@ -1339,18 +1350,24 @@ struct NFLGameBottomSheet: View {
         }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
     }
 
-    /// Build the parlay tickets off the shared NFL props slate. Team-abbr
-    /// matching (not game-id) — the props and prediction rows come from
-    /// different slate tables whose id formats aren't guaranteed to align.
+    /// Predictions and props can use different keys. Only allow an alias
+    /// when the teams and ET date identify a single props game.
     private func loadMatchupParlays() async {
         guard let propsStore else { return }
         await propsStore.refreshNFL()
-        let teams: Set<String> = [awayAbbr.uppercased(), homeAbbr.uppercased()]
+        guard !Task.isCancelled else { return }
+        let id = GameConsensusKey.nfl(game)
+        let teams = Set([awayAbbr.uppercased(), homeAbbr.uppercased()])
+        let day = GameDateGrouping.dateKey(from: game.gameDate)
         let players = propsStore.nflPlayers.filter { player in
-            guard let team = player.team?.uppercased(), let opp = player.opponent?.uppercased() else { return false }
-            return teams.contains(team) && teams.contains(opp)
+            guard let team = player.team?.uppercased(), let opp = player.opponent?.uppercased(),
+                  !player.gameId.isEmpty, team != opp, teams == Set([team, opp]) else { return false }
+            let date = HomeFeedFormat.instant(player.kickoff).map(HomeFeedFormat.dateKey)
+                ?? GameDateGrouping.dateKey(from: player.gameDate)
+            return date.isEmpty ? player.gameId == id : date == day
         }
-        guard let gameKey = players.first?.gameId else {
+        let keys = Set(players.map(\.gameId))
+        guard let gameKey = keys.contains(id) ? id : (keys.count == 1 ? keys.first : nil) else {
             matchupParlayTickets = []
             return
         }

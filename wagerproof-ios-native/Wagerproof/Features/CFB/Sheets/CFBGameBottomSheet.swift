@@ -945,6 +945,8 @@ struct CFBGameBottomSheet: View {
         let direction: String?
         let title: String
         let shortTitle: String
+        let side: WatchlistPick.Side
+        let line: Double
         let price: Int
         var decimal: Double { price > 0 ? 1 + Double(price) / 100 : 1 + 100 / Double(-price) }
     }
@@ -959,11 +961,19 @@ struct CFBGameBottomSheet: View {
         func ticket(_ key: String) -> (book: String, legs: [ParlayLeg])? {
             let legs = boards.compactMap { play, board -> ParlayLeg? in
                 guard let quote = board.quote(for: key), let line = quote.line,
-                      let price = quote.price, abs(price) >= 100 else { return nil }
+                      line.isFinite, let price = WatchlistPick.valid(quote.price) else { return nil }
+                let side: WatchlistPick.Side
+                if play.isSpread {
+                    guard play.team == game.homeTeam || play.team == game.awayTeam else { return nil }
+                    side = play.team == game.homeTeam ? .home : .away
+                } else {
+                    guard play.direction == "OVER" || play.direction == "UNDER" else { return nil }
+                    side = play.direction == "OVER" ? .over : .under
+                }
                 return ParlayLeg(id: play.id, team: play.team, direction: play.direction,
                                  title: play.selection(line: line, name: school, spread: spreadText, number: plain),
                                  shortTitle: play.selection(line: line, name: abbr, spread: spreadText, number: plain),
-                                 price: price)
+                                 side: side, line: line, price: price)
             }
             guard legs.count == 2 else { return nil }
             return (SportsbookCatalog.name(for: key), legs)
@@ -986,7 +996,7 @@ struct CFBGameBottomSheet: View {
             ProContentSection(title: "Same Game Parlay", minHeight: 210) {
                 widget("Same Game Parlay", guide: CFBGuide(
                     "Same Game Parlay", "Two legs · \(odds) estimated",
-                    "A $100 stake would win \(profit) in profit if both legs hit at this price.",
+                    "A $100 stake would win \(profit) in profit if both legs hit at this price. Double-tap to save the ticket to your wishlist.",
                     ("How we estimate the price", "We multiply the two individual \(ticket.book) prices. The book may offer less because results from one game are related."),
                     ("Implied chance", "\(implied) is the break-even rate at the estimated odds. It isn’t a model forecast."),
                     ("What counts", "Both legs need to win. The sportsbook’s push rules apply if a result lands on the number.")
@@ -1023,6 +1033,14 @@ struct CFBGameBottomSheet: View {
                         .overlay(alignment: .top) { Rectangle().fill(edge).frame(height: 1) }
                         .padding(.top, 18)
                         Text("Estimate from individual \(ticket.book) prices").font(.system(size: 13)).foregroundStyle(muted).padding(.top, 15)
+                    }
+                    .sameGameSave {
+                        let id = GameConsensusKey.cfb(game)
+                        return .sameGame(.cfb, id: id, date: game.gameDate, time: game.kickoff ?? game.gameTime,
+                                         away: game.awayTeam, home: game.homeTeam, awayCode: abbr(game.awayTeam),
+                                         homeCode: abbr(game.homeTeam), legs: ticket.legs.map { leg in
+                            .init(gameID: id, market: leg.id, side: leg.side, title: leg.title, odds: leg.price, line: leg.line)
+                        }, book: ticket.book)
                     }
                 }
             }
