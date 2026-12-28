@@ -80,20 +80,23 @@ private struct LiveMarketWidget: View {
     var body: some View {
         let values = (trends?.recentGameLog ?? []).prefix(10).reversed().compactMap { $0.actuals[marketKey] }
         let line = marketKey == "player_anytime_td" ? 0.5 : market.line
+        let quote = board.quote(playerId: playerId, market: marketKey)
+        let over = PropLinePrice(line: quote?.overLine, odds: quote?.overPrice.flatMap { Int(exactly: $0.rounded()) }, book: quote?.overBook)
+        let under = PropLinePrice(line: quote?.underLine, odds: quote?.underPrice.flatMap { Int(exactly: $0.rounded()) }, book: quote?.underBook)
         PropMarketWidget(label: market.label, values: values, threshold: line,
-                         projection: page.projection[marketKey], isTouchdown: marketKey == "player_anytime_td") {
+                         projection: page.projection[marketKey], isTouchdown: marketKey == "player_anytime_td",
+                         canAdjust: market.isPosted, overs: [over].compactMap { $0 }, unders: [under].compactMap { $0 }) { adjustment, scrubber in
             let team = page.team ?? ""
             let opponent = page.opponent ?? ""
             let game = NFLPlayerProps.synthesizedGameId(season: page.season, week: page.week,
                                                           team: team, opponent: opponent, isHome: page.isHome)
-            let quote = board.quote(playerId: playerId, market: marketKey)
             PropPrices(sport: .nfl, player: page.playerName, playerID: playerId,
                        gameID: game, team: team, opponent: opponent,
                        date: "", time: page.kickoff, market: marketKey, label: market.label,
-                       line: market.isPosted ? market.line : nil, over: market.overPrice, under: market.underPrice,
+                       postedLine: market.isPosted ? market.line : nil, adjustment: adjustment, scrubber: scrubber, over: market.overPrice, under: market.underPrice,
                        overBook: quote?.overLine == market.line && quote?.overPrice == market.overPrice.map(Double.init) ? quote?.overBook : nil,
                        underBook: quote?.underLine == market.line && quote?.underPrice == market.underPrice.map(Double.init) ? quote?.underBook : nil)
-        } analysis: {
+        } analysis: { _ in
             if let spot = board.spotlight(playerId: playerId, market: marketKey) {
                 spotlightCard(spot)
             }

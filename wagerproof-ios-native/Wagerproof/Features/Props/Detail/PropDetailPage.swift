@@ -17,7 +17,6 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
     let markets: [PropMarketOption]
     @Binding var selected: String
     var bottom: CGFloat = 44
-    var onScroll: () -> Void = {}
     @ViewBuilder var portrait: (CGFloat) -> Portrait
     @ViewBuilder var content: (String) -> Content
 
@@ -89,7 +88,7 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
                 .coordinateSpace(name: viewport)
                 .scrollIndicators(.hidden)
                 .onScrollPhaseChange { _, phase in
-                    if phase == .interacting { jumping = false; onScroll() }
+                    if phase == .interacting { jumping = false }
                 }
                 .compactMatchup(collapse, height: layout.height) { compact(reader) }
                 .environment(\.matchupBar, layout)
@@ -232,7 +231,10 @@ struct PropPrices: View {
     let time: String?
     let market: String
     let label: String
-    let line: Double?
+    let postedLine: Double?
+    let adjustment: PropLineAdjustment?
+    let scrubber: PropLineScrubber
+    private var line: Double? { adjustment?.line ?? postedLine }
     let over: Int?
     let under: Int?
     var lean: WatchlistPick.Side? = nil
@@ -244,13 +246,13 @@ struct PropPrices: View {
 
     var body: some View {
         let match = feed?.propGame(sport, id: gameID, team: team, opponent: opponent, date: date, time: time)
-        let row = match.flatMap { game in
+        let row = adjustment?.isPreview == true ? nil : match.flatMap { game in
             feed?.picks.first { pick in
                 pick.gameKey == game.gameKey && pick.prop?.playerId == playerID && pick.prop?.marketKey == market
                     && (touchdown || pick.line == line)
             }
         }
-        let side = lean ?? row.flatMap { WatchlistPick.Side(rawValue: $0.side.rawValue) }
+        let side = (adjustment == nil ? lean : nil) ?? row.flatMap { WatchlistPick.Side(rawValue: $0.side.rawValue) }
         let direction = side == .over || side == .under ? side : nil
         let value = touchdown ? "" : line.map(HomeFeedFormat.number) ?? ""
         let pick = direction.map { title($0) } ?? ""
@@ -259,15 +261,27 @@ struct PropPrices: View {
             HStack(spacing: 6) {
                 Text(heading).matchupTitle()
                 Spacer(minLength: 0)
-                MatchupInfoButton(info: MatchupInfo(heading, "Double-tap a price to save that side and line to your wishlist. The bars run from oldest to newest against this line. Green is above, red is below, and ties are excluded from the over rate. A dash means no price is available."))
+                MatchupInfoButton(info: MatchupInfo(heading, "Double-tap a price to save that side and line to your wishlist. The bars run from oldest to newest against this line. Green is above, red is below, and ties are excluded from the over rate. A dash means no price is available." + (touchdown ? "" : " Adjust the line to test recent results. What-if lines have no available odds and can’t be saved. Tap the reset arrow to return to the original line.")))
             }
-            if line != nil || (touchdown && (over != nil || under != nil)) {
+            if adjustment?.isPreview == true {
+                HStack {
+                    Label("What if", systemImage: "slider.horizontal.3").font(.subheadline.bold())
+                    Spacer()
+                    Text("No odds available").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14).frame(minHeight: 48)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+            } else if line != nil || (touchdown && (over != nil || under != nil)) {
                 HStack(spacing: 10) {
                     price(.over, over, match, direction)
                     if !touchdown || under != nil { price(.under, under, match, direction) }
                 }
             } else {
                 Text("No line posted").font(.subheadline).foregroundStyle(.secondary)
+            }
+            // Keep the slider under the finger when attribution changes.
+            if scrubber.scale.lines.count > 1 {
+                scrubber.padding(.vertical, -5)
             }
             if let row, !row.agents.isEmpty, row.side == .over || row.side == .under {
                 HStack {
@@ -287,9 +301,13 @@ struct PropPrices: View {
         return side == .over ? "Over" : "Under"
     }
 
-    private func price(_ side: WatchlistPick.Side, _ odds: Int?, _ game: HomeFeedBuilder.PropGame?, _ direction: WatchlistPick.Side?) -> some View {
-        HStack(spacing: 6) {
-            if let book = side == .over ? overBook : underBook {
+    @ViewBuilder
+    private func price(_ side: WatchlistPick.Side, _ postedOdds: Int?, _ game: HomeFeedBuilder.PropGame?, _ direction: WatchlistPick.Side?) -> some View {
+        let price = side == .over ? adjustment?.over : adjustment?.under
+        let odds = adjustment == nil ? postedOdds : price?.odds
+        let book = adjustment == nil ? (side == .over ? overBook : underBook) : price?.book
+        let tile = HStack(spacing: 6) {
+            if let book {
                 SportsbookLogoView(logoURL: nil, bookKey: book, bookName: book, style: .compact)
                     .frame(width: 18, height: 18)
             }
@@ -301,9 +319,13 @@ struct PropPrices: View {
         .foregroundStyle(side == direction ? Color.appWin : Color.primary)
         .padding(.horizontal, 14).frame(minHeight: 48)
         .background((side == direction ? Color.appWin : Color.primary).opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-        .matchupSave {
-            .playerProp(sport: sport, gameID: gameID, matchup: "\(team) vs \(opponent)", date: date, time: time,
-                        player: player, market: market, label: label, side: side, line: line, odds: odds, game: game)
+        if adjustment != nil && odds == nil {
+            tile.opacity(0.6)
+        } else {
+            tile.matchupSave {
+                .playerProp(sport: sport, gameID: gameID, matchup: "\(team) vs \(opponent)", date: date, time: time,
+                            player: player, market: market, label: label, side: side, line: line, odds: odds, game: game)
+            }
         }
     }
 }
@@ -426,7 +448,8 @@ private extension View {
 }
 
 /// Keep the market, price targets and last ten in the feed. Build the full
-/// analysis only when requested, using the same row and alternate line.
+/// analysis on demand. Source signals stay anchored to their published line
+/// unless a market can recompute its full research for an alternate offer.
 struct PropMarketWidget<Offer: View, Analysis: View>: View {
     let label: String
     let values: [Double] // oldest first
@@ -434,19 +457,30 @@ struct PropMarketWidget<Offer: View, Analysis: View>: View {
     var projection: NFLPropProjection?
     var signals = 0
     var isTouchdown = false
-    @ViewBuilder var offer: () -> Offer
-    @ViewBuilder var analysis: () -> Analysis
+    var canAdjust = true
+    var overs: [PropLinePrice] = []
+    var unders: [PropLinePrice] = []
+    var analyzesAlternates = false
+    @ViewBuilder var offer: (PropLineAdjustment?, PropLineScrubber) -> Offer
+    @ViewBuilder var analysis: (Double?) -> Analysis
     @State private var showingAnalysis = false
+    @State private var selectedLine: Double?
 
     var body: some View {
+        let recent = Array(values.suffix(10))
+        let scale = PropLineScale(base: canAdjust && !isTouchdown ? threshold : nil,
+                                  recent: recent, overs: overs, unders: unders)
+        let adjustment = scale.adjustment(at: selectedLine)
+        let alternate = analyzesAlternates && adjustment?.isPreview == false ? adjustment?.line : nil
+        let reference = adjustment == nil ? nil : (alternate ?? threshold).map(HomeFeedFormat.number)
         VStack(alignment: .leading, spacing: 14) {
-            offer()
-            if !values.isEmpty {
-                MarketFormChart(values: Array(values.suffix(10)), line: threshold, isTouchdown: isTouchdown)
+            offer(adjustment, PropLineScrubber(label: label, scale: scale, selection: $selectedLine))
+            if !recent.isEmpty {
+                MarketFormChart(values: recent, line: adjustment?.line ?? threshold, isTouchdown: isTouchdown)
             }
             Divider()
             HStack(spacing: 8) {
-                if let projection, projection.isModel {
+                if let projection, projection.isModel, adjustment == nil {
                     HStack(spacing: 5) {
                         MatchupMarkerLabel(model: true)
                         switch projection {
@@ -454,18 +488,17 @@ struct PropMarketWidget<Offer: View, Analysis: View>: View {
                         case .rate(let rate, _, _): Text(rate.formatted(.percent.precision(.fractionLength(0))))
                         }
                     }.font(.caption.bold())
-                } else if signals > 0 {
+                } else if signals > 0 && adjustment == nil {
                     Label(signals == 1 ? "1 signal" : "\(signals) signals", systemImage: "waveform.path.ecg")
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                } else if !values.isEmpty && !isTouchdown {
-                    let recent = values.suffix(10)
+                } else if !recent.isEmpty && !isTouchdown {
                     Text("Avg \(HomeFeedFormat.number(recent.reduce(0, +) / Double(recent.count)))")
                         .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 Button { showingAnalysis = true } label: {
                     HStack(spacing: 5) {
-                        Text("Analysis").font(.subheadline.bold())
+                        Text(reference.map { "Analysis · \($0)" } ?? "Analysis").font(.subheadline.bold())
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }
@@ -482,15 +515,19 @@ struct PropMarketWidget<Offer: View, Analysis: View>: View {
                 .padding(.horizontal, -9).padding(.top, -19)
         }
         .matchupSurface(top: 32, bottom: 5)
+        .onChange(of: scale.lines) { _, _ in
+            if adjustment == nil { selectedLine = nil }
+        }
+        .onChange(of: threshold) { _, _ in selectedLine = nil }
         .sheet(isPresented: $showingAnalysis) {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) { analysis() }
+                    VStack(alignment: .leading, spacing: 0) { analysis(alternate) }
                         .padding(.horizontal, 20).frame(maxWidth: 570)
                         .frame(maxWidth: .infinity)
                 }
                 .background(Color.appSurface)
-                .navigationTitle(label)
+                .navigationTitle(reference.map { "\(label) · \($0)" } ?? label)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {

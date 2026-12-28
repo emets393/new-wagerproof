@@ -85,20 +85,23 @@ private struct NbaMarketWidget: View {
         let prices = books.filter { $0.line == row.line }
         let over = NbaPropCopy.bestQuote(prices, side: .over)
         let under = NbaPropCopy.bestQuote(prices, side: .under)
-        PropMarketWidget(label: market, values: form.bars.map(\.value), threshold: row.line, signals: row.flags.count) {
+        PropMarketWidget(label: market, values: form.bars.map(\.value), threshold: row.line, signals: row.flags.count,
+                         canAdjust: !row.isOut,
+                         overs: books.compactMap { PropLinePrice(line: $0.line, odds: $0.overOdds.flatMap { Int(exactly: $0.rounded()) }, book: $0.bookmaker) },
+                         unders: books.compactMap { PropLinePrice(line: $0.line, odds: $0.underOdds.flatMap { Int(exactly: $0.rounded()) }, book: $0.bookmaker) }) { adjustment, scrubber in
             if !row.isOut {
                 PropPrices(sport: .nba, player: row.playerName ?? "", playerID: row.athleteId,
                            gameID: row.gameKey, team: row.awayAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.team ?? "",
                            opponent: row.homeAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.opponent ?? "",
                            date: row.gameDate ?? "", time: row.commenceTime, market: row.market ?? "",
-                           label: market, line: row.line,
+                           label: market, postedLine: row.line, adjustment: adjustment, scrubber: scrubber,
                            over: (over?.price ?? row.overPrice).flatMap { Int(exactly: $0.rounded()) },
                            under: (under?.price ?? row.underPrice).flatMap { Int(exactly: $0.rounded()) },
                            lean: side.map { $0 == .over ? .over : .under }, overBook: over?.book, underBook: under?.book)
             } else {
                 Text(market + " · Out").matchupTitle()
             }
-        } analysis: {
+        } analysis: { _ in
             if !row.flags.isEmpty {
                 PropSection(title: "Prop Signals", help: "These patterns come from the player’s current role, teammate availability and past games. Read each signal’s conditions before interpreting its record.") {
                     ForEach(row.flags, id: \.self) { key in signalCard(key) }

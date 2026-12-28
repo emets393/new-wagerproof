@@ -237,18 +237,29 @@ struct NFLPropDetailView: View {
         let line = chartLine(for: market)
         let values = trendGames(for: market.key).prefix(10).reversed().compactMap { $0.actuals[market.key] }
         let count = market.pageMarket?.signals.count ?? 0
+        let board = bookOddsByMarket[market.key]
+        let feed = market.feedMarket
+        let overs = (board?.over.quotes ?? []).compactMap {
+            PropLinePrice(line: $0.line, odds: $0.price, book: $0.bookKey)
+        } + [PropLinePrice(line: feed?.bestOver.line, odds: feed?.bestOver.price, book: feed?.bestOver.bookKey),
+             PropLinePrice(line: feed?.closeLine, odds: feed?.overPrice)].compactMap { $0 }
+        let unders = (board?.under.quotes ?? []).compactMap {
+            PropLinePrice(line: $0.line, odds: $0.price, book: $0.bookKey)
+        } + [PropLinePrice(line: feed?.bestUnder.line, odds: feed?.bestUnder.price, book: feed?.bestUnder.bookKey),
+             PropLinePrice(line: feed?.closeLine, odds: feed?.underPrice)].compactMap { $0 }
+        let posted = market.pageMarket?.isPosted == true
+        let offer = posted ? market.pageMarket?.line : market.feedMarket?.closeLine
         PropMarketWidget(label: market.label, values: values, threshold: line,
                          projection: page?.projection[market.key],
-                         signals: count > 0 ? count : market.feedMarket?.flags.count ?? 0, isTouchdown: market.isYesNo) {
-            let posted = market.pageMarket?.isPosted == true
-            let offer = posted ? market.pageMarket?.line : market.feedMarket?.closeLine
+                         signals: count > 0 ? count : market.feedMarket?.flags.count ?? 0, isTouchdown: market.isYesNo,
+                         canAdjust: offer != nil, overs: overs, unders: unders) { adjustment, scrubber in
             let over = posted ? market.pageMarket?.overPrice : market.feedMarket?.overPrice
             let under = posted ? market.pageMarket?.underPrice : market.feedMarket?.underPrice
             PropPrices(sport: .nfl, player: player.playerName, playerID: player.playerId ?? player.playerName,
                        gameID: player.gameId, team: player.team ?? "", opponent: player.opponent ?? "",
                        date: player.gameDate, time: player.kickoff ?? page?.kickoff, market: market.key,
-                       label: market.label, line: offer, over: over, under: under)
-        } analysis: {
+                       label: market.label, postedLine: offer, adjustment: adjustment, scrubber: scrubber, over: over, under: under)
+        } analysis: { _ in
             VStack(spacing: 0) {
                 research(market)
                 footnote

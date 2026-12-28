@@ -8,12 +8,9 @@ struct PlayerPropDetailView: View {
     @Environment(AchievementsStore.self) private var achievements
     let selection: PlayerPropSelection
 
-    /// Per-market selected line (lazily falls back to each market's fair line).
-    @State private var selectedLines: [String: Double] = [:]
+    let initialLine: Double?
     /// Market currently in view — driven by scroll-spy or a picker tap.
     @State private var activeMarket: String
-    /// Keep only one market’s line selector open at a time.
-    @State private var lineExpanded = false
     init(selection: PlayerPropSelection, initialLine: Double? = nil) {
         self.selection = selection
         let preferred = selection.preferredMarket
@@ -21,11 +18,7 @@ struct PlayerPropDetailView: View {
             ?? selection.props.first
         let firstMarket = firstRow?.market ?? ""
         _activeMarket = State(initialValue: firstMarket)
-        var seed: [String: Double] = [:]
-        if let firstRow, let initialLine, firstRow.lines.contains(where: { $0.line == initialLine }) {
-            seed[firstMarket] = initialLine
-        }
-        _selectedLines = State(initialValue: seed)
+        self.initialLine = initialLine
     }
 
     private var markets: [MLBPlayerPropRow] {
@@ -48,7 +41,7 @@ struct PlayerPropDetailView: View {
                            .filter { !$0.isEmpty && $0 != "TBD" }.joined(separator: " · "),
                        team: teamColor, opponent: oppColor,
                        markets: markets.map { PropMarketOption(id: $0.market, label: MLBPlayerProps.marketLabel($0.market)) },
-                       selected: $activeMarket, onScroll: collapseLineIfExpanded) { size in
+                       selected: $activeMarket) { size in
             PlayerHeadshot(playerId: selection.playerId, size: size)
         } content: { key in
             if let row = markets.first(where: { $0.market == key }) {
@@ -59,43 +52,30 @@ struct PlayerPropDetailView: View {
         .task { if !selection.props.isEmpty { await achievements.record(.props) } }
     }
 
-    private func line(for market: String) -> Double {
-        if let l = selectedLines[market] { return l }
-        guard let row = markets.first(where: { $0.market == market }),
-              let dl = MLBPlayerProps.defaultLine(row.lines) else { return 0 }
-        return dl
-    }
-
-    private func collapseLineIfExpanded() {
-        guard lineExpanded else { return }
-        lineExpanded = false
-    }
-
     // MARK: - Market cards
 
     @ViewBuilder
     private func marketWidget(_ row: MLBPlayerPropRow) -> some View {
-        let l = line(for: row.market)
-        if let c = MLBPlayerProps.computePropAtLine(row, line: l) {
+        let seed = row.market == markets.first?.market ? initialLine : nil
+        let original = row.lines.first { $0.line == seed }?.line ?? MLBPlayerProps.defaultLine(row.lines)
+        if let l = original, let c = MLBPlayerProps.computePropAtLine(row, line: l) {
             PropMarketWidget(label: MLBPlayerProps.marketLabel(row.market), values: c.chartGames.map(\.value),
-                             threshold: c.line) {
+                             threshold: c.line,
+                             overs: row.lines.compactMap { PropLinePrice(line: $0.line, odds: $0.over) },
+                             unders: row.lines.compactMap { PropLinePrice(line: $0.line, odds: $0.under) },
+                             analyzesAlternates: true) { adjustment, scrubber in
                 PropPrices(sport: .mlb, player: selection.playerName, playerID: String(selection.playerId),
                            gameID: String(selection.gamePk), team: selection.teamAbbr, opponent: selection.opponentAbbr,
                            date: selection.officialDate, time: selection.gameTimeEt, market: row.market,
-                           label: MLBPlayerProps.marketLabel(row.market), line: c.line, over: c.overOdds, under: c.underOdds)
-                if row.lines.count > 1 {
-                    PropLineScrubber(lines: row.lines,
-                                     selectedLine: Binding(get: { line(for: row.market) }, set: { selectedLines[row.market] = $0 }),
-                                     isExpanded: Binding(get: { lineExpanded && activeMarket == row.market },
-                                                         set: { activeMarket = row.market; lineExpanded = $0 }))
-                }
-            } analysis: {
+                           label: MLBPlayerProps.marketLabel(row.market), postedLine: c.line, adjustment: adjustment, scrubber: scrubber, over: c.overOdds, under: c.underOdds)
+            } analysis: { alternate in
+                let result = alternate.flatMap { MLBPlayerProps.computePropAtLine(row, line: $0) } ?? c
                 PropSection(title: "Recent Games", help: "Each bar shows one game against the selected line. Use the line selector above the chart to compare available thresholds.",
-                            headline: MLBPlayerProps.buildVerdict(row, c)) {
-                    RecentPropBarChart(bars: c.chartGames, line: l)
+                            headline: MLBPlayerProps.buildVerdict(row, result)) {
+                    RecentPropBarChart(bars: result.chartGames, line: result.line)
                 }
                 PropSection(title: "Situations", help: "These splits show how often the player cleared the selected line under different conditions. Smaller samples can be less reliable.") {
-                    PropContextTiles(row: row, computed: c)
+                    PropContextTiles(row: row, computed: result)
                 }
             }
         } else {
