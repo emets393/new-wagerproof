@@ -203,3 +203,28 @@ extension WatchlistPick {
                     startsAt: start, dateKey: start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10)), savedAt: now)
     }
 }
+
+extension WatchlistPick {
+    @MainActor
+    static func playerProp(sport: GamesStore.Sport, gameID: String, matchup: String, date: String,
+                           time: String?, player: String, market: String, label: String,
+                           side: Side, line: Double?, odds: Int?, game: HomePick?) -> Self? {
+        let start = game?.startsAt ?? HomeFeedFormat.instant(time)
+        let day = game?.dateKey ?? start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10))
+        guard !gameID.isEmpty, !player.isEmpty, !market.isEmpty, day.count == 10,
+              side == .over || side == .under, market == touchdown || line?.isFinite == true else { return nil }
+        let gameKey = game?.gameKey ?? HomeFeedStore.gameKey(sport, gameID)
+        let prop = "\(HomeFeedFormat.fold(player))|\(market)"
+        let number = market == touchdown ? nil : line
+        let direction = number.map { "\(side == .over ? "Over" : "Under") \(HomeFeedFormat.number($0))" }
+            ?? (side == .over ? "Yes" : "No")
+        let price = valid(odds)
+        let now = Date()
+        return Self(id: propID(gameKey, prop, side, number), sport: sport.rawValue, sportLabel: sport.label,
+                    gameKey: gameKey, market: .prop, side: side, line: number, propKey: prop,
+                    title: "\(player) · \(label) \(direction)", matchup: game?.matchup ?? matchup,
+                    away: game.map { Team($0.away) }, home: game.map { Team($0.home) },
+                    price: price, savedPrice: price, priceAt: price == nil ? nil : now,
+                    startsAt: start, dateKey: day, savedAt: now)
+    }
+}

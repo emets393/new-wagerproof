@@ -128,6 +128,7 @@
 		3E03FDD377BBB420B556D3BA /* AgentSilhouette.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0EE677217F4B530E9DE3816 /* AgentSilhouette.swift */; };
 		3E185981E8ED9BCE615B9043 /* Slide1_GameCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD17B4F543F5832EDF8149D /* Slide1_GameCards.swift */; };
 		3EAC0CC0C347C864082D7201 /* PlayerPropDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9C131E9EC58831A3C929871 /* PlayerPropDetailView.swift */; };
+		CF0876FF21137BA09A777F82 /* PropDetailPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF0876FF21137BA09A777F83 /* PropDetailPage.swift */; };
 		3EC7EFE5F768ED84A0E5FFA5 /* WagerBotThinkingIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200623655A0FEFDACC2B262E /* WagerBotThinkingIndicator.swift */; };
 		3F2742BC59656927C863D298 /* OnboardingPersonalityPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3BC37FE12B1DA0FE0A13657 /* OnboardingPersonalityPages.swift */; };
 		3F2BCC1B00F9633B01F3A8ED /* PropNumberLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0049DC6C66B5D1B9D97712CB /* PropNumberLine.swift */; };
@@ -966,6 +967,7 @@
 		E8E970A4AA398BB1FA4EB658 /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
 		E9A1DCE3525552CF07590144 /* AgentSwarmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSwarmSheet.swift; sourceTree = "<group>"; };
 		E9C131E9EC58831A3C929871 /* PlayerPropDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerPropDetailView.swift; sourceTree = "<group>"; };
+		CF0876FF21137BA09A777F83 /* PropDetailPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PropDetailPage.swift; sourceTree = "<group>"; };
 		EA4B814965D42A3CE8C0E49C /* GameCardTeamAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCardTeamAvatar.swift; sourceTree = "<group>"; };
 		EA8D17F9CD0B2C69BC3762FE /* NbaPropDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NbaPropDetailView.swift; sourceTree = "<group>"; };
 		EB0D790D42EF9779CD687AB6 /* Slide1_Create247Agent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Slide1_Create247Agent.swift; sourceTree = "<group>"; };
@@ -1952,6 +1954,7 @@
 				BC96A64BB4CDF06FB4CEC3D7 /* NFLPage */,
 				572FA26297D1437FF35FA5F6 /* NFLPropDetailView.swift */,
 				E9C131E9EC58831A3C929871 /* PlayerPropDetailView.swift */,
+				CF0876FF21137BA09A777F83 /* PropDetailPage.swift */,
 				FF8A9E138D46CFCA5D55D86F /* PropContextTiles.swift */,
 				ABDD3C3A0C9DEA83EBF3B905 /* PropLineScrubber.swift */,
 				29B7A2E5E22A78A6687DCD8F /* RecentPropBarChart.swift */,
@@ -2744,6 +2747,7 @@
 				580C7BE81724C286F8938C15 /* PixelOfficeScene.swift in Sources */,
 				002579E96EB0D4B4F51E0D53 /* PlayerHeadshot.swift in Sources */,
 				3EAC0CC0C347C864082D7201 /* PlayerPropDetailView.swift in Sources */,
+				CF0876FF21137BA09A777F82 /* PropDetailPage.swift in Sources */,
 				1DED4E1C5AFA997E9E351EB9 /* PlayerPropFeed.swift in Sources */,
 				828BD3213AF8C0876430751F /* PlayerPropSelection.swift in Sources */,
 				2C3A10CC8E6DC995DB8140D4 /* PolymarketWidget.swift in Sources */,

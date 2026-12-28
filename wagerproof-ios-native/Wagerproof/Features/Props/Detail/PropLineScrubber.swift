@@ -88,16 +88,8 @@ struct PropLineScrubber: View {
     /// Tiny collapsed chip — line + over price, hugs its content.
     private var compactReadout: some View {
         HStack(spacing: 8) {
-            Text(MLBPlayerProps.formatLine(selectedLine))
-                .font(.system(size: 16, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color.appTextPrimary)
-                .contentTransition(.numericText())
-                .animation(.snappy(duration: 0.28), value: selectedLine)
-            Text(MLBPlayerProps.formatOdds(activeEntry?.over))
-                .font(.system(size: 12, weight: .heavy, design: .monospaced))
-                .foregroundStyle(Color.appPrimary)
-                .contentTransition(.numericText())
-                .animation(.snappy(duration: 0.28), value: selectedLine)
+            Text("Change line")
+                .font(.subheadline.weight(.semibold))
             Image(systemName: "chevron.up")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(Color.appTextMuted)

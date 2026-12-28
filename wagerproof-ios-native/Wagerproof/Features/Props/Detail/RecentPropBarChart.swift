@@ -21,7 +21,7 @@ struct RecentPropBarChart: View {
 
     private var maxVal: Double {
         let vals = bars.map(\.value)
-        return max(line * 1.5, (vals.max() ?? 0), line + 1, 1)
+        return max(line * 1.5, (vals.max() ?? 0) * 1.14, line + 1, 1)
     }
 
     var body: some View {
@@ -58,11 +58,6 @@ struct RecentPropBarChart: View {
             RuleMark(y: .value("Line", line))
                 .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                 .foregroundStyle(Color.appPrimary.opacity(0.85))
-                .annotation(position: .top, alignment: .trailing, spacing: 1) {
-                    Text("Line \(MLBPlayerProps.formatBarValue(line))")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color.appPrimary)
-                }
         }
         // Fixed domain (oldest→newest) so bars never reorder as the line moves.
         .chartXScale(domain: bars.map { String($0.id) })

@@ -4,41 +4,19 @@ import WagerproofModels
 import WagerproofDesign
 import WagerproofServices
 
-/// Full-page NFL player-analysis detail, styled like the MLB prop detail
-/// (`PlayerPropDetailView`): a `CollapsingWidgetScroll` hero whose identity
-/// row docks into the toolbar while the market picker stays pinned under it.
-///
-/// Content is the web player-analysis page (`src/features/propBreakdown/`),
-/// stacked for every player market like the MLB prop detail. The pinned market
-/// strip scrolls to a section on tap and follows along as the user scrolls.
-/// Each market renders six sections: WagerProof Projection, Recent Games,
-/// Matchup vs the opponent's look, Head-to-Head, Situations, Best Lines.
-///
-/// The hero renders instantly from the feed selection; the page + trends rows
-/// load per player through `NFLPropPageService` and degrade independently.
+/// NFL player research with a live board and independent game-log fallback.
 struct NFLPropDetailView: View {
     @Environment(AchievementsStore.self) private var achievements
     let selection: NFLPlayerPropSelection
+    private let initialMarket: String
 
     @State private var detail: NFLPropPlayerDetailBundle?
     @State private var isLoadingDetail = true
     @State private var bookOddsByMarket: [String: SportsbookPropMarketOdds] = [:]
     @State private var activeMarket: String
-    @State private var metricHelp: NFLPropMetricHelp?
     @State private var selectedSignal: SelectedPropSignal?
     @State private var propPerfByKey: [String: SignalPerformance] = [:]
-    @State private var heroBottom: CGFloat = 0
-    @State private var suppressSpy = false
-    @State private var spy = SpyStore()
-
-    private final class SpyStore { var tops: [String: CGFloat] = [:] }
-
     private var player: NFLPropPlayer { selection.player }
-
-    private let pickerBand: CGFloat = 40
-    /// Identity only — the picker is a pin-accessory, not part of the hero.
-    private let heroMax: CGFloat = 96
-    private let heroMin: CGFloat = 54
 
     init(selection: NFLPlayerPropSelection) {
         self.selection = selection
@@ -46,7 +24,8 @@ struct NFLPropDetailView: View {
         let first = preferred.flatMap { m in selection.player.markets.first { $0.market == m } }
             ?? selection.player.markets.first { !$0.flags.isEmpty }
             ?? selection.player.markets.first
-        _activeMarket = State(initialValue: first?.market ?? "")
+        initialMarket = first?.market ?? ""
+        _activeMarket = State(initialValue: initialMarket)
     }
 
     // MARK: - Display markets (page order wins; feed rows are the fallback)
@@ -69,21 +48,19 @@ struct NFLPropDetailView: View {
             uniquingKeysWith: { first, _ in first }
         )
         if let pageMarkets = detail?.page?.markets, !pageMarkets.isEmpty {
-            return pageMarkets.map { pm in
+            let available = pageMarkets.map { pm in
                 DisplayMarket(key: pm.key, label: pm.label, pageMarket: pm, feedMarket: feedByKey[pm.key])
             }
+            let keys = Set(available.map(\.key))
+            let remaining = selection.player.markets.filter { !keys.contains($0.market) }.map {
+                DisplayMarket(key: $0.market, label: $0.label, pageMarket: nil, feedMarket: $0)
+            }
+            return available + remaining
         }
         return selection.player.markets.map { fm in
             DisplayMarket(key: fm.market, label: fm.label, pageMarket: nil, feedMarket: fm)
         }
     }
-
-    private var activeDisplayMarket: DisplayMarket? {
-        let markets = displayMarkets
-        return markets.first { $0.key == activeMarket } ?? markets.first
-    }
-
-    private var hasPicker: Bool { displayMarkets.count > 1 }
 
     private var teamColor: Color {
         NFLTeamColors.colors(for: player.team ?? "").primary
@@ -98,53 +75,25 @@ struct NFLPropDetailView: View {
 
     @ViewBuilder
     private var tierContent: some View {
-        GeometryReader { root in
-            let chrome = PropDetailChrome(safeTop: root.safeAreaInsets.top, safeBottom: root.safeAreaInsets.bottom)
-            ScrollViewReader { proxy in
-                CollapsingWidgetScroll(
-                    heroMaxHeight: heroMax,
-                    heroMinHeight: heroMin,
-                    heroTopInset: chrome.expandedTop,
-                    usesLiquidGlass: false,
-                    pinAccessoryHeight: hasPicker ? pickerBand : 0,
-                    heroBottom: $heroBottom,
-                    dockedTopInsetOverride: chrome.dockedTop
-                ) { progress in
-                    TeamAuraBackground(awayColor: teamColor, homeColor: oppColor, progress: progress)
-                } hero: { progress in
-                    heroView(progress: progress)
-                } content: {
-                    LazyVStack(spacing: 0) {
-                        ForEach(displayMarkets) { market in
-                            VStack(spacing: 0) {
-                                marketStack(market)
-                            }
-                                .id(market.key)
-                                .background(spyTracker(market: market.key, topInset: chrome.expandedTop))
-                        }
-                        footnote
-                    }
-                }
-                .overlay(alignment: .top) {
-                    if hasPicker {
-                        marketPicker(proxy: proxy, viewportHeight: root.size.height)
-                            .padding(.horizontal, 16)
-                            .padding(.top, max(chrome.expandedTop, heroBottom))
-                    }
+        let all = displayMarkets
+        let markets = all.filter { $0.key == initialMarket } + all.filter { $0.key != initialMarket }
+        PropDetailPage(name: player.playerName,
+                       subtitle: [subtitle, player.opponentLabel, heroDateLabel].filter { !$0.isEmpty }.joined(separator: " · "),
+                       team: teamColor, opponent: oppColor,
+                       markets: markets.map { PropMarketOption(id: $0.key, label: $0.label) },
+                       selected: $activeMarket, stacked: true) { size in
+            NFLPlayerHeadshot(playerName: player.playerName, playerId: player.playerId, headshotUrl: player.headshotUrl, size: size)
+        } content: { key in
+            if let market = markets.first(where: { $0.key == key }) {
+                VStack(spacing: 0) {
+                    marketStack(market)
+                    if key == markets.last?.key { footnote }
                 }
             }
         }
-        .ignoresSafeArea()
-        .toolbarBackground(.hidden, for: .navigationBar)
-        // Name lives permanently in the hero — keep the nav title empty.
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: selection.id) {
             await loadDetail()
             if !displayMarkets.isEmpty { await achievements.record(.props) }
-        }
-        .sheet(item: $metricHelp) { help in
-            NFLPropMetricHelpSheet(help: help)
         }
         .sheet(item: $selectedSignal) { selection in
             NFLPropSignalDetailSheet(
@@ -164,8 +113,7 @@ struct NFLPropDetailView: View {
             detail = NFLPropPlayerDetailBundle(page: nil, trends: nil)
         }
         isLoadingDetail = false
-        // The served market list can drop the market the feed preferred —
-        // snap to the page's first market (web does exactly this).
+        // Handle a page-only player without a preferred feed market.
         let markets = displayMarkets
         if !markets.isEmpty, !markets.contains(where: { $0.key == activeMarket }) {
             activeMarket = markets[0].key
@@ -256,115 +204,8 @@ struct NFLPropDetailView: View {
     /// Last-10 grading vs today's line — feeds the hero badge + headline.
     private func l10Grading(marketKey: String, line: Double?) -> (hits: Int, graded: Int) {
         guard let line else { return (0, 0) }
-        let actuals = trendGames(for: marketKey).prefix(10).compactMap { $0.actuals[marketKey] }
+        let actuals = trendGames(for: marketKey).prefix(10).compactMap { $0.actuals[marketKey] }.filter { $0 != line }
         return (actuals.filter { $0 > line }.count, actuals.count)
-    }
-
-    // MARK: - Scroll-spy
-
-    private func spyAnchor(topInset: CGFloat) -> CGFloat {
-        max(topInset, heroBottom) + (hasPicker ? pickerBand : 0) + 8
-    }
-
-    private func spyTracker(market: String, topInset: CGFloat) -> some View {
-        GeometryReader { geo in
-            Color.clear
-                .onChange(of: geo.frame(in: .global).minY, initial: true) { _, y in
-                    updateTop(market, y, anchor: spyAnchor(topInset: topInset))
-                }
-        }
-    }
-
-    private func updateTop(_ market: String, _ y: CGFloat, anchor: CGFloat) {
-        spy.tops[market] = y
-        guard !suppressSpy else { return }
-        let passed = displayMarkets.compactMap { item -> (String, CGFloat)? in
-            guard let top = spy.tops[item.key], top <= anchor else { return nil }
-            return (item.key, top)
-        }
-        let next = passed.max(by: { $0.1 < $1.1 })?.0 ?? displayMarkets.first?.key
-        if let next, next != activeMarket { activeMarket = next }
-    }
-
-    // MARK: - Collapsing hero
-
-    @ViewBuilder
-    private func heroView(progress p: CGFloat) -> some View {
-        let headSize = lerp(50, 36, p)
-        let ringPad = lerp(4, 0, p)
-        let detail = Double(max(0, 1 - p * 1.9))
-        let dock = min(1, max(0, (p - 0.45) / 0.55))
-        let leading = lerp(20, 90, dock)
-        let grading = activeDisplayMarket.map { l10Grading(marketKey: $0.key, line: chartLine(for: $0)) }
-        let pct: Int? = grading.flatMap { g in
-            g.graded > 0 ? Int((Double(g.hits) / Double(g.graded) * 100).rounded()) : nil
-        }
-
-        VStack(spacing: lerp(8, 6, p)) {
-            heroTopRow
-                .opacity(detail)
-                .frame(height: lerp(18, 0, min(1, p * 1.6)))
-                .clipped()
-            HStack(alignment: .center, spacing: lerp(16, 12, p)) {
-                NFLPlayerHeadshot(playerName: player.playerName, playerId: player.playerId, headshotUrl: player.headshotUrl, size: headSize)
-                    .padding(ringPad)
-                    .teamGlassDisc(primary: teamColor, secondary: oppColor)
-                    .shadow(color: teamColor.opacity(lerp(0.35, 0.18, p)), radius: lerp(8, 3, p))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(player.playerName)
-                        .font(.system(size: lerp(19, 15, p), weight: .heavy))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    if detail > 0.04 {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.appTextSecondary)
-                            .lineLimit(1)
-                            .opacity(detail)
-                    }
-                }
-                Spacer(minLength: 0)
-                // MLB-style animated L10 hit-% badge for the active market.
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text(pct.map(String.init) ?? "—")
-                        .font(.system(size: lerp(27, 17, p), weight: .heavy))
-                        .foregroundStyle(Color.appPrimary)
-                    if pct != nil {
-                        Text("%")
-                            .font(.system(size: lerp(16, 11, p), weight: .heavy))
-                            .foregroundStyle(Color.appPrimary)
-                    }
-                }
-                .contentTransition(.numericText())
-                .animation(.snappy(duration: 0.28), value: pct)
-            }
-            .frame(height: lerp(58, 44, p), alignment: .center)
-        }
-        .padding(.leading, leading)
-        .padding(.trailing, 16)
-        .padding(.top, lerp(8, 0, p))
-        .padding(.bottom, lerp(0, 10, p))
-        .frame(maxWidth: .infinity, alignment: .top)
-    }
-
-    private var heroTopRow: some View {
-        HStack(spacing: 8) {
-            if let week = detail?.page?.week ?? player.week {
-                Text("Week \(week)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.appTextSecondary)
-            }
-            if !player.opponentLabel.isEmpty {
-                Text(player.opponentLabel)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.appTextSecondary)
-            }
-            Spacer()
-            Text(heroDateLabel)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.appTextSecondary)
-        }
     }
 
     private var heroDateLabel: String {
@@ -397,36 +238,6 @@ struct NFLPropDetailView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: - Native market picker
-
-    private func marketPicker(proxy: ScrollViewProxy, viewportHeight: CGFloat) -> some View {
-        Picker("Market", selection: pickerBinding(proxy: proxy, viewportHeight: viewportHeight)) {
-            ForEach(displayMarkets) { market in
-                Text(NFLPlayerProps.marketAbbr(market.key)).tag(market.key)
-            }
-        }
-        .pickerStyle(.segmented)
-        .sensoryFeedback(.selection, trigger: activeMarket)
-    }
-
-    private func pickerBinding(proxy: ScrollViewProxy, viewportHeight: CGFloat) -> Binding<String> {
-        Binding(
-            get: { activeMarket },
-            set: { market in
-                activeMarket = market
-                suppressSpy = true
-                let anchorY = min(0.45, max(0.08, heroMin / max(viewportHeight, 1)))
-                withAnimation(.snappy) {
-                    proxy.scrollTo(market, anchor: UnitPoint(x: 0.5, y: anchorY))
-                }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(0.45))
-                    suppressSpy = false
-                }
-            }
-        )
-    }
-
     // MARK: - The six sections (web widget stack per market)
 
     @ViewBuilder
@@ -449,12 +260,20 @@ struct NFLPropDetailView: View {
             uniquingKeysWith: { first, _ in first }
         )
 
+        let posted = market.pageMarket?.isPosted == true
+        let offer = posted ? market.pageMarket?.line : market.feedMarket?.closeLine
+        let over = posted ? market.pageMarket?.overPrice : market.feedMarket?.overPrice
+        let under = posted ? market.pageMarket?.underPrice : market.feedMarket?.underPrice
+        PropPrices(sport: .nfl, player: player.playerName, playerID: player.playerId ?? player.playerName,
+                   gameID: player.gameId, team: player.team ?? "", opponent: player.opponent ?? "",
+                   date: player.gameDate, time: player.kickoff ?? page?.kickoff, market: market.key,
+                   label: market.label, line: offer, over: over, under: under)
+
         // 0. Fired prop signals for THIS market (web chips under market toggle).
         if !flags.isEmpty {
-            WidgetCollapsingSection(
-                title: widgetTitle("Prop Signals", market: market),
-                systemImage: "bolt.fill",
-                iconTint: Color(hex: 0xF97316),
+            PropSection(
+                title: "Prop Signals",
+                help: "These signals identify patterns that apply to this market. Tap one to see its criteria and historical record.",
                 headline: flags.count == 1 ? "1 signal fired on this market." : "\(flags.count) signals fired on this market."
             ) {
                 NFLPropSignalGroup(flags: flags, recordsByKey: recordsByKey) {
@@ -465,13 +284,11 @@ struct NFLPropDetailView: View {
 
         // 1. WagerProof Projection.
         if isLoadingDetail {
-            skeletonSection(title: widgetTitle("WagerProof Projection", market: market), systemImage: "scope")
+            skeletonSection(title: "Projection")
         } else {
-            WidgetCollapsingSection(
-                title: widgetTitle("WagerProof Projection", market: market),
-                systemImage: "scope",
-                accessory: .tapHint(expanded: false),
-                onHeaderTap: { metricHelp = NFLPropMetricHelp.all["projection"] },
+            PropSection(
+                title: "Projection",
+                help: NFLPropMetricHelp.all["projection"]?.body ?? "",
                 headline: NFLPropVerdicts.projectionHeadline(
                     projection: page?.projection[market.key],
                     marketKey: market.key,
@@ -493,28 +310,24 @@ struct NFLPropDetailView: View {
         // 1b. Fantasy-Points prop model + Player Prop Report. Only the markets that backtested
         // carry this, so the whole section is omitted rather than rendered empty.
         if NFLPropResearchStrip.hasContent(page?.research[market.key]) {
-            WidgetCollapsingSection(
-                title: widgetTitle("Prop Model & Report", market: market),
-                systemImage: "chart.line.uptrend.xyaxis",
-                accessory: .tapHint(expanded: false)
+            PropSection(
+                title: "Prop Model & Report",
+                help: "This report compares the player’s expected workload and historical results for this specific stat."
             ) {
                 NFLPropResearchStrip(research: page?.research[market.key])
             }
         }
 
         // 2. Recent Games (renders from the feed log until trends arrive).
-        WidgetCollapsingSection(
-            title: widgetTitle("Recent Games", market: market),
-            systemImage: "chart.bar.fill",
-            accessory: .tapHint(expanded: false),
-            onHeaderTap: { metricHelp = NFLPropMetricHelp.all["recent_games"] },
+        PropSection(
+            title: "Recent Games",
+            help: NFLPropMetricHelp.all["recent_games"]?.body ?? "",
             headline: NFLPropVerdicts.recentGamesHeadline(
                 hits: grading.hits,
                 graded: grading.graded,
                 isTd: market.isYesNo,
                 hasLine: line != nil
-            ),
-            contentKey: isLoadingDetail ? "feed" : "trends"
+            )
         ) {
             NFLRecentGamesChart(
                 games: trendGames(for: market.key),
@@ -526,13 +339,11 @@ struct NFLPropDetailView: View {
 
         // 3. Matchup vs the opponent's look — needs the page's scheme payload.
         if isLoadingDetail {
-            skeletonSection(title: widgetTitle("Matchup", market: market), systemImage: "shield.lefthalf.filled")
+            skeletonSection(title: "Matchup")
         } else if let page, page.scheme != nil {
-            WidgetCollapsingSection(
-                title: widgetTitle(opponent.isEmpty ? "Matchup" : "Matchup vs \(opponent)", market: market),
-                systemImage: "shield.lefthalf.filled",
-                accessory: .tapHint(expanded: false),
-                onHeaderTap: { metricHelp = NFLPropMetricHelp.all["matchup"] },
+            PropSection(
+                title: opponent.isEmpty ? "Matchup" : "Matchup vs \(opponent)",
+                help: NFLPropMetricHelp.all["matchup"]?.body ?? "",
                 headline: NFLPropVerdicts.matchupHeadline(
                     opponent: opponent,
                     identity: page.scheme?.defense?.identity
@@ -544,11 +355,9 @@ struct NFLPropDetailView: View {
 
         // 4. Head-to-Head.
         if let trends {
-            WidgetCollapsingSection(
-                title: widgetTitle("Head-to-Head", market: market),
-                systemImage: "person.2.fill",
-                accessory: .tapHint(expanded: false),
-                onHeaderTap: { metricHelp = NFLPropMetricHelp.all["h2h"] },
+            PropSection(
+                title: "Head-to-Head",
+                help: NFLPropMetricHelp.all["h2h"]?.body ?? "",
                 headline: NFLPropVerdicts.headToHeadHeadline(
                     matchup: trends.matchups[opponent],
                     marketKey: market.key,
@@ -566,11 +375,9 @@ struct NFLPropDetailView: View {
 
         // 5. Situations — only when this market has served splits (web parity).
         if let buckets = trends?.splits[market.key], !buckets.isEmpty {
-            WidgetCollapsingSection(
-                title: widgetTitle("Situations", market: market),
-                systemImage: "calendar",
-                accessory: .tapHint(expanded: false),
-                onHeaderTap: { metricHelp = NFLPropMetricHelp.all["situations"] },
+            PropSection(
+                title: "Situations",
+                help: NFLPropMetricHelp.all["situations"]?.body ?? "",
                 headline: NFLPropVerdicts.situationsHeadline(
                     overall: buckets["overall"].flatMap(NFLPropTrendsDetail.preferredWindow),
                     marketKey: market.key
@@ -583,32 +390,20 @@ struct NFLPropDetailView: View {
         // 6. Best Lines — live board or the loader's precomputed best shops.
         if let feedMarket = market.feedMarket,
            feedMarket.hasBestBooks || bookOddsByMarket[market.key] != nil {
-            WidgetCollapsingSection(
-                title: widgetTitle("Best Lines", market: market),
-                systemImage: "dollarsign.circle.fill",
-                accessory: .tapHint(expanded: false),
-                onHeaderTap: { metricHelp = NFLPropMetricHelp.all["book_odds"] }
+            PropSection(
+                title: "Best Lines",
+                help: NFLPropMetricHelp.all["book_odds"]?.body ?? ""
             ) {
                 NFLBestLinesBlock(market: feedMarket, live: bookOddsByMarket[market.key])
             }
         }
     }
 
-    /// Keep every stacked widget self-identifying even when its market chip is
-    /// outside the visible part of the horizontal picker.
-    private func widgetTitle(_ title: String, market: DisplayMarket) -> String {
-        "\(title) · \(market.label)"
-    }
-
-    private func skeletonSection(title: String, systemImage: String) -> some View {
-        WidgetCollapsingSection(title: title, systemImage: systemImage) {
-            VStack(alignment: .leading, spacing: 10) {
-                SkeletonBlock(width: 220, height: 14)
-                SkeletonBlock(height: 96, cornerRadius: 12)
-                SkeletonBlock(width: 140, height: 10)
-            }
-            .shimmering()
-        }
+    private func skeletonSection(title: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).matchupTitle()
+            SkeletonBlock(height: 92, cornerRadius: 12).shimmering()
+        }.matchupSurface(top: 30, bottom: 22)
     }
 
     private var footnote: some View {
@@ -621,9 +416,6 @@ struct NFLPropDetailView: View {
             .padding(.vertical, 14)
     }
 
-    private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
-        a + (b - a) * t
-    }
 }
 
 // MARK: - Metric help
@@ -635,10 +427,10 @@ struct NFLPropMetricHelp: Identifiable, Hashable {
 
     static let all: [String: NFLPropMetricHelp] = {
         let entries: [(String, String, String)] = [
-            ("projection", "WagerProof Projection",
+            ("projection", "Projection",
              "Our projected stat total for this market, placed against the Vegas line. \"Model\" means the live projection model produced the number; \"Preview\" means it comes from the player's recent game-by-game distribution until the model takes over. For anytime TD we project a probability to score and translate it into fair odds you can compare against the posted price."),
             ("recent_games", "Recent Games",
-             "Each bar is the player's actual stat total in one of his last 10 games (oldest left, most recent right). Green cleared the line that was posted FOR THAT GAME; red missed it. The dashed line is today's threshold, shown for comparison — it is not what the bars are graded against. A game that landed exactly on its line pushed, and drops out of the hit count."),
+             "Each bar is the player’s actual stat total in one of the last ten games, oldest first. Green cleared today’s line, red fell short and gray indicates a tie or missing data. The dashed line shows today’s threshold."),
             ("matchup", "Matchup",
              "The player's career production against the defensive look this week's opponent plays most — yards per target for receivers, EPA per dropback for QBs, EPA per rush for backs — compared with his career average. Below it: his per-game averages against similar defenses, how often he cleared this market's line against them, and how often the opponent actually uses each look (with the league percentile)."),
             ("h2h", "Head-to-Head",
@@ -654,42 +446,6 @@ struct NFLPropMetricHelp: Identifiable, Hashable {
     }()
 }
 
-struct NFLPropMetricHelpSheet: View {
-    let help: NFLPropMetricHelp
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(help.title)
-                        .font(.system(size: 22, weight: .black))
-                        .foregroundStyle(Color.appTextPrimary)
-                    Text(help.body)
-                        .font(.system(size: 15))
-                        .lineSpacing(4)
-                        .foregroundStyle(Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(20)
-            }
-            .background(Color.appSurface)
-            .navigationTitle("About This Section")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .tint(Color.appPrimary)
-                }
-            }
-        }
-        .presentationDetents([.medium])
-        .presentationDragIndicator(.visible)
-    }
-}
-
-/// Tap target for a prop-signal detail sheet — carries the catalog definition
-/// plus the season `signal_performance` lookup key for this flag.
 private struct SelectedPropSignal: Identifiable {
     let signal: NFLPropSignalDefinition
     let performanceKey: String?

@@ -633,7 +633,14 @@ struct ScreenshotHarnessView: View {
             // Detail page from a fixture selection — wrapped in a
             // NavigationStack since it's normally a pushed destination.
             NavigationStack {
-                PlayerPropDetailView(selection: PropsFixtures.sampleSelection)
+                switch UserDefaults.standard.string(forKey: "propQA") {
+                case "nba":
+                    NbaPropDetailPage(row: Self.nbaSample, store: NbaPropBoardStore())
+                case "board":
+                    Self.livePropSample
+                default:
+                    PlayerPropDetailView(selection: PropsFixtures.sampleSelection)
+                }
             }
         case .propDetailHighLine:
             // Same fixture pinned to the 2.5 line — proves the chart
@@ -658,6 +665,28 @@ struct ScreenshotHarnessView: View {
         default:
             EmptyView()
         }
+    }
+
+    private static var livePropSample: NflPropLiveCardView {
+        var view = NflPropLiveCardView(selection: NflBoardSelection(playerId: "qa", market: "player_pass_yds"), board: NflPropBoardStore())
+        view.boardSample = NFLPropPlayerPage(playerId: "qa", season: 2026, week: 17, playerName: "Josh Allen",
+            position: "QB", team: "BUF", opponent: "KC", kickoff: "2026-12-30T21:25:00Z",
+            markets: [
+                NFLPropPageMarket(key: "player_pass_yds", label: "Passing Yards", line: 245.5, overPrice: -110, underPrice: -105, status: "posted"),
+                NFLPropPageMarket(key: "player_pass_tds", label: "Passing TDs", line: 1.5, overPrice: -122, underPrice: 102, status: "posted")
+            ])
+        return view
+    }
+
+    private static var nbaSample: NbaSlateProp {
+        NbaSlateProp(
+            gameDate: "2026-12-30", athleteId: "qa", playerName: "Jaylen Brown", position: "G", team: "BOS", opponent: "MIA", headshotURL: nil,
+            market: "player_points", marketLabel: "Points", line: 26.5, lastGame: nil, l3Avg: nil, l5Avg: 28, l10Avg: 27.3,
+            sznAvg: 25.8, priorSznAvg: nil, priorSznGp: nil, gpPrior: 20, minL5: nil, overRateL5: nil, overRateL10: nil, overRateSzn: 0.5,
+            recentGames: [22, 31, 19, 28, 33, 30, 28, 31, 22, 29].enumerated().map {
+                NbaRecentGame(date: "2026-12-\(10 + $0.offset)", opp: nil, value: Double($0.element), line: nil)
+            }, baseline: nil, baselineGap: nil, rankPos: nil, flags: [], flagDetail: [:], reportStatus: nil,
+            homeAbbr: "MIA", awayAbbr: "BOS", overPrice: -105, underPrice: -115)
     }
 
     /// First feed item from the same fixture board — drives `.nflPropDetail`.
