@@ -108,6 +108,8 @@ internal object VisualFixtures {
           "away_ml":115,"home_ml":-135,"away_spread":2.5,"home_spread":-2.5,"over_line":49.5,
           "fg_spread_close":-2.5,"fg_total_close":49.5,"fg_ml_home_close":-135,"fg_ml_away_close":115,
           "home_away_ml_prob":0.61,"home_away_spread_cover_prob":0.66,"ou_result_prob":0.58,
+          "fg_pred_margin":4.6,"away_spread_bets":"62%","home_spread_bets":"38%",
+          "away_spread_handle":"29%","home_spread_handle":"71%",
           "pred_total":51.8,"run_id":"visual-fixture","season":2027,"week":7
         }""",
     )

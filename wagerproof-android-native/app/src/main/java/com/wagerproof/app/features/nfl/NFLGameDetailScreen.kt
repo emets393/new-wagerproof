@@ -1,5 +1,11 @@
 package com.wagerproof.app.features.nfl
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.semantics
+import com.wagerproof.app.features.gamecards.Matchup
+import com.wagerproof.app.features.gamecards.MatchupTeamAvatar
+import com.wagerproof.app.features.gamecards.MatchupInfoButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,24 +47,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.components.AgentPickRationaleWidget
-import com.wagerproof.app.features.components.CollapsingWidgetScroll
-import com.wagerproof.app.features.components.TeamAuraBackground
-import com.wagerproof.app.features.components.WidgetCollapsingSection
 import com.wagerproof.app.features.analytics.GamePublicBettingCard
 import com.wagerproof.app.features.cfb.NFLLineMovementSection
+import com.wagerproof.app.features.cfb.currentFootballSeason
+import com.wagerproof.app.features.components.MatchupWidgetScroll
+import com.wagerproof.app.features.components.WidgetCollapsingSection
 import com.wagerproof.app.features.gamecards.BestBookChip
 import com.wagerproof.app.features.gamecards.GameCardFormatting
 import com.wagerproof.app.features.gamecards.GameCardTeamAvatar
-import com.wagerproof.app.features.gamecards.HeroStat
-import com.wagerproof.app.features.gamecards.MatchupGlassHero
-import com.wagerproof.app.features.gamecards.MatchupHeroSide
+import com.wagerproof.app.features.gamecards.MatchupBookLines
+import com.wagerproof.app.features.gamecards.MatchupCompactBar
+import com.wagerproof.app.features.gamecards.MatchupHero
+import com.wagerproof.app.features.gamecards.matchupWeather
+import com.wagerproof.app.features.gamecards.MatchupMarketContent
+import com.wagerproof.app.features.gamecards.MatchupRecommendedPlays
+import com.wagerproof.app.features.gamecards.MatchupScoreSection
 import com.wagerproof.app.features.gamecards.SportsbookLogoStyle
 import com.wagerproof.app.features.gamecards.SportsbookLogoView
 import com.wagerproof.app.features.gamecards.sheets.H2HHistoryContent
 import com.wagerproof.app.features.games.GameConsensusKey
 import com.wagerproof.app.features.gamewidgets.AgentConsensusSection
-import com.wagerproof.app.features.gamewidgets.GameWidgetHeadlines
 import com.wagerproof.app.features.gamewidgets.InsightWidgetSkeleton
+import com.wagerproof.app.features.gamewidgets.MatchupAgentPicks
 import com.wagerproof.app.features.nfl.props.NFLMatchupPropsDetailSheet
 import com.wagerproof.app.features.nfl.props.NFLMatchupPropsWidget
 import com.wagerproof.app.features.parlaygod.MatchupParlaysWidget
@@ -68,23 +78,19 @@ import com.wagerproof.app.features.paywall.PaywallDialogHost
 import com.wagerproof.app.features.paywall.ProContentSection
 import com.wagerproof.app.features.props.NFLPlayerPropSelection
 import com.wagerproof.app.features.shared.hexColor
-import com.wagerproof.core.design.components.EdgeScale
-import com.wagerproof.core.design.components.ModelEdgeRail
 import com.wagerproof.core.design.components.PickSignalPillModel
 import com.wagerproof.core.design.components.PickSignalsSection
 import com.wagerproof.core.design.components.SignalBacktestChart
-import com.wagerproof.core.design.components.MoneylineEdgeBar
-import com.wagerproof.core.design.components.SpreadCoverBar
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.FootballBlanketSignals
 import com.wagerproof.core.models.NFLPrediction
-import com.wagerproof.core.models.SportsbookGameOdds
-import com.wagerproof.core.models.SportsbookMarketQuotes
-import com.wagerproof.core.models.footballSportsbookMarket
 import com.wagerproof.core.models.NFLTeamAssets
 import com.wagerproof.core.models.ParlayTicket
 import com.wagerproof.core.models.SignalPerformance
+import com.wagerproof.core.models.SportsbookGameOdds
+import com.wagerproof.core.models.SportsbookMarketQuotes
+import com.wagerproof.core.models.footballSportsbookMarket
 import com.wagerproof.core.services.NFLTeamsService
 import com.wagerproof.core.services.ParlayGodEngine
 import com.wagerproof.core.services.RevenueCatService
@@ -94,21 +100,23 @@ import com.wagerproof.core.services.SportsbookOddsService
 import com.wagerproof.core.stores.GamesStore
 import com.wagerproof.core.stores.PropsStore
 import com.wagerproof.core.stores.SportsbookPreferenceStore
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.wagerproof.core.stores.homefeed.SavedPick
+import com.wagerproof.core.stores.homefeed.sameGameLegs
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 /**
  * NFL game-detail page — port of iOS `NFLGameBottomSheet` (slate contract).
- * Section order: Market Odds → spread → Total Prediction → Player Props →
- * team_total / moneyline / 1H → Public Betting → Matchup History →
- * Line Movement → Agent rationale.
+ * The model's sides come first, then projections, props, public money and
+ * research. Order lives in the section list below; each market is one
+ * [NFLMarket] shared by every widget that shows it.
  *
  * Data loads only when `runId` contains "slate" (parity with iOS) from
  * `nfl_slate_picks` / `nfl_signal_defs` / `nfl_team_trends` /
@@ -127,8 +135,6 @@ fun NFLGameDetailPage(
 
     val graph = appGraph()
     val propsStore = graph.props
-    val awayColors = remember(game.awayTeam) { NFLTeamColors.colorPair(game.awayTeam) }
-    val homeColors = remember(game.homeTeam) { NFLTeamColors.colorPair(game.homeTeam) }
     val awayAbbr = game.awayAb ?: NFLTeamAssets.abbr(game.awayTeam)
     val homeAbbr = game.homeAb ?: NFLTeamAssets.abbr(game.homeTeam)
 
@@ -144,8 +150,6 @@ fun NFLGameDetailPage(
     var selectedParlay by remember(game.gameId) { mutableStateOf<ParlayTicket?>(null) }
     var showParlayPaywall by remember(game.gameId) { mutableStateOf(false) }
     var showAllMatchupProps by remember(game.gameId) { mutableStateOf(false) }
-    // Polymarket derives its own prose read once the price history lands; until
-    // then the widget shows the generic market-odds sentence.
     var bookOdds by remember(game.gameId) { mutableStateOf<SportsbookGameOdds?>(null) }
 
     LaunchedEffect(game.gameId, game.awayTeam, game.homeTeam, game.kickoff) {
@@ -167,7 +171,7 @@ fun NFLGameDetailPage(
             val signalsTask = async { loadNFLSignalDefs() }
             val trendsTask = async { loadNFLTeamTrends(awayAbbr, homeAbbr) }
             val historyTask = async { loadNFLMatchupHistory(awayAbbr, homeAbbr) }
-            val perfTask = async { SignalPerformanceService.shared.performances(SignalSport.NFL, game.season ?: 2025) }
+            val perfTask = async { SignalPerformanceService.shared.performances(SignalSport.NFL, game.season ?: currentFootballSeason()) }
             picks = picksTask.await()
             signalsByKey = signalsTask.await()
             trendsByAbbr = trendsTask.await()
@@ -176,191 +180,178 @@ fun NFLGameDetailPage(
         }
     }
 
-    // NFL matchup parlays are intentionally built only from the matching
-    // live/slate player-prop rows. Prediction game ids and props game ids are
-    // not guaranteed to share a format, so match both team and opponent by
-    // abbreviation first, then assemble against the props row's own game id.
-    LaunchedEffect(game.gameId, awayAbbr, homeAbbr) {
-        propsStore.refreshNFL()
-        val players = propsStore.nflPlayers(matchingAway = game.awayTeam, home = game.homeTeam)
-        val gameKey = players.firstOrNull()?.gameId
-        matchupParlayTickets = if (gameKey == null) {
+    val matchup = remember(game) { nflMatchup(game) }
+    val markets = remember(matchup, game, picks) { nflMarkets(matchup, game, picks) }
+
+    // Same-game tickets come only from this game's own prop rows.
+    LaunchedEffect(matchup) { propsStore.refreshNFL() }
+    val source = remember(matchup, propsStore.nflPlayers) { nflPropsForGame(propsStore.nflPlayers, matchup) }
+    LaunchedEffect(matchup, source) {
+        matchupParlayTickets = if (source == null) {
             emptyList()
         } else {
             withContext(Dispatchers.Default) {
-                ParlayGodEngine.gameTickets(
-                    pool = ParlayGodEngine.nflPropLegs(players),
-                    gameKey = gameKey,
-                )
+                ParlayGodEngine.gameTickets(pool = ParlayGodEngine.nflPropLegs(source.second), gameKey = source.first)
             }
         }
     }
+    fun savedParlay(ticket: ParlayTicket): SavedPick? {
+        val sourceId = ticket.legs.firstOrNull()?.gameKey ?: return null
+        val legs = ticket.sameGameLegs(matchup.gameId, sourceId, awayAbbr, homeAbbr) ?: return null
+        return SavedPick.sameGame(matchup.sport, matchup.gameId, matchup.date, matchup.time, awayAbbr, homeAbbr, legs)
+    }
 
-    val hasWeather = game.wxIndoors == true || game.wxSummary != null || game.wxTempF != null || game.wxWindMph != null
-    val groups = groupedPicks(picks)
     val parlayAccess = when {
         graph.proAccess.isLoading -> ParlayGodAccessState.Resolving
         graph.proAccess.hasAccess(com.wagerproof.core.models.SubscriptionTier.PREMIUM) -> ParlayGodAccessState.Granted
         else -> ParlayGodAccessState.Locked
     }
 
-    CollapsingWidgetScroll(
-        heroMaxHeight = if (hasWeather) 246.dp else 206.dp,
-        heroMinHeight = 122.dp,
-        transparentPage = true,
-        heroTopInset = topInset,
+    MatchupWidgetScroll(
+        topInset = topInset,
         bottomInset = bottomInset,
-        background = { progress ->
-            TeamAuraBackground(awayColors.primary, homeColors.primary, progress)
+        hero = {
+            MatchupHero(
+                modifier = Modifier.matchupWeather(listOfNotNull(game.wxIcon, game.wxSummary).joinToString(" "), game.wxIndoors),
+                matchup = matchup,
+                date = GameCardFormatting.formatCompactDate(game.kickoff ?: game.gameDate),
+                time = GameCardFormatting.convertTimeToEST(game.kickoff ?: game.gameTime),
+                awayMl = game.awayMl, homeMl = game.homeMl,
+                awaySpread = game.awaySpread, homeSpread = game.homeSpread, total = game.overLine,
+                footer = { HeroWeatherRow(game) },
+            )
         },
-        hero = { progress ->
-            NFLHero(game, awayAbbr, homeAbbr, awayColors, homeColors, progress)
-        },
+        compact = { MatchupCompactBar(matchup, game.awayMl, game.homeMl, game.homeSpread, game.overLine) },
     ) {
-        // FIRST, above every per-sport section — the crowd's read on the game
-        // frames everything below it, and the widget is sport-agnostic (same
-        // placement as web's detail grid and iOS's sheets).
+        val main = markets.filterNot { it.isTeamTotal || it.isHalf }
+
+        if (markets.isNotEmpty()) {
+            item {
+                ProContentSection(title = "Recommended Plays", minHeight = 154.dp) {
+                    MatchupRecommendedPlays(matchup, markets.filterNot { it.isHalf }.map { it.pick }) { jump(it) }
+                }
+            }
+        }
+
+        val tickets = awayShare(game.awaySpreadBets, game.homeSpreadBets)
+        val money = awayShare(game.awaySpreadHandle, game.homeSpreadHandle)
+        if (tickets != null || money != null) item {
+            ProContentSection(title = "Public spread bets", minHeight = 120.dp) {
+                PublicSpreadSummary(matchup, game, tickets, money) { jump("public") }
+            }
+        }
         item {
             AgentConsensusSection(
+                matchup = matchup,
                 sport = GamesStore.Sport.nfl,
                 gameId = GameConsensusKey.of(game),
                 gameDate = game.gameDate,
             )
         }
 
-        item {
-            WidgetCollapsingSection(
-                title = "Public Betting",
-                icon = AppIcon.fromSystemName("chart.bar.fill"),
-                iconTint = AppColors.appPrimary,
-                headline = "Tickets and money",
-            ) {
-                GamePublicBettingCard(
-                    sport = "nfl",
-                    awayTeam = game.awayTeam,
-                    homeTeam = game.homeTeam,
-                    awayColor = awayColors.primary,
-                    homeColor = homeColors.primary,
-                    gameDate = game.gameDate,
-                )
-            }
-        }
-
-        game.predictedScore?.let { score ->
-            item {
-                ProjectedScoreSection(game, score, awayAbbr, homeAbbr)
-            }
-        }
-
-        if (groups.isEmpty()) {
-            item {
-                // Ungated on purpose (iOS parity): there is nothing to gate behind Pro
-                // on an empty state, and the copy must never name the backing table.
-                WidgetCollapsingSection(
-                    "NFL Predictions",
-                    icon = AppIcon.fromSystemName("football.fill"),
-                    iconTint = AppColors.appPrimary,
-                    headline = "No model picks are posted for this matchup yet.",
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        // The "no picks posted" sentence now lives in the shared
-                        // headline slot, so the body only carries iOS's
-                        // clock-labelled follow-up.
-                        AppIcon.fromSystemName("clock")?.let {
-                            Icon(it.imageVector, null, tint = AppColors.appTextSecondary, modifier = Modifier.size(28.dp))
+        fun marketSection(market: NFLMarket) = item(key = market.pick.id) {
+            val pick = market.pick
+            WidgetCollapsingSection(pick.label) {
+                ProContentSection(title = pick.label, minHeight = 154.dp) {
+                    MatchupMarketContent(matchup, pick) {
+                        val row = market.row
+                        val board = sportsbookBoard(bookOdds, row).takeIf { pick.isHome != null || pick.isOver != null }
+                        if (board != null) {
+                            BestBookChip(
+                                quotes = board,
+                                selectedBookKeys = SportsbookPreferenceStore.selectedKeys,
+                                marketTitle = pick.label,
+                                selectionTitle = pick.title,
+                                formatLine = { formatPickLine(it, row) },
+                            )
+                        } else if (hasBestBook(row)) {
+                            BestBookRow(row)
                         }
-                        Text(
-                            "Model picks will appear here when this matchup is published.",
-                            color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-            item(key = "player-props") {
-                NFLPlayerPropsSection(
-                    game = game,
-                    propsStore = propsStore,
-                    onSelectProp = onSelectProp,
-                    onExpand = { showAllMatchupProps = true },
-                )
-            }
-        } else {
-            groups.forEach { group ->
-                item(key = group.id) {
-                    WidgetCollapsingSection(
-                        title = group.title,
-                        showsHeader = false,
-                        headline = predictionHeadline(group),
-                        bodyPadding = 14.dp,
-                    ) {
-                        ProContentSection(title = group.title, minHeight = 154.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                group.picks.forEach { pick ->
-                                    PickRow(
-                                        game = game,
-                                        pick = pick,
-                                        group = group,
-                                        awayAbbr = awayAbbr,
-                                        homeAbbr = homeAbbr,
-                                        signalsByKey = signalsByKey,
-                                        bookOdds = bookOdds,
-                                        onSignalTap = { selectedSignal = it },
-                                    )
-                                }
-                                trendKind(group.cardGroup)?.let { kind ->
-                                    TeamTrendStrip(
-                                        game = game,
-                                        group = group,
-                                        kind = kind,
-                                        awayAbbr = awayAbbr,
-                                        homeAbbr = homeAbbr,
-                                        trendsByAbbr = trendsByAbbr,
-                                        onTrendTap = { selectedTrend = it },
-                                    )
-                                }
-                            }
+                        SignalGroups(game, row, awayAbbr, homeAbbr, signalsByKey) { selectedSignal = it }
+                        trendKind(market.group)?.let { kind ->
+                            TeamTrendStrip(
+                                game = game,
+                                group = NFLPickGroup(market.group, listOf(row)),
+                                kind = kind,
+                                awayAbbr = awayAbbr,
+                                homeAbbr = homeAbbr,
+                                trendsByAbbr = trendsByAbbr,
+                                onTrendTap = { selectedTrend = it },
+                            )
                         }
                     }
                 }
-                if (group.cardGroup == "total") {
-                    item(key = "player-props") {
-                        NFLPlayerPropsSection(
-                            game = game,
-                            propsStore = propsStore,
-                            onSelectProp = onSelectProp,
-                            onExpand = { showAllMatchupProps = true },
-                        )
-                    }
-                }
             }
-            if (groups.none { it.cardGroup == "total" }) {
-                item(key = "player-props") {
-                    NFLPlayerPropsSection(
-                        game = game,
-                        propsStore = propsStore,
-                        onSelectProp = onSelectProp,
-                        onExpand = { showAllMatchupProps = true },
+        }
+
+        if (markets.isEmpty()) {
+            item {
+                WidgetCollapsingSection("NFL Predictions") {
+                    Text(
+                        "No model picks are posted for this matchup yet. They will appear here once it is published.",
+                        color = AppColors.appTextSecondary, fontSize = 15.sp, lineHeight = 21.sp,
                     )
                 }
             }
         }
 
-        if (hasPublicBetting(game)) {
-            item {
-                WidgetCollapsingSection(
-                    title = "Public Betting",
-                    icon = AppIcon.fromSystemName("chart.bar.fill"),
-                    iconTint = AppColors.appAccentBlue,
-                    headline = publicBettingHeadline(game, awayAbbr, homeAbbr),
-                ) {
+        main.forEach { marketSection(it) }
+        game.predictedScore?.let { score -> item { MatchupScoreSection(matchup, score.away, score.home) } }
+        markets.filter { it.isTeamTotal }.forEach { marketSection(it) }
+        markets.filter { it.isHalf }.forEach { marketSection(it) }
+
+        item(key = "player-props") {
+            NFLPlayerPropsSection(
+                players = source?.second.orEmpty(),
+                propsStore = propsStore,
+                onSelectProp = onSelectProp,
+                onExpand = { showAllMatchupProps = true },
+            )
+        }
+
+        // One public section: the slate's own splits when it has them, else the shared board.
+        item(key = "public") {
+            WidgetCollapsingSection("Public Betting") {
+                if (hasPublicBetting(game)) {
                     ProContentSection(title = "Public Betting", minHeight = 200.dp) {
-                        NFLPublicBettingBars(game)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                publicBettingHeadline(game, awayAbbr, homeAbbr),
+                                color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 21.sp,
+                            )
+                            NFLPublicBettingBars(game)
+                        }
                     }
+                } else {
+                    GamePublicBettingCard(
+                        sport = "nfl",
+                        awayTeam = game.awayTeam,
+                        homeTeam = game.homeTeam,
+                        awayColor = matchup.away.colors.primary,
+                        homeColor = matchup.home.colors.primary,
+                        gameDate = game.gameDate,
+                    )
+                }
+            }
+        }
+
+        item {
+            WidgetCollapsingSection("Line Movement") {
+                ProContentSection(title = "Line Movement", minHeight = 100.dp) {
+                    NFLLineMovementSection(
+                        game = game,
+                        awayColor = matchup.away.colors.primary,
+                        homeColor = matchup.home.colors.primary,
+                    )
+                }
+            }
+        }
+
+        // The highlighted column is the model's side, so it is gated like the picks.
+        if (bookOdds != null && main.isNotEmpty()) {
+            item {
+                ProContentSection(title = "Sportsbook Lines", minHeight = 120.dp) {
+                    MatchupBookLines(bookOdds, main.map { it.pick }, SportsbookPreferenceStore.selectedKeys)
                 }
             }
         }
@@ -372,36 +363,15 @@ fun NFLGameDetailPage(
                     onTicketClick = { selectedParlay = it },
                     accessState = parlayAccess,
                     onRequestPro = { showParlayPaywall = true },
+                    saveFor = ::savedParlay,
                 )
             }
         }
 
         item {
-            WidgetCollapsingSection(
-                title = "Matchup History",
-                icon = AppIcon.fromSystemName("person.2.fill"),
-                iconTint = AppColors.appAccentBlue,
-                headline = matchupHistoryHeadline(matchupHistory),
-                bodyPadding = 14.dp,
-            ) {
+            WidgetCollapsingSection("Matchup History", headline = matchupHistoryHeadline(matchupHistory)) {
                 ProContentSection(title = "Matchup History", minHeight = if (matchupHistory.isEmpty()) 80.dp else 220.dp) {
                     H2HHistoryContent(matchupHistory)
-                }
-            }
-        }
-
-        item {
-            WidgetCollapsingSection(
-                title = "Line Movement",
-                icon = AppIcon.fromSystemName("chart.line.uptrend.xyaxis"),
-                iconTint = AppColors.appPrimary,
-            ) {
-                ProContentSection(title = "Line Movement", minHeight = 100.dp) {
-                    NFLLineMovementSection(
-                        game = game,
-                        awayColor = awayColors.primary,
-                        homeColor = homeColors.primary,
-                    )
                 }
             }
         }
@@ -412,6 +382,8 @@ fun NFLGameDetailPage(
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
             )
         }
+
+        item { MatchupAgentPicks(matchup, GameConsensusKey.of(game)) }
     }
 
     selectedSignal?.let { signal ->
@@ -430,7 +402,7 @@ fun NFLGameDetailPage(
 
 
     selectedParlay?.let { ticket ->
-        ParlayGodDetailSheet(ticket = ticket, onDismiss = { selectedParlay = null })
+        ParlayGodDetailSheet(ticket = ticket, onDismiss = { selectedParlay = null }, saveTicket = { savedParlay(ticket) })
     }
 
     if (showAllMatchupProps) {
@@ -445,7 +417,7 @@ fun NFLGameDetailPage(
                 NFLMatchupPropsDetailSheet(
                     awayTeam = game.awayTeam,
                     homeTeam = game.homeTeam,
-                    propsStore = propsStore,
+                    players = source?.second.orEmpty(),
                     onSelect = {
                         showAllMatchupProps = false
                         onSelectProp(it)
@@ -477,16 +449,14 @@ fun NFLGameDetailPage(
 
 @Composable
 private fun NFLPlayerPropsSection(
-    game: NFLPrediction,
+    players: List<com.wagerproof.core.models.NFLPropPlayer>,
     propsStore: PropsStore,
     onSelectProp: (NFLPlayerPropSelection) -> Unit,
     onExpand: () -> Unit,
 ) {
-    if (propsStore.nflPropsInsight(matchingAway = game.awayTeam, home = game.homeTeam) != null) {
+    if (players.isNotEmpty()) {
         NFLMatchupPropsWidget(
-            awayTeam = game.awayTeam,
-            homeTeam = game.homeTeam,
-            propsStore = propsStore,
+            players = players,
             onSelect = onSelectProp,
             onExpand = onExpand,
         )
@@ -497,75 +467,72 @@ private fun NFLPlayerPropsSection(
     }
 }
 
+/** Normalize rounded ticket counts and tolerate a feed that sends just one side. */
+internal fun awayShare(away: String?, home: String?): Double? {
+    val a = splitPercent(away)?.takeIf { it <= 100.0 }
+    val h = splitPercent(home)?.takeIf { it <= 100.0 }
+    return when {
+        a == null -> h?.let { 100.0 - it }
+        h == null -> a
+        a + h > 0.0 -> 100.0 * a / (a + h)
+        else -> null
+    }
+}
+
+@Composable
+private fun PublicSpreadSummary(matchup: Matchup, game: NFLPrediction, tickets: Double?, money: Double?, onTap: () -> Unit) {
+    val share = tickets ?: money ?: return
+    val team = if (share.roundToInt() == 50) null else matchup.team(share < 50)
+    val spread = if (share < 50) game.homeSpread ?: game.fgSpreadClose else game.awaySpread ?: game.fgSpreadClose?.let { -it }
+    WidgetCollapsingSection("Public spread bets", showsHeader = false) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (tickets != null) "Public spread bets" else "Public spread money", color = AppColors.appTextPrimary,
+                fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+            if (team != null) {
+                MatchupTeamAvatar(team, 28.dp, isWinner = matchup.winnerIsHome == (team == matchup.home))
+                Text(team.abbr + (spread?.let { " " + GameCardFormatting.formatSpread(it) } ?: ""),
+                    color = AppColors.appTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+            MatchupInfoButton("Public spread bets", listOf("Tickets count individual bets. Money measures the amount wagered. The team logo sits over the larger share in each chart."))
+        }
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Show public betting", onClick = onTap).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (tickets != null) SpreadSharePie("Tickets", tickets, matchup, Modifier.weight(1f))
+            if (money != null) SpreadSharePie("Money", money, matchup, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SpreadSharePie(title: String, away: Double, matchup: Matchup, modifier: Modifier) {
+    val share = away.roundToInt()
+    val side = if (share == 50) null else matchup.team(share < 50)
+    val angle = Math.PI * (away + if (share < 50) 100 else 0) / 100
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(50.dp)) {
+                drawCircle(matchup.home.colors.primary)
+                drawArc(matchup.away.colors.primary, -90f, (3.6 * away).toFloat(), true)
+            }
+            if (side != null) MatchupTeamAvatar(side, 24.dp, Modifier.offset(
+                x = (11 * kotlin.math.sin(angle)).dp, y = (-11 * kotlin.math.cos(angle)).dp))
+        }
+        Column {
+            Text(title, color = AppColors.appTextSecondary, fontSize = 13.sp)
+            Text(maxOf(share, 100 - share).toString() + "%", color = if (side == null) AppColors.appTextPrimary else AppColors.appWin,
+                fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 private fun hasPublicBetting(game: NFLPrediction): Boolean = listOf(
     game.homeMlBets, game.awayMlBets, game.homeMlHandle, game.awayMlHandle, game.mlSplitsLabel,
     game.homeSpreadBets, game.awaySpreadBets, game.homeSpreadHandle, game.awaySpreadHandle, game.spreadSplitsLabel,
     game.overBets, game.underBets, game.overHandle, game.underHandle, game.totalSplitsLabel,
 ).any { !it.isNullOrBlank() }
 
-// MARK: - Hero
-
-@Composable
-private fun NFLHero(
-    game: NFLPrediction,
-    awayAbbr: String,
-    homeAbbr: String,
-    awayColors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    homeColors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    p: Float,
-) {
-    val detail = (1f - p * 1.9f).coerceIn(0f, 1f)
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(lerp(12f, 6f, p).dp),
-    ) {
-        // Centered date + glass time capsule.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                GameCardFormatting.formatCompactDate(game.kickoff ?: game.gameDate),
-                color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                GameCardFormatting.convertTimeToEST(game.kickoff ?: game.gameTime),
-                modifier = Modifier
-                    .background(AppColors.appSurfaceElevated.copy(alpha = 0.7f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        MatchupGlassHero(
-            away = MatchupHeroSide(
-                logoURL = NFLTeamAssets.logo(game.awayTeam),
-                abbr = awayAbbr,
-                colors = awayColors,
-                moneyline = game.awayMl,
-            ),
-            home = MatchupHeroSide(
-                logoURL = NFLTeamAssets.logo(game.homeTeam),
-                abbr = homeAbbr,
-                colors = homeColors,
-                moneyline = game.homeMl,
-            ),
-            progress = p,
-            expandedStats = listOf(
-                HeroStat("ML", "${GameCardFormatting.formatMoneyline(game.awayMl)} / ${GameCardFormatting.formatMoneyline(game.homeMl)}"),
-                HeroStat("Spread", "${GameCardFormatting.formatSpread(game.awaySpread)} / ${GameCardFormatting.formatSpread(game.homeSpread)}"),
-                HeroStat("O/U", fmtHalf(game.overLine)),
-            ),
-            collapsedStats = listOf(
-                HeroStat("Spread", "${GameCardFormatting.formatSpread(game.awaySpread)} / ${GameCardFormatting.formatSpread(game.homeSpread)}"),
-                HeroStat("O/U", fmtHalf(game.overLine)),
-            ),
-            fusedTitle = "$awayAbbr @ $homeAbbr",
-        )
-
-        if (detail > 0.08f) {
-            HeroWeatherRow(game, Modifier.alpha(detail).padding(top = 2.dp))
-        }
-    }
-}
+// MARK: - Hero weather
 
 @Composable
 private fun HeroWeatherRow(game: NFLPrediction, modifier: Modifier = Modifier) {
@@ -655,383 +622,7 @@ private fun temperatureTint(temp: Double): Color = when {
     else -> AppColors.appAccentAmber
 }
 
-// MARK: - Projected score
-
-/**
- * Model's projected final score — port of iOS `projectedScoreSection`. NFL's
- * classifier gives no fair line, so this and the pick-card confidence numbers
- * are most of what the model actually publishes for the sport; `predictedScore`
- * falls back to (total ± margin) / 2 when per-team points are absent.
- */
-@Composable
-private fun ProjectedScoreSection(
-    game: NFLPrediction,
-    score: NFLPrediction.PredictedScore,
-    awayAbbr: String,
-    homeAbbr: String,
-) {
-    WidgetCollapsingSection(
-        title = "Projected Score",
-        icon = AppIcon.fromSystemName("sportscourt"),
-        iconTint = AppColors.appPrimary,
-        headline = GameWidgetHeadlines.projectedScore(
-            awayName = teamNickname(game.awayTeam),
-            homeName = teamNickname(game.homeTeam),
-            awayScore = score.away,
-            homeScore = score.home,
-        ),
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            ProjectedTeam(game.awayTeam, awayAbbr, score.away, Modifier.weight(1f))
-            Text("–", color = AppColors.appTextMuted, fontSize = 20.sp, fontWeight = FontWeight.Black)
-            ProjectedTeam(game.homeTeam, homeAbbr, score.home, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun ProjectedTeam(team: String, abbreviation: String, score: Double, modifier: Modifier = Modifier) {
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GameCardTeamAvatar(sport = "nfl", team = team, diameter = 38.dp, colors = NFLTeamColors.colorPair(team))
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                abbreviation,
-                color = AppColors.appTextSecondary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.6.sp,
-            )
-            Text(
-                String.format(Locale.US, "%.1f", score),
-                color = AppColors.appTextPrimary,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-    }
-}
-
-// MARK: - Pick rows
-
-@Composable
-private fun PickRow(
-    game: NFLPrediction,
-    pick: NFLSlatePickRow,
-    group: NFLPickGroup,
-    awayAbbr: String,
-    homeAbbr: String,
-    signalsByKey: Map<String, NFLSignalDefinition>,
-    bookOdds: SportsbookGameOdds?,
-    onSignalTap: (NFLSignalDefinition) -> Unit,
-) {
-    val shape = RoundedCornerShape(16.dp)
-    val hasPlay = pick.hasPlay == true
-    val mammoth = hasPlay && pick.isMammoth == true
-    val bg = when {
-        mammoth -> hexColor(0xF97316).copy(alpha = 0.12f)
-        hasPlay -> nflConvictionColor(pick.conviction).copy(alpha = 0.10f)
-        else -> AppColors.appSurfaceMuted.copy(alpha = 0.32f)
-    }
-    val stroke = when {
-        mammoth -> hexColor(0xF97316).copy(alpha = 0.45f)
-        hasPlay -> nflConvictionColor(pick.conviction).copy(alpha = 0.30f)
-        else -> Color.White.copy(alpha = 0.08f)
-    }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(bg)
-            .border(if (hasPlay) 1.2.dp else 0.8.dp, stroke, shape)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Group icon disc.
-            Box(Modifier.size(34.dp).background(group.tint.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                AppIcon.fromSystemName(group.systemImage)?.let {
-                    Icon(it.imageVector, null, tint = group.tint, modifier = Modifier.size(16.dp))
-                }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(group.title, color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                    Spacer(Modifier.weight(1f))
-                    RecommendationBadge(pick)
-                }
-                PickHeaderLabel(game, pick)
-                if (pick.displayOnly == true) {
-                    Text(
-                        "Display Only",
-                        modifier = Modifier
-                            .background(AppColors.appSurfaceMuted.copy(alpha = 0.55f), CircleShape)
-                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                        color = AppColors.appTextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Black,
-                    )
-                }
-            }
-        }
-
-        PickEdgeVisual(game, pick, awayAbbr, homeAbbr)
-
-        val board = sportsbookBoard(bookOdds, pick)
-        if (board != null) {
-            BestBookChip(
-                quotes = board,
-                selectedBookKeys = SportsbookPreferenceStore.selectedKeys,
-                marketTitle = group.title,
-                selectionTitle = pick.pickLabel ?: group.title,
-                formatLine = { GameCardFormatting.formatSpread(it) },
-            )
-        } else if (hasBestBook(pick)) {
-            BestBookRow(pick)
-        }
-
-        SignalGroups(game, pick, awayAbbr, homeAbbr, signalsByKey, onSignalTap)
-    }
-}
-
-@Composable
-private fun PickHeaderLabel(game: NFLPrediction, pick: NFLSlatePickRow) {
-    val team = pick.pickTeam
-    when {
-        shouldShowTeamHeader(pick) && team != null -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GameCardTeamAvatar(sport = "nfl", team = team, diameter = 28.dp, colors = NFLTeamColors.colorPair(team))
-                Text(
-                    teamPickHeaderText(pick, team),
-                    color = AppColors.appTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1,
-                )
-            }
-        }
-        isTotalHeader(pick) && overUnderDirection(pick) != null -> {
-            val direction = overUnderDirection(pick)
-            // UNDER = red, OVER = green — deliberate in pick cards (differs from
-            // the blue insight-badge convention).
-            val tint = if (direction == "UNDER") AppColors.appAccentRed else AppColors.appPrimary
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val icon = AppIcon.fromSystemName(if (direction == "UNDER") "arrow.down.circle.fill" else "arrow.up.circle.fill")
-                    ?: AppIcon.fromSystemName(if (direction == "UNDER") "arrow.down" else "arrow.up")
-                icon?.let { Icon(it.imageVector, null, tint = tint, modifier = Modifier.size(24.dp)) }
-                Text(
-                    displayPickLabel(pick),
-                    color = AppColors.appTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1,
-                )
-            }
-        }
-        else -> {
-            Text(
-                displayPickLabel(pick),
-                color = AppColors.appTextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Black, maxLines = 2,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecommendationBadge(pick: NFLSlatePickRow) {
-    val tint = if (pick.hasPlay == true) nflConvictionColor(pick.conviction) else AppColors.appTextSecondary
-    Text(
-        pick.recommendation ?: "No Bet",
-        modifier = Modifier
-            .background(tint.copy(alpha = 0.12f), CircleShape)
-            .border(1.dp, tint.copy(alpha = 0.22f), CircleShape)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        color = tint, fontSize = 10.sp, fontWeight = FontWeight.Black,
-    )
-}
-
-/**
- * Spread/total/moneyline groups get the threshold-vs-model edge charts
- * (`SpreadCoverBar` / `ModelEdgeRail` / `MoneylineEdgeBar`); team_total has no
- * chart spec, and any group missing a raw number degrades to the old
- * two-box [MetricGrid] rather than rendering an empty chart.
- */
-@Composable
-private fun PickEdgeVisual(game: NFLPrediction, pick: NFLSlatePickRow, awayAbbr: String, homeAbbr: String) {
-    val pickAbbrev = when (pick.pickTeam) {
-        game.awayTeam -> awayAbbr
-        game.homeTeam -> homeAbbr
-        else -> null
-    }
-    val opponentAbbrev = when (pick.pickTeam) {
-        game.awayTeam -> homeAbbr
-        game.homeTeam -> awayAbbr
-        else -> null
-    }
-    if (projectionValue(pick) == null && marketValue(game, pick) == null) {
-        PendingMarketState(pick)
-        return
-    }
-
-    when (pick.cardGroup) {
-        "spread", "h1_spread" -> {
-            val line = pick.bestLine ?: pick.vegasLine
-            // model_line is the pick team's fair SPREAD, not a margin — negate
-            // it the same way SpreadCoverOutcome expects (see its doc).
-            val modelSpread = pick.modelLine ?: pick.modelNumber
-            if (line != null && modelSpread != null) {
-                SpreadCoverBar(
-                    line = line,
-                    modelMargin = -modelSpread,
-                    scale = EdgeScale.nfl,
-                    pickAbbrev = pickAbbrev,
-                    opponentAbbrev = opponentAbbrev,
-                )
-            } else {
-                MetricGrid(game, pick)
-            }
-        }
-        "total", "h1_total" -> {
-            val market = pick.bestLine ?: pick.vegasLine
-            val model = pick.modelNumber
-            if (market != null && model != null) {
-                ModelEdgeRail(market = market, model = model, scale = EdgeScale.nfl)
-            } else {
-                MetricGrid(game, pick)
-            }
-        }
-        "moneyline", "h1_ml" -> {
-            val price = pick.vegasPrice ?: pick.bestOdds
-            val probability = pick.modelNumber
-            if (price != null && probability != null) {
-                MoneylineEdgeBar(
-                    price = price.roundToInt(),
-                    modelProbability = probability,
-                    scale = EdgeScale.nfl,
-                    teamAbbrev = pickAbbrev,
-                )
-            } else {
-                MetricGrid(game, pick)
-            }
-        }
-        else -> MetricGrid(game, pick)
-    }
-}
-
-private fun projectionValue(pick: NFLSlatePickRow): Double? =
-    (pick.modelLine ?: pick.modelNumber)?.takeIf { it.isFinite() }
-
-private fun marketValue(game: NFLPrediction, pick: NFLSlatePickRow): Double? = when {
-    isMoneylineCard(pick) -> (pick.vegasPrice ?: pick.bestOdds)?.takeIf { it.isFinite() }
-    pick.cardGroup == "team_total" -> nflTeamTotalMarket(game, pick)?.takeIf { it.isFinite() }
-    else -> (pick.bestLine ?: pick.vegasLine)?.takeIf { it.isFinite() }
-}
-
-private fun nflTeamTotalMarket(game: NFLPrediction, pick: NFLSlatePickRow): Double? {
-    (pick.bestLine ?: pick.vegasLine)?.let { return it }
-    val team = pick.pickTeam ?: return null
-    val home = team == game.homeTeam || NFLTeamAssets.abbr(team) == NFLTeamAssets.abbr(game.homeTeam)
-    val close = if (home) game.ttHomeClose else game.ttAwayClose
-    val directed = when (overUnderDirection(pick)) {
-        "OVER" -> if (home) game.ttHomeBestOver else game.ttAwayBestOver
-        "UNDER" -> if (home) game.ttHomeBestUnder else game.ttAwayBestUnder
-        else -> null
-    }
-    return directed ?: close
-}
-
-@Composable
-private fun PendingMarketState(pick: NFLSlatePickRow) {
-    Row(
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(AppColors.appSurfaceMuted.copy(alpha = 0.7f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            AppIcon.fromSystemName("clock")?.let {
-                Icon(it.imageVector, null, tint = AppColors.appTextMuted, modifier = Modifier.size(12.dp))
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                "Market data is still taking shape.",
-                color = AppColors.appTextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                "WagerProof's projection and the Vegas line for ${NFLPickGroup(pick.cardGroup ?: "", emptyList()).title.lowercase(Locale.US)} will appear here as soon as they're available.",
-                color = AppColors.appTextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-/**
- * Market → model two-box row (iOS `metricGrid`). Moneyline cards keep the same
- * two boxes — market price on the left, model win probability on the right —
- * because the win % IS the reason for an ML pick; showing only best odds hides it.
- */
-@Composable
-private fun MetricGrid(game: NFLPrediction, pick: NFLSlatePickRow) {
-    val moneyline = isMoneylineCard(pick)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.weight(1f)) {
-            MetricBox(
-                label = when {
-                    moneyline -> "Market Price"
-                    pick.bestLine == null -> "Vegas Line"
-                    else -> "Best Line"
-                },
-                value = if (moneyline) {
-                    (pick.vegasPrice ?: pick.bestOdds)?.roundToInt()
-                        ?.let(GameCardFormatting::formatMoneyline) ?: "TBD"
-                } else {
-                    marketValue(game, pick)?.let { formatPickLine(it, pick) } ?: "TBD"
-                },
-                tint = AppColors.appTextPrimary,
-            )
-        }
-        AppIcon.fromSystemName("arrow.right")?.let {
-            Icon(it.imageVector, null, tint = AppColors.appTextMuted, modifier = Modifier.size(14.dp))
-        }
-        Box(Modifier.weight(1f)) {
-            MetricBox(
-                // iOS labels the ML model box "Model Win" rather than modelLabel()'s "Win Prob".
-                label = if (moneyline) "Model Win" else modelLabel(pick),
-                value = modelMetricValue(pick),
-                tint = AppColors.appPrimary,
-                highlighted = true,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MetricBox(label: String, value: String, tint: Color, highlighted: Boolean = false) {
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (highlighted) tint.copy(alpha = 0.14f) else AppColors.appSurfaceElevated.copy(alpha = 0.65f))
-            .border(0.8.dp, (if (highlighted) tint else AppColors.appBorder).copy(alpha = 0.25f), shape)
-            .padding(vertical = 11.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(label.uppercase(Locale.US), color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black)
-        Text(value, color = tint, fontSize = 20.sp, fontWeight = FontWeight.Black)
-    }
-}
+// MARK: - Sportsbooks
 
 private fun sportsbookBoard(odds: SportsbookGameOdds?, pick: NFLSlatePickRow): SportsbookMarketQuotes? {
     val market = footballSportsbookMarket(pick.cardGroup, pick.pickSide, "nfl") ?: return null
@@ -1530,7 +1121,7 @@ private fun splitPercent(raw: String?): Double? {
     val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val number = trimmed.removeSuffix("%").replace("%", "").toDoubleOrNull() ?: return null
     if (!number.isFinite() || number < 0) return null
-    return if (number <= 1) number * 100 else number
+    return if (number <= 1 && !trimmed.endsWith("%")) number * 100 else number
 }
 
 /** Head-to-head read — port of iOS `matchupHistoryHeadline`. */
@@ -1562,31 +1153,8 @@ internal fun matchupHistoryHeadline(history: List<NFLMatchupHistoryRow>): String
 
 // MARK: - Grouping / formatting logic (mirrors iOS helpers 1:1)
 
-private fun groupedPicks(picks: List<NFLSlatePickRow>): List<NFLPickGroup> {
-    val order = listOf("spread", "total", "team_total", "moneyline", "h1_spread", "h1_total", "h1_ml")
-    return order.mapNotNull { group ->
-        val rows = picks.filter { it.cardGroup == group }.sortedBy { it.sortOrder ?: 0 }
-        if (rows.isEmpty()) null else NFLPickGroup(group, rows)
-    }
-}
-
 private fun isMoneylineCard(pick: NFLSlatePickRow): Boolean =
     pick.cardGroup == "moneyline" || pick.cardGroup == "h1_ml"
-
-private fun modelLabel(pick: NFLSlatePickRow): String = when (pick.cardGroup) {
-    "spread", "h1_spread" -> "Model Line"
-    "moneyline", "h1_ml" -> "Win Prob"
-    "team_total" -> "Proj Pts"
-    else -> "Model"
-}
-
-private fun modelMetricValue(pick: NFLSlatePickRow): String {
-    if (pick.cardGroup == "spread" || pick.cardGroup == "h1_spread") {
-        return formatPickLine(pick.modelLine ?: pick.modelNumber, pick)
-    }
-    val value = pick.modelNumber ?: return "—"
-    return if (isMoneylineCard(pick)) "${(value * 100).roundToInt()}%" else roundedStr(value)
-}
 
 private fun displayPickLabel(pick: NFLSlatePickRow): String {
     if (pick.cardGroup != "spread" && pick.cardGroup != "h1_spread") {
@@ -1597,41 +1165,7 @@ private fun displayPickLabel(pick: NFLSlatePickRow): String {
     return "$prefix ${formatPickLine(pick.bestLine ?: pick.vegasLine, pick)}"
 }
 
-private fun shouldShowTeamHeader(pick: NFLSlatePickRow): Boolean = when (pick.cardGroup) {
-    "spread", "h1_spread", "team_total", "moneyline", "h1_ml" -> pick.pickTeam != null
-    else -> false
-}
-
-private fun isTotalHeader(pick: NFLSlatePickRow): Boolean =
-    pick.cardGroup == "total" || pick.cardGroup == "h1_total"
-
-private fun overUnderDirection(pick: NFLSlatePickRow): String? {
-    val side = (pick.pickSide ?: pick.pickLabel ?: "").uppercase(Locale.US)
-    return when {
-        side.contains("UNDER") -> "UNDER"
-        side.contains("OVER") -> "OVER"
-        else -> null
-    }
-}
-
-private fun teamPickHeaderText(pick: NFLSlatePickRow, team: String): String {
-    val name = teamNickname(team)
-    return when (pick.cardGroup) {
-        "spread" -> "$name ${formatPickLine(pick.bestLine ?: pick.vegasLine, pick)}"
-        "h1_spread" -> "$name 1H ${formatPickLine(pick.bestLine ?: pick.vegasLine, pick)}"
-        "team_total" -> {
-            val direction = overUnderDirection(pick)
-            if (direction != null) {
-                "$name ${direction.lowercase(Locale.US).replaceFirstChar { it.uppercase() }} ${formatPickLine(pick.bestLine ?: pick.vegasLine, pick)}"
-            } else {
-                displayPickLabel(pick).replace(team, name)
-            }
-        }
-        "moneyline" -> "$name ML"
-        "h1_ml" -> "$name 1H ML"
-        else -> displayPickLabel(pick)
-    }
-}
+private fun overUnderDirection(pick: NFLSlatePickRow): String? = nflDirection(pick)
 
 private fun teamNickname(team: String): String {
     val abbr = NFLTeamAssets.abbr(team)
@@ -1762,5 +1296,3 @@ private fun fmtHalf(value: Double?): String {
     val r = GameCardFormatting.roundToNearestHalf(value) ?: return "—"
     return if (r % 1.0 == 0.0) r.toInt().toString() else String.format(Locale.US, "%.1f", r)
 }
-
-private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)

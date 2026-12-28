@@ -40,6 +40,19 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertTrue(HomeFeedFormat.checked(a, day: "2026-12-24"))
     }
 
+    func testSearchMatchesBothTeamsInEitherOrder() {
+        let games = GamesStore()
+        games.debugSet(nba: [nba()], sport: .nba)
+        let search = SearchStore()
+        search.bind(games: games, agents: nil, trends: nil)
+        for term in ["Heat vs Celtics", "BOS @ MIA", "Boston vs. Miami", "MIA versus BOS"] {
+            search.applyRecent(term)
+            XCTAssertEqual(search.gameResults.first?.resolvedId, "1", term)
+        }
+        search.applyRecent("Heat vs Knicks")
+        XCTAssertTrue(search.gameResults.isEmpty)
+    }
+
     private func nba(
         id: Int = 1, away: String = "Boston Celtics", home: String = "Miami Heat", homeSpread: Double? = 3.5, fair: Double? = 7,
         total: Double? = 224.5, fairTotal: Double? = 224, homeML: Int? = 140, awayML: Int? = -165, homeProb: Double? = nil,

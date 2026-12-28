@@ -140,6 +140,16 @@ class ParlayGodEngineTest {
     }
 
     @Test
+    fun alternateLinesForOnePlayerNeverShareATicket() {
+        val hits = makeLeg(subject = "A. Judge", game = "1", odds = -110, market = "batter_hits", kind = ParlayLeg.Kind.PROP)
+            .copy(propPlayerId = "9", propLine = 0.5, propOver = true)
+        assertTrue(ParlayGodEngine.conflicts(hits, hits.copy(propLine = 1.5)))
+        assertFalse(ParlayGodEngine.conflicts(hits, hits.copy(marketKey = "batter_total_bases")))
+        assertFalse(ParlayGodEngine.conflicts(hits, hits.copy(propPlayerId = "10")))
+        assertFalse(ParlayGodEngine.conflicts(hits, hits.copy(gameKey = "2")))
+    }
+
+    @Test
     fun assembleBlocksOppositeTotalsSides() {
         val over = makeLeg(
             subject = "Overs", game = "1", odds = -105, n = 5,

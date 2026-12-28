@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,66 +33,67 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.app.features.components.CollapsingWidgetScroll
-import com.wagerproof.app.features.components.TeamAuraBackground
-import com.wagerproof.app.features.components.WidgetCollapsingSection
+import com.wagerproof.app.features.agents.components.AgentPickRationaleWidget
 import com.wagerproof.app.features.analytics.GamePublicBettingCard
+import com.wagerproof.app.features.components.MatchupWidgetScroll
+import com.wagerproof.app.features.components.WidgetCollapsingSection
 import com.wagerproof.app.features.gamecards.BestBookChip
 import com.wagerproof.app.features.gamecards.CFBTeamColors
 import com.wagerproof.app.features.gamecards.GameCardFormatting
 import com.wagerproof.app.features.gamecards.GameCardTeamAvatar
+import com.wagerproof.app.features.gamecards.Matchup
+import com.wagerproof.app.features.gamecards.MatchupBookLines
+import com.wagerproof.app.features.gamecards.MatchupCompactBar
+import com.wagerproof.app.features.gamecards.MatchupHero
+import com.wagerproof.app.features.gamecards.matchupWeather
+import com.wagerproof.app.features.gamecards.MatchupMarket
+import com.wagerproof.app.features.gamecards.MatchupMarketContent
+import com.wagerproof.app.features.gamecards.MatchupRecommendedPlays
+import com.wagerproof.app.features.gamecards.MatchupScoreSection
 import com.wagerproof.app.features.gamecards.SportsbookLogoStyle
 import com.wagerproof.app.features.gamecards.SportsbookLogoView
+import com.wagerproof.app.features.gamecards.matchupSave
 import com.wagerproof.app.features.games.GameConsensusKey
 import com.wagerproof.app.features.gamewidgets.AgentConsensusSection
-import com.wagerproof.app.features.gamewidgets.GameWidgetHeadlines
+import com.wagerproof.app.features.gamewidgets.MatchupAgentPicks
 import com.wagerproof.app.features.paywall.ProContentSection
-import com.wagerproof.app.features.agents.components.AgentPickRationaleWidget
-import com.wagerproof.core.design.components.EdgeScale
-import com.wagerproof.core.design.components.ModelEdgeRail
 import com.wagerproof.core.design.components.PickSignalPillModel
 import com.wagerproof.core.design.components.PickSignalsSection
 import com.wagerproof.core.design.components.SignalBacktestChart
-import com.wagerproof.core.design.components.SpreadCoverBar
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
-import com.wagerproof.core.models.CFBSlateFlag
 import com.wagerproof.core.models.CFBPrediction
 import com.wagerproof.core.models.CFBSignalDefinition
+import com.wagerproof.core.models.CFBSlateFlag
 import com.wagerproof.core.models.CFBTeamAssets
+import com.wagerproof.core.models.SignalPerformance
 import com.wagerproof.core.models.SportsbookGameOdds
 import com.wagerproof.core.models.SportsbookMarket
-import com.wagerproof.core.models.SportsbookMarketQuotes
 import com.wagerproof.core.services.CFBSignalDefinitionsService
 import com.wagerproof.core.services.SignalPerformanceService
 import com.wagerproof.core.services.SignalSport
 import com.wagerproof.core.services.SportsbookOddsService
-import com.wagerproof.core.models.SignalPerformance
 import com.wagerproof.core.stores.GamesStore
 import com.wagerproof.core.stores.SportsbookPreferenceStore
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import java.util.Locale
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-
-private val MammothTint = Color(0xFFF97316)
-private val MammothGold = Color(0xFFFACC15)
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
- * CFB Week-7 slate detail page: custom collapsing hero + a seven-market bet
- * board enriched by `cfb_slate_picks` plus model flags. Port of iOS
- * `CFBGameBottomSheet`: posted recommendations, best-book lines, pick-level
- * conviction, and synthetic signal-key rows override the merged-game fallback.
+ * CFB matchup page. The model's sides come first, then projections, public
+ * money and research. Each market is one [CFBMarket] built from the slate pick
+ * and the game row, and every widget that shows it reads the same instance.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,16 +105,12 @@ fun CFBGameDetailPage(
     val achievementStore = com.wagerproof.app.di.appGraph().achievements
     androidx.compose.runtime.LaunchedEffect(Unit) { achievementStore.record("game_analysis") }
 
-    val awayColors = remember(game.awayTeam) { CFBTeamColors.colorPair(game.awayTeam) }
-    val homeColors = remember(game.homeTeam) { CFBTeamColors.colorPair(game.homeTeam) }
-
     var signalDefs by remember { mutableStateOf<Map<String, CFBSignalDefinition>>(emptyMap()) }
     var trendsByTeam by remember { mutableStateOf<Map<String, CFBTeamTrendRow>>(emptyMap()) }
     var perfByKey by remember { mutableStateOf<Map<String, SignalPerformance>>(emptyMap()) }
     var slatePicks by remember(game.gameId) { mutableStateOf<List<CFBSlatePickRow>>(emptyList()) }
 
     var selectedSignal by remember { mutableStateOf<CFBSlateFlag?>(null) }
-    // Polymarket pushes its own prose read up once price history lands.
     var selectedTrend by remember { mutableStateOf<TrendDetailSelection?>(null) }
     var bookOdds by remember(game.gameId) { mutableStateOf<SportsbookGameOdds?>(null) }
 
@@ -128,7 +127,7 @@ fun CFBGameDetailPage(
         coroutineScope {
             val defs = async { CFBSignalDefinitionsService.shared.definitionsBySource() }
             val trends = async { loadTeamTrends(game) }
-            val performance = async { SignalPerformanceService.shared.performances(SignalSport.CFB, game.season ?: 2025) }
+            val performance = async { SignalPerformanceService.shared.performances(SignalSport.CFB, game.season ?: currentFootballSeason()) }
             val picks = async {
                 if ((game.runId ?: "").contains("slate", ignoreCase = true)) {
                     loadCFBSlateDetailPicksResult(game.gameId)
@@ -141,85 +140,112 @@ fun CFBGameDetailPage(
         }
     }
 
-    val rows = remember(game.gameId) { buildMarketRows(game) }
+    val matchup = remember(game) { cfbMatchup(game) }
+    val markets = remember(matchup, game, slatePicks) { cfbMarkets(matchup, game, slatePicks) }
+    val selectedBooks = SportsbookPreferenceStore.selectedKeys
+    val parlay = remember(markets, bookOdds, selectedBooks) { cfbParlay(markets, bookOdds, selectedBooks) }
 
-    CollapsingWidgetScroll(
-        heroMaxHeight = 238.dp,
-        heroMinHeight = 124.dp,
-        transparentPage = true,
-        heroTopInset = topInset,
+    MatchupWidgetScroll(
+        topInset = topInset,
         bottomInset = bottomInset,
-        background = { progress ->
-            TeamAuraBackground(awayColors.primary, homeColors.primary, progress)
+        hero = {
+            MatchupHero(
+                modifier = Modifier.matchupWeather(listOfNotNull(game.wxIcon, game.wxSummary).joinToString(" "), game.wxIndoors),
+                matchup = matchup,
+                date = GameCardFormatting.formatCompactDate(game.kickoff ?: game.gameDate),
+                time = GameCardFormatting.convertTimeToEST(game.kickoff ?: game.gameTime),
+                awayMl = game.awayMl, homeMl = game.homeMl,
+                awaySpread = game.awaySpread, homeSpread = game.homeSpread, total = game.overLine,
+                footer = { HeroWeatherRow(game) },
+            )
         },
-        hero = { progress ->
-            CFBHero(game, awayColors, homeColors, progress)
-        },
+        compact = { MatchupCompactBar(matchup, game.awayMl, game.homeMl, game.homeSpread, game.overLine) },
     ) {
-        // FIRST, above every per-sport section — sport-agnostic crowd read,
-        // same placement as web's detail grid and iOS's sheets.
+        val main = markets.filterNot { it.isTeamTotal || it.isHalf }
+
+        if (markets.isNotEmpty()) {
+            item {
+                ProContentSection(title = "Recommended Plays", minHeight = 154.dp) {
+                    MatchupRecommendedPlays(matchup, markets.filterNot { it.isHalf }.map { it.pick }) { jump(it) }
+                }
+            }
+        }
+
         item {
             AgentConsensusSection(
+                matchup = matchup,
                 sport = GamesStore.Sport.cfb,
                 gameId = GameConsensusKey.of(game),
                 gameDate = game.gameDate,
             )
         }
 
+        fun marketSection(market: CFBMarket) = item(key = market.pick.id) {
+            val pick = market.pick
+            val row = market.row
+            WidgetCollapsingSection(pick.label) {
+                ProContentSection(title = pick.label, minHeight = 154.dp) {
+                    MatchupMarketContent(matchup, pick) {
+                        BestBook(market, bookOdds, selectedBooks)
+                        val buckets = signalBuckets(game, row, signalDefs, market.slate)
+                        // Supporting first, so the amber pills group at the end.
+                        val signals = buckets.supporting + buckets.contradicting
+                        PickSignalsSection(
+                            signals = signals.map { flag ->
+                                PickSignalPillModel(
+                                    id = flag.id,
+                                    title = flag.signalDefinition?.displayName ?: flag.source,
+                                    contradicts = buckets.contradicting.any { it.id == flag.id },
+                                )
+                            },
+                            onSelect = { selected -> signals.firstOrNull { it.id == selected.id }?.let { selectedSignal = it } },
+                        )
+                        TeamTrendStrip(game, row, trendsByTeam) { team, trend ->
+                            selectedTrend = TrendDetailSelection(team, row.id, trend)
+                        }
+                    }
+                }
+            }
+        }
+
+        main.forEach { marketSection(it) }
+        game.predictedScore?.let { score -> item { MatchupScoreSection(matchup, score.away, score.home) } }
+        markets.filter { it.isTeamTotal }.forEach { marketSection(it) }
+        markets.filter { it.isHalf }.forEach { marketSection(it) }
+
         item {
-            WidgetCollapsingSection(
-                title = "Public Betting",
-                icon = AppIcon.fromSystemName("chart.bar.fill"),
-                iconTint = AppColors.appPrimary,
-                headline = "Tickets and money",
-            ) {
+            WidgetCollapsingSection("Public Betting") {
                 GamePublicBettingCard(
                     sport = "cfb",
                     awayTeam = game.awayTeam,
                     homeTeam = game.homeTeam,
-                    awayColor = awayColors.primary,
-                    homeColor = homeColors.primary,
+                    awayColor = matchup.away.colors.primary,
+                    homeColor = matchup.home.colors.primary,
                     gameDate = game.gameDate,
                 )
             }
         }
 
-        item {
-            WidgetCollapsingSection(
-                title = "Line Movement",
-                icon = AppIcon.fromSystemName("chart.line.uptrend.xyaxis"),
-                iconTint = AppColors.appPrimary,
-            ) {
-                CFBLineMovementSection(game)
+        item { WidgetCollapsingSection("Line Movement") { CFBLineMovementSection(game) } }
+
+        // The columns are the model's sides, so they are gated like the picks.
+        if (bookOdds != null && main.isNotEmpty()) {
+            item {
+                ProContentSection(title = "Sportsbook Lines", minHeight = 120.dp) {
+                    MatchupBookLines(bookOdds, main.map { it.pick }, selectedBooks)
+                }
             }
         }
 
-        items(rows, key = { it.id }) { row ->
-            val pick = cfbSlatePickForRow(game, row, slatePicks)
-            val buckets = signalBuckets(game, row, signalDefs, pick)
-            WidgetCollapsingSection(
-                title = row.sectionTitle,
-                showsHeader = false,
-                // Same sentence iOS puts in the headline slot — the market's own
-                // projection line, already computed by `buildMarketRows`.
-                headline = row.pickSubtitle,
-                bodyPadding = 4.dp,
-            ) {
-                ProContentSection(
-                    title = row.sectionTitle,
-                    minHeight = if (buckets.isEmpty) 132.dp else 210.dp,
-                ) {
-                    MarketRowBody(
-                        game = game,
-                        row = row,
-                        pick = pick,
-                        buckets = buckets,
-                        trendsByTeam = trendsByTeam,
-                        bookOdds = bookOdds,
-                        onSignalTap = { selectedSignal = it },
-                        onTrendTap = { team, trend -> selectedTrend = TrendDetailSelection(team, row.id, trend) },
-                    )
-                }
+        parlay?.let { ticket ->
+            item {
+                ProContentSection(title = "Same Game Parlay", minHeight = 210.dp) { SameGameParlay(matchup, ticket) }
+            }
+        }
+
+        if (trendsByTeam.values.any { it.gameLog.isNotEmpty() }) {
+            item {
+                ProContentSection(title = "Recent Results", minHeight = 210.dp) { RecentResults(game, trendsByTeam) }
             }
         }
 
@@ -231,6 +257,8 @@ fun CFBGameDetailPage(
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
             )
         }
+
+        item { MatchupAgentPicks(matchup, GameConsensusKey.of(game)) }
     }
 
     selectedSignal?.let { flag ->
@@ -248,134 +276,7 @@ fun CFBGameDetailPage(
     }
 }
 
-// MARK: - Hero
-
-@Composable
-private fun CFBHero(
-    game: CFBPrediction,
-    awayColors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    homeColors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    progress: Float,
-) {
-    val logoSize = lerp(58f, 30f, progress).dp
-    val detail = max(0f, 1f - progress * 1.9f)
-    val mlReveal = min(1f, max(0f, (progress - 0.35f) / 0.4f))
-
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(lerp(12f, 6f, progress).dp),
-    ) {
-        // Date + glass time capsule.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                GameCardFormatting.formatCompactDate(game.kickoff ?: game.gameDate),
-                color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                GameCardFormatting.convertTimeToEST(game.kickoff ?: game.gameTime),
-                modifier = Modifier
-                    .background(AppColors.appSurfaceElevated.copy(alpha = 0.7f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            )
-        }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(lerp(14f, 10f, progress).dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeroTeamColumn(game.awayTeam, game.awayRank, awayColors, logoSize, detail, game.awayMl, mlReveal, Modifier.weight(1f))
-            HeroLinesColumn(game, detail, progress, Modifier.weight(1f))
-            HeroTeamColumn(game.homeTeam, game.homeRank, homeColors, logoSize, detail, game.homeMl, mlReveal, Modifier.weight(1f))
-        }
-
-        if (detail > 0.18f) {
-            HeroWeatherRow(game, Modifier.padding(top = 2.dp))
-        }
-    }
-}
-
-@Composable
-private fun HeroTeamColumn(
-    team: String,
-    rank: Int?,
-    colors: com.wagerproof.app.features.gamecards.TeamColorPair,
-    size: Dp,
-    nameOpacity: Float,
-    ml: Int?,
-    mlReveal: Float,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            GameCardTeamAvatar(sport = "cfb", team = team, diameter = size, colors = colors)
-            if (rank != null && nameOpacity > 0.08f) {
-                Box(
-                    Modifier
-                        .alpha(nameOpacity)
-                        .background(Color(0xFF22C55E), CircleShape)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                ) {
-                    Text("#$rank", color = AppColors.appSurface, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                }
-            }
-        }
-        Text(
-            CFBTeamAssets.abbr(team),
-            color = AppColors.appTextPrimary,
-            fontSize = 14.sp,
-            lineHeight = 15.sp,
-            fontWeight = FontWeight.Black,
-            maxLines = 1,
-        )
-        Box(Modifier.height(15.dp), contentAlignment = Alignment.Center) {
-            Text(
-                team,
-                modifier = Modifier.alpha(nameOpacity),
-                color = AppColors.appTextPrimary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
-            Text(
-                GameCardFormatting.formatMoneyline(ml),
-                modifier = Modifier.alpha(mlReveal),
-                color = AppColors.appTextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HeroLinesColumn(game: CFBPrediction, detail: Float, progress: Float, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(lerp(6f, 2f, progress).dp)) {
-        if (detail > 0.04f) {
-            HeroLineRow("ML", "${GameCardFormatting.formatMoneyline(game.awayMl)} / ${GameCardFormatting.formatMoneyline(game.homeMl)}", detail)
-        }
-        HeroLineRow("Spread", "${GameCardFormatting.formatSpread(game.awaySpread)} / ${GameCardFormatting.formatSpread(game.homeSpread)}")
-        HeroLineRow("O/U", fmtHalf(game.overLine))
-        game.predictedScore?.let { score ->
-            HeroLineRow(
-                "Model",
-                "${CFBTeamAssets.abbr(game.awayTeam)} ${fmt1(score.away)} · ${CFBTeamAssets.abbr(game.homeTeam)} ${fmt1(score.home)}",
-            )
-        }
-    }
-}
-
-@Composable
-private fun HeroLineRow(label: String, value: String, alpha: Float = 1f) {
-    Column(Modifier.alpha(alpha), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label.uppercase(Locale.US), color = AppColors.appTextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-        Text(value, color = AppColors.appTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
+// MARK: - Hero weather
 
 @Composable
 private fun HeroWeatherRow(game: CFBPrediction, modifier: Modifier = Modifier) {
@@ -413,348 +314,139 @@ private fun WeatherChip(systemImage: String, text: String, tint: Color) {
     }
 }
 
-// MARK: - Market row body
+// MARK: - Prices
 
 @Composable
-private fun MarketRowBody(
-    game: CFBPrediction,
-    row: CFBMarketRow,
-    pick: CFBSlatePickRow?,
-    buckets: SignalBuckets,
-    trendsByTeam: Map<String, CFBTeamTrendRow>,
-    bookOdds: SportsbookGameOdds?,
-    onSignalTap: (CFBSlateFlag) -> Unit,
-    onTrendTap: (String, CFBTeamTrendRow) -> Unit,
-) {
-    val mammoth = isMammothPick(pick)
-    val direction = pickDirection(pick?.pickSide) ?: pickDirection(pick?.pickLabel) ?: pickDirection(row.pick)
-    val cardTint = if (mammoth) MammothTint else directionTint(direction, row.tint)
-
-    Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Title row.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (row.id == "tt-home" || row.id == "tt-away") {
-                val team = if (row.id == "tt-home") game.homeTeam else game.awayTeam
-                GameCardTeamAvatar("cfb", team, 18.dp, colors = CFBTeamColors.colorPair(team))
-            }
-            Text(row.sectionTitle, color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Black)
-            if (mammoth) MammothBadge()
-            if (row.isDisplayOnly || pick?.displayOnly == true) {
-                Text(
-                    "Display only",
-                    modifier = Modifier
-                        .background(AppColors.appTextSecondary.copy(alpha = 0.10f), CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    color = AppColors.appTextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Black,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                pick?.recommendation ?: row.pick,
-                color = when {
-                    mammoth -> MammothTint
-                    pick?.hasPlay == false || pick?.displayOnly == true -> AppColors.appTextSecondary
-                    row.isNoPlay -> AppColors.appAccentAmber
-                    else -> row.tint
-                },
-                fontSize = 13.sp, fontWeight = FontWeight.Black, maxLines = 1,
-            )
-        }
-
-        // Recommendation card (comparison boxes + pick line).
-        RecommendationCard(game, row, pick, mammoth, cardTint, direction, bookOdds)
-
-        // Pick signals. Supporting first, then contradicting, so the amber
-        // pills group at the end of the flow.
-        val orderedSignals = buckets.supporting + buckets.contradicting
-        PickSignalsSection(
-            signals = orderedSignals.map { flag ->
-                PickSignalPillModel(
-                    id = flag.id,
-                    title = flag.signalDefinition?.displayName ?: flag.source,
-                    contradicts = buckets.contradicting.any { it.id == flag.id },
-                )
-            },
-            onSelect = { selected -> orderedSignals.firstOrNull { it.id == selected.id }?.let(onSignalTap) },
-        )
-
-        // Team trends strip.
-        TeamTrendStrip(game, row, trendsByTeam, onTrendTap)
+private fun BestBook(market: CFBMarket, odds: SportsbookGameOdds?, selectedBooks: Set<String>) {
+    val pick = market.pick
+    val quoted = when (market.row.id) {
+        "spread" -> pick.isHome?.let { SportsbookMarket.Spread(it) }
+        "total" -> pick.isOver?.let { SportsbookMarket.Total(it) }
+        "moneyline" -> pick.isHome?.let { SportsbookMarket.Moneyline(it) }
+        else -> null
     }
-}
-
-@Composable
-private fun RecommendationCard(
-    game: CFBPrediction,
-    row: CFBMarketRow,
-    pick: CFBSlatePickRow?,
-    mammoth: Boolean,
-    cardTint: Color,
-    direction: String?,
-    bookOdds: SportsbookGameOdds?,
-) {
-    val bg = if (mammoth) {
-        Brush.linearGradient(listOf(MammothTint.copy(alpha = 0.28f), MammothGold.copy(alpha = 0.13f), AppColors.appSurfaceElevated.copy(alpha = 0.72f)))
-    } else {
-        Brush.linearGradient(listOf(cardTint.copy(alpha = 0.12f), cardTint.copy(alpha = 0.12f)))
-    }
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(bg, shape)
-            .border(if (mammoth) 1.4.dp else 0.8.dp, if (mammoth) MammothTint.copy(alpha = 0.72f) else row.tint.copy(alpha = 0.20f), shape)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        if (row.showComparison) {
-            MarketVsModel(row, pick, game, cardTint)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PickIcon(game, row, pick?.pickTeam, direction, cardTint)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (mammoth) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon.fromSystemName("flame.fill")?.let {
-                            Icon(it.imageVector, null, tint = MammothTint, modifier = Modifier.size(9.dp))
-                        }
-                        Text("Rare 5u mammoth spot", color = MammothTint, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-                Text(pick?.pickLabel ?: row.pickTitle, color = cardTint, fontSize = 13.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, maxLines = 1)
-                BestBookRow(pick, row, game, bookOdds)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BestBookRow(
-    pick: CFBSlatePickRow?,
-    row: CFBMarketRow,
-    game: CFBPrediction,
-    bookOdds: SportsbookGameOdds?,
-) {
-    val board = sportsbookQuotes(bookOdds, row, pick, game)
+    val board = quoted?.let { odds?.quotes(it) }?.takeIf { it.quotes.isNotEmpty() }
+    fun line(value: Double) = if (pick.market == MatchupMarket.SPREAD) GameCardFormatting.formatSpread(value) else fmtHalf(value)
     if (board != null) {
         BestBookChip(
             quotes = board,
-            selectedBookKeys = SportsbookPreferenceStore.selectedKeys,
-            marketTitle = row.sectionTitle,
-            selectionTitle = pick?.pickLabel ?: row.pickTitle,
-            formatLine = { formatMarketLine(it, row) },
+            selectedBookKeys = selectedBooks,
+            marketTitle = pick.label,
+            selectionTitle = pick.title,
+            formatLine = ::line,
         )
         return
     }
-    if (pick == null) {
-        Text(
-            row.pickSubtitle,
-            color = AppColors.appTextMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = if (row.isDisplayOnly) 1 else 2,
-        )
-        return
-    }
+    val slate = market.slate ?: return
+    val book = slate.bestBookName ?: slate.bestBook ?: return
+    val number = listOfNotNull(
+        slate.bestLine?.takeIf { pick.market != MatchupMarket.MONEYLINE }?.let(::line),
+        slate.bestOdds?.let { GameCardFormatting.formatMoneyline(it.roundToInt()) },
+    )
+    if (number.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        SportsbookLogoView(
-            bookKey = pick.bestBook ?: pick.bestBookName ?: "",
-            logoURL = pick.bestBookLogo,
-            style = SportsbookLogoStyle.COMPACT,
-        )
-        Text(
-            buildString {
-                append(pick.bestBookName ?: pick.bestBook ?: "Best book")
-                append(" ${formatMarketLine(pick.bestLine, row)}")
-                formatOdds(pick.bestOdds).takeIf(String::isNotEmpty)?.let { append(" $it") }
-            },
-            color = AppColors.appTextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-        )
+        SportsbookLogoView(bookKey = slate.bestBook ?: book, logoURL = slate.bestBookLogo, style = SportsbookLogoStyle.COMPACT)
+        Text("$book ${number.joinToString(" ")}", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
-private fun sportsbookQuotes(
-    odds: SportsbookGameOdds?,
-    row: CFBMarketRow,
-    pick: CFBSlatePickRow?,
-    game: CFBPrediction,
-): SportsbookMarketQuotes? {
-    val market = sportsbookMarket(row, pick, game) ?: return null
-    val board = odds?.quotes(market) ?: return null
-    return board.takeIf { it.quotes.isNotEmpty() }
-}
-
-private fun sportsbookMarket(
-    row: CFBMarketRow,
-    pick: CFBSlatePickRow?,
-    game: CFBPrediction,
-): SportsbookMarket? {
-    val side = (pick?.pickSide ?: "").uppercase(Locale.US)
-    return when (row.id) {
-        "spread" -> {
-            // No pick side (lean under the floor): quote the side the card's own numbers are
-            // written from — model_line is a pick-side spread, the game row's is home-side.
-            // Defaulting to AWAY put "VT -14" next to the row's "BC +11.6" (wk4-2026).
-            val numbersHome = pick?.modelLine?.let { ml ->
-                game.fgPredSpread?.takeIf { kotlin.math.abs(it) >= 0.05 }?.let { hm -> kotlin.math.abs(ml - hm) <= kotlin.math.abs(ml + hm) }
-            } ?: pick?.vegasLine?.let { vl ->
-                game.fgSpreadClose?.takeIf { kotlin.math.abs(it) >= 0.05 }?.let { hc -> kotlin.math.abs(vl - hc) <= kotlin.math.abs(vl + hc) }
-            } ?: true
-            val isHome = side.contains("HOME") || pick?.pickTeam == game.homeTeam ||
-                (side.isEmpty() && pick?.pickTeam == null && numbersHome)
-            SportsbookMarket.Spread(isHome)
-        }
-        "total" -> {
-            val direction = pickDirection(pick?.pickSide)
-                ?: pickDirection(pick?.pickLabel)
-                ?: pickDirection(row.pick)
-            SportsbookMarket.Total(isOver = direction != "UNDER")
-        }
-        "moneyline" -> {
-            val isHome = side.contains("HOME") || pick?.pickTeam == game.homeTeam
-            SportsbookMarket.Moneyline(isHome)
-        }
-        else -> null
-    }
-}
-
-private fun isMammothPick(pick: CFBSlatePickRow?): Boolean =
-    pick?.isMammoth == true ||
-        pick?.conviction.equals("mammoth", ignoreCase = true) ||
-        pick?.recommendation?.contains("MAMMOTH", ignoreCase = true) == true
-
-private fun formatMarketLine(value: Double?, row: CFBMarketRow): String {
-    value ?: return "—"
-    return when (row.id) {
-        "spread", "h1-spread" -> GameCardFormatting.formatSpread(value)
-        "moneyline", "h1-ml" -> formatOdds(value)
-        else -> fmtHalf(value)
-    }
-}
-
-private fun formatOdds(value: Double?): String {
-    value ?: return ""
-    val rounded = value.roundToInt()
-    return if (rounded > 0) "+$rounded" else rounded.toString()
-}
-
-/**
- * Spread and total rows get the threshold-vs-model edge charts; a slate
- * `pick` row is required because that's where the raw (unformatted) market
- * and model numbers live — the game-level fallback strings are pre-formatted
- * text with no reliable doubles behind them, so that case (and moneyline /
- * team_total, which have no chart spec) keeps the old two-box comparison.
- */
 @Composable
-private fun MarketVsModel(row: CFBMarketRow, pick: CFBSlatePickRow?, game: CFBPrediction, cardTint: Color) {
-    if (pick != null) {
-        val marketLine = pick.bestLine ?: pick.vegasLine
-        val modelLine = pick.resolvedModelLine
-        if (marketLine != null && modelLine != null) {
-            when (row.id) {
-                "spread", "h1-spread" -> {
-                    val pickAbbrev = pick.pickTeam?.let { CFBTeamAssets.abbr(it) }
-                    val opponentAbbrev = when (pick.pickTeam) {
-                        game.awayTeam -> CFBTeamAssets.abbr(game.homeTeam)
-                        game.homeTeam -> CFBTeamAssets.abbr(game.awayTeam)
-                        else -> null
-                    }
-                    // model_line is the pick team's fair SPREAD, not a margin —
-                    // negate it per SpreadCoverOutcome's doc.
-                    SpreadCoverBar(
-                        line = marketLine,
-                        modelMargin = -modelLine,
-                        scale = EdgeScale.cfb,
-                        pickAbbrev = pickAbbrev,
-                        opponentAbbrev = opponentAbbrev,
+private fun SameGameParlay(matchup: Matchup, ticket: CFBParlay) {
+    WidgetCollapsingSection("Same Game Parlay") {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).matchupSave(ticket.saved(matchup)).padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ticket.legs.forEach { leg ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(leg.title, color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(GameCardFormatting.formatMoneyline(leg.price), color = AppColors.appTextPrimary, fontSize = 15.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                Payout("Est. odds", GameCardFormatting.formatMoneyline(ticket.american), Modifier.weight(1f))
+                Payout("Implied chance", String.format(Locale.US, "%.1f%%", 100 / ticket.decimal), Modifier.weight(1f))
+                Payout("$100 to win", String.format(Locale.US, "$%.2f", 100 * (ticket.decimal - 1)), Modifier.weight(1f))
+            }
+            Text("Estimate from individual ${ticket.book} prices. The book may offer less.", color = AppColors.appTextSecondary, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun Payout(label: String, value: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, color = AppColors.appTextSecondary, fontSize = 13.sp, maxLines = 1)
+        Text(value, color = AppColors.appTextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+// MARK: - Recent results
+
+/** CFB has no head-to-head feed, so this uses each team's own season log. */
+@Composable
+private fun RecentResults(game: CFBPrediction, trendsByTeam: Map<String, CFBTeamTrendRow>) {
+    val teams = listOf(game.awayTeam, game.homeTeam).filter { trendsByTeam[it]?.gameLog?.isNotEmpty() == true }
+    var chosen by remember(game.gameId) { mutableStateOf(game.awayTeam) }
+    val team = chosen.takeIf { it in teams } ?: teams.firstOrNull() ?: return
+    WidgetCollapsingSection("Recent Results") {
+        if (teams.size > 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                teams.forEach { name ->
+                    val isSelected = name == team
+                    Text(
+                        CFBTeamAssets.abbr(name),
+                        color = if (isSelected) AppColors.appSurface else AppColors.appTextSecondary,
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).clip(CircleShape)
+                            .background(if (isSelected) AppColors.appTextPrimary else AppColors.appTextPrimary.copy(alpha = 0.07f))
+                            .selectable(selected = isSelected, role = Role.Tab) { chosen = name }
+                            .heightIn(min = 48.dp).wrapContentHeight(),
                     )
-                    return
-                }
-                "total", "h1-total" -> {
-                    ModelEdgeRail(market = marketLine, model = modelLine, scale = EdgeScale.cfb)
-                    return
                 }
             }
         }
-    }
-    ComparisonRowFallback(row, pick, cardTint)
-}
-
-@Composable
-private fun ComparisonRowFallback(row: CFBMarketRow, pick: CFBSlatePickRow?, cardTint: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ComparisonBox(
-            row.vegasLabel,
-            pick?.let { formatMarketLine(it.bestLine ?: it.vegasLine, row) } ?: row.vegas,
-            AppColors.appTextPrimary,
-            false,
-            Modifier.weight(1f),
-        )
-        AppIcon.fromSystemName("arrow.right")?.let {
-            Icon(it.imageVector, null, tint = AppColors.appTextMuted, modifier = Modifier.size(14.dp))
-        }
-        ComparisonBox(
-            row.modelLabel,
-            pick?.let { formatMarketLine(it.resolvedModelLine, row) } ?: row.model,
-            cardTint,
-            true,
-            Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun ComparisonBox(label: String, value: String, tint: Color, highlighted: Boolean, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        modifier
-            .background(if (highlighted) tint.copy(alpha = 0.14f) else AppColors.appSurfaceElevated.copy(alpha = 0.65f), shape)
-            .border(0.8.dp, (if (highlighted) tint else AppColors.appBorder).copy(alpha = 0.25f), shape)
-            .padding(vertical = 11.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(label.uppercase(Locale.US), color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black)
-        Text(value, color = tint, fontSize = 20.sp, fontWeight = FontWeight.Black)
-    }
-}
-
-@Composable
-private fun PickIcon(game: CFBPrediction, row: CFBMarketRow, teamNameOverride: String?, direction: String?, tint: Color) {
-    when {
-        direction != null -> {
-            val icon = if (direction == "UNDER") AppIcon.fromSystemName("arrow.down.circle.fill") ?: AppIcon.fromSystemName("arrow.down")
-            else AppIcon.fromSystemName("arrow.up.circle.fill")
-            Box(Modifier.size(42.dp).background(tint.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                icon?.let { Icon(it.imageVector, null, tint = tint, modifier = Modifier.size(22.dp)) }
+        val results = trendsByTeam[team]?.last5Logs.orEmpty()
+        val largest = results.maxOfOrNull { log ->
+            val mine = log.ptsFor
+            val theirs = log.ptsAgainst
+            if (mine == null || theirs == null) 0 else kotlin.math.abs(mine - theirs)
+        }?.coerceAtLeast(1) ?: 1
+        results.forEach { log ->
+            val opponent = CFBTeamAssets.abbr(log.opp ?: "Opponent")
+            val place = if (log.neutralSite == true) "(n)" else if (log.isHome == false) "@" else "vs"
+            val mine = log.ptsFor
+            val theirs = log.ptsAgainst
+            val total = when (log.ou?.take(1)?.uppercase(Locale.US)) { "O" -> "Over"; "U" -> "Under"; "P" -> "Push"; else -> null }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("$place $opponent", color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1.2f))
+                Text(if (mine != null && theirs != null) "$mine–$theirs" else "—", color = AppColors.appTextPrimary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val margin = if (mine != null && theirs != null) mine - theirs else null
+                    val tint = when {
+                        margin == null || margin == 0 -> AppColors.appTextSecondary
+                        margin > 0 -> AppColors.appWin
+                        else -> AppColors.appLoss
+                    }
+                    Text(when {
+                        margin == null -> "—"
+                        margin == 0 -> "Tie"
+                        margin > 0 -> "Won by $margin"
+                        else -> "Lost by " + -margin
+                    }, color = tint, fontSize = 13.sp)
+                    if (margin != null && margin != 0) {
+                        Box(Modifier.fillMaxWidth(0.86f * kotlin.math.abs(margin) / largest).height(4.dp).background(tint, CircleShape))
+                    }
+                }
+                Text(
+                    total?.let { listOfNotNull(it, log.total?.let(::fmtHalf)).joinToString(" ") } ?: "—",
+                    color = AppColors.appTextSecondary, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1.2f),
+                )
             }
         }
-        teamNameOverride != null || row.pickTeamName != null -> {
-            val team = teamNameOverride ?: row.pickTeamName ?: return
-            GameCardTeamAvatar("cfb", team, 42.dp, colors = CFBTeamColors.colorPair(team))
-        }
-        else -> {
-            Box(Modifier.size(42.dp).background(tint.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                AppIcon.fromSystemName(row.iconName)?.let { Icon(it.imageVector, null, tint = tint, modifier = Modifier.size(22.dp)) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MammothBadge() {
-    Row(
-        Modifier
-            .background(Brush.horizontalGradient(listOf(MammothTint, MammothGold)), CircleShape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppIcon.fromSystemName("flame.fill")?.let { Icon(it.imageVector, null, tint = AppColors.appSurface, modifier = Modifier.size(8.dp)) }
-        Text("MAMMOTH", color = AppColors.appSurface, fontSize = 8.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -860,9 +552,9 @@ private fun HonestySection() {
         iconTint = AppColors.appAccentBlue,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HonestyNote("Full-game moneyline is context only for CFB, never a surfaced pick.")
-            HonestyNote("If spread edge is capped, the board shows model off-market and no play.")
-            HonestyNote("Tracking flags are paper-trade/small-sample spots, separated from active picks.")
+            HonestyNote("The full-game moneyline is context for college games, never an official pick.")
+            HonestyNote("When the spread projection is too far from the market, we mark it as off-market and make no play.")
+            HonestyNote("Tracking signals cover small samples and stay separate from active picks.")
         }
     }
 }

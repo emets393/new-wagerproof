@@ -468,6 +468,26 @@ class HomeFeedBuilder(private val input: Input) {
         return best.first.takeIf { near.size == 1 || near[1].second > best.second }
     }
 
+    /** The slate's own game, available even when no side qualified for Picks. */
+    data class PropGame(
+        val gameKey: String,
+        val dateKey: String,
+        val startsAt: Instant?,
+        val away: HomePick.Team,
+        val home: HomePick.Team,
+    ) {
+        val matchup: String get() = "${away.abbr} @ ${home.abbr}"
+    }
+
+    internal fun propGame(sport: Sport, id: String, team: String, opponent: String, date: String, time: String?): PropGame? {
+        val start = HomeFeedFormat.instant(time)
+        val day = date.take(10).ifEmpty { start?.let(HomeFeedFormat::dateKey).orEmpty() }
+        // Baseball must keep its game_pk: teams and a day fit both halves of a doubleheader.
+        val game = games[HomeFeedStore.gameKey(sport, id)]
+            ?: (if (sport == Sport.mlb) null else resolveGame(sport, team, opponent, day, start)) ?: return null
+        return PropGame(HomeFeedStore.gameKey(sport, game.id), game.dateKey, game.start, game.away, game.home)
+    }
+
     private fun noon(dateKey: String): Instant? = HomeFeedFormat.day(dateKey)?.atTime(12, 0)?.atZone(HomeFeedFormat.EASTERN)?.toInstant()
 
     private fun mlbGame(matchup: MLBPropMatchup): Game? = games[HomeFeedStore.gameKey(Sport.mlb, matchup.gamePk.toString())]

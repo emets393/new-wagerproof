@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.gamecards.NBATeams
+import com.wagerproof.app.features.components.WidgetCollapsingSection
+import com.wagerproof.core.models.PublicBetting
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.CFBTeamAssets
 import com.wagerproof.core.models.NFLTeamAssets
@@ -67,31 +69,70 @@ fun GamePublicBettingCard(
         }
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MarketSwitcher(market) { market = it }
-        when (phase) {
-            LoadPhase.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+    // Football has a separate time-series feed. The other sports get both
+    // sections from the same board snapshot, even when the selected tab changes.
+    val boardMovement = sport in setOf("mlb", "nba", "ncaab")
+    @Composable fun splits() {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MarketSwitcher(market) { market = it }
+            when (phase) {
+                LoadPhase.Loading -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
+                LoadPhase.Empty -> Text(
+                    "No public betting splits for this game yet.",
+                    color = AppColors.appTextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                LoadPhase.Ready -> {
+                    val game = matched
+                    val read = game?.reads?.get(market)
+                    if (game != null && read != null) {
+                        DivergenceBars(game, market, read, awayColor, homeColor)
+                        if (!boardMovement || read.open == null || read.current == null) LineRail(game, market, read, railColor(read, awayColor, homeColor))
+                    } else {
+                        Text(
+                            "No ${market.noun} splits for this game yet.",
+                            color = AppColors.appTextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
-            LoadPhase.Empty -> Text(
-                "No public betting splits for this game yet.",
-                color = AppColors.appTextSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            LoadPhase.Ready -> {
-                val game = matched
-                val read = game?.reads?.get(market)
-                if (game != null && read != null) {
-                    DivergenceBars(game, market, read, awayColor, homeColor)
-                    LineRail(game, market, read, railColor(read, awayColor, homeColor))
-                } else {
-                    Text(
-                        "No ${market.noun} splits for this game yet.",
-                        color = AppColors.appTextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+        }
+    }
+    if (!boardMovement) {
+        splits()
+        return
+    }
+    WidgetCollapsingSection("Public Betting") { splits() }
+    val moves = cardMarkets.mapNotNull { market ->
+        matched?.reads?.get(market)?.takeIf { it.open?.isFinite() == true && it.current?.isFinite() == true }
+    }
+    if (moves.isNotEmpty()) WidgetCollapsingSection("Line Movement") {
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            moves.forEach { read ->
+                val caption = PublicBetting.lineCaption(read.market, read) ?: return@forEach
+                val total = read.market == PublicMarket.total
+                val direction = when {
+                    caption.flat -> "Unchanged"
+                    total -> if (read.movedToward == PublicSide.away) "Moved up ↑" else "Moved down ↓"
+                    else -> caption.text + " →"
+                }
+                val tint = when {
+                    caption.flat -> AppColors.appTextSecondary
+                    total -> if (read.movedToward == PublicSide.away) AppColors.appWin else AppColors.appLoss
+                    read.ticketSide == null -> AppColors.appTextPrimary
+                    read.ticketSide == read.movedToward -> AppColors.appWin
+                    else -> AppColors.appLoss
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val label = if (sport == "mlb" && read.market == PublicMarket.spread) "Run line" else read.market.label
+                    Text(label, modifier = Modifier.weight(1f), color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(direction, modifier = Modifier.weight(1.5f), color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
             }
         }

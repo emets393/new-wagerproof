@@ -64,7 +64,10 @@ import com.wagerproof.app.features.agents.components.AgentPickFocusView
 import com.wagerproof.app.features.agents.components.PickTeamAvatar
 import com.wagerproof.app.features.agents.components.PickTicketFormat
 import com.wagerproof.app.features.paywall.isReduceMotionEnabled
+import com.wagerproof.app.features.agents.components.TicketInfoButton
+import com.wagerproof.app.nav.propOpener
 import com.wagerproof.core.design.icons.AppIcon
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
@@ -137,6 +140,7 @@ internal fun RosterPicks(
     val accent = AgentColorPalette.primary(agent.avatarColor)
     val today = HomeFeedFormat.dateKey(Instant.now())
     val density = LocalDensity.current
+    val openProp = propOpener()
     Column(modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (named) {
             Text(
@@ -174,13 +178,23 @@ internal fun RosterPicks(
                             min(start + cardPx, viewport) - max(start, 0f) > cardPx * 0.1f
                         }
                     }
-                    RosterTicketCard(
-                        item, accent, today, visible,
-                        Modifier.width(card).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(AppColors.appSurfaceMuted)
-                            .clickable(role = Role.Button, onClickLabel = "Open pick") { onOpen(RosterTicket(agent, items, index)) }
-                            .semantics { stateDescription = "${index + 1} of ${items.size}" }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
+                    val prop = remember(item, openProp) { if (openProp == null) null else PlayerPropRoute.of(item) }
+                    val openTicket = { onOpen(RosterTicket(agent, items, index)) }
+                    Row(
+                        Modifier.width(card).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(AppColors.appSurfaceMuted),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RosterTicketCard(
+                            item, accent, today, visible,
+                            Modifier.weight(1f).fillMaxHeight()
+                                .clickable(role = Role.Button, onClickLabel = if (prop == null) "Open pick" else "Open player prop") {
+                                    if (prop == null) openTicket() else openProp?.invoke(prop)
+                                }
+                                .semantics { stateDescription = "${index + 1} of ${items.size}" }
+                                .padding(start = 12.dp, end = if (prop == null) 12.dp else 0.dp, top = 10.dp, bottom = 10.dp),
+                        )
+                        if (prop != null) TicketInfoButton(openTicket)
+                    }
                 }
             }
         }

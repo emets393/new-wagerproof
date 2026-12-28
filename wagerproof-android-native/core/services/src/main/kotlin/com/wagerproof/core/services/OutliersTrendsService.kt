@@ -691,6 +691,14 @@ class OutliersTrendsService {
         @SerialName("away_team") val awayTeam: String? = null,
         @SerialName("fg_spread_close") val fgSpreadClose: Double? = null,
         @SerialName("fg_total_close") val fgTotalClose: Double? = null,
+        @SerialName("fg_ml_home_close") val mlHome: Double? = null,
+        @SerialName("fg_ml_away_close") val mlAway: Double? = null,
+        @SerialName("h1_spread_close") val h1SpreadHome: Double? = null,
+        @SerialName("h1_spread_home_price") val h1SpreadHomePrice: Double? = null,
+        @SerialName("h1_spread_away_price") val h1SpreadAwayPrice: Double? = null,
+        @SerialName("h1_total_close") val h1TotalPoint: Double? = null,
+        @SerialName("h1_total_over_price") val h1TotalOverPrice: Double? = null,
+        @SerialName("h1_total_under_price") val h1TotalUnderPrice: Double? = null,
         val kickoff: String? = null,
         val slot: String? = null,
         @SerialName("assigned_referee") val assignedReferee: String? = null,
@@ -708,6 +716,12 @@ class OutliersTrendsService {
             kickoff = kickoff,
             slot = slot,
             assignedReferee = assignedReferee,
+            nflClose = com.wagerproof.core.models.SportsbookBookRow(
+                bookKey = "", mlHome = mlHome, mlAway = mlAway,
+                h1SpreadHome = h1SpreadHome, h1SpreadAway = h1SpreadHome?.let { -it },
+                h1SpreadHomePrice = h1SpreadHomePrice, h1SpreadAwayPrice = h1SpreadAwayPrice,
+                h1TotalPoint = h1TotalPoint, h1TotalOverPrice = h1TotalOverPrice, h1TotalUnderPrice = h1TotalUnderPrice,
+            ),
         )
     }
 
@@ -987,7 +1001,8 @@ class OutliersTrendsService {
 
         private const val GAME_COLUMNS =
             "game_id,season,week,home_ab,away_ab,home_team,away_team," +
-                "fg_spread_close,fg_total_close,kickoff,slot,assigned_referee"
+                "fg_spread_close,fg_total_close,kickoff,slot,assigned_referee," +
+                "fg_ml_home_close,fg_ml_away_close,h1_spread_close,h1_spread_home_price,h1_spread_away_price,h1_total_close,h1_total_over_price,h1_total_under_price"
 
         private const val TEAM_COLUMNS = "team_abbr,team_name,season,through_week,splits,matchups"
 

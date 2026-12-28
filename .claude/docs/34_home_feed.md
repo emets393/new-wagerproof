@@ -5,7 +5,7 @@ Home is one feed of picks. It replaced the Games tab and the separate Props tab.
 - **Picks** (default) mixes game picks and player props.
 - **Matchups** is the full game list with its cards, tools and sorts.
 - One search field and one row of pills drive both views. The view menu scrolls horizontally with the filters. On iOS the native Picks title collapses above a pinned section header. Pulling down moves the search field and pills with the title. The controls use Liquid Glass on iOS 26 and material on older versions.
-- Every row opens the existing matchup page. A prop row carries its prop along: the page opens on that game with the prop pinned above the matchup strip, one tap from the player's history.
+- A game row opens its matchup page. A prop row opens that player's page on the same market (`PlayerPropRoute`).
 - There is no props page. Player props are browsed with Home's Props filter.
 
 Everything is built on the client from slates the app already loads. There is no feed endpoint.
@@ -37,7 +37,7 @@ With Props on, a prop market chosen, or a search typed, the list also includes e
 
 ## Matching a prop to its game
 
-A tap opens a matchup, so a prop with no loaded game is never listed. `resolveGame` tries, in order:
+A prop with no loaded game is never listed. `resolveGame` tries, in order:
 
 1. Baseball only: the game id.
 2. The two teams, in either order, after normalising team codes, on the same day.
@@ -48,6 +48,10 @@ Two equally good games are left unmatched. Unmatched players are counted in a li
 ## Links
 
 `wagerproof://props` selects Home, Picks and Props. It accepts `sport`, `player`, `market` and `prop_id`. A link that names no league keeps the one in view if that league has props. WagerBot's prop cards send `prop_id`, which is matched to a player and market once the slate loads. If the user changes a filter first, their choice stands.
+
+A link that names one player and market, or a `prop_id`, also opens the player page once the slate loads. A partial name, or a player with more than one matching game, stays on the filtered list.
+
+`PlayerPropRoute` (Android: `homefeed/PlayerPropRoute.kt` and `features/home/RoutedPlayerProp.kt`) also serves open agent props, parlay prop legs and saved props. It finds the prop on the loaded board, refreshes once if it is missing, then offers Try Again. Baseball needs the exact game id. It never opens a different game.
 
 ## Order
 

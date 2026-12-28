@@ -1,7 +1,6 @@
 package com.wagerproof.app.features.gamecards
 
 import androidx.compose.ui.graphics.Color
-import androidx.core.graphics.ColorUtils
 import com.wagerproof.core.models.CFBTeamAssets
 import com.wagerproof.core.models.NCAABSchoolColors
 import com.wagerproof.core.models.MLBTeams
@@ -239,8 +238,8 @@ object CFBTeamColors {
 object FallbackTeamColor {
     fun colorPair(name: String): TeamColorPair {
         val hue = (fnv1a(name.lowercase(Locale.US)) % 360u).toFloat()
-        val primary = hsb(hue, 0.62f, 0.78f)
-        val secondary = hsb(hue, 0.5f, 0.6f)
+        val primary = Color.hsv(hue, 0.62f, 0.78f)
+        val secondary = Color.hsv(hue, 0.5f, 0.6f)
         return TeamColorPair(primary, secondary)
     }
 
@@ -251,12 +250,5 @@ object FallbackTeamColor {
             hash *= 16777619u
         }
         return hash
-    }
-
-    private fun hsb(hueDeg: Float, sat: Float, bri: Float): Color {
-        // Convert HSB → HSL for ColorUtils (which takes HSL).
-        val l = bri * (1f - sat / 2f)
-        val sl = if (l == 0f || l == 1f) 0f else (bri - l) / minOf(l, 1f - l)
-        return Color(ColorUtils.HSLToColor(floatArrayOf(hueDeg, sl.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
     }
 }

@@ -3,6 +3,10 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
+extension EnvironmentValues {
+    @Entry var propDetailBack: (@MainActor () -> Void)?
+}
+
 /// Stable target identity for the feed, compact menu and Duo index.
 struct PropMarketOption: Identifiable {
     let id: String
@@ -23,6 +27,7 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
     @State private var collapse = MatchupCollapse()
     @State private var jumping = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.propDetailBack) private var backAction
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.isFeatureGatePreview) private var lockedPreview
     @Namespace private var viewport
@@ -31,7 +36,7 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
 
     private var goBack: (@MainActor () -> Void)? {
         if lockedPreview { return nil }
-        return { dismiss() }
+        return backAction ?? { dismiss() }
     }
 
     var body: some View {

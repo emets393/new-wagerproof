@@ -1,5 +1,6 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -176,7 +177,7 @@ class SearchStore {
             if (value == _query) return
             _query = value
             // A real query takes over from any Explore browse session.
-            if (value.isNotEmpty()) browseScope = null
+            if (value.isNotBlank()) browseScope = null else scope = SearchScope.All
             scheduleDebounce()
         }
 
@@ -377,11 +378,18 @@ class SearchStore {
             // SearchTeamAliases owns the rank table (exact abbr 100 → mascot/city
             // 90 → prefix 70 → substring 40 → initials 30); best side wins, ties
             // prefer away.
+            val pair = q.split(Regex("""@|\bvs\b\.?|\bversus\b""")).map { it.trim() }.filter(String::isNotEmpty)
             fun matchSides(
                 awayName: String, homeName: String,
                 awayAbbr: String?, homeAbbr: String?,
                 sport: SearchStoreSport,
             ): Pair<Int, String?>? {
+                if (pair.size == 2) {
+                    fun matches(token: String, name: String, abbr: String?) =
+                        SearchTeamAliases.match(query = token, teamName = name, abbr = abbr, sport = sport) != null
+                    return if ((matches(pair[0], awayName, awayAbbr) && matches(pair[1], homeName, homeAbbr)) ||
+                        (matches(pair[1], awayName, awayAbbr) && matches(pair[0], homeName, homeAbbr))) 110 to null else null
+                }
                 val away = SearchTeamAliases.match(query = q, teamName = awayName, abbr = awayAbbr, sport = sport)
                 val home = SearchTeamAliases.match(query = q, teamName = homeName, abbr = homeAbbr, sport = sport)
                 return when {
@@ -393,7 +401,7 @@ class SearchStore {
             }
 
             for (g in games.games.nfl) {
-                matchSides(g.awayTeam, g.homeTeam, null, null, SearchStoreSport.NFL)?.let { m ->
+                matchSides(g.awayTeam, g.homeTeam, NFLTeamAssets.abbr(g.awayTeam), NFLTeamAssets.abbr(g.homeTeam), SearchStoreSport.NFL)?.let { m ->
                     out.add(
                         SearchResult.Game(
                             id = "nfl-${g.id}", sport = GamesStoreSport.NFL,
@@ -616,7 +624,7 @@ class SearchStore {
     }
 
     private fun playerScore(q: String, name: String): Int? {
-        val lower = name.lowercase()
+        val lower = HomeFeedFormat.fold(name)
         val tokens = lower.split(" ").filter { it.isNotEmpty() }
         val last = tokens.lastOrNull() ?: return null
         if (last.startsWith(q)) return 100
@@ -639,7 +647,7 @@ class SearchStore {
             // Own agents first (private to the signed-in user) — full model.
             agentsRef?.get()?.let { agents ->
                 for (a in agents.agents) {
-                    if (a.agent.name.lowercase().contains(q) || a.agent.preferredSports.any { it.label.lowercase().contains(q) }) {
+                    if (HomeFeedFormat.fold(a.agent.name).contains(q) || a.agent.preferredSports.any { it.label.lowercase().contains(q) }) {
                         out.add(SearchResult.Agent(id = "own-${a.agent.id}", model = a, isPublic = false))
                     }
                 }
@@ -647,13 +655,13 @@ class SearchStore {
             // Public agents — leaderboard cache. Exclude any avatar id already
             // surfaced so a user searching their own public agent isn't duped.
             for (follow in followingRef?.get()?.follows.orEmpty()) {
-                if (out.none { it.agentId == follow.avatarId } && (follow.name.contains(q, true) || follow.preferredSports.any { it.label.contains(q, true) })) {
+                if (out.none { it.agentId == follow.avatarId } && (HomeFeedFormat.fold(follow.name).contains(q) || follow.preferredSports.any { it.label.contains(q, true) })) {
                     out += SearchResult.Agent(id = "public-${follow.avatarId}", model = follow.agentWithPerformance, isPublic = true)
                 }
             }
             val seen = out.map { it.agentId }.toSet()
             for (entry in publicAgents) {
-                if (entry.name.lowercase().contains(q) && entry.avatarId !in seen) {
+                if (HomeFeedFormat.fold(entry.name).contains(q) && entry.avatarId !in seen) {
                     out.add(
                         SearchResult.Agent(
                             id = "public-${entry.avatarId}",
@@ -756,20 +764,22 @@ class SearchStore {
      * matchup (so searching one team surfaces its whole game) > bet type.
      */
     private fun trendMatchScore(card: OutliersTrendsCard, q: String): Int? {
-        val subject = card.subjectName.lowercase()
+        val subject = HomeFeedFormat.fold(card.subjectName)
         if (subject.startsWith(q)) return 100
         val abbr = card.teamAbbr?.lowercase()
         if (!abbr.isNullOrEmpty() && abbr == q) return 95
         if (subject.contains(q)) return 85
         if (card.matchupLabel.lowercase().contains(q)) return 70
         if (card.betTypeLabel.lowercase().contains(q)) return 50
+        val text = HomeFeedFormat.fold(listOfNotNull(subject, card.teamAbbr, card.matchupLabel, card.betTypeLabel).joinToString(" "))
+        if (q.split(" ").all { it in text }) return 45
         return null
     }
 
     // MARK: - Matching helpers
 
     private val normalizedQuery: String
-        get() = debouncedQuery.trim().lowercase()
+        get() = HomeFeedFormat.fold(debouncedQuery)
 
     // MARK: - Debug
 

@@ -11,6 +11,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.time.Instant
 
+enum class SaveResult(val message: String) {
+    SAVED("Saved to Watchlist"),
+    ALREADY_SAVED("Already on your Watchlist"),
+    STARTED("This game has started"),
+    UNAVAILABLE("This bet can’t be saved right now"),
+}
+
 /** Each authenticated account has a separate file. Switching accounts also discards transient UI. */
 class WatchlistStore(context: Context, owner: String) {
     private val prefs = context.getSharedPreferences("watchlist.v1.$owner", Context.MODE_PRIVATE)
@@ -44,6 +51,18 @@ class WatchlistStore(context: Context, owner: String) {
         undo = null
         if (contains(eligible)) remove(eligible, allowUndo = false)
         else write((saved + eligible).distinctBy { it.id })
+    }
+
+    /** Never removes, so a second double tap or button press cannot lose a pick. */
+    fun save(pick: SavedPick?): SaveResult = when {
+        pick == null -> SaveResult.UNAVAILABLE
+        contains(listOf(pick)) -> SaveResult.ALREADY_SAVED
+        !pick.upcoming(Instant.now()) -> SaveResult.STARTED
+        else -> {
+            undo = null
+            write(saved + pick)
+            SaveResult.SAVED
+        }
     }
 
     fun remove(legs: List<SavedPick>, allowUndo: Boolean = true) {

@@ -62,7 +62,7 @@ class HomeFeedStore(
         agentPicks = emptyList()
         if (changingAccount) {
             openedPick = null
-            pendingProp = null
+            clearPropLink()
             clearFilters()
             mode = Mode.PICKS
             builder = null
@@ -83,8 +83,21 @@ class HomeFeedStore(
      */
     private val boards = HashMap<BoardKey, List<HomePick>>()
 
-    /** A WagerBot prop still waiting for its slate, with the filter the link set. */
-    private var pendingProp: Pair<String, HomeFeedFilter>? = null
+    /** A link that names one prop and waits for its slate. [id] is WagerBot's; widgets name a player and market. */
+    private data class PendingProp(val id: String?, val filter: HomeFeedFilter)
+    private var pendingProp: PendingProp? = null
+
+    /** The one prop a link named, once its slate is loaded. The shell opens it, then calls [clearPropLink]. */
+    var linkedProp by mutableStateOf<HomePick?>(null); private set
+
+    fun clearPropLink() {
+        pendingProp = null
+        linkedProp = null
+    }
+
+    /** The slate's game for a prop row from any board. Reads snapshot state, so callers follow rebuilds. */
+    fun propGame(sport: GamesStore.Sport, id: String, team: String, opponent: String, date: String, time: String?): HomeFeedBuilder.PropGame? =
+        builder?.propGame(sport, id, team, opponent, date, time)
 
     private data class Listed(val picks: List<HomePick>, val otherProps: List<HomePick>)
 
@@ -187,7 +200,6 @@ class HomeFeedStore(
         picks = next.build()
         propSlate = next.propSlate()
         hasBuilt = true
-        resolvePendingProp()
         // A refresh can remove the last prop a market pill stood for. The pill
         // disappears with it, so its filter must not stay on unseen. While no props
         // are loaded at all the filter waits, because a link may have set it.
@@ -195,6 +207,7 @@ class HomeFeedStore(
         if (key != null && hasProps && (filter.sport == null || filter.sport in propSlate.sports) &&
             propSlate.markets.none { it.key == key }
         ) filter = filter.copy(market = null)
+        resolvePendingProp()
     }
 
     /**
@@ -212,29 +225,40 @@ class HomeFeedStore(
         mode = Mode.PICKS
         filter = next
         openedLinks++
-        pendingProp = link.propId?.let { it to next }
+        linkedProp = null
+        val specific = link.propId != null || link.player != null && link.market != null
+        pendingProp = if (specific) PendingProp(link.propId, next) else null
         resolvePendingProp()
     }
 
     private fun resolvePendingProp() {
-        val (id, set) = pendingProp ?: return
+        val pending = pendingProp ?: return
         // The user has moved on; do not pull the feed away from them.
-        if (filter != set) {
-            pendingProp = null
-            return
+        if (mode != Mode.PICKS || filter != pending.filter) return clearPropLink()
+        var next = pending.filter
+        if (pending.id != null) {
+            val match = builder?.player(pending.id) ?: return
+            next = next.copy(
+                query = match.name, sport = match.sport, market = match.market?.let(HomeFeedFilter.MarketFilter::Prop) ?: next.market,
+            )
+            filter = next
+            pendingProp = PendingProp(null, next)
         }
-        val match = builder?.player(id) ?: return
+        // A partial name or a doubleheader stays on the filtered list, where the user can choose.
+        val market = next.propMarketKey ?: return clearPropLink()
+        val name = HomeFeedFormat.fold(next.query)
+        val exact = (visible + otherProps).filter { it.prop?.marketKey == market && HomeFeedFormat.fold(it.prop?.playerName.orEmpty()) == name }
+        val first = exact.firstOrNull() ?: return
         pendingProp = null
-        filter = set.copy(
-            query = match.name, sport = match.sport, market = match.market?.let(HomeFeedFilter.MarketFilter::Prop) ?: set.market,
-        )
+        if (exact.all { it.gameKey == first.gameKey && it.prop?.playerId == first.prop?.playerId }) linkedProp = first
     }
 
     fun clearFilters() {
         filter = HomeFeedFilter()
     }
 
-    fun debugSet(agentPicks: List<AgentPick>) {
+    fun debugSet(agentPicks: List<AgentPick>, nbaRows: List<NbaSlateProp> = emptyList()) {
+        this.nbaRows = nbaRows
         this.agentPicks = agentPicks
     }
 

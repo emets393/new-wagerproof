@@ -439,15 +439,69 @@ class HomeFeedTest {
         store.rebuild(input)
         assertEquals(listOf("Jared Goff"), store.players())
         assertEquals(passing, store.filter.market)
+        assertEquals("Jared Goff", store.linkedProp?.prop?.playerName)
+        store.clearPropLink()
+        store.rebuild(input)
+        assertNull(store.linkedProp, "Closing the page must not open it again")
 
         val moved = emptyStore()
         moved.open(HomePropsLink(propId = "00-2:player_pass_yds"))
         moved.filter = moved.filter.copy(query = "love")
         moved.rebuild(input)
         assertEquals("love", moved.filter.query)
+        assertNull(moved.linkedProp)
 
         store.open(HomePropsLink(propId = "nothing-like-this"))
         assertEquals(HomePick.Kind.PROP, store.filter.kind, "An unknown id still shows props")
+    }
+
+    @Test fun widgetLinkOpensOneExactPlayerAfterTheSlateLoads() {
+        val input = propInput(listOf(nflPlayer("Jared Goff", "00-2", "DET", "GB", hits = 5)))
+        val store = emptyStore()
+        store.open(HomePropsLink.of(sport = "nfl", player = "Jared Goff", market = "player_pass_yds"))
+        assertNull(store.linkedProp)
+        store.rebuild(input)
+        assertEquals("00-2", store.linkedProp?.prop?.playerId)
+        store.open(HomePropsLink.of(sport = "nfl", player = "Goff", market = "player_pass_yds"))
+        assertNull(store.linkedProp, "A partial name stays on the list")
+        assertEquals(listOf("Jared Goff"), store.players())
+        store.open(HomePropsLink.of(sport = "nfl", player = "Jared Goff", market = "player_pass_yds"))
+        store.bindUser("first")
+        store.bindUser("second")
+        assertNull(store.linkedProp)
+    }
+
+    @Test fun linkToTwoPlayersWithOneNameLetsTheUserChoose() {
+        val store = emptyStore()
+        store.rebuild(propInput(listOf(nflPlayer("Josh Allen", "00-2", hits = 5), nflPlayer("Josh Allen", "00-3", "DET", "GB", hits = 5))))
+        store.open(HomePropsLink.of(sport = "nfl", player = "Josh Allen", market = "player_pass_yds"))
+        assertNull(store.linkedProp)
+        assertEquals(2, store.players().size)
+    }
+
+    @Test fun propGameKeepsTheBaseballGameIdAndMatchesFootballByTeams() {
+        val baseball = MLBGame(id = "100", gamePk = 100, officialDate = "2026-12-22", gameTimeEt = "2026-12-22T23:00:00Z",
+            awayTeamName = "New York Yankees", homeTeamName = "Boston Red Sox").apply { awayAbbr = "NYY"; homeAbbr = "BOS" }
+        val store = emptyStore()
+        store.rebuild(HomeFeedBuilder.Input(games = GamesStore.SportFeed(nfl = listOf(nflGame()), mlb = listOf(baseball)), now = now))
+        fun mlb(id: String) = store.propGame(Sport.mlb, id, "NYY", "BOS", "2026-12-22", "2026-12-22T23:00:00Z")
+        assertEquals("mlb|100", mlb("100")?.gameKey)
+        assertNull(mlb("101"), "The other half of a doubleheader is not this game")
+        assertEquals("nfl|gb-det", store.propGame(Sport.nfl, "g", "GB", "DET", "2026-12-23", "2026-12-24T01:00:00Z")?.gameKey)
+    }
+
+    @Test fun propSavedFromItsPlayerPageIsTheFeedsOwnBet() {
+        val store = propStore()
+        val pick = store.visible.first { it.prop?.playerName == "Jordan Love" }
+        val saved = SavedPick.playerProp(
+            Sport.nfl, "g", "", "2026-12-23", null, "Jordan Love", "player_pass_yds", "Pass Yards", Side.OVER, 239.5, -120,
+            store.propGame(Sport.nfl, "g", "GB", "DET", "2026-12-23", "2026-12-24T01:00:00Z"),
+        )
+        assertEquals(SavedPick.from(pick, null).id, saved?.id)
+        assertEquals(pick.startsAt?.toEpochMilli(), saved?.start)
+        val route = PlayerPropRoute.of(pick)
+        assertEquals("00-1", route?.playerId)
+        assertEquals(239.5, route?.line)
     }
 
     private fun row(id: String, game: String, agents: Int = 0, strength: Double = 0.5, hours: Long = 10): HomePick {

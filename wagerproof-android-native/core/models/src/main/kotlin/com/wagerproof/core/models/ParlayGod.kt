@@ -148,6 +148,13 @@ data class ParlayLeg(
     /** Set for totals legs so Over/Under of the same market can't share a card. */
     val totalsFamily: String? = null,
     val totalsSide: String? = null,
+    /** Source player id and exact bet. The short display name is not unique. */
+    val propPlayerId: String? = playerId?.toString(),
+    val propLine: Double? = null,
+    /** Kept because threshold copy such as "2+ Hits" does not name a direction. */
+    val propOver: Boolean? = null,
+    /** Spread for the backed team, or the total. Null for a moneyline. */
+    val teamLine: Double? = null,
 ) {
     enum class Kind(val raw: String) { TEAM("team"), PROP("prop") }
 

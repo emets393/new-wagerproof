@@ -7,7 +7,7 @@ import kotlin.math.pow
 
 /**
  * Team-color luminance + visibility helpers — port of the iOS `Color`
- * extensions used by `GameRowCard` / `MatchupGlassHero` / avatars.
+ * extensions used by `GameRowCard` and the avatars.
  */
 
 /** WCAG relative luminance (0 dark … 1 light). */

@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +67,8 @@ import com.wagerproof.app.features.agents.ticketDate
 import com.wagerproof.app.features.agents.ticketMark
 import com.wagerproof.app.features.paywall.isReduceMotionEnabled
 import com.wagerproof.app.features.watchlist.WatchSwipe
+import com.wagerproof.app.nav.propOpener
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentBetItem
@@ -131,11 +134,14 @@ internal fun AgentTicketRow(
     val slate = AgentDay.slate
     val labels = remember(item, day, showDates, slate.today) { ticketLabels(item, day, showDates) }
     val large = usesLargeText()
+    val openProp = propOpener()
+    val prop = remember(item, openProp) { if (openProp == null) null else PlayerPropRoute.of(item) }
     Box(modifier.fillMaxWidth()) {
-        WatchSwipe(item, onDelete) {
+        WatchSwipe(item, onDelete) { Row(verticalAlignment = Alignment.CenterVertically) {
             Column(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ticket", onClick = onSelect)
-                    .padding(vertical = 11.dp),
+                Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = if (prop == null) "Open ticket" else "Open player prop") {
+                    if (prop == null) onSelect() else openProp?.invoke(prop)
+                }.padding(vertical = 11.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 if (large) {
@@ -159,10 +165,19 @@ internal fun AgentTicketRow(
                     )
                 }
             }
-        }
+            if (prop != null) TicketInfoButton(onSelect)
+        } }
         if (divided) {
             HorizontalDivider(Modifier.align(Alignment.BottomStart).padding(start = 55.dp), thickness = 0.5.dp, color = AppColors.appBorder)
         }
+    }
+}
+
+/** A live prop opens its player page, so the agent's own ticket and reasons need a way in beside it. */
+@Composable
+internal fun TicketInfoButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(onClick, modifier.size(48.dp)) {
+        Icon(AppIcon.INFO_CIRCLE.imageVector, "Agent reasoning and ticket", Modifier.size(20.dp), tint = AppColors.appTextSecondary)
     }
 }
 

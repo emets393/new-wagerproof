@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.gamecards.GameCardTeamAvatar
 import com.wagerproof.app.features.gamecards.TeamInitials
 import com.wagerproof.app.features.props.components.PlayerHeadshot
+import com.wagerproof.app.nav.propOpener
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import com.wagerproof.app.features.shared.InitialsDisc
 import com.wagerproof.app.features.shared.RemoteImage
 import com.wagerproof.core.design.components.SkeletonBlock
@@ -73,6 +76,7 @@ fun ParlayGodCard(
     onClick: (() -> Unit)? = null,
 ) {
     val compact = displayMode == ParlayGodCardDisplayMode.Compact
+    val openProp = propOpener()
     val clickModifier = if (onClick == null) {
         Modifier
     } else {
@@ -101,7 +105,13 @@ fun ParlayGodCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp)) {
             ticket.legs.forEach { leg ->
-                ParlayLegRow(leg, compact, showsMatchup)
+                val prop = remember(leg, openProp) { if (openProp == null) null else PlayerPropRoute.of(leg) }
+                ParlayLegRow(
+                    leg, compact, showsMatchup,
+                    // Its own target inside the card: the prop opens the player, the rest opens the ticket.
+                    if (prop == null) Modifier
+                    else Modifier.clickable(role = Role.Button, onClickLabel = "Open player prop") { openProp?.invoke(prop) },
+                )
             }
         }
 
@@ -199,8 +209,10 @@ private fun ParlayLegRow(
     leg: ParlayLeg,
     compact: Boolean,
     showsMatchup: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Row(
+        modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

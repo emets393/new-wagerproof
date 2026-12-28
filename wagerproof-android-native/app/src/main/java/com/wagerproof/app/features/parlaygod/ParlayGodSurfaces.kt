@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.wagerproof.core.design.components.rememberSnappingCarousel
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,10 +51,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.components.WidgetCollapsingSection
 import com.wagerproof.app.features.components.WidgetHeaderAccessory
+import com.wagerproof.app.features.watchlist.SaveTicketButton
+import com.wagerproof.app.features.watchlist.watchTap
+import com.wagerproof.app.nav.LocalPropOpener
+import com.wagerproof.core.design.components.rememberSnappingCarousel
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.ParlaySport
 import com.wagerproof.core.models.ParlayTicket
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
+import com.wagerproof.core.stores.homefeed.SavedPick
 
 /**
  * Entitlement input kept outside the component layer. Resolving intentionally
@@ -305,7 +311,11 @@ fun ParlayGodDetailSheet(
     ticket: ParlayTicket,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Builds the grouped Watchlist pick for a same-game ticket. Null hides the button. */
+    saveTicket: (() -> SavedPick?)? = null,
 ) {
+    // The player page opens behind this sheet, so close it on the way.
+    val open = LocalPropOpener.current?.let { opener -> { prop: PlayerPropRoute -> onDismiss(); opener(prop) } }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
@@ -346,10 +356,13 @@ fun ParlayGodDetailSheet(
                     )
                 }
             }
-            ParlayGodCard(
-                ticket = ticket,
-                displayMode = ParlayGodCardDisplayMode.Expanded,
-            )
+            CompositionLocalProvider(LocalPropOpener provides open) {
+                ParlayGodCard(
+                    ticket = ticket,
+                    displayMode = ParlayGodCardDisplayMode.Expanded,
+                )
+            }
+            if (saveTicket != null) SaveTicketButton(saveTicket)
         }
             }
 }
@@ -369,6 +382,7 @@ fun MatchupParlaysWidget(
     onRetry: (() -> Unit)? = null,
     accessState: ParlayGodAccessState = ParlayGodAccessState.Granted,
     onRequestPro: () -> Unit = {},
+    saveFor: ((ParlayTicket) -> SavedPick?)? = null,
 ) {
     WidgetCollapsingSection(
         title = "Matchup Parlays",
@@ -397,8 +411,10 @@ fun MatchupParlaysWidget(
                             ParlayGodCard(
                                 ticket = ticket,
                                 showsMatchup = false,
-                                modifier = Modifier.width(300.dp),
-                                onClick = { onTicketClick(ticket) },
+                                // The card's own click would swallow the double-tap that saves.
+                                modifier = if (saveFor == null) Modifier.width(300.dp) else Modifier.width(300.dp)
+                                    .watchTap(onOpen = { onTicketClick(ticket) }, openLabel = "Open ticket") { saveFor(ticket) },
+                                onClick = if (saveFor == null) ({ onTicketClick(ticket) }) else null,
                             )
                         }
                     }

@@ -38,7 +38,7 @@ import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.InsightThresholds
 import com.wagerproof.core.models.NFLPlayerProps
 import com.wagerproof.core.models.NFLTeams
-import com.wagerproof.core.stores.PropsStore
+import com.wagerproof.core.models.NFLPropPlayer
 import kotlin.math.roundToInt
 
 /**
@@ -49,25 +49,25 @@ import kotlin.math.roundToInt
 fun NFLMatchupPropsDetailSheet(
     awayTeam: String,
     homeTeam: String,
-    propsStore: PropsStore,
+    players: List<NFLPropPlayer>,
     onSelect: (NFLPlayerPropSelection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    com.wagerproof.app.features.paywall.TieredAccessGate(com.wagerproof.core.models.SubscriptionTier.PREMIUM, "Player Props") { NFLMatchupPropsDetailSheetContent(awayTeam, homeTeam, propsStore, onSelect, modifier) }
+    com.wagerproof.app.features.paywall.TieredAccessGate(com.wagerproof.core.models.SubscriptionTier.PREMIUM, "Player Props") { NFLMatchupPropsDetailSheetContent(awayTeam, homeTeam, players, onSelect, modifier) }
 }
 
 @Composable
 private fun NFLMatchupPropsDetailSheetContent(
     awayTeam: String,
     homeTeam: String,
-    propsStore: PropsStore,
+    players: List<NFLPropPlayer>,
     onSelect: (NFLPlayerPropSelection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val awayAbbr = NFLTeams.abbr(awayTeam)
     val homeAbbr = NFLTeams.abbr(homeTeam)
-    val items = remember(awayTeam, homeTeam, propsStore.nflPlayers) {
-        NFLPropFeed.items(propsStore.nflPlayers(awayTeam, homeTeam))
+    val items = remember(players) {
+        NFLPropFeed.items(players)
     }
     val awayItems = items.filter { NFLTeams.matches(it.player.team.orEmpty(), awayTeam) }
     val homeItems = items.filter { NFLTeams.matches(it.player.team.orEmpty(), homeTeam) }

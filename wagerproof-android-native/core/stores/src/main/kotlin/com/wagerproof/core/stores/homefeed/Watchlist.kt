@@ -2,6 +2,9 @@ package com.wagerproof.core.stores.homefeed
 
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
+import com.wagerproof.core.models.ParlayLeg
+import com.wagerproof.core.models.ParlaySport
+import com.wagerproof.core.models.ParlayTicket
 import com.wagerproof.core.stores.GamesStore
 import kotlinx.serialization.Serializable
 import java.text.NumberFormat
@@ -28,17 +31,21 @@ data class SavedPick(
     val quotedAt: Long? = null,
     val excluded: Boolean = false,
     val chosen: Boolean = false,
+    /** Saved as one item. Leg prices are references, never a joint quote. Older saves lack this field. */
+    val sameGame: SameGameTicket? = null,
 ) {
-    val id: String get() = when (market) {
+    val id: String get() = sameGame?.id(game) ?: when (market) {
         "custom" -> "$game|custom|${HomeFeedFormat.fold(title)}"
         else -> listOfNotNull(game, market, playerMarket, side, line?.let { if (it == 0.0) "0.0" else it.toString() }).joinToString("|")
     }
-    val eligible get() = valid(price) != null && side != "undecided"
+    val eligible get() = sameGame == null && valid(price) != null && side != "undecided"
 
     fun upcoming(now: Instant): Boolean = start?.let { it > now.toEpochMilli() }
-        ?: (date >= HomeFeedFormat.dateKey(now))
+        // A ticket without a verified start leaves the active list on game day.
+        ?: HomeFeedFormat.dateKey(now).let { today -> if (sameGame == null) date >= today else date > today }
 
-    val timeLabel: String get() = start?.let { stamp.format(Instant.ofEpochMilli(it)) } ?: date
+    val timeLabel: String get() = start?.let { stamp.format(Instant.ofEpochMilli(it)) }
+        ?: if (sameGame == null) date else "$date · Time TBD"
 
     /** Prefer a stricter line when it already implies a win on the other pick. */
     fun covers(other: SavedPick): Boolean {
@@ -60,6 +67,73 @@ data class SavedPick(
         fun parsePrice(raw: String?): Int? = when (val value = raw?.trim()?.lowercase()?.replace('−', '-')) {
             "ev", "even" -> 100
             else -> valid(value?.toIntOrNull())
+        }
+
+        /**
+         * Saves a matchup ticket intact, or returns null when it is unsafe to save.
+         * [legs] come from [sameGameLegs]. "custom" and "undecided" also keep it out
+         * of estimates in app versions that predate grouped tickets.
+         */
+        fun sameGame(
+            sport: GamesStore.Sport, gameId: String, date: String, time: String?,
+            away: String, home: String, legs: List<SameGameLeg>, book: String? = null, now: Instant = Instant.now(),
+        ): SavedPick? {
+            val ticket = SameGameTicket.of(gameId, legs, book) ?: return null
+            if (away.isBlank() || home.isBlank() || away.equals(home, ignoreCase = true)) return null
+            val start = HomeFeedFormat.instant(time)
+            val day = start?.let(HomeFeedFormat::dateKey) ?: date.take(10)
+            // Without a verified start, a ticket for today may already be live.
+            if (HomeFeedFormat.day(day) == null || start == null && day == HomeFeedFormat.dateKey(now)) return null
+            return SavedPick(
+                HomeFeedStore.gameKey(sport, gameId), sport.label, "Same Game Parlay", "$away @ $home", "custom", "undecided",
+                null, null, day, start?.toEpochMilli(), null, sameGame = ticket,
+            )
+        }
+
+        /**
+         * A side or line from a matchup page, under the same id the feed gives it. A
+         * [qualifier] such as "1H" or "Team total" keeps its own words, so it never
+         * merges with a full-game bet.
+         */
+        fun matchup(
+            sport: GamesStore.Sport, gameId: String, date: String, time: String?, away: String, home: String,
+            market: HomePick.Market, side: HomePick.Side, line: Double?, title: String, odds: Int?, qualifier: String? = null,
+        ): SavedPick? {
+            val moneyline = market == HomePick.Market.MONEYLINE
+            val start = HomeFeedFormat.instant(time)
+            val day = start?.let(HomeFeedFormat::dateKey) ?: date.take(10)
+            if (gameId.isBlank() || side == HomePick.Side.UNDECIDED || HomeFeedFormat.day(day) == null ||
+                market == HomePick.Market.PROP || !moneyline && line?.isFinite() != true) return null
+            val price = valid(odds)
+            return SavedPick(
+                HomeFeedStore.gameKey(sport, gameId), sport.label, listOfNotNull(qualifier, title).joinToString(" "), "$away @ $home",
+                if (qualifier == null) market.raw else "custom", side.raw, line.takeUnless { moneyline }, null,
+                day, start?.toEpochMilli(), price, quotedAt = price?.let { System.currentTimeMillis() },
+            )
+        }
+
+        /**
+         * One side of a player's market. [game] is `HomeFeedStore.propGame`, which
+         * supplies the slate's own game id so the same bet saves once from any screen.
+         */
+        fun playerProp(
+            sport: GamesStore.Sport, gameId: String, matchup: String, date: String, time: String?, player: String,
+            market: String, label: String, side: HomePick.Side, line: Double?, odds: Int?, game: HomeFeedBuilder.PropGame? = null,
+        ): SavedPick? {
+            val touchdown = market == "player_anytime_td"
+            val start = game?.startsAt ?: HomeFeedFormat.instant(time)
+            val day = game?.dateKey ?: start?.let(HomeFeedFormat::dateKey) ?: date.take(10)
+            if (gameId.isBlank() || player.isBlank() || market.isBlank() || HomeFeedFormat.day(day) == null ||
+                side != HomePick.Side.OVER && side != HomePick.Side.UNDER || !touchdown && line?.isFinite() != true) return null
+            val over = side == HomePick.Side.OVER
+            val direction = if (touchdown) (if (over) "Yes" else "No") else
+                "${if (over) "Over" else "Under"} ${HomeFeedFormat.number(requireNotNull(line))}"
+            val price = valid(odds)
+            return SavedPick(
+                game?.gameKey ?: HomeFeedStore.gameKey(sport, gameId), sport.label, "$player · $label $direction", game?.matchup ?: matchup,
+                "prop", side.raw, line.takeUnless { touchdown }, "${HomeFeedFormat.fold(player)}|$market",
+                day, start?.toEpochMilli(), price, quotedAt = price?.let { System.currentTimeMillis() },
+            )
         }
 
         fun from(p: HomePick, quotedAt: Long?): SavedPick {
@@ -127,6 +201,96 @@ data class SavedPick(
     }
 }
 
+/** One leg of a same-game ticket, with the price it showed when saved. */
+@Serializable
+data class SameGameLeg(
+    val gameId: String,
+    val market: String,
+    /** away, home, over or under. */
+    val side: String,
+    val title: String,
+    val odds: Int,
+    val line: Double? = null,
+    val playerId: String? = null,
+) {
+    internal val marketKey get() = market.trim().lowercase(Locale.US)
+    internal val playerKey get() = playerId?.trim()?.lowercase(Locale.US).orEmpty()
+
+    /**
+     * The exact line counts, never the price or wording. Length prefixes let
+     * source ids contain punctuation.
+     */
+    internal val identity: String get() =
+        listOf(marketKey, playerKey, side, line?.let { if (it == 0.0) "0" else it.toString() }.orEmpty())
+            .joinToString("") { "${it.length}:$it" }
+}
+
+/** Build with [of], which refuses duplicate, contradictory and incomplete legs. */
+@Serializable
+data class SameGameTicket(val legs: List<SameGameLeg>, val book: String? = null) {
+    fun id(game: String): String = "$game|sgp|" + legs.map { it.identity }.sorted().joinToString("|")
+
+    companion object {
+        private val teams = setOf("away", "home")
+        private val directions = setOf("over", "under")
+
+        fun of(gameId: String, legs: List<SameGameLeg>, book: String? = null): SameGameTicket? {
+            if (gameId.isBlank() || legs.size !in 2..4) return null
+            // Opposite and alternate lines on one market for one subject are not distinct legs.
+            if (legs.distinctBy { it.marketKey to it.playerKey }.size != legs.size) return null
+            var backed: String? = null
+            for (leg in legs) {
+                if (leg.gameId != gameId || leg.title.isBlank() || leg.market.isBlank() ||
+                    SavedPick.valid(leg.odds) == null || leg.line?.isFinite() == false) return null
+                when (val key = leg.marketKey) {
+                    "moneyline", "f5_moneyline", "spread", "f5_spread" -> {
+                        if (leg.playerId != null || leg.side !in teams || (backed ?: leg.side) != leg.side ||
+                            key.endsWith("moneyline") != (leg.line == null)) return null
+                        backed = leg.side
+                    }
+                    "total", "f5_total" ->
+                        if (leg.playerId != null || leg.side !in directions || (leg.line ?: 0.0) <= 0) return null
+                    else ->
+                        if (leg.playerKey.isEmpty() || leg.side !in directions ||
+                            leg.line == null && key != "player_anytime_td") return null
+                }
+            }
+            return SameGameTicket(legs, book?.takeIf { it.isNotBlank() })
+        }
+    }
+}
+
+/**
+ * The displayed ticket's legs, or null when any leg cannot be stated exactly.
+ * Lines and directions come from the engine, never from abbreviated labels.
+ * [sourceId] is the engine's `gameKey`; [gameId] is the slate id the save uses.
+ */
+fun ParlayTicket.sameGameLegs(gameId: String, sourceId: String, awayCode: String, homeCode: String): List<SameGameLeg>? {
+    val sport = sports.singleOrNull() ?: return null
+    if (sourceId.isBlank()) return null
+    return legs.map { leg ->
+        if (leg.gameKey != sourceId || leg.sport != sport) return null
+        if (leg.kind == ParlayLeg.Kind.PROP) {
+            val player = leg.propPlayerId ?: return null
+            val side = if (leg.propOver ?: return null) "over" else "under"
+            return@map SameGameLeg(gameId, leg.marketKey, side, "${leg.subject} · ${leg.betText}", leg.odds, leg.propLine, player)
+        }
+        // NFL team legs are priced at assumed juice, so only MLB prices are real quotes.
+        if (sport != ParlaySport.MLB) return null
+        val prefix = if (leg.marketKey.startsWith("f5_")) "f5_" else ""
+        val (market, side) = when (val key = leg.marketKey.removePrefix("f5_")) {
+            "ml", "rl" -> (if (key == "ml") "moneyline" else "spread") to when {
+                leg.backedTeamAbbr.equals(homeCode, ignoreCase = true) -> "home"
+                leg.backedTeamAbbr.equals(awayCode, ignoreCase = true) -> "away"
+                else -> return null
+            }
+            "ou" -> "total" to (leg.totalsSide ?: return null)
+            else -> return null
+        }
+        SameGameLeg(gameId, prefix + market, side, leg.betText, leg.odds, leg.teamLine)
+    }
+}
+
 /** One leg per matchup. Same-game odds require a book's correlated quote. */
 class WatchlistEstimate(val picks: List<SavedPick>) {
     private val counted = picks.filter { it.eligible && !it.excluded }.groupBy { it.game }.values.map { group ->
@@ -154,6 +318,10 @@ class WatchlistEstimate(val picks: List<SavedPick>) {
             p.price?.let { append(" (${HomeFeedFormat.price(it)})") }
             appendLine()
             appendLine("   ${p.matchup} · ${p.sport} · ${p.timeLabel}")
+            p.sameGame?.let { ticket ->
+                ticket.legs.forEach { appendLine("   • ${it.title} (${HomeFeedFormat.price(it.odds)})") }
+                appendLine("   Individual prices${ticket.book?.let { " at $it" }.orEmpty()}. No combined quote.")
+            }
         }
         legs.forEachIndexed { i, p -> append("${i + 1}. "); entry(p) }
         odds?.let {
@@ -164,7 +332,7 @@ class WatchlistEstimate(val picks: List<SavedPick>) {
             appendLine(if (legs.isEmpty()) "Saved picks" else "Also saved, excluded from the estimate")
             other.forEach { append("• "); entry(it) }
         }
-        append("Estimates use saved prices. Check current prices at your sportsbook.")
+        append(if (legs.isEmpty()) "Check current prices at your sportsbook." else "Estimates use saved prices. Check current prices at your sportsbook.")
     }
 
     companion object {
@@ -177,7 +345,7 @@ class WatchlistEstimate(val picks: List<SavedPick>) {
 
 fun List<SavedPick>.choose(pick: SavedPick, include: Boolean) = map {
     when {
-        it.game != pick.game -> it
+        it.game != pick.game || it.sameGame != null -> it
         !include -> it.copy(excluded = true, chosen = false)
         it.id == pick.id -> it.copy(excluded = false, chosen = true)
         else -> it.copy(chosen = false)

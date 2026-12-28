@@ -1,6 +1,7 @@
 package com.wagerproof.app.nav
 
 import com.wagerproof.core.stores.MainTabStore
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 
 /**
  * Destinations reachable inside the signed-in shell. iOS models these as per-tab
@@ -35,6 +36,11 @@ sealed interface AppRoute {
     }
 
     data object AgentCreate : AppRoute { override val homeTab = MainTabStore.Tab.Agents }
+
+    /** One player's market. [fromWatchlist] brings the Watchlist sheet back when this page closes. */
+    data class PlayerProp(val prop: PlayerPropRoute, val fromWatchlist: Boolean = false) : AppRoute {
+        override val homeTab = MainTabStore.Tab.Games
+    }
 
     /** Shell destinations are pushed on whichever tab opened them, as on iOS. */
     data object Settings : AppRoute { override val homeTab = MainTabStore.Tab.Games }

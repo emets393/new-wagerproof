@@ -1,5 +1,11 @@
 package com.wagerproof.app.features.gamecards
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,10 +33,13 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +51,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -52,10 +62,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wagerproof.app.features.components.LocalMatchupStripVisible
 import com.wagerproof.app.features.home.LocalMatchupAccessory
 import com.wagerproof.app.features.home.MatchupAccessoryHeight
 import com.wagerproof.core.design.components.LiquidGlassCapsule
 import com.wagerproof.core.design.tokens.AppColors
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -63,9 +75,10 @@ import kotlinx.coroutines.launch
  * Shared full-bleed paging detail engine — port of iOS `GameDetailCarousel.swift`.
  *
  * A [HorizontalPager] over the sport's sorted slate, starting at the tapped
- * game. `beyondViewportPageCount = games.size` pre-builds every page (mirrors
- * the iOS "build all pages" anti-jank decision). A floating matchup chip strip
- * pins to the bottom when the slate has more than one game.
+ * game. Only the neighbours are pre-built: every page starts its own network
+ * loads, so building the slate fetched props, splits and history for games nobody
+ * opened. A floating matchup chip strip pins to the bottom when the slate has more
+ * than one game; it hides while the reader scrolls down.
  */
 @Composable
 fun <G> GameDetailCarousel(
@@ -103,42 +116,47 @@ fun <G> GameDetailCarousel(
     val heroTopInset = safeTop + 44.dp
     val stripBottomInset = if (safeBottom > 0.dp) safeBottom else 12.dp
 
-    Box(modifier.fillMaxSize()) {
-        HorizontalPager(
-            state = pagerState,
-            beyondViewportPageCount = games.size,
-            modifier = Modifier.fillMaxSize(),
-        ) { index ->
-            val accessoryInset = if (accessory != null && index == accessoryIndex) MatchupAccessoryHeight else 0.dp
-            page(games[index], heroTopInset, safeBottom + stripHeight + 24.dp + accessoryInset)
+    var isStripVisible by remember { mutableStateOf(true) }
+    val setStripVisible = remember { { visible: Boolean -> isStripVisible = visible } }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.drop(1).collect {
+            isStripVisible = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
+    }
 
-        // One stationary additive glow sits above the pager. Page-local hero
-        // masks are neutral, so only content translates during a swipe while
-        // this layer smoothly re-tints when currentPage changes. This mirrors
-        // iOS GameDetailCarousel's fixed `.plusLighter` TeamAuraBackground.
+    Box(modifier.fillMaxSize().background(AppColors.appSurface)) {
+        // One stationary aura BEHIND transparent pages. Only content moves during a
+        // swipe while the colors cross-fade, and nothing tints the text above it.
         Box(
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.36f)
+                .height(390.dp)
                 .graphicsLayer {
-                    alpha = 0.9f
-                    blendMode = BlendMode.Plus
+                    alpha = 0.66f
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
                     drawContent()
                     drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color.White,
-                            0.62f to Color.White,
-                            1f to Color.Transparent,
-                        ),
+                        brush = Brush.verticalGradient(0f to Color.White, 1f to Color.Transparent),
                         blendMode = BlendMode.DstIn,
                     )
                 },
         ) {
-            background(games[pagerState.currentPage])
+            background(games[pagerState.currentPage.coerceIn(0, games.lastIndex)])
+        }
+
+        CompositionLocalProvider(LocalMatchupStripVisible provides setStripVisible) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize(),
+            ) { index ->
+                val accessoryInset = if (accessory != null && index == accessoryIndex) MatchupAccessoryHeight else 0.dp
+                page(games[index], heroTopInset, safeBottom + stripHeight + 24.dp + accessoryInset)
+            }
         }
 
         if (accessory != null && pagerState.currentPage == accessoryIndex) {
@@ -149,7 +167,12 @@ fun <G> GameDetailCarousel(
             ) { accessory() }
         }
 
-        if (games.size > 1) {
+        AnimatedVisibility(
+            visible = games.size > 1 && isStripVisible,
+            enter = fadeIn(tween(240)) + slideInVertically(tween(240)) { it },
+            exit = fadeOut(tween(240)) + slideOutVertically(tween(240)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             MatchupChipStrip(
                 games = games,
                 // Passed as a lambda so each chip reads the pager's page inside
@@ -158,7 +181,6 @@ fun <G> GameDetailCarousel(
                 chip = chip,
                 onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .padding(PaddingValues(start = 14.dp, end = 14.dp, bottom = stripBottomInset)),
             )
         }

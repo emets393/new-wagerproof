@@ -231,6 +231,10 @@ fun nbaFormatAmerican(value: Double?): String {
     return if (rounded > 0) "+$rounded" else "$rounded"
 }
 
+/** Feed odds arrive as doubles. Null unless they are a real American price. */
+fun nbaOdds(value: Double?): Int? =
+    value?.takeIf { it.isFinite() }?.let { kotlin.math.round(it) }?.takeIf { kotlin.math.abs(it) in 100.0..1_000_000.0 }?.toInt()
+
 fun nbaBetterAmerican(candidate: Double, current: Double): Boolean = candidate > current
 
 fun nbaPickSide(row: NbaSlateProp, defs: Map<String, NbaPropDef>): NbaPickSide? {
@@ -319,9 +323,14 @@ fun nbaClearedCount(rate: Double?, games: Double?): Int? {
     return kotlin.math.round(share * games).toInt()
 }
 
-fun nbaBestQuote(quotes: List<NbaBookQuote>, side: NbaPickSide): NbaBookPrice? {
+/**
+ * The best price posted at exactly [line]. Books post different lines, so a price
+ * from another line would describe a bet nobody offers.
+ */
+fun nbaBestQuote(quotes: List<NbaBookQuote>, side: NbaPickSide, line: Double?): NbaBookPrice? {
     var best: NbaBookPrice? = null
     for (quote in quotes) {
+        if (line == null || quote.line != line) continue
         val price = if (side == NbaPickSide.OVER) quote.overOdds else quote.underOdds
         val book = quote.bookmaker.orEmpty()
         if (price == null || book.isEmpty()) continue

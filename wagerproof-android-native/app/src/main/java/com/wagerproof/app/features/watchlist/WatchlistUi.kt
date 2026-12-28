@@ -5,8 +5,21 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,17 +36,22 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
+import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.stores.AuthStore
 import com.wagerproof.core.stores.homefeed.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -94,6 +112,85 @@ private fun SaveSwipe(legs: List<SavedPick>, content: @Composable () -> Unit, on
     }, onDelete = onDelete, allowSave = legs.isNotEmpty(), content = content)
 }
 
+/** Saves a pick built at the moment of the tap, and says what happened. */
+@Composable
+internal fun rememberWatchSaver(onSaved: (() -> Unit)? = null): (SavedPick?) -> Unit {
+    val store = watchlist()
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    return remember(store, context, haptic, onSaved) {
+        { pick ->
+            val result = store.save(pick)
+            if (result == SaveResult.SAVED) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (result == SaveResult.SAVED && onSaved != null) onSaved()
+            else Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/**
+ * One tap opens, two taps save. The save is also a named accessibility action.
+ * Inert behind a locked feature. [pick] returns null when the bet can't be stated.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Modifier.watchTap(onOpen: (() -> Unit)?, openLabel: String? = null, pick: () -> SavedPick?): Modifier {
+    if (LocalFeatureGatePreview.current) return this
+    val pulse = remember { mutableIntStateOf(0) }
+    val opacity = remember { Animatable(0f) }
+    val announce = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+    val show = remember { { pulse.intValue += 1 } }
+    // Keep native announcements for TalkBack and for unsuccessful saves.
+    val save = rememberWatchSaver(if (announce?.isTouchExplorationEnabled == true) null else show)
+    val currentPick by rememberUpdatedState(pick)
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    if (pulse.intValue != 0) LaunchedEffect(pulse.intValue) {
+        opacity.snapTo(1f)
+        delay(850)
+        opacity.animateTo(0f, tween(340))
+    }
+    val target = if (onOpen != null) {
+        combinedClickable(role = Role.Button, onClickLabel = openLabel, onDoubleClick = { save(currentPick()) }, onClick = onOpen)
+    } else {
+        pointerInput(save) { detectTapGestures(onDoubleTap = { save(currentPick()) }) }
+    }
+    return target.semantics {
+        customActions = listOf(CustomAccessibilityAction("Save to Watchlist") { save(currentPick()); true })
+    }.drawWithContent {
+        drawContent()
+        val alpha = opacity.value
+        if (alpha <= 0f) return@drawWithContent
+        val layout = measurer.measure(SaveResult.SAVED.message, TextStyle(fontWeight = FontWeight.Bold, fontSize = 13.sp))
+        val width = layout.size.width + 24.dp.toPx()
+        val height = layout.size.height + 14.dp.toPx()
+        if (width > size.width || height > size.height) {
+            // Narrow price tiles can only fit the short confirmation.
+            val short = measurer.measure("Saved", TextStyle(fontWeight = FontWeight.Bold, fontSize = 13.sp))
+            drawRoundRect(Color(0xFF113D29), cornerRadius = CornerRadius(12.dp.toPx()), alpha = alpha)
+            drawText(short, Color.White, Offset(center.x - short.size.width / 2f, center.y - short.size.height / 2f), alpha)
+        } else {
+            drawRoundRect(Color(0xFF113D29), Offset(center.x - width / 2, center.y - height / 2),
+                Size(width, height), CornerRadius(height / 2), alpha = alpha)
+            drawText(layout, Color.White, Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f), alpha)
+        }
+    }
+}
+
+@Composable
+internal fun SaveTicketButton(pick: () -> SavedPick?) {
+    if (LocalFeatureGatePreview.current) return
+    val save = rememberWatchSaver()
+    Column(Modifier.fillMaxWidth()) {
+        Button(onClick = { save(pick()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = AppColors.appPrimary, contentColor = Color.Black)) {
+            Icon(Icons.Filled.BookmarkAdd, null)
+            Text("Save to Watchlist", Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+        }
+        Text("Saved as one ticket with each leg’s own price. Your sportsbook sets the combined price.",
+            Modifier.padding(top = 6.dp), fontSize = 12.sp, color = AppColors.appTextSecondary)
+    }
+}
+
 /** Material owns gesture arbitration, velocity and cancellation. A successful save leaves the row in place. */
 @Composable
 private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Unit)? = null, allowSave: Boolean = true, content: @Composable () -> Unit) {
@@ -141,7 +238,7 @@ private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WatchlistHost() {
+internal fun WatchlistHost(hidden: Boolean = false, onOpenProp: (PlayerPropRoute) -> Unit) {
     val graph = appGraph()
     val store = watchlist()
     if (store.saved.isNotEmpty()) {
@@ -150,7 +247,11 @@ internal fun WatchlistHost() {
             store.sync(graph)
         }
     }
-    if (!store.presented) return
+    // A props link replaces whatever is open, including this sheet.
+    LaunchedEffect(store) {
+        snapshotFlow { graph.homeFeed.openedLinks }.drop(1).collect { store.presented = false }
+    }
+    if (!store.presented || hidden) return
     val context = LocalContext.current
     val now by clock()
     val (upcoming, started) = store.saved.partition { it.upcoming(now) }
@@ -194,6 +295,7 @@ internal fun WatchlistHost() {
                 items(grouped, key = { it.id }) { pick ->
                     val checked = pick.id in estimate.ids
                     val note = when {
+                        pick.sameGame != null -> null
                         pick.side == "undecided" -> "No side selected"
                         pick.price == null -> "No price available"
                         !checked && grouped.any { it.game == pick.game && it.id in estimate.ids } -> "Same game · choose one"
@@ -201,35 +303,42 @@ internal fun WatchlistHost() {
                         else -> null
                     }
                     SwipeAction(true, { store.remove(listOf(pick)) }) {
-                        SavedRow(pick, checked, note) { store.choose(pick, !checked) }
+                        SavedRow(pick, checked, note, onOpenProp) { store.choose(pick, !checked) }
                     }
                 }
                 if (started.isNotEmpty()) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Started", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            // A ticket with no posted start may or may not be under way today.
+                            val unknown = started.any { it.sameGame != null && it.start == null && it.date == HomeFeedFormat.dateKey(now) }
+                            Text(if (unknown) "Started or time unknown" else "Started", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                             TextButton(onClick = { store.remove(started) }) { Text("Clear started", color = AppColors.appPrimary) }
                         }
                     }
                     items(started, key = { it.id }) { p ->
-                        SwipeAction(true, { store.remove(listOf(p)) }) { SavedRow(p, false, null, null) }
+                        SwipeAction(true, { store.remove(listOf(p)) }) { SavedRow(p, false, null, onOpenProp, null) }
                     }
                 }
             }
             SnackbarHost(snackbar)
-            if (upcoming.isNotEmpty()) EstimatePanel(store, estimate)
+            if (upcoming.any { it.sameGame == null }) EstimatePanel(store, estimate)
         }
     }
 }
 
 @Composable
-private fun SavedRow(pick: SavedPick, checked: Boolean, note: String?, toggle: (() -> Unit)?) {
+private fun SavedRow(pick: SavedPick, checked: Boolean, note: String?, onOpenProp: (PlayerPropRoute) -> Unit, toggle: (() -> Unit)?) {
+    pick.sameGame?.let { return TicketRow(pick, it) }
+    val prop = remember(pick) { PlayerPropRoute.of(pick) }
     Row(Modifier.fillMaxWidth().padding(bottom = 3.dp).clip(RoundedCornerShape(14.dp))
         .background(AppColors.appSurfaceElevated)
-        .clickable(enabled = toggle != null && pick.eligible) { toggle?.invoke() }
+        // A prop opens its player page, so only its checkbox counts it.
+        .clickable(enabled = prop != null || toggle != null && pick.eligible,
+            onClickLabel = if (prop != null) "Open player prop" else null) { if (prop != null) onOpenProp(prop) else toggle?.invoke() }
         .padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (toggle != null) {
-            Checkbox(checked, null, enabled = pick.eligible, colors = CheckboxDefaults.colors(checkedColor = AppColors.appPrimary))
+            Checkbox(checked, if (prop != null) { _ -> toggle() } else null,
+                Modifier.semantics { contentDescription = if (checked) "Exclude from estimate" else "Count in estimate" }, enabled = pick.eligible, colors = CheckboxDefaults.colors(checkedColor = AppColors.appPrimary))
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -239,6 +348,27 @@ private fun SavedRow(pick: SavedPick, checked: Boolean, note: String?, toggle: (
             note?.let { Text(it, fontSize = 12.sp, color = AppColors.appPending) }
         }
         pick.price?.let { Text(HomeFeedFormat.price(it), fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+@Composable
+private fun TicketRow(pick: SavedPick, ticket: SameGameTicket) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 3.dp).clip(RoundedCornerShape(14.dp))
+        .background(AppColors.appSurfaceElevated).padding(horizontal = 12.dp, vertical = 14.dp)
+        .semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
+            Text(pick.title, fontWeight = FontWeight.SemiBold)
+            Text("${pick.matchup} · ${pick.sport}", fontSize = 12.sp, color = AppColors.appTextSecondary)
+            Text(pick.timeLabel, fontSize = 12.sp, color = AppColors.appTextSecondary)
+        }
+        ticket.legs.forEach { leg ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(leg.title, Modifier.weight(1f), fontSize = 14.sp)
+                Text(HomeFeedFormat.price(leg.odds), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Text("Saved leg prices${ticket.book?.let { " at $it" }.orEmpty()}. No combined quote, so this ticket stays out of the estimate.",
+            fontSize = 12.sp, color = AppColors.appTextSecondary)
     }
 }
 

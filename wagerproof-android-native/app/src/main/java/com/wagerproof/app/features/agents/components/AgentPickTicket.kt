@@ -78,7 +78,9 @@ import com.wagerproof.app.features.gamecards.CFBTeamColors
 import com.wagerproof.app.features.gamecards.NBATeams
 import com.wagerproof.app.features.nfl.NFLTeamColors
 import com.wagerproof.core.design.components.WagerproofShield
+import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentSport
 import com.wagerproof.core.models.CFBTeamAssets
@@ -317,6 +319,8 @@ internal fun AgentPlayTicket(
     forSharing: Boolean = false,
     onFactor: ((PickFactor) -> Unit)? = null,
     onAudit: (() -> Unit)? = null,
+    /** Opens the live player page. Null for anything but an open prop. */
+    onTitle: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ball = sport?.let { rememberVectorPainter(it.iconVector()) }
@@ -358,10 +362,18 @@ internal fun AgentPlayTicket(
                     )
                 }
             }
-            Text(
-                title, Modifier.semantics { heading() }, color = AppColors.appTextPrimary,
-                fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold,
-            )
+            val linked = onTitle != null && !forSharing
+            Row(
+                if (linked) Modifier.clickable(role = Role.Button, onClickLabel = "Open player prop") { onTitle?.invoke() }.heightIn(min = 48.dp)
+                else Modifier,
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    title, Modifier.weight(1f, fill = false).semantics { heading() }, color = AppColors.appTextPrimary,
+                    fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold,
+                )
+                if (linked) Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, Modifier.size(20.dp), tint = AppColors.appTextSecondary)
+            }
             content()
             HorizontalDivider(color = TicketDivider)
             val metrics: List<@Composable (Modifier) -> Unit> = listOf(
@@ -458,13 +470,16 @@ internal fun ExpandedAgentPickTicket(
     forSharing: Boolean = false,
     onFactor: ((PickFactor) -> Unit)? = null,
     onAudit: (() -> Unit)? = null,
+    onProp: ((PlayerPropRoute) -> Unit)? = null,
 ) {
+    val prop = if (onProp != null) PlayerPropRoute.of(pick) else null
     AgentPlayTicket(
         title = pick.pickSelection.ifBlank { PickTicketFormat.market(pick) },
         subtitle = "${pick.sport.label} · ${PickTicketFormat.market(pick)} · ${PickTicketFormat.gameDate(pick.gameDate)}",
         result = pick.result, odds = pick.odds, stake = pick.units, confidence = pick.confidence,
         reasoning = reasoning, agent = agent, sport = pick.sport, modifier = modifier,
         showsBranding = showsBranding, forSharing = forSharing, onFactor = onFactor, onAudit = onAudit,
+        onTitle = prop?.let { { onProp?.invoke(it) } },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

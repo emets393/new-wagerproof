@@ -82,7 +82,7 @@ object PlayerPropFeed {
                     gameTimeEt = m.gameTimeEt,
                     officialDate = m.officialDate,
                     gamePk = m.gamePk,
-                    preferredMarket = filters.market,
+                    preferredMarket = filters.market ?: headline.row.market,
                     props = group.props,
                     transitionID = "prop-${m.gamePk}-${group.playerId}-batter",
                 )
@@ -135,7 +135,7 @@ object PlayerPropFeed {
             gameTimeEt = m.gameTimeEt,
             officialDate = m.officialDate,
             gamePk = m.gamePk,
-            preferredMarket = filters.market,
+            preferredMarket = filters.market ?: headline.row.market,
             props = myProps,
             transitionID = "prop-${m.gamePk}-${starter.pitcherId}-pitcher",
         )
@@ -176,7 +176,7 @@ object PlayerPropFeed {
             gameTimeEt = m.gameTimeEt,
             officialDate = m.officialDate,
             gamePk = m.gamePk,
-            preferredMarket = filters.market,
+            preferredMarket = filters.market ?: headline.row.market,
             props = myProps,
             transitionID = "prop-${m.gamePk}-${row.playerId}-batter",
         )

@@ -8,6 +8,18 @@ Tests: `wagerproof-ios-native/scripts/test-watchlist.sh`. It needs no app build,
 
 Android uses Material swipe actions, a modal sheet and the system share chooser. `features/watchlist/WatchlistStore.kt` keeps the saved selections and slider value in preferences scoped to the account. `core/stores` contains the pricing and ticket conversion rules in `homefeed/Watchlist.kt`. Run `./gradlew :core:stores:testDebugUnitTest --tests "*WatchlistTest"` from the Android project.
 
+## Same-game tickets on Android
+
+`SavedPick.sameGame` saves two to four legs from one game as a single item. `ParlayTicket.sameGameLegs` converts a Parlay God ticket and returns null if any leg cannot be stated exactly. NFL team legs are refused because their prices are assumed.
+
+- Duplicate markets, opposite teams, alternate lines, invalid prices and legs from another game are refused.
+- Each leg keeps its own price. There is no combined price, and a ticket never enters the estimate.
+- A ticket with no posted start cannot be saved on game day and leaves the active list that day.
+- `ParlayGodDetailSheet(saveTicket = …)` shows the save button. `Modifier.watchTap` adds double tap to save on other bets. `SavedPick.matchup` and `SavedPick.playerProp` build those picks.
+- All five matchup pages save recommended plays and market sections on double tap (`Modifier.matchupSave`). NFL and MLB save Matchup Parlays as tickets. CFB saves its spread and total parlay with the book that posted both prices.
+
+A saved prop opens its player page. Its checkbox controls the estimate. Android has no sportsbook handoff.
+
 ## Estimate
 
 - One pick per game counts. Same-game prices are never multiplied, because only a sportsbook can price that correlation.
