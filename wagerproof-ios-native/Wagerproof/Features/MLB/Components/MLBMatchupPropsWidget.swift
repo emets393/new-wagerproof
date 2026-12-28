@@ -4,23 +4,22 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
-/// Player-props digest for the MLB game-detail sheet.
-///
-/// The strongest qualified recent-form signal gets a real values-vs-line
-/// chart. The remaining starter/extreme/top-order signals stay compact and
-/// tappable. Full team-grouped depth remains in `MatchupPropsDetailSheet`.
+/// Player-props digest for the MLB game-detail sheet: pick a player, see their
+/// strongest posted line against recent results. Full team-grouped depth stays
+/// in `MatchupPropsDetailSheet`.
 struct MLBMatchupPropsWidget: View {
     /// Passed in rather than looked up here — the parent already resolves it
     /// for the expand action, and doing the lookup twice per body pass was
     /// pure waste.
     let matchup: MLBPropMatchup
-    /// Shared zoom namespace owned by the carousel; rows are the
+    /// Shared zoom namespace owned by the carousel; the selected signal is the
     /// `matchedTransitionSource` and the pushed detail is the `.zoom` target.
     let namespace: Namespace.ID
     let onSelect: (PlayerPropSelection) -> Void
     let onExpand: () -> Void
 
     @Environment(PropsStore.self) private var propsStore
+    @State private var selectedPlayerId: Int?
 
     var body: some View {
         // Both halves of the props pipeline are memoized against the store's
@@ -30,60 +29,66 @@ struct MLBMatchupPropsWidget: View {
             let itemsById = PlayerPropFeedCache.itemsById(for: matchup,
                                                           storeID: propsStore.feedCacheID,
                                                           version: propsStore.matchupsVersion)
-            InsightWidgetSection(
-                title: "Player Props",
-                systemImage: "figure.baseball",
-                iconTint: Color.appPrimary,
-                badge: summary.badge,
-                expandLabel: "All \(summary.totalProps) props",
-                onExpand: onExpand
-            ) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(summary.headline)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Player props summary: \(summary.headline)")
-
-                    Label(summary.explainer, systemImage: "chart.bar.fill")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let featuredId = summary.featuredPlayerId,
-                       let signal = summary.signals.first(where: { $0.playerId == featuredId }),
-                       let item = itemsById[featuredId] {
-                        FeaturedPropSignalCard(signal: signal, item: item) {
-                            onSelect(item.selection)
-                        }
-                        .matchedTransitionSource(id: item.selection.transitionID, in: namespace)
-                    }
-
-                    let secondarySignals = summary.signals.filter {
-                        $0.playerId != summary.featuredPlayerId
-                    }
-                    if !secondarySignals.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(summary.featuredPlayerId == nil ? "POSTED PROP SIGNALS" : "OTHER POSTED PROP SIGNALS")
-                                .font(.system(size: 9, weight: .bold))
-                                .tracking(0.7)
-                                .foregroundStyle(Color.appTextMuted)
-
-                            VStack(spacing: 8) {
-                                ForEach(secondarySignals) { signal in
+            let signals = summary.signals.filter { itemsById[$0.playerId] != nil }
+            let active = signals.first { $0.playerId == selectedPlayerId }
+                ?? signals.first { $0.playerId == summary.featuredPlayerId }
+                ?? signals.first
+            MLBMatchupWidget(title: "Player Props", info: .playerProps) {
+                VStack(alignment: .leading, spacing: 24) {
+                    if signals.count > 1 {
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: 16) {
+                                ForEach(signals) { signal in
                                     if let item = itemsById[signal.playerId] {
-                                        PropSignalRow(signal: signal, item: item) {
-                                            onSelect(item.selection)
-                                        }
-                                        .matchedTransitionSource(id: item.selection.transitionID, in: namespace)
+                                        playerTab(signal, item: item, selected: signal.playerId == active?.playerId)
                                     }
                                 }
                             }
+                            .padding(2)
                         }
+                        .scrollIndicators(.hidden)
+                        .sensoryFeedback(.selection, trigger: selectedPlayerId)
                     }
+
+                    if let active, let item = itemsById[active.playerId] {
+                        FeaturedPropSignalCard(signal: active, item: item) {
+                            onSelect(item.selection)
+                        }
+                        .matchedTransitionSource(id: item.selection.transitionID, in: namespace)
+                        .id(active.playerId)
+                    }
+
+                    Text(summary.headline)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    InsightExpandFooter(label: "All \(summary.totalProps) props", action: onExpand)
                 }
             }
         }
+    }
+
+    private func playerTab(_ signal: PropSignal, item: PlayerPropFeedItem, selected: Bool) -> some View {
+        Button { selectedPlayerId = signal.playerId } label: {
+            VStack(spacing: 7) {
+                PlayerHeadshot(playerId: signal.playerId, size: 48)
+                    .frame(width: 48, height: 48)
+                    .overlay(Circle().stroke(
+                        selected ? Color.appTextPrimary : Color(hex: Int(item.teamPrimaryHex)).opacity(0.8),
+                        lineWidth: selected ? 2.5 : 1.5
+                    ))
+                Text(signal.playerName.split(separator: " ").dropFirst().joined(separator: " "))
+                    .font(.system(size: 12, weight: selected ? .bold : .medium))
+                    .foregroundStyle(selected ? Color.appTextPrimary : Color.appTextSecondary)
+                    .lineLimit(1)
+            }
+            .frame(width: 70)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(signal.playerName)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -100,7 +105,7 @@ private struct FeaturedPropSignalCard: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 10) {
                     PlayerHeadshot(playerId: signal.playerId, size: 40)
                         .frame(width: 40, height: 40)
@@ -137,26 +142,14 @@ private struct FeaturedPropSignalCard: View {
                         .foregroundStyle(Color.appTextMuted)
                 }
 
-                HStack(spacing: 7) {
-                    Text(market)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .lineLimit(1)
-
-                    Text("OVER \(MLBPlayerProps.formatLine(computed.line))")
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .tracking(0.35)
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(tint.opacity(0.13), in: Capsule())
-
-                    Spacer(minLength: 4)
-
-                    let overOdds = MLBPlayerProps.formatOdds(computed.overOdds)
-                    if overOdds != "-" {
-                        Text(overOdds)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Over \(MLBPlayerProps.formatLine(computed.line)) \(market)")
+                        .mlbPickText()
+                        .multilineTextAlignment(.leading)
+                    if let prices {
+                        Text(prices)
+                            .font(.system(size: 14))
+                            .monospacedDigit()
                             .foregroundStyle(Color.appTextSecondary)
                     }
                 }
@@ -177,16 +170,7 @@ private struct FeaturedPropSignalCard: View {
                     chartLegend
                 }
             }
-            .padding(12)
-            .background(
-                Color.appSurfaceMuted.opacity(0.30),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.appBorder.opacity(0.50), lineWidth: 0.75)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.impact(weight: .light), trigger: item.selection.id)
@@ -195,6 +179,13 @@ private struct FeaturedPropSignalCard: View {
             "\(signal.playerName), \(market), over \(MLBPlayerProps.formatLine(computed.line)), \(computed.l10.fractionLabel) recent games over, \(computed.l10.pctLabel) recent over rate, \(computed.season.pctLabel) season over rate"
         )
         .accessibilityHint("Opens this player's prop details")
+    }
+
+    private var prices: String? {
+        let over = MLBPlayerProps.formatOdds(computed.overOdds)
+        let under = MLBPlayerProps.formatOdds(computed.underOdds)
+        let parts = [over == "-" ? nil : "Over \(over)", under == "-" ? nil : "Under \(under)"].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var playerContext: String {
@@ -320,110 +311,6 @@ private struct PropEvidenceChart: View {
               let month = Int(parts[1]),
               let day = Int(parts[2].prefix(2)) else { return nil }
         return "\(month)/\(day)"
-    }
-}
-
-// MARK: - Secondary signals
-
-/// Compact evidence row: identity + explicit line + recent outcomes + over rate.
-private struct PropSignalRow: View {
-    let signal: PropSignal
-    let item: PlayerPropFeedItem
-    let onTap: () -> Void
-
-    init(signal: PropSignal, item: PlayerPropFeedItem, onTap: @escaping () -> Void) {
-        self.signal = signal
-        self.item = item
-        self.onTap = onTap
-    }
-
-    private var computed: MLBPropComputedAtLine { signal.headline.computed }
-    private var market: String { MLBPlayerProps.marketLabel(signal.headline.row.market) }
-    private var pctColor: Color { propRateTint(computed) }
-
-    var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    PlayerHeadshot(playerId: signal.playerId, size: 30)
-                        .frame(width: 30, height: 30)
-                        .overlay(
-                            Circle().stroke(Color(hex: Int(item.teamPrimaryHex)).opacity(0.8), lineWidth: 1.5)
-                        )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(signal.playerName)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.appTextPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Text("\(market) · Over \(MLBPlayerProps.formatLine(computed.line))")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.appTextSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-
-                    Spacer(minLength: 6)
-
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(computed.l10.pctLabel)
-                            .font(.system(size: 17, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(pctColor)
-                        Text("\(computed.l10.fractionLabel) over")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.appTextMuted)
-                }
-
-                PropRecentOutcomeTrack(strip: computed.miniStrip)
-            }
-            .padding(10)
-            .background(
-                Color.appSurfaceMuted.opacity(0.24),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.appBorder.opacity(0.42), lineWidth: 0.75)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .sensoryFeedback(.impact(weight: .light), trigger: item.selection.id)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(signal.playerName), \(market), over \(MLBPlayerProps.formatLine(computed.line)), \(computed.l10.fractionLabel) recent games over, \(computed.l10.pctLabel)"
-        )
-        .accessibilityHint("Opens this player's prop details")
-    }
-}
-
-private struct PropRecentOutcomeTrack: View {
-    let strip: [(cleared: Bool, value: Double)]
-
-    var body: some View {
-        GeometryReader { geometry in
-            let count = max(strip.count, 1)
-            let gap: CGFloat = 3
-            let width = max(2, (geometry.size.width - gap * CGFloat(count - 1)) / CGFloat(count))
-
-            HStack(spacing: gap) {
-                ForEach(Array(strip.enumerated()), id: \.offset) { _, result in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(result.cleared ? Color.appWin : Color.appAccentBlue.opacity(0.66))
-                        .frame(width: width)
-                }
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-        }
-        .frame(height: 7)
-        .accessibilityHidden(true)
     }
 }
 

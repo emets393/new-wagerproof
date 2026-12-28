@@ -30,7 +30,7 @@ struct F5SplitsDetailSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(matchup.game.awayAbbr) @ \(matchup.game.homeAbbr) · First-5 Splits")
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Color.appTextPrimary)
             Text("\(MLBFormatting.dateLabel(matchup.game.officialDate)) · \(MLBFormatting.gameTime(matchup.game.gameTimeEt))")
                 .font(.system(size: 12, weight: .semibold))

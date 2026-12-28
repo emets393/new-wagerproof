@@ -28,6 +28,7 @@
 		0E08F7E22E68BFA8E2ECC230 /* MLBTrendsMatrixAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35BA5B2B80774E94320C2B2A /* MLBTrendsMatrixAdapter.swift */; };
 		0ED59796036B10CDC430EBFB /* WeekLongParlaysSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53F3ED210511E092416A5B3D /* WeekLongParlaysSection.swift */; };
 		0EDD90413FBDA618BA10EDB7 /* NFLGameBottomSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5022171A4B0061D23B716C9A /* NFLGameBottomSheet.swift */; };
+		B43019876AF4317BD66E4012 /* NFLMatchupComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43019876AF4317BD66E4013 /* NFLMatchupComponents.swift */; };
 		0F259632E3C800938CEDA5B6 /* AgentOverlapFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E3667BAD8F8D481ABFA628D /* AgentOverlapFooter.swift */; };
 		0F353C20DF49F263D1893FED /* HistoricalAnalysisView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20277CE02877AF69AC01F45A /* HistoricalAnalysisView.swift */; };
 		0F43AC930A115D446DED26B3 /* SignalBacktestChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = A69C7ECBE228E3E886E88FB6 /* SignalBacktestChart.swift */; };
@@ -272,6 +273,7 @@
 		8886FED69247BB44D79FEDBC /* achievement_FirstFollow.png in Resources */ = {isa = PBXBuildFile; fileRef = BA03A26DD2C1BAA50BDA42EB /* achievement_FirstFollow.png */; };
 		88C9E79A0CCFA949D2D85FFC /* NCAABGameCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 974EF974A52B54A62B542063 /* NCAABGameCard.swift */; };
 		89FF154E4DFAC4B37DFFA15E /* TopAgentPicksFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70E77A9B5CF71958FB20567 /* TopAgentPicksFeed.swift */; };
+		23407910799DA4B37DFFA15E /* MatchupAgentPicks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7609AEA9653D71958FB20567 /* MatchupAgentPicks.swift */; };
 		8A2D2C99755292B79C0D3652 /* achievement_WagerbotPartner_locked.png in Resources */ = {isa = PBXBuildFile; fileRef = 379171074B18EE4625B07D57 /* achievement_WagerbotPartner_locked.png */; };
 		8A3045563150E9E21EDBB27B /* NCAABTrendsMatrixAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C23DB09C8FCE87C51650980 /* NCAABTrendsMatrixAdapter.swift */; };
 		8A30CE7C9725F32D34470875 /* RoastView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC7DBB5FE3F9C6A0B694C785 /* RoastView.swift */; };
@@ -667,6 +669,7 @@
 		4FD0EDD8C422D603E3A10707 /* WagerproofTrackingTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = WagerproofTrackingTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4FD2E8A2BF7D049B629B7713 /* OnboardingSlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingSlide.swift; sourceTree = "<group>"; };
 		5022171A4B0061D23B716C9A /* NFLGameBottomSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NFLGameBottomSheet.swift; sourceTree = "<group>"; };
+		B43019876AF4317BD66E4013 /* NFLMatchupComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NFLMatchupComponents.swift; sourceTree = "<group>"; };
 		505CEB1D6CB01BE71DFF7754 /* NBAInjuryReportWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NBAInjuryReportWidget.swift; sourceTree = "<group>"; };
 		51877A3330658E14A23DC36C /* achievement_Streak5_locked.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = achievement_Streak5_locked.png; sourceTree = "<group>"; };
 		52055D74E77050EB629D0F6F /* AgentChatRoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChatRoom.swift; sourceTree = "<group>"; };
@@ -991,6 +994,7 @@
 		F6E5EF931AEEE2DD45A9D098 /* WidgetPayloadCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPayloadCache.swift; sourceTree = "<group>"; };
 		F6E6B563F7DB67C3446527A8 /* SportsbookButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SportsbookButtons.swift; sourceTree = "<group>"; };
 		F70E77A9B5CF71958FB20567 /* TopAgentPicksFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopAgentPicksFeed.swift; sourceTree = "<group>"; };
+		7609AEA9653D71958FB20567 /* MatchupAgentPicks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchupAgentPicks.swift; sourceTree = "<group>"; };
 		F80F1D82ADFCB1FFEC3EC37A /* DiscordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscordView.swift; sourceTree = "<group>"; };
 		F937B57475CDFF1ACD94224E /* BettingTrendsInsightWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BettingTrendsInsightWidget.swift; sourceTree = "<group>"; };
 		F95E34700E22491994C4787D /* AchievementViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AchievementViews.swift; sourceTree = "<group>"; };
@@ -1313,6 +1317,7 @@
 			isa = PBXGroup;
 			children = (
 				5022171A4B0061D23B716C9A /* NFLGameBottomSheet.swift */,
+				B43019876AF4317BD66E4013 /* NFLMatchupComponents.swift */,
 				29A2EFE38AE7ED1663AEDAD5 /* NFLGameCarousel.swift */,
 			);
 			path = Sheets;
@@ -1449,6 +1454,7 @@
 				DDE58BDD0763BBB714BC3684 /* TicketDeleteGesture.swift */,
 				54DDF0827DC417838DB5CF63 /* ToolActivityStack.swift */,
 				F70E77A9B5CF71958FB20567 /* TopAgentPicksFeed.swift */,
+				7609AEA9653D71958FB20567 /* MatchupAgentPicks.swift */,
 				53F3ED210511E092416A5B3D /* WeekLongParlaysSection.swift */,
 			);
 			path = Components;
@@ -2652,6 +2658,7 @@
 				7A3442761DBCA41DA59F7273 /* NCAABWiredSections.swift in Sources */,
 				DB94B0080F780B082629EA0C /* NFLBestLinesBlock.swift in Sources */,
 				0EDD90413FBDA618BA10EDB7 /* NFLGameBottomSheet.swift in Sources */,
+				B43019876AF4317BD66E4012 /* NFLMatchupComponents.swift in Sources */,
 				3DFDAFFA1B78DBF8DEBA023C /* NFLGameCard.swift in Sources */,
 				1B3BB07DB7130C01D4BCB582 /* NFLGameCarousel.swift in Sources */,
 				794D88F929849F78D3AFE1DC /* NFLHeadToHeadBlock.swift in Sources */,
@@ -2820,6 +2827,7 @@
 				D1D58091D3C53D9A6CABD4A2 /* ToolExplainerBanner.swift in Sources */,
 				5CA763AA743252BAE55058FB /* ToolRouter.swift in Sources */,
 				89FF154E4DFAC4B37DFFA15E /* TopAgentPicksFeed.swift in Sources */,
+				23407910799DA4B37DFFA15E /* MatchupAgentPicks.swift in Sources */,
 				6AFA08427BAFF85BAC9E292E /* TopOutliersWidgetView.swift in Sources */,
 				2009B7918D8F3462E68ABA38 /* TrackingPermissionGate.swift in Sources */,
 				DE50423B009228327A3BB2B6 /* TrendsHeroGauge.swift in Sources */,

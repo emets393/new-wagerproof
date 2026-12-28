@@ -3,8 +3,7 @@ import WagerproofDesign
 import WagerproofModels
 
 /// NBA recent-trends widget for the game bottom sheet. Mirrors RN
-/// `components/nba/RecentTrendsWidget.tsx`. Collapsible card that lays out
-/// 10 head-to-head metrics with directional color coding (green if a team's
+/// `components/nba/RecentTrendsWidget.tsx`. Lays out 10 head-to-head metrics with directional color coding (green if a team's
 /// number is better than the opponent's; lowerIsBetter inverts for the
 /// defensive-rating row).
 struct NBARecentTrendsWidget: View {
@@ -13,23 +12,14 @@ struct NBARecentTrendsWidget: View {
     let trends: NBAGameTrends?
     let isLoading: Bool
 
-    /// Expansion is driven by the hosting `WidgetSection` header (title +
-    /// chevron + card chrome live there), shared with the other pinned widgets.
-    @Binding var expanded: Bool
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isLoading {
                 ProgressView()
                     .padding(20)
                     .frame(maxWidth: .infinity)
-            } else if expanded {
-                content
             } else {
-                Text("Tap to view recent head-to-head trends")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                content
             }
         }
     }
@@ -43,8 +33,6 @@ struct NBARecentTrendsWidget: View {
                     metricRow(metric, index: idx)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
         } else {
             VStack(spacing: 12) {
                 Image(systemName: "info.circle")
@@ -56,7 +44,6 @@ struct NBARecentTrendsWidget: View {
             }
             .frame(maxWidth: .infinity)
             .padding(24)
-            .padding(.bottom, 12)
         }
     }
 

@@ -50,6 +50,7 @@ struct MLBGameCarousel: View {
         GameDetailCarousel(
             games: games,
             initialGame: initialGame,
+            respectsHorizontalInsets: true,
             onClose: onClose,
             teamColors: { game in
                 let aw = MLBTeams.colors(for: game.awayTeamName ?? game.awayAbbr)

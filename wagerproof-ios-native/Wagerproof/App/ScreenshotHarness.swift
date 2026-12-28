@@ -586,7 +586,35 @@ struct ScreenshotHarnessView: View {
         case .gamesError:
             makeGames(nfl: [], cfb: [], sport: .nfl, state: .failed("Network error: could not reach v_input_values_with_epa"))
         case .nflGameSheet:
-            if let game = GamesFixtures.sampleNFL.first {
+            if UserDefaults.standard.string(forKey: "matchupQA") == "sf" {
+                // Exercise successful saves without depending on the reference game's date.
+                let saveTest = UserDefaults.standard.bool(forKey: "matchupSaveQA")
+                let kickoff = Date().addingTimeInterval(86400)
+                NflGameSheetHarnessHost(game: NFLPrediction(
+                    id: "sf-review", awayTeam: "San Francisco 49ers", homeTeam: "Kansas City Chiefs",
+                    homeMl: 132, awayMl: -155, homeSpread: 2.5, awaySpread: -2.5, overLine: 47,
+                    gameDate: saveTest ? HomeFeedFormat.dateKey(kickoff) : "2026-12-27",
+                    gameTime: saveTest ? kickoff.ISO8601Format() : "2026-12-27T21:25:00Z", trainingKey: "sf-review",
+                    uniqueId: "sf-review", homeAwayMlProb: 0.5925, predTotal: 41, runId: "fixture",
+                    homeSpreadHandle: "43%", awaySpreadHandle: "57%", homeSpreadBets: "36%", awaySpreadBets: "64%",
+                    week: 16, fgSpreadOpen: -3, fgSpreadClose: 2.5, fgTotalOpen: 48.5, fgTotalClose: 47,
+                    ttHomeClose: 22.5, ttAwayClose: 24.5, h1SpreadClose: 1.5, h1TotalClose: 23.5,
+                    h1MlHomeClose: 115, h1MlAwayClose: -135, fgPredMargin: 3.2, fgPredHomePts: 22.12,
+                    fgPredAwayPts: 18.88, h1PredTotal: 20.22, h1PredMargin: 1.82, h1HomeWinProb: 0.5688,
+                    wxTempF: 37, wxWindMph: 5, wxSummary: "Clear"))
+            } else if UserDefaults.standard.bool(forKey: "nflProjectionQA") {
+                // No pick rows. Exercises long names, a tied total, a small away
+                // spread edge and first-half fallbacks on the Duo cover display.
+                NflGameSheetHarnessHost(game: NFLPrediction(
+                    id: "projection-qa", awayTeam: "Washington Commanders", homeTeam: "Tampa Bay Buccaneers",
+                    homeMl: -110, awayMl: 100, homeSpread: -10.5, awaySpread: 10.5, overLine: 47,
+                    gameDate: "2026-09-14", gameTime: "2026-09-14T20:20:00Z",
+                    trainingKey: "projection-qa", uniqueId: "projection-qa", homeAwayMlProb: 0.53,
+                    predTotal: 47, runId: "fixture", week: 2,
+                    ttHomeClose: 28.5, ttAwayClose: 18.5, h1SpreadClose: -3.5, h1TotalClose: 23.5,
+                    h1MlHomeClose: -125, h1MlAwayClose: 110, fgPredMargin: 10.3,
+                    h1PredTotal: 23.4, h1PredMargin: 3.6, h1HomeWinProb: 0.55))
+            } else if let game = GamesFixtures.sampleNFL.first {
                 // NFLGameBottomSheet reads `ProAccessStore` (via
                 // `ProContentSection`) and `AgentPickAuditStore` (via the
                 // inline rationale widget). Inject both so the harness target
@@ -1007,11 +1035,55 @@ private struct NflGameSheetHarnessHost: View {
         self.game = game
         let store = RevenueCatStore()
         store.debugSet(status: .granted, subscriptionType: "monthly", isLoading: false)
+        store.debugSetTier(.pro)
+        let resolved = AdminModeStore()
+        resolved.debugSet(isAdmin: false)
+        _admin = State(initialValue: resolved)
         _rc = State(initialValue: store)
     }
 
+    @ViewBuilder
+    private var reviewMatchup: some View {
+        let time = "2026-12-27T21:25:00Z"
+        let date = "2026-12-27"
+        switch UserDefaults.standard.string(forKey: "matchupQA") {
+        case "nba":
+            let nba = NBAGame(id: "1", gameId: 1, awayTeam: "Boston Celtics", homeTeam: "Miami Heat",
+                awayAbbr: "BOS", homeAbbr: "MIA", homeMl: 155, awayMl: -185, homeSpread: 4.5, awaySpread: -4.5,
+                overLine: 221.5, gameDate: date, gameTime: time, trainingKey: "1", uniqueId: "1",
+                homeAdjOffense: nil, awayAdjOffense: nil, homeAdjDefense: nil, awayAdjDefense: nil, homeAdjPace: nil, awayAdjPace: nil,
+                homeAtsPct: nil, awayAtsPct: 0.64, homeOverPct: nil, awayOverPct: nil,
+                homeAwayMlProb: 0.34, homeAwaySpreadCoverProb: nil, ouResultProb: nil, runId: nil,
+                homeScorePred: 106, awayScorePred: 113, modelFairHomeSpread: 7, modelFairTotal: 219)
+            NBAGameCarousel(games: [nba], initialGame: nba).environment(GamesStore())
+        case "ncaab":
+            let college = NCAABGame(id: "2", gameId: 2, awayTeam: "Duke", homeTeam: "North Carolina",
+                homeMl: 120, awayMl: -148, homeSpread: 2.5, awaySpread: -2.5, overLine: 149.5,
+                gameDate: date, gameTime: time, trainingKey: "2", uniqueId: "2",
+                homeAwayMlProb: 0.32, predHomeMargin: -6, predTotalPoints: 148, homeScorePred: 71,
+                awayScorePred: 77, modelFairHomeSpread: 6, homeTeamAbbrev: "UNC", awayTeamAbbrev: "DUKE")
+            NCAABGameCarousel(games: [college], initialGame: college)
+        case "cfb":
+            CFBGameCarousel(games: GamesFixtures.sampleCFB, initialGame: GamesFixtures.sampleCFB[0])
+        default:
+            NFLGameCarousel(games: [game] + GamesFixtures.sampleNFL.dropFirst(), initialGame: game)
+        }
+    }
+
     var body: some View {
-        NFLGameBottomSheet(game: game)
+        let key = GameConsensusKey.nfl(game)
+        let colors = ["#35bd78", "#6366f1", "#f97316", "#ec4899", "#9a67de"]
+        let agents = colors.enumerated().map { index, color in
+            ConsensusAvatar(avatarId: String(index), name: "Test agent", spriteIndexOverride: index * 3, color: color)
+        }
+        let sample = game.trainingKey == "sf-review" ? GameAgentConsensus(gameId: key, gameDate: game.gameDate, agents: 48, side: "Kansas City Chiefs ML", sideAgents: 27, marketAgents: 27, marketLabel: "moneyline", agreement: 1, threshold: 12, flagged: true, avatars: agents) : GameAgentConsensus(gameId: key, gameDate: game.gameDate, agents: 26, side: game.trainingKey == "projection-qa" ? "Commanders +10.5" : "Eagles -3.5",
+            sideAgents: 18, marketAgents: 24, marketLabel: "spread", agreement: 0.75, threshold: 12, flagged: true,
+            runnerUpSide: game.trainingKey == "projection-qa" ? "Buccaneers -10.5" : "Cowboys +3.5", runnerUpAgents: 6, slateRank: 2, slateGames: 12, avatars: agents)
+        NavigationStack {
+            Color.clear.navigationDestination(isPresented: .constant(true)) { reviewMatchup }
+        }
+            .environment(HomeFeedFixtures.matchupProps())
+            .environment(AgentConsensusStore().debugSet(sport: .nfl, rows: [key: sample]))
             .environment(rc)
             .environment(admin)
             .environment(ProAccessStore(revenueCat: rc, adminMode: admin))
@@ -1524,6 +1596,17 @@ enum AgentStatsFixtures {
 /// shared `MLBTeams` table (no explicit logo URLs passed). `TopAgentPickFeedRow`
 /// is decode-only (custom `init(from:)`), so we hydrate from JSON.
 enum TopAgentPicksFixtures {
+    static let matchupSample: [TopAgentPickFeedRow] = {
+        let json = """
+        [
+          {"id":"qa-1","avatar_id":"qa-a","game_id":"sf-review","sport":"nfl","matchup":"San Francisco 49ers @ Kansas City Chiefs","game_date":"2026-12-27","bet_type":"moneyline","pick_selection":"Kansas City Chiefs ML","odds":"+132","confidence":4,"agent_name":"Sharp Sam","agent_rank":2,"agent_wins":30,"agent_losses":15,"agent_net_units":9.5,"agent_current_streak":3,"created_at":"2026-12-26T10:00:00Z"},
+          {"id":"qa-2","avatar_id":"qa-a","game_id":"sf-review","sport":"nfl","matchup":"San Francisco 49ers @ Kansas City Chiefs","game_date":"2026-12-27","bet_type":"spread","pick_selection":"Kansas City Chiefs +2.5","odds":"-110","confidence":4,"agent_name":"Sharp Sam","agent_rank":2,"created_at":"2026-12-26T10:00:00Z"},
+          {"id":"qa-3","avatar_id":"qa-b","game_id":"sf-review","sport":"nfl","matchup":"San Francisco 49ers @ Kansas City Chiefs","game_date":"2026-12-27","bet_type":"total","pick_selection":"Under 47","odds":"-115","confidence":3,"agent_name":"Model Max","agent_rank":6,"agent_wins":38,"agent_losses":28,"agent_net_units":4.3,"agent_avatar_color":"#ec4899","created_at":"2026-12-26T10:00:00Z"}
+        ]
+        """
+        return (try? JSONDecoder().decode([TopAgentPickFeedRow].self, from: Data(json.utf8))) ?? []
+    }()
+
     static let rosterSample: [TopAgentPickFeedRow] = {
         guard let data = try? JSONEncoder().encode(sample),
               var rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }

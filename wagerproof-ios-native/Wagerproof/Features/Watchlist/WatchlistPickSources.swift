@@ -177,3 +177,29 @@ extension WatchlistPick {
 private extension WatchlistPick.Team {
     init(_ team: HomePick.Team) { self.init(name: team.name, abbr: team.abbr, logoURL: team.logoURL) }
 }
+
+extension WatchlistPick {
+    /// Use the feed's exact identity for comparable bets. Period and team
+    /// totals retain their full selection so they never merge with game totals.
+    @MainActor
+    static func matchupPick(_ sport: GamesStore.Sport, id: String, date: String, time: String?,
+                            away: String, home: String, awayCode: String, homeCode: String,
+                            market: Market, side: Side, line: Double?, title: String, odds: Int?,
+                            qualifier: String? = nil) -> Self? {
+        guard !id.isEmpty, side != .undecided, market == .moneyline || line?.isFinite == true else { return nil }
+        let key = HomeFeedStore.gameKey(sport, id)
+        let selection = qualifier.map { "\($0) \(title)" } ?? title
+        let savedLine = market == .moneyline ? nil : line
+        let identifier = qualifier == nil ? gameID(key, market, side, savedLine) : customID(key, selection)
+        let start = HomeFeedFormat.instant(time)
+        let price = valid(odds)
+        let now = Date()
+        return Self(id: identifier, sport: sport.rawValue, sportLabel: sport.label, gameKey: key,
+                    market: qualifier == nil ? market : .custom, side: side, line: savedLine, propKey: nil,
+                    title: selection, matchup: "\(awayCode) @ \(homeCode)",
+                    away: Team(name: away, abbr: awayCode, logoURL: nil),
+                    home: Team(name: home, abbr: homeCode, logoURL: nil),
+                    price: price, savedPrice: price, priceAt: price == nil ? nil : now,
+                    startsAt: start, dateKey: start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10)), savedAt: now)
+    }
+}

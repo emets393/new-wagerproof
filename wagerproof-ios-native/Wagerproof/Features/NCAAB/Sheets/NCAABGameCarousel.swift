@@ -21,6 +21,7 @@ struct NCAABGameCarousel: View {
         GameDetailCarousel(
             games: games,
             initialGame: initialGame,
+            respectsHorizontalInsets: true,
             onClose: onClose,
             teamColors: { game in
                 (NCAABTeamColors.colorPair(for: game.awayTeam).primary,

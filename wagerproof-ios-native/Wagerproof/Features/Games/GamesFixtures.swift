@@ -150,10 +150,15 @@ enum GamesFixtures {
             underHandle: "0.48",
             overBets: "0.50",
             underBets: "0.50",
+            week: 2,
+            fgSpreadOpen: -2.5,
             fgSpreadClose: -3.5,
             fgTotalClose: 48.5,
+            ttHomeClose: 27.5, ttAwayClose: 24.5,
+            fgPredHomePts: 28, fgPredAwayPts: 22,
             fgSpreadPick: "HOME",
-            fgTotalPick: "OVER"
+            fgTotalPick: "OVER",
+            wxTempF: 68, wxWindMph: 8, wxSummary: "Partly cloudy"
         ),
         NFLPrediction(
             id: "nfl-fixture-2",

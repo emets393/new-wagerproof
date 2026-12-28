@@ -1,127 +1,141 @@
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
+import WagerproofServices
 import WagerproofStores
 
-/// Full NCAAB game detail sheet. Mirrors RN
-/// `components/NCAABGameBottomSheet.tsx`, rendered with the shared iOS-Weather
-/// choreography (`CollapsingWidgetScroll`): a collapsing team-aura matchup hero
-/// on top of Liquid Glass widget cards that pin → collapse under their header →
-/// fade out → hand off to the next.
+/// Full NCAAB matchup page. Every widget is open, sits on one flat canvas, and
+/// has an info button that opens a plain-language explanation.
 ///
-///   1. Matchup hero (team avatars + spread/ML/O-U → compact "AWAY @ HOME" bar,
-///      with AP-ranking badges + Conf/Neutral context chips)
-///   2. Polymarket market odds
-///   3. Spread Prediction (Vegas vs Model fair spread, edge, tap-to-expand;
-///      optional FadeAlertTooltip when `isFadeAlert == true`)
-///   4. Over/Under Prediction (Vegas O/U vs Model total, edge, tap-to-expand;
-///      optional FadeAlertTooltip when `isFadeAlert == true`)
-///   5. Betting Trends Widget (situational ATS + O/U tables; data sourced
-///      from `NCAABBettingTrendsStore.trends(for:)`)
-///   6. Model Accuracy Widget (per-game accuracy lookup keyed off
-///      `NCAABModelAccuracyStore.accuracy(forGameId:)`)
-///   7. Team Stats (Adj Off/Def/Pace)
-///   8. Match Simulator (model-predicted scores) — or Model Projections
-///      summary when scores aren't predicted
-///   9. Agent pick rationale (only when the audit store has a matching pick)
+///   1. Matchup header (logos, projected winner, odds, tournament and TV chips)
+///   2. Recommended Plays, public spread bets, agent agreement
+///   3. Spread, Total, Moneyline, each with its records and signals
+///   4. Projected Score, Team Total, first-half markets
+///   5. Public Betting, Line Movement, Market Lines, Matchup History
+///   6. Betting Trends, Model Accuracy, Team Stats, Thrill Score
+///   7. Agent rationale (only for a selected pick) and Agent Picks
+///
+/// There are no NCAAB props, per-book prices or parlay legs in the feed, so
+/// those football widgets have no counterpart here.
 struct NCAABGameBottomSheet: View {
     @Environment(AchievementsStore.self) private var achievements
     let game: NCAABGame
     var onClose: () -> Void = {}
-    /// When false (carousel mode), the page paints a transparent base instead of
-    /// its own team aura — the carousel owns a single shared glow that doesn't
-    /// swipe. The hero keeps an opaque masking background regardless.
+    /// False in the carousel, which owns navigation and the bottom strip.
     var showAura: Bool = true
     /// Carousel-only safe-area insets (see `MLBGameBottomSheet`).
     var heroTopInset: CGFloat = 0
     var contentBottomInset: CGFloat = 0
 
-    // RN reads from a module-level cache populated by `useNCAABBettingTrends`
-    // / `useNCAABModelAccuracy`. Swift has no such hook so we own the stores
-    // locally — the alternative (app-level injection) would force every
-    // mount of NCAAB to pay the fetch cost; mirroring NBA's pattern keeps
-    // the cost paid per-sheet-open, on demand.
+    // Owned per sheet so only an opened NCAAB game pays for these fetches.
     @State private var trendsStore = NCAABBettingTrendsStore()
     @State private var accuracyStore = NCAABModelAccuracyStore()
     @State private var detailStore = NCAABGameDetailStore()
     /// Expanded trends surface (full 5-section matrix sheet).
     @State private var trendsDetail: NCAABGameTrendsData?
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    @State private var spreadExpanded: Bool = false
-    @State private var ouExpanded: Bool = false
     @State private var selectedSignal: NCAABSignalLine?
     @State private var trendLog: NCAABTrendOpen?
+    @State private var guide: NCAABGuide?
+    @State private var publicSplits: [PublicMarket: NCAABPublicSplit] = [:]
+    @State private var publicLoading = true
+    @State private var publicMarket: PublicMarket = .spread
+    @State private var collapse = MatchupCollapse()
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.matchupStripHidden) private var stripHidden
+    // Optional so previews without the tab shell still render.
+    @Environment(AgentConsensusStore.self) private var consensusStore: AgentConsensusStore?
+    @Environment(ProAccessStore.self) private var tierAccess: ProAccessStore?
+
+    private let inset: CGFloat = 19
+    private var canvas: Color { colorScheme == .dark ? Color(hex: 0x0B0C0E) : Color.appSurface }
+    @Environment(\.matchupBar) private var barLayout
+    private var pinHeight: CGFloat { barLayout.height }
 
     private var awayColors: TeamColorPair { NCAABTeamColors.colorPair(for: game.awayTeam) }
     private var homeColors: TeamColorPair { NCAABTeamColors.colorPair(for: game.homeTeam) }
+    private var awayLabel: String {
+        game.awayTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty ?? TeamInitials.from(game.awayTeam)
+    }
+    private var homeLabel: String {
+        game.homeTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty ?? TeamInitials.from(game.homeTeam)
+    }
+    private var awaySide: NCAABMatchupRail.Team {
+        .init(name: game.awayTeam, abbr: awayLabel, logo: game.awayTeamLogo, colors: awayColors)
+    }
+    private var homeSide: NCAABMatchupRail.Team {
+        .init(name: game.homeTeam, abbr: homeLabel, logo: game.homeTeamLogo, colors: homeColors)
+    }
+    private func team(_ isHome: Bool) -> NCAABMatchupRail.Team { isHome ? homeSide : awaySide }
+
+    private func savedPick(_ pick: NCAABMatchupPick) -> WatchlistPick? {
+        let market: WatchlistPick.Market = pick.kind == .spread ? .spread : pick.kind == .total ? .total : .moneyline
+        let home = pick.isHome == true
+        let side: WatchlistPick.Side = market == .total ? (pick.isOver == true ? .over : .under) : (home ? .home : .away)
+        let line = market == .spread ? pick.market.map { home ? -$0 : $0 } : (pick.market ?? game.overLine)
+        return .matchupPick(.ncaab, id: GameConsensusKey.ncaab(game), date: game.gameDate,
+            time: game.gameTime, away: game.awayTeam, home: game.homeTeam,
+            awayCode: awayLabel, homeCode: homeLabel,
+            market: market, side: side, line: line, title: pickTitle(pick),
+            odds: market == .moneyline ? (home ? game.homeMl : game.awayMl) : nil,
+            qualifier: pick.half ? "1st Half" : nil)
+    }
 
     var body: some View {
-        CollapsingWidgetScroll(
-            heroMaxHeight: 196,
-            heroMinHeight: 80,
-            transparentPage: !showAura,
-            heroTopInset: heroTopInset,
-            contentBottomInset: contentBottomInset,
-            usesLiquidGlass: false
-        ) { progress in
-            // Standalone pages paint this aura themselves. In carousel mode the
-            // shared fixed aura is the only rendered copy; the collapsing shell
-            // masks scrolling content without adding a page-colored hero band.
-            TeamAuraBackground(
-                awayColor: awayColors.primary,
-                homeColor: homeColors.primary,
-                progress: progress
-            )
-        } hero: { progress in
-            heroView(progress: progress)
-        } content: {
-            // Consensus, then the projected final, then odds and one market
-            // card at a time. Team trends sit inside each market card.
-            AgentConsensusSection(sport: .ncaab, gameId: GameConsensusKey.ncaab(game), gameDate: game.gameDate)
-            marketOddsSection
-            projectedScoreSection
-            spreadAnalysis
-            moneylineAnalysis
-            ouAnalysis
-            firstHalfSection
-            teamTotalSection
-            bettingTrendsSection
-            modelAccuracySection
-            teamStatsSection
-            thrillSection
-            modelProjectionsSection
-            // Agent rationale scrolls away at the very bottom (no pin). The
-            // widget gates itself on the audit store; when no pick is selected
-            // (or its game_id doesn't match) it collapses to an empty view, so
-            // unconditional placement is safe.
-            AgentPickRationaleWidget(
-                gameKeys: [
-                    String(game.gameId),
-                    game.trainingKey,
-                    game.uniqueId
-                ]
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    header.expandedMatchup(collapse, height: pinHeight)
+                    VStack(spacing: 0) {
+                        recommendedPlays(proxy)
+                        publicSummary(proxy)
+                        agentSummary
+                        predictionSections
+                        publicSection.modifier(NCAABAnchor(id: "public", height: pinHeight))
+                        movementSection.modifier(NCAABAnchor(id: "movement", height: pinHeight))
+                        linesSection
+                        historySection
+                        bettingTrendsSection
+                        modelAccuracySection
+                        teamStatsSection
+                        thrillSection
+                        otherSignalsSection
+                        // Renders nothing unless a pick from this game is selected.
+                        AgentPickRationaleWidget(gameKeys: [String(game.gameId), game.trainingKey, game.uniqueId])
+                            .padding(.top, 38)
+                        MatchupAgentPicks(sport: .ncaab, gameID: GameConsensusKey.ncaab(game),
+                                          away: game.awayTeam, home: game.homeTeam)
+                    }
+                    .padding(.horizontal, inset)
+                }
+                .padding(.bottom, contentBottomInset + 42)
+                .frame(maxWidth: 570)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: Int.self) {
+                Int(max(0, $0.contentOffset.y + $0.contentInsets.top) / 12)
+            } action: { old, new in
+                let hidden = new > 0 && new > old
+                if stripHidden.wrappedValue != hidden { stripHidden.wrappedValue = hidden }
+            }
+            .compactMatchup(collapse, height: pinHeight) {
+                pinnedOdds
+            }
         }
-        .background(showAura ? Color.appSurface : Color.clear)
+        .background { if showAura { canvas.ignoresSafeArea() } }
         .toolbarBackground(.hidden, for: .navigationBar)
         .presentationDetents([.fraction(0.85), .large])
         .presentationDragIndicator(.visible)
         .presentationBackgroundInteraction(.disabled)
         .task { await achievements.record(.gameAnalysis) }
         .task(id: game.id) {
-            // Reset transient sheet state when a new game opens.
-            spreadExpanded = false
-            ouExpanded = false
             selectedSignal = nil
-            // Hydrate trends + accuracy for this sheet. Refresh is idempotent
-            // and cheap when the cache is warm; running it on every open
-            // mirrors RN's hook re-mount on game change.
+            // Refresh is idempotent and cheap when the cache is warm.
             await trendsStore.refreshIfNeeded()
             await accuracyStore.refresh()
+        }
+        .task(id: game.id) {
             await detailStore.load(
                 gameId: game.gameId,
                 gameDate: game.gameDate,
@@ -129,6 +143,12 @@ struct NCAABGameBottomSheet: View {
                 away: game.awayTeam
             )
         }
+        .task(id: game.id) { await loadPublicBetting() }
+        .task(id: game.id) {
+            guard tierAccess?.isTierRestricted(.pro) != true else { return }
+            await consensusStore?.ensureLoaded(sport: .ncaab, date: GameDateGrouping.dateKey(from: game.gameDate))
+        }
+        .sheet(item: $guide) { NCAABGuideSheet(guide: $0) }
         .sheet(item: $trendsDetail) { trends in
             BettingTrendsDetailSheet(
                 awayName: trends.awayTeam.teamName,
@@ -149,6 +169,1021 @@ struct NCAABGameBottomSheet: View {
             trendLogSheet(selection)
         }
     }
+
+    private func open(_ item: NCAABGuide) { guide = item }
+
+    private func jump(_ proxy: ScrollViewProxy, _ id: String) {
+        withAnimation(.easeOut(duration: 0.24)) { proxy.scrollTo(id, anchor: .top) }
+    }
+
+    private func loadPublicBetting() async {
+        publicLoading = true
+        let board = (try? await PublicBettingService.loadBoard()) ?? []
+        guard !Task.isCancelled else { return }
+        publicSplits = NCAABPublicMatch.splits(in: board, game: game)
+        publicMarket = [PublicMarket.spread, .ml, .total].first { publicSplits[$0] != nil } ?? .spread
+        publicLoading = false
+    }
+
+    // MARK: - Header
+
+    /// Score first, because it is the number the page shows. The other model
+    /// outputs only fill in when no score is published.
+    private var winnerIsHome: Bool? {
+        if let home = game.homeScorePred, let away = game.awayScorePred, home != away { return home > away }
+        if let margin = game.predHomeMargin ?? homeMargin, margin != 0 { return margin > 0 }
+        if let probability = game.homeAwayMlProb, probability != 0.5 { return probability > 0.5 }
+        return nil
+    }
+
+    /// The check marks the projected winner and nobody else, even when the
+    /// pick itself is on the other team.
+    private func avatar(_ isHome: Bool, _ size: CGFloat, check: Bool = false) -> some View {
+        let side = team(isHome)
+        return GameCardTeamAvatar(teamName: side.name, sport: "ncaab", size: size, colors: side.colors, logoURL: side.logo)
+            .overlay(alignment: .bottomTrailing) {
+                if check && winnerIsHome == isHome {
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.black, NCAABMatchupStyle.mint)
+                        .font(.system(size: 13))
+                        .background(canvas, in: Circle())
+                        .offset(x: 3, y: 2)
+                        .accessibilityLabel("Projected winner")
+                }
+            }
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(GameCardFormatting.formatCompactDate(game.gameDate))
+                Text(GameCardFormatting.convertTimeToEST(game.gameTime)).foregroundStyle(Color.appTextSecondary)
+            }
+            .font(.system(size: 14, weight: .semibold))
+            HStack(alignment: .top, spacing: 26) {
+                headerTeam(false, ranking: game.awayRanking)
+                Text("@").font(.system(size: 15, weight: .medium)).foregroundStyle(Color.appTextSecondary).padding(.top, 25)
+                headerTeam(true, ranking: game.homeRanking)
+            }
+            .padding(.top, 20)
+            HStack(spacing: 0) {
+                headerOdds("Moneyline", "\(GameCardFormatting.formatMoneyline(game.awayMl)) / \(GameCardFormatting.formatMoneyline(game.homeMl))")
+                Divider().frame(height: 34)
+                headerOdds("Spread", "\(GameCardFormatting.formatSpread(game.awaySpread)) / \(GameCardFormatting.formatSpread(game.homeSpread))")
+                Divider().frame(height: 34)
+                headerOdds("Total", GameCardFormatting.roundToNearestHalf(game.overLine))
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 22)
+            if !contextLabels.isEmpty {
+                Text(contextLabels.joined(separator: "  ·  "))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, inset)
+                    .padding(.top, 17)
+            }
+        }
+        .foregroundStyle(Color.appTextPrimary)
+        .frame(maxWidth: .infinity)
+        .padding(.top, heroTopInset > 0 ? heroTopInset + 4 : 30)
+        .padding(.bottom, 22)
+        .background {
+            if showAura {
+                ZStack {
+                    RadialGradient(colors: [awayColors.primary.opacity(0.42), .clear], center: .topLeading, startRadius: 0, endRadius: 290)
+                    RadialGradient(colors: [homeColors.primary.opacity(0.42), .clear], center: .topTrailing, startRadius: 0, endRadius: 290)
+                }
+            }
+        }
+    }
+
+    private var contextLabels: [String] {
+        var labels: [String] = []
+        if game.conferenceGame == true { labels.append("Conference game") }
+        if game.neutralSite == true { labels.append("Neutral site") }
+        if let tournament = detailStore.tournament { labels.append(tournament) }
+        if let tv = detailStore.tv { labels.append(tv) }
+        return labels
+    }
+
+    private func headerTeam(_ isHome: Bool, ranking: Int?) -> some View {
+        let wins = winnerIsHome == isHome
+        return VStack(spacing: 6) {
+            avatar(isHome, 66)
+                .overlay {
+                    if wins { Circle().stroke(NCAABMatchupStyle.mint, lineWidth: 2.5).padding(-4) }
+                }
+                .overlay(alignment: .bottom) {
+                    if wins {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 13))
+                            Text("Projected Winner").font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(NCAABMatchupStyle.mint)
+                        .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 4)
+                        .background(Color(hex: 0x103321), in: Capsule())
+                        .overlay(Capsule().stroke(Color(hex: 0x4C996D)))
+                        .fixedSize()
+                        .offset(y: 14)
+                    }
+                }
+                .padding(.bottom, 14)
+            HStack(spacing: 5) {
+                // AP poll only lists the top 25.
+                if let ranking, ranking <= 25 {
+                    Text("#\(ranking)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.appTextSecondary)
+                }
+                Text(team(isHome).abbr).font(.system(size: 18, weight: .bold)).lineLimit(1)
+            }
+        }
+        .frame(width: 116)
+    }
+
+    private func headerOdds(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(label.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1).foregroundStyle(Color.appTextSecondary)
+            Text(value).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Odds stay in view after the header scrolls away. Leaves the leading edge
+    /// clear for the navigation back button and never takes its taps.
+    private var pinnedOdds: some View {
+        HStack(spacing: 8) {
+            avatar(false, 28)
+            Text(GameCardFormatting.formatMoneyline(game.awayMl))
+            Spacer(minLength: 0)
+            Text("\(awayLabel) \(GameCardFormatting.formatSpread(game.awaySpread))")
+            Text("O/U \(GameCardFormatting.roundToNearestHalf(game.overLine))").foregroundStyle(Color.appTextSecondary)
+            Spacer(minLength: 0)
+            Text(GameCardFormatting.formatMoneyline(game.homeMl))
+            avatar(true, 28)
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(Color.appTextPrimary)
+        .lineLimit(1).minimumScaleFactor(0.7)
+        .frame(height: 48)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Projections
+
+    private func modelLine(_ id: String) -> NCAABModelLine? {
+        ((detailStore.board?.fullGame ?? []) + (detailStore.board?.firstHalf ?? [])).first { $0.id == id }
+    }
+
+    /// Projected home margin: the college board, then the older model fields.
+    private var homeMargin: Double? {
+        modelLine("spread")?.modelMargin ?? game.modelFairHomeSpread.map { -$0 } ?? game.predHomeMargin
+    }
+
+    private func spreadPick(id: String, homeMargin: Double, homeLine: Double, half: Bool = false) -> NCAABMatchupPick {
+        let gap = homeMargin + homeLine
+        let isHome = gap >= 0
+        return NCAABMatchupPick(
+            id: id, kind: .spread, half: half, isHome: isHome,
+            line: PublicBetting.formatLine(.spread, isHome ? homeLine : -homeLine),
+            market: -homeLine, model: homeMargin,
+            lean: NCAABLean(edge: abs(gap), kind: .spread, half: half), edge: abs(gap)
+        )
+    }
+
+    private func totalPick(id: String, model: Double, line: Double, half: Bool = false) -> NCAABMatchupPick {
+        NCAABMatchupPick(
+            id: id, kind: .total, half: half, isOver: model >= line, line: NCAABMatchupStyle.number(line),
+            market: line, model: model,
+            lean: NCAABLean(edge: abs(model - line), kind: .total, half: half), edge: abs(model - line)
+        )
+    }
+
+    /// Judged against the live line shown in the header, so a move after the
+    /// model run cannot leave this page quoting two different spreads.
+    private var spread: NCAABMatchupPick? {
+        let line = game.homeSpread ?? modelLine("spread")?.marketSpread
+        if let margin = homeMargin, let line, margin.isFinite, line.isFinite {
+            return spreadPick(id: "spread", homeMargin: margin, homeLine: line)
+        }
+        guard let cover = game.homeAwaySpreadCoverProb, let line else { return nil }
+        // A cover probability has no projected margin, so there is no rail.
+        let isHome = cover >= 0.5
+        return NCAABMatchupPick(id: "spread", kind: .spread, isHome: isHome,
+                                line: PublicBetting.formatLine(.spread, isHome ? line : -line),
+                                lean: NCAABLean(edge: abs(cover - 0.5) * 100, kind: .moneyline))
+    }
+
+    private var total: NCAABMatchupPick? {
+        let line = game.overLine ?? modelLine("total")?.marketTotal
+        if let model = modelLine("total")?.modelTotal ?? game.predTotalPoints, let line, model.isFinite, line.isFinite {
+            return totalPick(id: "total", model: model, line: line)
+        }
+        guard let over = game.ouResultProb, let line else { return nil }
+        return NCAABMatchupPick(id: "total", kind: .total, isOver: over >= 0.5, line: NCAABMatchupStyle.number(line),
+                                lean: NCAABLean(edge: abs(over - 0.5) * 100, kind: .moneyline))
+    }
+
+    private var moneyline: NCAABMatchupPick? {
+        guard let homeChance = game.homeAwayMlProb, homeChance.isFinite, homeChance > 0, homeChance < 1 else { return nil }
+        let isHome = homeChance >= 0.5
+        let chance = (isHome ? homeChance : 1 - homeChance) * 100
+        guard let price = isHome ? game.homeMl : game.awayMl, abs(price) >= 100 else {
+            return NCAABMatchupPick(id: "moneyline", kind: .moneyline, isHome: isHome, line: "ML")
+        }
+        let implied = PublicBetting.impliedProbability(Double(price)) * 100
+        return NCAABMatchupPick(id: "moneyline", kind: .moneyline, isHome: isHome,
+                                line: GameCardFormatting.formatMoneyline(price), market: implied, model: chance,
+                                lean: NCAABLean(edge: chance - implied, kind: .moneyline), edge: chance - implied)
+    }
+
+    private var firstHalfSpread: NCAABMatchupPick? {
+        guard let row = modelLine("h1_spread"), let margin = row.modelMargin, let line = row.marketSpread else { return nil }
+        return spreadPick(id: "h1_spread", homeMargin: margin, homeLine: line, half: true)
+    }
+
+    private var firstHalfTotal: NCAABMatchupPick? {
+        guard let row = modelLine("h1_total"), let model = row.modelTotal, let line = row.marketTotal else { return nil }
+        return totalPick(id: "h1_total", model: model, line: line, half: true)
+    }
+
+    private var fullGamePicks: [NCAABMatchupPick] { [spread, total, moneyline].compactMap { $0 } }
+
+    private func marketName(_ kind: NCAABMatchupPick.Kind) -> String {
+        switch kind {
+        case .spread: return "Spread"
+        case .total: return "Total"
+        case .moneyline: return "Moneyline"
+        }
+    }
+
+    private func pickTitle(_ pick: NCAABMatchupPick, short: Bool = false) -> String {
+        if let isHome = pick.isHome { return "\(short ? team(isHome).abbr : team(isHome).name) \(pick.line)" }
+        return "\(pick.isOver == true ? "Over" : "Under") \(pick.line)"
+    }
+
+    /// Logo or arrow plus the pick. Long school names fall back to the
+    /// abbreviation so the type size never has to change.
+    private func pickLabel(_ pick: NCAABMatchupPick) -> some View {
+        HStack(spacing: 10) {
+            if let isHome = pick.isHome { avatar(isHome, 28, check: true) } else { arrow(over: pick.isOver == true) }
+            fittedTitle(pickTitle(pick), short: pickTitle(pick, short: true))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func fittedTitle(_ full: String, short: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Text(full).fixedSize()
+            Text(short).lineLimit(1)
+        }
+        .font(NCAABMatchupStyle.title).tracking(-0.6)
+        .foregroundStyle(Color.appTextPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func arrow(over: Bool) -> some View {
+        Image(systemName: over ? "arrow.up" : "arrow.down")
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(Color(hex: 0x91BAFF))
+            .frame(width: 28, height: 28)
+            .background(Color(hex: 0x192339), in: Circle())
+            .accessibilityHidden(true)
+    }
+
+    // MARK: - Summary
+
+    @ViewBuilder
+    private func recommendedPlays(_ proxy: ScrollViewProxy) -> some View {
+        NCAABMatchupSection(title: "Recommended Plays", guide: leanGuide, open: open) {
+            if fullGamePicks.isEmpty {
+                note(detailStore.loading ? "Loading projections…" : "No projections posted for this game yet.")
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(fullGamePicks) { pick in
+                        HStack(spacing: 8) {
+                            Text(marketName(pick.kind))
+                                .font(.system(size: 13)).foregroundStyle(Color.appTextSecondary)
+                                .frame(width: 68, alignment: .leading)
+                            pickLabel(pick)
+                            if let lean = pick.lean { NCAABLeanMeter(lean: lean) }
+                        }
+                        .frame(minHeight: 50)
+                        .contentShape(Rectangle())
+                        .matchupSave(open: { jump(proxy, pick.id) }) { savedPick(pick) }
+                        .accessibilityHint("Shows the full comparison")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func publicSummary(_ proxy: ScrollViewProxy) -> some View {
+        if let split = publicSplits[.spread] {
+            NCAABMatchupSection(title: "Public spread bets", guide: publicGuide, open: open) {
+                Button { publicMarket = .spread; jump(proxy, "public") } label: {
+                    VStack(alignment: .leading, spacing: 22) {
+                        if split.betsAway != split.betsHome {
+                            let isHome = split.betsHome > split.betsAway
+                            let line = (isHome ? game.homeSpread : game.awaySpread) ?? (isHome ? split.nowHome : split.nowAway)
+                            let suffix = line.map { " " + PublicBetting.formatLine(.spread, $0) } ?? ""
+                            HStack(spacing: 10) {
+                                avatar(isHome, 28, check: true)
+                                fittedTitle(team(isHome).name + suffix, short: team(isHome).abbr + suffix)
+                            }
+                        } else {
+                            fittedTitle("Even split", short: "Even split")
+                        }
+                        HStack {
+                            NCAABPublicPie(label: "Tickets", awayShare: split.betsAway, away: awaySide, home: homeSide)
+                            Spacer(minLength: 8)
+                            if let money = split.moneyAway {
+                                NCAABPublicPie(label: "Money", awayShare: money, away: awaySide, home: homeSide)
+                            }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button { jump(proxy, "movement") } label: {
+                    HStack {
+                        Text("Spread movement").font(.system(size: 14)).foregroundStyle(Color.appTextSecondary)
+                        Spacer()
+                        movementLabel(split)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// Same gate the consensus card used: hidden on tiers without agents.
+    private var consensus: GameAgentConsensus? {
+        guard tierAccess?.isTierRestricted(.pro) != true,
+              let value = consensusStore?.consensus(for: .ncaab, gameId: GameConsensusKey.ncaab(game)),
+              value.agents > 0 else { return nil }
+        return value
+    }
+
+    @ViewBuilder
+    private var agentSummary: some View {
+        if let c = consensus {
+            let faces = Array(c.avatars.prefix(min(5, c.sideAgents)))
+            let extra = c.sideAgents - faces.count
+            // A split or a two-agent sample is not agreement, so don't call it that.
+            let agreed = c.verdict == .consensus || c.verdict == .lean
+            NCAABMatchupSection(title: agreed ? "Agents agree on" : "Top agent side", guide: agentGuide(c), open: open) {
+                HStack(spacing: 10) {
+                    if let isHome = consensusTeam(c.side) {
+                        avatar(isHome, 28, check: true)
+                    } else if c.side.lowercased().hasPrefix("over") || c.side.lowercased().hasPrefix("under") {
+                        arrow(over: c.side.lowercased().hasPrefix("over"))
+                    }
+                    Text(c.side).font(NCAABMatchupStyle.title).tracking(-0.6)
+                        .foregroundStyle(Color.appTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 10) {
+                    MatchupAgentStack(avatars: faces)
+                    if extra > 0 {
+                        Text("+\(extra)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.appTextSecondary)
+                    }
+                    Spacer(minLength: 8)
+                    if c.verdict != .tooFew {
+                        Text("\(c.agreementPercent)%").font(.system(size: 21, weight: .bold))
+                            .foregroundStyle(agreed ? NCAABMatchupStyle.mint : Color.appTextPrimary)
+                    }
+                    Text("\(c.sideAgents)/\(c.marketAgents)").font(.system(size: 14)).foregroundStyle(Color.appTextSecondary)
+                }
+                .monospacedDigit()
+            }
+        }
+    }
+
+    /// Which team a free-text selection names, or nil for totals and ambiguity.
+    private func consensusTeam(_ side: String) -> Bool? {
+        let text = side.lowercased()
+        let words = Set(text.split(separator: " ").map(String.init))
+        let away = text.hasPrefix(game.awayTeam.lowercased()) || words.contains(awayLabel.lowercased())
+        let home = text.hasPrefix(game.homeTeam.lowercased()) || words.contains(homeLabel.lowercased())
+        if away && home {
+            // "North Carolina State" also starts with "North Carolina".
+            return game.homeTeam.count == game.awayTeam.count ? nil : game.homeTeam.count > game.awayTeam.count
+        }
+        return away || home ? home : nil
+    }
+
+    // MARK: - Market widgets
+
+    @ViewBuilder
+    private var predictionSections: some View {
+        if let spread { marketSection(spread) }
+        if let total { marketSection(total) }
+        if let moneyline { marketSection(moneyline) }
+        projectedScoreSection
+        teamTotalSection
+        if let firstHalfSpread { marketSection(firstHalfSpread) }
+        if let firstHalfTotal { marketSection(firstHalfTotal) }
+    }
+
+    private func marketSection(_ pick: NCAABMatchupPick) -> some View {
+        NCAABMatchupSection(title: marketName(pick.kind), period: pick.half ? "1st Half" : nil,
+                            guide: marketGuide(pick), open: open) {
+            HStack(spacing: 8) {
+                pickLabel(pick)
+                if let lean = pick.lean { NCAABLeanMeter(lean: lean) }
+            }
+            if let market = pick.market, let model = pick.model {
+                NCAABMatchupRail(pick: pick, market: market, model: model, away: awaySide, home: homeSide)
+            } else if let chance = fallbackChance(pick) {
+                note(chance)
+            }
+            if pick.id == "h1_total" {
+                note("Tracking only. The first-half total is never a bet.")
+            }
+            signalRows(market: pick.id, likesHome: pick.isHome, likesOver: pick.isOver)
+            records(pick.id)
+        }
+        .matchupSave { savedPick(pick) }
+        .modifier(NCAABAnchor(id: pick.id, height: pinHeight))
+    }
+
+    private func fallbackChance(_ pick: NCAABMatchupPick) -> String? {
+        func percent(_ value: Double) -> String { "\(Int((max(value, 1 - value) * 100).rounded()))%" }
+        switch pick.kind {
+        case .spread: return game.homeAwaySpreadCoverProb.map { "WagerProof gives this side a \(percent($0)) chance to cover." }
+        case .total: return game.ouResultProb.map { "WagerProof gives this side a \(percent($0)) chance to hit." }
+        case .moneyline: return game.homeAwayMlProb.map { "WagerProof gives this team a \(percent($0)) chance to win. No price is posted." }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 14)).foregroundStyle(Color.appTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var projectedScoreSection: some View {
+        if let home = game.homeScorePred, let away = game.awayScorePred {
+            // Whole points, unless rounding would hide who is ahead.
+            let tied = home.rounded() == away.rounded() && home != away
+            let shown: (Double) -> String = { tied ? String(format: "%.1f", $0) : "\(Int($0.rounded()))" }
+            NCAABMatchupSection(title: "Projected Score", guide: scoreGuide(away: away, home: home), open: open) {
+                HStack(spacing: 14) {
+                    avatar(false, 36, check: true)
+                    Text(awayLabel).font(.system(size: 16, weight: .semibold))
+                    Text(shown(away)).font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(away > home ? NCAABMatchupStyle.mint : Color.appTextPrimary)
+                    Text("–").font(.system(size: 22)).foregroundStyle(Color.appTextSecondary)
+                    Text(shown(home)).font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(home > away ? NCAABMatchupStyle.mint : Color.appTextPrimary)
+                    Text(homeLabel).font(.system(size: 16, weight: .semibold))
+                    avatar(true, 36, check: true)
+                }
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+        } else if let margin = homeMargin, let points = modelLine("total")?.modelTotal ?? game.predTotalPoints {
+            NCAABMatchupSection(title: "Model Projections", guide: projectionsGuide, open: open) {
+                valueRow("Projected margin", "\(margin > 0 ? homeLabel : awayLabel) by \(NCAABMatchupStyle.number(abs(margin)))")
+                valueRow("Projected total", "\(NCAABMatchupStyle.number(points)) points")
+            }
+        }
+    }
+
+    private func valueRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(Color.appTextSecondary)
+            Spacer()
+            Text(value).fontWeight(.semibold).foregroundStyle(Color.appTextPrimary)
+        }
+        .font(.system(size: 15))
+        .frame(minHeight: 36)
+    }
+
+    @ViewBuilder
+    private var teamTotalSection: some View {
+        if detailStore.board?.markets.contains(where: { $0.id == "team_total" }) == true {
+            NCAABMatchupSection(title: "Team Total", guide: teamTotalGuide, open: open) {
+                if let away = game.awayScorePred, let home = game.homeScorePred {
+                    projectedPoints(false, away)
+                    projectedPoints(true, home)
+                }
+                signalRows(market: "team_total")
+                records("team_total")
+            }
+        }
+    }
+
+    private func projectedPoints(_ isHome: Bool, _ points: Double) -> some View {
+        HStack(spacing: 10) {
+            avatar(isHome, 28, check: true)
+            Text(team(isHome).abbr).font(.system(size: 16, weight: .semibold))
+            Spacer()
+            Text("Projected \(NCAABMatchupStyle.number(points))").font(.system(size: 15)).foregroundStyle(Color.appTextSecondary)
+        }
+        .frame(minHeight: 36)
+    }
+
+    // MARK: - Signals
+
+    @ViewBuilder
+    private func signalRows(market: String, likesHome: Bool? = nil, likesOver: Bool? = nil) -> some View {
+        let rows = (detailStore.board?.signals ?? []).filter { BasketballSignalMarket.canonical($0.market) == market }
+        let against: (NCAABSignalLine) -> Bool = { signal in
+            BasketballSignalMarket.contradicts(
+                side: signal.side, market: market, modelLikesHome: likesHome, modelLikesOver: likesOver,
+                homeName: game.homeTeam, awayName: game.awayTeam, homeAbbr: homeLabel, awayAbbr: awayLabel
+            )
+        }
+        if !rows.isEmpty {
+            VStack(spacing: 0) {
+                Divider().padding(.bottom, 8)
+                ForEach(BasketballSignalMarket.supportingFirst(rows, contradicts: against)) { signal in
+                    signalRow(signal, against: against(signal))
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func signalRow(_ signal: NCAABSignalLine, against: Bool) -> some View {
+        Button { selectedSignal = signal } label: {
+            HStack(spacing: 12) {
+                Image(systemName: against ? "arrow.up.right" : signal.play ? "checkmark" : "eye")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(against ? NCAABMatchupStyle.amber : signal.play ? NCAABMatchupStyle.mint : Color.appTextSecondary)
+                    .frame(width: 28, height: 28)
+                    .background((against ? NCAABMatchupStyle.amber : signal.play ? NCAABMatchupStyle.mint : Color.secondary).opacity(0.16), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(signal.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Color.appTextPrimary)
+                    Text(against ? "Points the other way" : signal.play ? "Active signal" : "Tracking, not a play")
+                        .font(.system(size: 13)).foregroundStyle(Color.appTextSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if !signal.side.isEmpty {
+                    Text(signal.side).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.appTextPrimary)
+                        .multilineTextAlignment(.trailing)
+                }
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.appTextMuted)
+            }
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Signals on a market that has no widget on this page. They would
+    /// otherwise disappear.
+    @ViewBuilder
+    private var otherSignalsSection: some View {
+        let shown = Set([spread, total, moneyline, firstHalfSpread, firstHalfTotal].compactMap { $0?.id } + ["team_total"])
+        let rows = (detailStore.board?.signals ?? []).filter { !shown.contains(BasketballSignalMarket.canonical($0.market) ?? "") }
+        if !rows.isEmpty {
+            NCAABMatchupSection(title: "Other Signals", guide: signalsGuide, open: open) {
+                VStack(spacing: 0) { ForEach(rows) { signalRow($0, against: false) } }
+            }
+        }
+    }
+
+    // MARK: - Records
+
+    @ViewBuilder
+    private func records(_ marketId: String) -> some View {
+        if let market = detailStore.board?.markets.first(where: { $0.id == marketId }) {
+            let isTotal = BasketballSignalMarket.isTotal(marketId)
+            let wins = marketId == "moneyline"
+            VStack(spacing: 0) {
+                Divider().padding(.bottom, 14)
+                HStack(spacing: 6) {
+                    Text("Team").frame(width: 86, alignment: .leading)
+                    Text(isTotal ? "O/U record" : wins ? "Record" : "ATS record").frame(maxWidth: .infinity, alignment: .leading)
+                    if !wins { Text(isTotal ? "Over %" : "Cover %").frame(width: 54, alignment: .leading) }
+                    Text("Last 5").frame(width: 112, alignment: .trailing)
+                }
+                .font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
+                .padding(.bottom, 6)
+                recordRow(false, market: market, record: market.awayRecord, chips: market.awayChips, rate: !wins)
+                recordRow(true, market: market, record: market.homeRecord, chips: market.homeChips, rate: !wins)
+                note(market.series).padding(.top, 10)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func recordRow(_ isHome: Bool, market: NCAABMarketLine, record: String, chips: [String], rate: Bool) -> some View {
+        // The store formats these as "12-8-1 60%".
+        let parts = record.split(separator: " ")
+        let hasRate = parts.last?.hasSuffix("%") == true
+        let base = hasRate ? parts.dropLast().joined(separator: " ") : record
+        return Button {
+            trendLog = NCAABTrendOpen(
+                team: team(isHome).name, abbr: team(isHome).abbr, logoURL: team(isHome).logo, colors: team(isHome).colors,
+                marketId: market.id, label: market.label,
+                games: (isHome ? detailStore.board?.homeTrend : detailStore.board?.awayTrend)?.gameLog ?? []
+            )
+        } label: {
+            HStack(spacing: 6) {
+                HStack(spacing: 7) {
+                    avatar(isHome, 23)
+                    Text(team(isHome).abbr).fontWeight(.semibold)
+                }
+                .frame(width: 86, alignment: .leading)
+                Text(base).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
+                if rate {
+                    Text(hasRate ? String(parts.last ?? "") : "—").foregroundStyle(Color.appTextSecondary)
+                        .frame(width: 54, alignment: .leading)
+                }
+                HStack(spacing: 3) {
+                    if chips.isEmpty { Text("—").foregroundStyle(Color.appTextMuted) }
+                    ForEach(Array(chips.prefix(5).enumerated()), id: \.offset) { _, raw in
+                        let letter = String(raw.prefix(1)).uppercased()
+                        Text(letter).font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(trendChipFill(letter))
+                            .frame(width: 20, height: 20)
+                            .background(trendChipFill(letter).opacity(0.18), in: Circle())
+                    }
+                }
+                .frame(width: 112, alignment: .trailing)
+            }
+            .font(.system(size: 14))
+            .monospacedDigit()
+            .foregroundStyle(Color.appTextPrimary)
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the season game log")
+    }
+
+    // MARK: - Public betting and lines
+
+    private var publicSection: some View {
+        NCAABMatchupSection(title: "Public Betting", guide: publicGuide, open: open) {
+            HStack(spacing: 4) {
+                ForEach([PublicMarket.spread, .ml, .total], id: \.self) { item in
+                    Button { publicMarket = item } label: {
+                        Text(item.label).font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(publicMarket == item ? Color.appSurface : Color.appTextSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .background(publicMarket == item ? Color.appTextPrimary : .clear, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(publicMarket == item ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(Color.appTextPrimary.opacity(0.07), in: Capsule())
+            if publicLoading {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+            } else if let split = publicSplits[publicMarket] {
+                splitBar("Tickets", split.betsAway, split.betsHome)
+                if let away = split.moneyAway, let home = split.moneyHome { splitBar("Money", away, home) }
+            } else {
+                note(publicSplits.isEmpty ? "No public betting splits for this game yet." : "No \(publicMarket.noun) splits for this game yet.")
+            }
+        }
+    }
+
+    private func splitBar(_ label: String, _ away: Double, _ home: Double) -> some View {
+        let isTotal = publicMarket == .total
+        let left = isTotal ? Color(hex: 0x91BAFF) : NCAABMatchupStyle.ink(awayColors)
+        let right = isTotal ? Color(hex: 0x4A5A7D) : NCAABMatchupStyle.ink(homeColors)
+        return VStack(spacing: 7) {
+            HStack(spacing: 7) {
+                if !isTotal { avatar(false, 22) }
+                Text("\(isTotal ? "Over" : awayLabel) \(Int(away.rounded()))%")
+                Spacer()
+                Text(label).font(.system(size: 13)).foregroundStyle(Color.appTextSecondary)
+                Spacer()
+                Text("\(isTotal ? "Under" : homeLabel) \(Int(home.rounded()))%")
+                if !isTotal { avatar(true, 22) }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color.appTextPrimary)
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    Capsule().fill(left).frame(width: max(0, (geo.size.width - 2) * away / max(1, away + home)))
+                    Capsule().fill(right)
+                }
+            }
+            .frame(height: 8)
+        }
+        .padding(.top, 8)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func movementLabel(_ split: NCAABPublicSplit) -> some View {
+        let up: Bool?
+        let text: String
+        if split.openAway == nil || split.nowAway == nil {
+            (up, text) = (nil, "No opener")
+        } else if let away = split.towardAway {
+            if split.market == .total {
+                (up, text) = (away, away ? "Moved up" : "Moved down")
+            } else {
+                (up, text) = (true, "Moved toward \(away ? awayLabel : homeLabel)")
+            }
+        } else {
+            (up, text) = (nil, "No change")
+        }
+        return HStack(spacing: 6) {
+            if let up { Image(systemName: up ? "arrow.up" : "arrow.down").font(.system(size: 13, weight: .bold)) }
+            Text(text).font(.system(size: 15, weight: .semibold))
+        }
+        .foregroundStyle(up.map { $0 ? NCAABMatchupStyle.mint : NCAABMatchupStyle.red } ?? Color.appTextSecondary)
+        .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var movementSection: some View {
+        if !publicSplits.isEmpty {
+            NCAABMatchupSection(title: "Line Movement", guide: movementGuide, open: open) {
+                VStack(spacing: 0) {
+                    ForEach([PublicMarket.spread, .ml, .total].filter { publicSplits[$0] != nil }, id: \.self) { market in
+                        if let split = publicSplits[market] {
+                            HStack {
+                                Text(market.label).font(.system(size: 16)).foregroundStyle(Color.appTextPrimary)
+                                Spacer()
+                                movementLabel(split)
+                            }
+                            .frame(minHeight: 44)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The feed has one consensus number per market, not a price per book.
+    @ViewBuilder
+    private var linesSection: some View {
+        let hasLines = game.homeSpread != nil || game.homeMl != nil || game.overLine != nil
+        if hasLines {
+            NCAABMatchupSection(title: "Market Lines", guide: linesGuide, open: open) {
+                VStack(spacing: 0) {
+                    lineRow("Market", awayLabel, homeLabel, head: true)
+                    if game.awaySpread != nil || game.homeSpread != nil {
+                        lineRow("Spread", GameCardFormatting.formatSpread(game.awaySpread), GameCardFormatting.formatSpread(game.homeSpread))
+                    }
+                    if game.awayMl != nil || game.homeMl != nil {
+                        lineRow("Moneyline", GameCardFormatting.formatMoneyline(game.awayMl), GameCardFormatting.formatMoneyline(game.homeMl))
+                    }
+                    if let line = game.overLine {
+                        lineRow("Total", "O \(NCAABMatchupStyle.number(line))", "U \(NCAABMatchupStyle.number(line))")
+                    }
+                    if let line = modelLine("h1_spread")?.marketSpread {
+                        lineRow("1st Half Spread", PublicBetting.formatLine(.spread, -line), PublicBetting.formatLine(.spread, line))
+                    }
+                    if let line = modelLine("h1_total")?.marketTotal {
+                        lineRow("1st Half Total", "O \(NCAABMatchupStyle.number(line))", "U \(NCAABMatchupStyle.number(line))")
+                    }
+                }
+            }
+        }
+    }
+
+    private func lineRow(_ label: String, _ away: String, _ home: String, head: Bool = false) -> some View {
+        HStack {
+            Text(label).foregroundStyle(Color.appTextSecondary).frame(maxWidth: .infinity, alignment: .leading)
+            Text(away).frame(width: 84, alignment: .trailing)
+            Text(home).frame(width: 84, alignment: .trailing)
+        }
+        .font(.system(size: head ? 12 : 15, weight: head ? .regular : .semibold))
+        .foregroundStyle(head ? Color.appTextSecondary : Color.appTextPrimary)
+        .monospacedDigit()
+        .frame(minHeight: head ? 28 : 42)
+    }
+
+    // MARK: - Matchup history
+
+    @ViewBuilder
+    private var historySection: some View {
+        if let board = detailStore.board {
+            let meetings = NCAABMeeting.find(away: board.awayTrend, home: board.homeTrend)
+            NCAABMatchupSection(title: "Matchup History", guide: historyGuide, open: open) {
+                if meetings.isEmpty {
+                    note(board.markets.first { $0.id == "moneyline" }?.series ?? "No meetings in the window on file.")
+                } else {
+                    let widest = max(1, meetings.map { abs($0.home - $0.away) }.max() ?? 1)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            Text("Date").frame(width: 58, alignment: .leading)
+                            Text(awayLabel).frame(maxWidth: .infinity)
+                            Text(homeLabel).frame(maxWidth: .infinity)
+                            Text("Margin").frame(width: 92, alignment: .leading)
+                            Text("Total").frame(width: 78, alignment: .trailing)
+                        }
+                        .font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(minHeight: 28)
+                        ForEach(meetings) { meetingRow($0, widest: widest) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func meetingRow(_ meeting: NCAABMeeting, widest: Int) -> some View {
+        let homeWon = meeting.home > meeting.away
+        let margin = abs(meeting.home - meeting.away)
+        let result = meeting.total?.prefix(1).uppercased()
+        let word = result == "O" ? "Over " : result == "U" ? "Under " : result == "P" ? "Push " : ""
+        return HStack(spacing: 6) {
+            Text(trendDate(meeting.date)).foregroundStyle(Color.appTextSecondary).frame(width: 58, alignment: .leading)
+            Text("\(meeting.away)").foregroundStyle(homeWon ? Color.appTextPrimary : NCAABMatchupStyle.mint).frame(maxWidth: .infinity)
+            Text("\(meeting.home)").foregroundStyle(homeWon ? NCAABMatchupStyle.mint : Color.appTextPrimary).frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(team(homeWon).abbr) +\(margin)")
+                Capsule().fill(NCAABMatchupStyle.ink(team(homeWon).colors))
+                    .frame(width: max(4, 80 * CGFloat(margin) / CGFloat(widest)), height: 4)
+            }
+            .frame(width: 92, alignment: .leading)
+            Text("\(word)\(meeting.away + meeting.home)")
+                .foregroundStyle(word.isEmpty ? Color.appTextSecondary : trendChipFill(result ?? ""))
+                .frame(width: 78, alignment: .trailing)
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .monospacedDigit()
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .frame(minHeight: 53)
+        .overlay(alignment: .bottom) { Divider().opacity(0.5) }
+    }
+
+    // MARK: - Betting trends and model accuracy
+
+    /// Situational digest from `NCAABBettingTrendsStore`. The button opens the
+    /// full matrix.
+    @ViewBuilder
+    private var bettingTrendsSection: some View {
+        if let trends = trendsStore.trends(for: game.gameId) {
+            let summary = NCAABTrendsInsight.summary(for: trends)
+            let rows = summary.signals.isEmpty ? summary.closestComparisons : summary.signals
+            NCAABMatchupSection(title: "Betting Trends", guide: trendsGuide, open: open) {
+                if let headline = summary.headline { note(headline) }
+                InsightVerdictLine(verdicts: summary.verdicts, accent: NCAABTrendsMatrixAdapter.accent)
+                if summary.signals.isEmpty {
+                    note(rows.isEmpty
+                        ? "Open the full table to compare every available historical rate."
+                        : "No single comparison clears the strong-edge threshold. Closest comparisons:")
+                }
+                ForEach(Array(rows.prefix(3))) { TrendSignalRow(signal: $0) }
+                Button { trendsDetail = trends } label: {
+                    HStack {
+                        Text("View all \(summary.totalSituations) situations")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.appTextPrimary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        } else if trendsStore.loadState == .loading, trendsStore.lastFetched == nil {
+            NCAABMatchupSection(title: "Betting Trends", guide: trendsGuide, open: open) { InsightWidgetSkeleton() }
+        }
+    }
+
+    @ViewBuilder
+    private var modelAccuracySection: some View {
+        if let accuracy = accuracyStore.accuracy(forGameId: game.gameId) {
+            NCAABMatchupSection(title: "Model Accuracy", guide: accuracyGuide, open: open) {
+                if let diff = accuracy.homeSpreadDiff {
+                    let isHome = diff > 0
+                    let line = accuracy.homeSpread.map { " " + PublicBetting.formatLine(.spread, isHome ? $0 : -$0) } ?? ""
+                    accuracyRow("Spread", isHome: isHome, suffix: line,
+                                detail: "\(NCAABMatchupStyle.number(abs(diff)))-point gap", bucket: accuracy.spreadAccuracy)
+                }
+                if let isHome = accuracy.mlPickIsHome {
+                    let chance = (isHome ? accuracy.homeWinProb : accuracy.awayWinProb).map { "\(Int(($0 * 100).rounded()))% to win" } ?? ""
+                    accuracyRow("Moneyline", isHome: isHome, suffix: " ML", detail: chance, bucket: accuracy.mlAccuracy)
+                }
+                if let diff = accuracy.overLineDiff {
+                    let line = accuracy.overLine.map { " " + NCAABMatchupStyle.number($0) } ?? ""
+                    accuracyRow("Total", isOver: diff > 0, suffix: line,
+                                detail: "\(NCAABMatchupStyle.number(abs(diff)))-point gap", bucket: accuracy.ouAccuracy)
+                }
+            }
+        }
+    }
+
+    private func accuracyRow(_ market: String, isHome: Bool? = nil, isOver: Bool = false, suffix: String,
+                             detail: String, bucket: NCAABAccuracyBucket?) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(market)
+                Spacer()
+                Text(detail)
+            }
+            .font(.system(size: 13)).foregroundStyle(Color.appTextSecondary)
+            HStack(spacing: 10) {
+                if let isHome {
+                    avatar(isHome, 28, check: true)
+                    fittedTitle(team(isHome).name + suffix, short: team(isHome).abbr + suffix)
+                } else {
+                    arrow(over: isOver)
+                    fittedTitle((isOver ? "Over" : "Under") + suffix, short: (isOver ? "Over" : "Under") + suffix)
+                }
+                if let bucket {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("\(Int(bucket.accuracyPct.rounded()))%").font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(bucket.accuracyPct >= 60 ? NCAABMatchupStyle.mint
+                                : bucket.accuracyPct >= 50 ? NCAABMatchupStyle.amber : NCAABMatchupStyle.red)
+                        Text("\(bucket.games) games").font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
+                    }
+                    .fixedSize()
+                } else {
+                    Text("—").foregroundStyle(Color.appTextSecondary)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    // MARK: - Team stats and thrill score
+
+    @ViewBuilder
+    private var teamStatsSection: some View {
+        let ratings = detailStore.board?.ratings ?? []
+        if !ratings.isEmpty || game.homeAdjOffense != nil || game.awayAdjOffense != nil {
+            NCAABMatchupSection(title: "Team Stats", guide: statsGuide, open: open) {
+                VStack(spacing: 12) {
+                    HStack {
+                        Color.clear.frame(height: 1).frame(maxWidth: .infinity)
+                        ForEach([false, true], id: \.self) { isHome in
+                            HStack(spacing: 6) {
+                                avatar(isHome, 22)
+                                Text(team(isHome).abbr).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    if let away = detailStore.board?.awayRecord, let home = detailStore.board?.homeRecord {
+                        statsRow(label: "Record", away: away, home: home, better: nil)
+                    }
+                    if ratings.isEmpty {
+                        statsRow(label: "Adj. offense", away: stat(game.awayAdjOffense), home: stat(game.homeAdjOffense), better: nil)
+                        statsRow(label: "Adj. defense", away: stat(game.awayAdjDefense), home: stat(game.homeAdjDefense), better: nil)
+                        statsRow(label: "Adj. pace", away: stat(game.awayAdjPace), home: stat(game.homeAdjPace), better: nil)
+                    } else {
+                        ForEach(ratings) { row in
+                            statsRow(label: row.label, away: row.away, home: row.home, better: row.better)
+                        }
+                    }
+                    if detailStore.board?.earlySeason == true { note(NCAABCopy.earlyNote) }
+                }
+            }
+        }
+    }
+
+    private func stat(_ value: Double?) -> String { value.map { String(format: "%.1f", $0) } ?? "—" }
+
+    @ViewBuilder
+    private func statsRow(label: String, away: String, home: String, better: String?) -> some View {
+        let betterColor = Color(red: 0.02, green: 0.59, blue: 0.41)
+        HStack {
+            Text(label)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.appTextSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(away)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(better == "away" ? betterColor : Color.appTextPrimary)
+                .frame(maxWidth: .infinity, alignment: .center)
+            Text(home)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(better == "home" ? betterColor : Color.appTextPrimary)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    @ViewBuilder
+    private var thrillSection: some View {
+        if let board = detailStore.board {
+            NCAABMatchupSection(title: "Thrill Score", guide: thrillGuide, open: open) {
+                if let score = board.thrillScore, !score.isEmpty {
+                    Text(score).font(.system(size: 32, weight: .bold)).foregroundStyle(Color.appTextPrimary)
+                    if !board.thrillDetail.isEmpty { note(board.thrillDetail) }
+                } else {
+                    note(board.thrillDetail.isEmpty ? NCAABCopy.thrillEmpty : board.thrillDetail)
+                }
+            }
+        }
+    }
+
+    // MARK: - Signal and game log sheets
 
     private func signalDetail(_ signal: NCAABSignalLine) -> some View {
         NavigationStack {
@@ -191,700 +1226,6 @@ struct NCAABGameBottomSheet: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // MARK: - Collapsing hero
-
-    /// Matchup hero rendered as ONE layout that continuously shrinks with scroll
-    /// `progress` (0 = expanded, 1 = collapsed): avatars scale down, spacing
-    /// tightens, team names + the centered spread/total fade, and each team's
-    /// moneyline cross-fades in under its avatar — so the compact state is a
-    /// smaller mirror of the large one. Mirrors `NFLGameBottomSheet.heroView`.
-    @ViewBuilder
-    private func heroView(progress p: CGFloat) -> some View {
-        let logoSize = heroLerp(56, 30, p)
-        let detail = Double(max(0, 1 - p * 1.9))
-        let mlReveal = Double(min(1, max(0, (p - 0.35) / 0.4)))
-
-        VStack(spacing: heroLerp(12, 0, p)) {
-            topRow
-                .opacity(detail)
-                .frame(height: heroLerp(28, 0, min(1, p * 1.6)))
-                .clipped()
-            HStack(alignment: .center, spacing: heroLerp(14, 10, p)) {
-                heroTeamColumn(team: game.awayTeam, abbr: game.awayTeamAbbrev, ranking: game.awayRanking,
-                               colors: awayColors, size: logoSize, logoURL: game.awayTeamLogo,
-                               nameOpacity: detail, ml: game.awayMl, mlReveal: mlReveal)
-                heroLinesColumn(detail: detail, p: p)
-                heroTeamColumn(team: game.homeTeam, abbr: game.homeTeamAbbrev, ranking: game.homeRanking,
-                               colors: homeColors, size: logoSize, logoURL: game.homeTeamLogo,
-                               nameOpacity: detail, ml: game.homeMl, mlReveal: mlReveal)
-            }
-        }
-        .padding(.horizontal, heroLerp(16, 8, p))
-        .padding(.top, heroLerp(8, 0, p))
-        .frame(maxWidth: .infinity, alignment: .top)
-    }
-
-    private func heroLerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
-        a + (b - a) * min(1, max(0, t))
-    }
-
-    @ViewBuilder
-    private func heroTeamColumn(team: String, abbr: String?, ranking: Int?, colors: TeamColorPair, size: CGFloat, logoURL: String?, nameOpacity: Double, ml: Int?, mlReveal: Double) -> some View {
-        let label = abbr?.trimmingCharacters(in: .whitespaces).nonEmpty ?? TeamInitials.from(team)
-        let parts = TeamInitials.parts(of: team)
-        VStack(spacing: 4) {
-            ZStack(alignment: .topTrailing) {
-                GameCardTeamAvatar(teamName: team, sport: "ncaab", size: size, colors: colors, logoURL: logoURL)
-                // AP ranking badge — RN renders only when rank ≤ 25.
-                if let ranking, ranking <= 25 {
-                    Text("#\(ranking)")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Color.appPrimary, in: RoundedRectangle(cornerRadius: 7))
-                        .offset(x: 4, y: -4)
-                }
-            }
-            Text(label)
-                .font(.system(size: 16, weight: .heavy))
-                .foregroundStyle(Color.appTextPrimary)
-                .lineLimit(1)
-            // Cross-fade the team name (large) → the team's moneyline (collapsed).
-            ZStack {
-                Text(parts.name.isEmpty ? parts.city : parts.name)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                    .opacity(nameOpacity)
-                Text(GameCardFormatting.formatMoneyline(ml))
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .opacity(mlReveal)
-            }
-            .frame(height: 15)
-        }
-        .frame(width: 96)
-    }
-
-    /// Center lines column. ML lives here large and fades on collapse (it moves
-    /// to each team); the Spread + O/U stay centered.
-    @ViewBuilder
-    private func heroLinesColumn(detail: Double, p: CGFloat) -> some View {
-        VStack(spacing: heroLerp(6, 2, p)) {
-            if detail > 0.04 {
-                heroLineRow(label: "ML", value: "\(GameCardFormatting.formatMoneyline(game.awayMl)) / \(GameCardFormatting.formatMoneyline(game.homeMl))")
-                    .opacity(detail)
-            }
-            heroLineRow(label: "Spread", value: "\(GameCardFormatting.formatSpread(game.awaySpread)) / \(GameCardFormatting.formatSpread(game.homeSpread))")
-            if game.overLine != nil {
-                heroLineRow(label: "O/U", value: GameCardFormatting.roundToNearestHalf(game.overLine))
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private var topRow: some View {
-        HStack(spacing: 8) {
-            Text(GameCardFormatting.formatCompactDate(game.gameDate))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.appTextPrimary)
-            Text(GameCardFormatting.convertTimeToEST(game.gameTime))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.appTextSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .liquidGlassBackground(in: Capsule())
-            if game.conferenceGame == true {
-                contextChip(label: "Conf")
-            }
-            if game.neutralSite == true {
-                contextChip(label: "Neutral")
-            }
-            if let tournament = detailStore.tournament {
-                contextChip(label: tournament)
-            }
-            if let tv = detailStore.tv {
-                contextChip(label: tv)
-            }
-            Spacer()
-        }
-    }
-
-    @ViewBuilder
-    private func heroLineRow(label: String, value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(label.uppercased())
-                .font(.system(size: 9, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(Color.appTextSecondary)
-            Text(value)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.appTextPrimary)
-        }
-    }
-
-    @ViewBuilder
-    private func contextChip(label: String) -> some View {
-        Text(label)
-            .font(.system(size: 9, weight: .semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Color.appPrimary.opacity(0.15), in: Capsule())
-            .overlay(Capsule().stroke(Color.appPrimary.opacity(0.3), lineWidth: 1))
-            .foregroundStyle(Color.appPrimary)
-    }
-
-    // MARK: - Spread / O-U sections
-
-    /// Computed spread prediction. Mirrors RN's `spreadPrediction` useMemo:
-    /// prefers `model_fair_home_spread` for edge math, falls back to
-    /// `pred_home_margin`, then to the cover probability.
-    private var spreadPrediction: SpreadPrediction? {
-        if let line = detailStore.board?.fullGame.first(where: { $0.id == "spread" }),
-           let margin = line.modelMargin,
-           let hs = line.marketSpread ?? game.homeSpread {
-            let fairHome = -margin
-            let gap = line.disagreementPts ?? (margin + hs)
-            let isHome = gap > 0
-            return SpreadPrediction(
-                edge: abs(fairHome - hs),
-                predictedTeam: isHome ? game.homeTeam : game.awayTeam,
-                predictedSpread: isHome ? fairHome : -fairHome,
-                isHome: isHome,
-                vegasSpread: isHome ? hs : (game.awaySpread ?? -hs),
-                probability: nil,
-                isFadeAlert: false
-            )
-        }
-        if let mf = game.modelFairHomeSpread, let hs = game.homeSpread {
-            let edge = abs(mf - hs)
-            let isHomeEdge = mf < hs
-            return SpreadPrediction(
-                edge: edge,
-                predictedTeam: isHomeEdge ? game.homeTeam : game.awayTeam,
-                predictedSpread: isHomeEdge ? mf : -mf,
-                isHome: isHomeEdge,
-                vegasSpread: isHomeEdge ? game.homeSpread : game.awaySpread,
-                probability: nil,
-                isFadeAlert: false
-            )
-        }
-        if let margin = game.predHomeMargin, let hs = game.homeSpread {
-            // pred_home_margin → model_spread = -margin (positive margin = home wins)
-            let modelSpread = -margin
-            let edge = abs(modelSpread - hs)
-            let isHomeEdge = modelSpread < hs
-            return SpreadPrediction(
-                edge: edge,
-                predictedTeam: isHomeEdge ? game.homeTeam : game.awayTeam,
-                predictedSpread: isHomeEdge ? modelSpread : -modelSpread,
-                isHome: isHomeEdge,
-                vegasSpread: isHomeEdge ? game.homeSpread : game.awaySpread,
-                probability: nil,
-                isFadeAlert: false
-            )
-        }
-        if let prob = game.homeAwaySpreadCoverProb {
-            let p = prob >= 0.5 ? prob : 1 - prob
-            let isHome = prob >= 0.5
-            return SpreadPrediction(
-                edge: (p - 0.5) * 20,
-                predictedTeam: isHome ? game.homeTeam : game.awayTeam,
-                predictedSpread: isHome ? game.homeSpread : game.awaySpread,
-                isHome: isHome,
-                vegasSpread: isHome ? game.homeSpread : game.awaySpread,
-                probability: p,
-                isFadeAlert: false
-            )
-        }
-        return nil
-    }
-
-    private var ouPrediction: OUPrediction? {
-        if let line = detailStore.board?.fullGame.first(where: { $0.id == "total" }),
-           let pred = line.modelTotal,
-           let ol = game.overLine ?? line.marketTotal {
-            // The posted total on the list can move after the model run.
-            // Judge the lean against that live number, not the snapshot the
-            // model stored, or the list and this card disagree.
-            return OUPrediction(
-                edge: abs(pred - ol),
-                isOver: pred > ol,
-                modelTotal: pred,
-                line: ol,
-                isFadeAlert: false
-            )
-        }
-        if let pred = game.predTotalPoints, let ol = game.overLine {
-            return OUPrediction(
-                edge: abs(pred - ol),
-                isOver: pred > ol,
-                modelTotal: pred,
-                line: ol,
-                isFadeAlert: false
-            )
-        }
-        if let prob = game.ouResultProb {
-            let p = prob >= 0.5 ? prob : 1 - prob
-            return OUPrediction(
-                edge: (p - 0.5) * 20,
-                isOver: prob >= 0.5,
-                modelTotal: nil,
-                line: game.overLine,
-                isFadeAlert: false
-            )
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    private var marketOddsSection: some View {
-        WidgetCollapsingSection(title: "Public Betting", systemImage: "chart.bar.fill", iconTint: Color.appPrimary, headline: "Tickets and money") {
-            GamePublicBettingCard(
-                sport: "ncaab",
-                awayTeam: game.awayTeam,
-                homeTeam: game.homeTeam,
-                gameDate: game.gameDate,
-                awayColor: awayColors.primary,
-                homeColor: homeColors.primary
-            )
-        }
-    }
-
-    private var homeLabel: String { game.homeTeamAbbrev?.nonEmpty ?? game.homeTeam }
-    private var awayLabel: String { game.awayTeamAbbrev?.nonEmpty ?? game.awayTeam }
-
-    /// The cover bar and its headline, or nil when the model publishes neither a
-    /// fair spread nor a predicted margin. The cover-probability fallback in
-    /// `spreadPrediction` reuses the VEGAS number as `predictedSpread`, which
-    /// would draw a bar with a dead-zero cushion — that branch keeps the boxes.
-    private var spreadCover: SpreadCoverOutcome? {
-        guard let prediction = spreadPrediction,
-              prediction.probability == nil,
-              let line = prediction.vegasSpread,
-              let modelSpread = prediction.predictedSpread,
-              line.isFinite, modelSpread.isFinite else { return nil }
-        // `predictedSpread` is the pick team's fair SPREAD; the bar works in
-        // margin, so it is negated exactly once, here.
-        return SpreadCoverOutcome(line: line, modelMargin: -modelSpread)
-    }
-
-    @ViewBuilder
-    private var spreadAnalysis: some View {
-        if let prediction = spreadPrediction {
-            let cover = spreadCover
-            let pickLabel = prediction.isHome ? homeLabel : awayLabel
-            WidgetCollapsingSection(
-                title: "Spread Prediction",
-                systemImage: "target",
-                iconTint: Color.appPrimary,
-                accessory: .tapHint(expanded: spreadExpanded),
-                onHeaderTap: { spreadExpanded.toggle() },
-                headline: cover?.headline(team: pickLabel)
-                    ?? GameWidgetHeadlines.spread(
-                        team: pickLabel,
-                        modelSpread: prediction.predictedSpread,
-                        marketSpread: prediction.vegasSpread,
-                        edge: prediction.edge,
-                        probability: prediction.probability
-                    )
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let cover {
-                        SpreadCoverBar(
-                            line: cover.line,
-                            modelMargin: cover.modelMargin,
-                            scale: .ncaab,
-                            pickAbbrev: pickLabel,
-                            opponentAbbrev: prediction.isHome ? awayLabel : homeLabel
-                        )
-                    } else {
-                        HStack {
-                            comparisonBox(
-                                label: "Vegas",
-                                value: GameCardFormatting.formatSpread(game.homeSpread),
-                                color: Color.appTextPrimary
-                            )
-                            Image(systemName: "arrow.right")
-                                .foregroundStyle(Color.appTextMuted)
-                            comparisonBox(
-                                label: "Our Model",
-                                value: GameCardFormatting.formatSpread(prediction.predictedSpread),
-                                color: Color.appPrimary,
-                                isHighlight: true
-                            )
-                        }
-                    }
-                    HStack(spacing: 12) {
-                        GameCardTeamAvatar(teamName: prediction.predictedTeam, sport: "ncaab", size: 40,
-                                           colors: prediction.isHome ? homeColors : awayColors,
-                                           logoURL: prediction.isHome ? game.homeTeamLogo : game.awayTeamLogo)
-                        VStack(alignment: .leading, spacing: 4) {
-                            let label = (prediction.isHome ? game.homeTeamAbbrev : game.awayTeamAbbrev)?
-                                .trimmingCharacters(in: .whitespaces)
-                                .nonEmpty ?? prediction.predictedTeam
-                            Text("Edge to \(label)")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Color.appTextPrimary)
-                            Text("\(String(format: "%.1f", prediction.edge)) pts delta")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Color.appPrimary)
-                        }
-                    }
-                    // Fade-alert UI mirrors RN exactly. RN currently hardcodes
-                    // `isFadeAlert = false` so both blocks compile to nothing;
-                    // keeping them wired keeps the surface ready when the
-                    // backend exposes a fade threshold.
-                    if prediction.isFadeAlert {
-                        fadeAlertPill
-                        FadeAlertTooltip(
-                            betType: .spread,
-                            suggestedBet: fadeSuggestionSpread(prediction)
-                        )
-                    }
-                    if spreadExpanded {
-                        explanation(text: spreadExplanation(prediction))
-                    }
-                    marketSignals(market: "spread", modelLikesHome: prediction.isHome)
-                    teamTrendsFooter(marketId: "spread")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var ouAnalysis: some View {
-        if let prediction = ouPrediction {
-            let color: Color = prediction.isOver ? Color.appPrimary : Color.appAccentRed
-            WidgetCollapsingSection(
-                title: "Over/Under Prediction",
-                systemImage: prediction.isOver ? "arrow.up.circle.fill" : "arrow.down.circle.fill",
-                iconTint: color,
-                accessory: .tapHint(expanded: ouExpanded),
-                onHeaderTap: { ouExpanded.toggle() },
-                headline: GameWidgetHeadlines.total(
-                    direction: prediction.isOver ? "Over" : "Under",
-                    modelTotal: prediction.modelTotal,
-                    marketTotal: prediction.line
-                )
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let market = prediction.line, let model = prediction.modelTotal,
-                       market.isFinite, model.isFinite {
-                        ModelEdgeRail(market: market, model: model, scale: .ncaab)
-                    } else {
-                        HStack {
-                            comparisonBox(
-                                label: "Vegas O/U",
-                                value: GameCardFormatting.roundToNearestHalf(prediction.line),
-                                color: Color.appTextPrimary
-                            )
-                            Image(systemName: "arrow.right")
-                                .foregroundStyle(Color.appTextMuted)
-                            comparisonBox(
-                                label: "Our Model",
-                                value: GameCardFormatting.roundToNearestHalf(prediction.modelTotal),
-                                color: color,
-                                isHighlight: true
-                            )
-                        }
-                    }
-                    HStack(spacing: 12) {
-                        Image(systemName: prediction.isOver ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 32, weight: .bold))
-                            .foregroundStyle(color)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Edge to \(prediction.isOver ? "Over" : "Under")")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Color.appTextPrimary)
-                            Text("\(String(format: "%.1f", prediction.edge)) pts delta")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(color)
-                        }
-                    }
-                    if prediction.isFadeAlert {
-                        fadeAlertPill
-                        FadeAlertTooltip(
-                            betType: .total,
-                            suggestedBet: fadeSuggestionOU(prediction)
-                        )
-                    }
-                    if ouExpanded {
-                        explanation(text: ouExplanation(prediction))
-                    }
-                    marketSignals(market: "total", modelLikesOver: prediction.isOver)
-                    teamTrendsFooter(marketId: "total")
-                }
-            }
-        }
-    }
-
-    // MARK: - Moneyline
-
-    /// Price-vs-model-probability for the side the model favors. `home_win_prob`
-    /// is stored home-side, so the away read is its complement.
-    private var moneylineOutcome: (outcome: MoneylineOutcome, abbrev: String, team: String)? {
-        guard let homeProb = game.homeAwayMlProb, homeProb.isFinite, homeProb > 0, homeProb < 1 else { return nil }
-        let isHome = homeProb >= 0.5
-        let probability = isHome ? homeProb : 1 - homeProb
-        guard let price = isHome ? game.homeMl : game.awayMl, abs(price) >= 100 else { return nil }
-        return (
-            MoneylineOutcome(price: price, modelProbability: probability, scale: .ncaab),
-            isHome ? homeLabel : awayLabel,
-            isHome ? game.homeTeam : game.awayTeam
-        )
-    }
-
-    @ViewBuilder
-    private var moneylineAnalysis: some View {
-        if let resolved = moneylineOutcome {
-            WidgetCollapsingSection(
-                title: "Moneyline Prediction",
-                systemImage: "dollarsign.circle.fill",
-                iconTint: Color.appPrimary,
-                headline: resolved.outcome.headline(team: resolved.team)
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    // `ncaab_predictions.vegas_*_moneyline` are perfectly
-                    // symmetric pairs (200/200 sampled rows had |home| == |away|),
-                    // i.e. de-vigged fair prices you cannot actually bet. Calling
-                    // that a break-even bar would state something false, so the
-                    // chart reframes as model-vs-market disagreement.
-                    MoneylineEdgeBar(
-                        price: resolved.outcome.price,
-                        modelProbability: resolved.outcome.modelProbability,
-                        scale: .ncaab,
-                        teamAbbrev: resolved.abbrev,
-                        priceKind: .fairNoVig
-                    )
-                    HStack(spacing: 12) {
-                        GameCardTeamAvatar(
-                            teamName: resolved.team,
-                            sport: "ncaab",
-                            size: 40,
-                            colors: resolved.team == game.homeTeam ? homeColors : awayColors,
-                            logoURL: resolved.team == game.homeTeam ? game.homeTeamLogo : game.awayTeamLogo
-                        )
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Edge to \(resolved.abbrev)")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Color.appTextPrimary)
-                            Text("\(String(format: "%+.1f", resolved.outcome.edge)) pts of win rate")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(resolved.outcome.isPositiveValue ? Color.appPrimary : Color.appAccentRed)
-                        }
-                    }
-                    marketSignals(market: "moneyline", modelLikesHome: resolved.team == game.homeTeam)
-                    teamTrendsFooter(marketId: "moneyline")
-                }
-            }
-        }
-    }
-
-    // MARK: - First half, team total, signals
-
-    /// One "First half" card, matching the NBA sheet: spread on the cover bar,
-    /// total on the rail. The total is never a bet.
-    @ViewBuilder
-    private var firstHalfSection: some View {
-        let lines = detailStore.board?.firstHalf ?? []
-        let spread = lines.first { $0.id == "h1_spread" }
-        let total = lines.first { $0.id == "h1_total" }
-        let hasSpread = spread?.modelMargin != nil && (spread?.marketSpread != nil)
-        let hasTotal = total?.modelTotal != nil && (total?.marketTotal != nil)
-        if hasSpread || hasTotal {
-            WidgetCollapsingSection(title: "First half", systemImage: "timer", iconTint: Color.appPrimary) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let spread, let margin = spread.modelMargin, let hs = spread.marketSpread {
-                        let gap = spread.disagreementPts ?? (margin + hs)
-                        let isHome = gap > 0
-                        let fairHome = -margin
-                        let line = isHome ? hs : -hs
-                        let modelSpread = isHome ? fairHome : -fairHome
-                        Text("1H Spread")
-                            .font(.system(size: 13, weight: .bold))
-                        SpreadCoverBar(
-                            line: line,
-                            modelMargin: -modelSpread,
-                            scale: .ncaab,
-                            pickAbbrev: isHome ? homeLabel : awayLabel,
-                            opponentAbbrev: isHome ? awayLabel : homeLabel
-                        )
-                        marketSignals(market: "h1_spread", modelLikesHome: isHome)
-                        teamTrendsFooter(marketId: "h1_spread")
-                    }
-                    if let total, let model = total.modelTotal, let market = total.marketTotal {
-                        Text("1H Total")
-                            .font(.system(size: 13, weight: .bold))
-                        ModelEdgeRail(market: market, model: model, scale: .ncaab)
-                        Text("Tracking only. The first-half total is never a bet.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.appTextSecondary)
-                        marketSignals(market: "h1_total", modelLikesOver: model > market)
-                        teamTrendsFooter(marketId: "h1_total")
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var teamTotalSection: some View {
-        if detailStore.board?.markets.contains(where: { $0.id == "team_total" }) == true {
-            WidgetCollapsingSection(title: "Team Total", systemImage: "trophy.fill", iconTint: Color.appPrimary) {
-                marketSignals(market: "team_total")
-                teamTrendsFooter(marketId: "team_total")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func marketSignals(market: String, modelLikesHome: Bool? = nil, modelLikesOver: Bool? = nil) -> some View {
-        let rows = (detailStore.board?.signals ?? []).filter {
-            BasketballSignalMarket.canonical($0.market) == market
-        }
-        let ordered = BasketballSignalMarket.supportingFirst(rows) { signal in
-            BasketballSignalMarket.contradicts(
-                side: signal.side,
-                market: market,
-                modelLikesHome: modelLikesHome,
-                modelLikesOver: modelLikesOver,
-                homeName: game.homeTeam,
-                awayName: game.awayTeam,
-                homeAbbr: homeLabel,
-                awayAbbr: awayLabel
-            )
-        }
-        if !ordered.isEmpty {
-            PickSignalsSection(
-                signals: ordered.map { signal in
-                    PickSignalPillModel(
-                        id: signal.id,
-                        title: signal.name,
-                        contradicts: BasketballSignalMarket.contradicts(
-                            side: signal.side,
-                            market: market,
-                            modelLikesHome: modelLikesHome,
-                            modelLikesOver: modelLikesOver,
-                            homeName: game.homeTeam,
-                            awayName: game.awayTeam,
-                            homeAbbr: homeLabel,
-                            awayAbbr: awayLabel
-                        ),
-                        tint: Color.appPrimary
-                    )
-                },
-                onSelect: { pill in
-                    selectedSignal = ordered.first { $0.id == pill.id }
-                }
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func teamTrendsFooter(marketId: String) -> some View {
-        if let market = detailStore.board?.markets.first(where: { $0.id == marketId }) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("TEAM TRENDS")
-                    .font(.system(size: 10, weight: .black))
-                    .tracking(0.6)
-                    .foregroundStyle(Color.appTextSecondary)
-                HStack(alignment: .top, spacing: 8) {
-                    trendCard(
-                        team: game.awayTeam,
-                        abbr: awayLabel,
-                        logoURL: game.awayTeamLogo,
-                        colors: awayColors,
-                        record: market.awayRecord,
-                        chips: market.awayChips,
-                        games: detailStore.board?.awayTrend?.gameLog ?? [],
-                        market: market
-                    )
-                    trendCard(
-                        team: game.homeTeam,
-                        abbr: homeLabel,
-                        logoURL: game.homeTeamLogo,
-                        colors: homeColors,
-                        record: market.homeRecord,
-                        chips: market.homeChips,
-                        games: detailStore.board?.homeTrend?.gameLog ?? [],
-                        market: market
-                    )
-                }
-                Text(market.series)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.appTextSecondary)
-            }
-        }
-    }
-
-    private func trendCard(
-        team: String,
-        abbr: String,
-        logoURL: String?,
-        colors: TeamColorPair,
-        record: String,
-        chips: [String],
-        games: [NCAABGameLog],
-        market: NCAABMarketLine
-    ) -> some View {
-        Button {
-            trendLog = NCAABTrendOpen(
-                team: team,
-                abbr: abbr,
-                logoURL: logoURL,
-                colors: colors,
-                marketId: market.id,
-                label: market.label,
-                games: games
-            )
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    GameCardTeamAvatar(teamName: team, sport: "ncaab", size: 20, colors: colors, logoURL: logoURL)
-                    Text(abbr)
-                        .font(.system(size: 11, weight: .black))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color.appTextMuted)
-                }
-                Text(record)
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                HStack(spacing: 4) {
-                    if chips.isEmpty {
-                        Text("No L5")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(Color.appTextMuted)
-                    } else {
-                        Text("L\(min(chips.count, 5))")
-                            .font(.system(size: 8, weight: .black))
-                            .foregroundStyle(Color.appTextMuted)
-                        ForEach(Array(chips.prefix(5).enumerated()), id: \.offset) { _, letter in
-                            Text(letter.uppercased())
-                                .font(.system(size: 8, weight: .black))
-                                .foregroundStyle(Color.appSurface)
-                                .frame(width: 17, height: 17)
-                                .background(trendChipFill(letter), in: Circle())
-                        }
-                    }
-                }
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.appSurface.opacity(0.42), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.appBorder.opacity(0.45), lineWidth: 0.7))
-        }
-        .buttonStyle(.plain)
     }
 
     private func trendChipFill(_ letter: String) -> Color {
@@ -970,369 +1311,196 @@ struct NCAABGameBottomSheet: View {
         return gameLog.isHome == false ? "@ \(name)" : name
     }
 
-    // MARK: - Betting trends + model accuracy
+    // MARK: - Explanations
 
-    /// Situational trends insight digest — reads the per-game payload from
-    /// `NCAABBettingTrendsStore.trends(for:)`. Hidden when the gameId isn't in
-    /// today's slate; first-hydrate skeleton only. Expanding presents the full
-    /// matrix sheet.
-    @ViewBuilder
-    private var bettingTrendsSection: some View {
-        if let trends = trendsStore.trends(for: game.gameId) {
-            BettingTrendsInsightWidget(
-                summary: NCAABTrendsInsight.summary(for: trends),
-                awayAbbr: game.awayTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty
-                    ?? TeamInitials.from(game.awayTeam),
-                homeAbbr: game.homeTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty
-                    ?? TeamInitials.from(game.homeTeam),
-                accent: NCAABTrendsMatrixAdapter.accent,
-                onExpand: { trendsDetail = trends }
-            )
-        } else if trendsStore.loadState == .loading, trendsStore.lastFetched == nil {
-            WidgetCollapsingSection(title: "Betting Trends", systemImage: "chart.line.uptrend.xyaxis", iconTint: Color(hex: 0x8B5CF6)) {
-                InsightWidgetSkeleton()
+    private var leanGuide: NCAABGuide {
+        NCAABGuide(id: "lean", title: "Recommended Plays", lead: "Reading the lean",
+            text: "Each row shows the side WagerProof favors at the listed line, even when the lean is slim. Tap a row to see the full comparison.",
+            notes: [
+                .init(heading: "Slim, light, medium or strong", text: "More green bars mean a bigger gap between WagerProof and the market. Slim means the projection sits close to the line, or the price already covers it."),
+                .init(heading: "What the bars measure", text: "Spread and total compare points. Moneyline compares win probability with the rate implied by the price. A strong lean can still lose."),
+                .init(heading: "The check mark", text: "The check marks the team WagerProof projects to win the game. A spread pick can be on the other team.")
+            ])
+    }
+
+    private func marketGuide(_ pick: NCAABMatchupPick) -> NCAABGuide {
+        let period = pick.half ? " in the first half" : ""
+        var text: String
+        var notes: [NCAABGuide.Note] = []
+        switch pick.kind {
+        case .spread:
+            let line = (pick.isHome == true ? pick.market.map { -$0 } : pick.market) ?? 0
+            text = pick.market == nil
+                ? "Apply the listed line to the final score. The pick covers if the team is still ahead."
+                : spreadRule(team(pick.isHome == true).name, line, half: pick.half)
+        case .total:
+            text = "Add both teams’ points\(period). \(pick.isOver == true ? "Over" : "Under") wins if the sum lands \(pick.isOver == true ? "above" : "below") \(pick.line)."
+            if pick.market.map({ $0 == $0.rounded() }) == true { text += " Exactly \(pick.line) is a push and the stake is returned." }
+        case .moneyline:
+            text = "\(team(pick.isHome == true).name) needs to win outright. The margin doesn’t matter."
+            if let price = pick.isHome == true ? game.homeMl : game.awayMl, abs(price) >= 100 {
+                let profit = price > 0 ? Double(price) : 10_000 / Double(-price)
+                text += " At \(pick.line), a $100 stake would earn about $\(Int(profit.rounded())) in profit on a win."
             }
         }
-    }
-
-    /// Model accuracy widget — reads from
-    /// `NCAABModelAccuracyStore.accuracy(forGameId:)`. RN only renders the
-    /// widget when the lookup finds a row, so we mirror that.
-    @ViewBuilder
-    private var modelAccuracySection: some View {
-        if let accuracy = accuracyStore.accuracy(forGameId: game.gameId) {
-            WidgetCollapsingSection(title: "Model Accuracy", systemImage: "scope", iconTint: Color(hex: 0x14B8A6), headline: GameWidgetHeadlines.modelAccuracy()) {
-                ModelAccuracyWidget(
-                    awayAbbr: game.awayTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty
-                        ?? TeamInitials.from(game.awayTeam),
-                    homeAbbr: game.homeTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty
-                        ?? TeamInitials.from(game.homeTeam),
-                    ncaab: accuracy
-                )
+        if let market = pick.market, let model = pick.model, let edge = pick.edge {
+            switch pick.kind {
+            case .spread:
+                notes.append(.init(heading: "Reading the graph", text: "Vegas has \(marginText(market)). WagerProof has \(marginText(model)). The two are \(NCAABMatchupStyle.number(edge)) points apart, and the center line means a tie."))
+            case .total:
+                notes.append(.init(heading: "Reading the graph", text: "Vegas sets the line at \(NCAABMatchupStyle.number(market)). WagerProof projects \(NCAABMatchupStyle.number(model)) points, a gap of \(NCAABMatchupStyle.number(edge))."))
+            case .moneyline:
+                notes.append(.init(heading: "Reading the graph", text: "The price implies a \(NCAABMatchupStyle.number(market))% win rate. WagerProof estimates \(NCAABMatchupStyle.number(model))%." + (edge < 0 ? " The price asks for more than the model gives, so this is a likely winner and not good value." : "")))
+                notes.append(.init(heading: "About this price", text: "College moneylines here have the bookmaker’s margin removed. The price at a sportsbook will usually be a little worse."))
             }
         }
+        if let lean = pick.lean {
+            var why = "\(lean.label) is based on the gap between the model and the market for this kind of bet."
+            // The model's own bet tag was set at its line, for its side.
+            if let row = modelLine(pick.id) { why += row.play ? " The model also tagged this market as a play at \(row.posted)." : " The model did not tag this market as a play." }
+            notes.append(.init(heading: "Why \(lean.label.lowercased())?", text: why))
+        }
+        if pick.kind != .moneyline {
+            notes.append(pick.kind == .total
+                ? .init(heading: "Reading the records", text: "O is a game that went over, U is under and P is a push. Over % shows how often the over hit. Tap a team for its game log.")
+                : .init(heading: "Reading the records", text: "W is a cover, L is a miss and P is a push. Tap a team for its game log."))
+        } else {
+            notes.append(.init(heading: "Reading the records", text: "Wins and losses this season, with the last five games beside them. Tap a team for its game log."))
+        }
+        notes.append(.init(heading: "Signals", text: "A check supports the pick. An amber arrow points the other way. An eye marks a read we are tracking that is not a play."))
+        return NCAABGuide(id: pick.id, title: (pick.half ? "1st Half " : "") + marketName(pick.kind), lead: pickTitle(pick), text: text, notes: notes)
     }
 
-    // MARK: - Team stats
+    private func marginText(_ homeMargin: Double) -> String {
+        abs(homeMargin) < 0.05 ? "a tie" : "\(team(homeMargin > 0).name) ahead by \(NCAABMatchupStyle.number(abs(homeMargin)))"
+    }
 
-    @ViewBuilder
-    private var teamStatsSection: some View {
-        let ratings = detailStore.board?.ratings ?? []
-        if !ratings.isEmpty || game.homeAdjOffense != nil || game.awayAdjOffense != nil {
-            WidgetCollapsingSection(
-                title: "Team Stats",
-                systemImage: "chart.bar",
-                iconTint: Color.appAccentBlue,
-                headline: GameWidgetHeadlines.teamStats(
-                    awayAbbr: game.awayTeamAbbrev?.nonEmpty ?? TeamInitials.from(game.awayTeam),
-                    homeAbbr: game.homeTeamAbbrev?.nonEmpty ?? TeamInitials.from(game.homeTeam),
-                    awayOffense: game.awayAdjOffense,
-                    homeOffense: game.homeAdjOffense
-                )
-            ) {
-                VStack(spacing: 8) {
-                    statsHeader
-                    if ratings.isEmpty {
-                        statsRow(
-                            label: "Adj. Offense",
-                            away: game.awayAdjOffense.map { String(format: "%.1f", $0) } ?? "-",
-                            home: game.homeAdjOffense.map { String(format: "%.1f", $0) } ?? "-",
-                            better: nil
-                        )
-                        statsRow(
-                            label: "Adj. Defense",
-                            away: game.awayAdjDefense.map { String(format: "%.1f", $0) } ?? "-",
-                            home: game.homeAdjDefense.map { String(format: "%.1f", $0) } ?? "-",
-                            better: nil
-                        )
-                        statsRow(
-                            label: "Adj. Pace",
-                            away: game.awayAdjPace.map { String(format: "%.1f", $0) } ?? "-",
-                            home: game.homeAdjPace.map { String(format: "%.1f", $0) } ?? "-",
-                            better: nil
-                        )
-                    } else {
-                        ForEach(Array(ratings.enumerated()), id: \.offset) { _, row in
-                            statsRow(label: row.label, away: row.away, home: row.home, better: row.better)
-                        }
-                    }
-                    if detailStore.board?.earlySeason == true {
-                        Text("Season records start after opening night. Last five and head-to-head still use prior seasons. In-season rating fields stay blank until games are played.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(12)
-                .background(Color.appTextMuted.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    private func spreadRule(_ name: String, _ line: Double, half: Bool) -> String {
+        let end = half ? " at halftime" : ""
+        let points = abs(line)
+        let whole = points == points.rounded()
+        if points < 0.01 { return "\(name) needs to be ahead\(end). A tie is a push." }
+        let push = whole ? " A margin of exactly \(Int(points)) is a push." : ""
+        if line < 0 {
+            return "\(name) needs to lead by \(Int(points.rounded(.down)) + 1) or more\(end)." + push
+        }
+        let cushion = Int(points.rounded(.up)) - 1
+        return (cushion == 0
+            ? "\(name) covers with a lead or a tie\(end)."
+            : "\(name) covers with a lead, a tie, or a deficit of \(cushion) or less\(end).") + push
+    }
+
+    private func agentGuide(_ c: GameAgentConsensus) -> NCAABGuide {
+        var notes: [NCAABGuide.Note] = [
+            .init(heading: "Who counts?", text: "\(c.agents) public agents made picks on this game. The percentage only uses the \(c.marketAgents) that bet this market."),
+            .init(heading: "Where the picks landed", text: c.barLegend.joined(separator: " · ")),
+            .init(heading: "Reading the stack", text: "The faces belong to agents on this side, and the plus number counts the rest. The percentage shows agreement among agents, not the chance of winning.")
+        ]
+        if let rank = c.slateRankLabel { notes.append(.init(heading: "Compared with today’s games", text: "This game ranks \(rank) for agent agreement.")) }
+        return NCAABGuide(id: "agents", title: "Agent Agreement", lead: c.side, text: c.headline, notes: notes)
+    }
+
+    private var publicGuide: NCAABGuide {
+        NCAABGuide(id: "public", title: "Public Betting", lead: "Tickets and money",
+            text: "Tickets count individual bets. Money counts dollars wagered. A team can lead in tickets and trail in dollars if the other side attracts larger bets.",
+            notes: [
+                .init(heading: "Who leads?", text: "The logo sits in the larger slice. The team and line above the pies are the side with more spread tickets."),
+                .init(heading: "What it tells you", text: "These shares describe how people are betting. They are not a WagerProof pick.")
+            ])
+    }
+
+    private var movementGuide: NCAABGuide {
+        var notes: [NCAABGuide.Note] = []
+        for market in [PublicMarket.spread, .ml, .total] {
+            guard let split = publicSplits[market], let open = split.openAway, let now = split.nowAway else { continue }
+            let format: (Double) -> String = { PublicBetting.formatLine(market, $0) }
+            var text = "\(market == .total ? "" : awayLabel + " ")\(format(open)) → \(format(now))"
+            if market != .total, let homeOpen = split.openHome, let homeNow = split.nowHome {
+                text += "\n\(homeLabel) \(format(homeOpen)) → \(format(homeNow))"
             }
+            notes.append(.init(heading: market.label, text: text))
         }
+        return NCAABGuide(id: "movement", title: "Line Movement", lead: "Opening line to now",
+            text: "Movement compares the opening number with the latest consensus number. Toward a team means its line got harder to beat. The arrows show direction, not a new pick.", notes: notes)
     }
 
-    @ViewBuilder
-    private var thrillSection: some View {
-        if let board = detailStore.board {
-            WidgetCollapsingSection(title: "Thrill score", systemImage: "sparkles", iconTint: Color.appAccentAmber) {
-                if let score = board.thrillScore, !score.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(score)
-                            .font(.system(size: 28, weight: .bold))
-                            .foregroundStyle(Color.appTextPrimary)
-                        if !board.thrillDetail.isEmpty {
-                            Text(board.thrillDetail)
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color.appTextSecondary)
-                        }
-                    }
-                } else {
-                    Text(board.thrillDetail.isEmpty ? "The watchability score posts the morning of the game." : board.thrillDetail)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.appTextSecondary)
-                }
-            }
+    private var linesGuide: NCAABGuide {
+        NCAABGuide(id: "lines", title: "Market Lines", lead: "One number per market",
+            text: "These are the market numbers this page compares with WagerProof. They are not quotes from a single sportsbook, so check your book before betting.",
+            notes: [
+                .init(heading: "Reading the odds", text: "Positive odds show the profit on a $100 stake. Negative odds show how much you would stake to win $100 in profit."),
+                .init(heading: "1st half", text: "First-half lines settle on the halftime score. They come from the last model run and may have moved since.")
+            ])
+    }
+
+    private var historyGuide: NCAABGuide {
+        NCAABGuide(id: "history", title: "Matchup History", lead: "Meetings on file",
+            text: "Each row is a game between these two teams that appears in both season logs, newest first.",
+            notes: [
+                .init(heading: "Winning margin", text: "Mint marks the winning score. The bar uses the winner’s color and grows with the margin."),
+                .init(heading: "Total", text: "Both scores added together, with over, under or push against that game’s line when it is on file.")
+            ])
+    }
+
+    private func scoreGuide(away: Double, home: Double) -> NCAABGuide {
+        NCAABGuide(id: "score", title: "Projected Score", lead: home == away ? "A projected tie" : "\(team(home > away).name) by \(NCAABMatchupStyle.number(abs(home - away)))",
+            text: "WagerProof projects \(NCAABMatchupStyle.number(away)) points for \(game.awayTeam) and \(NCAABMatchupStyle.number(home)) for \(game.homeTeam). The scoreboard rounds to the nearest point.",
+            notes: [.init(heading: "Why the picks can differ", text: "A team can win the game and still miss the spread. The spread and total picks also have their own projections, so they may not add up to this exact score.")])
+    }
+
+    private var projectionsGuide: NCAABGuide {
+        NCAABGuide(id: "projections", title: "Model Projections", lead: "Margin and total",
+            text: "Team scores are not posted for this game. These are the model’s projected winning margin and combined points.")
+    }
+
+    private var teamTotalGuide: NCAABGuide {
+        NCAABGuide(id: "team_total", title: "Team Total", lead: "One team’s points",
+            text: "A team total counts only that team’s points, regardless of who wins. No team total line is posted in our college feed, so there is no pick here.",
+            notes: [.init(heading: "Reading the records", text: "The record counts how often each team went over or under its own total. O is over, U is under. Tap a team for its game log.")])
+    }
+
+    private var trendsGuide: NCAABGuide {
+        NCAABGuide(id: "trends", title: "Betting Trends", lead: "Records in similar spots",
+            text: "Each row compares how both teams have done in the situation they face today, such as after a loss or as a home favorite.",
+            notes: [.init(heading: "Sample size", text: "Situational records can come from a small number of games. Open the full table to see every record.")])
+    }
+
+    private var accuracyGuide: NCAABGuide {
+        NCAABGuide(id: "accuracy", title: "Model Accuracy", lead: "How similar picks have done",
+            text: "The percentage shows how often the model was right on past games with a gap about this size. The number of games is listed underneath.",
+            notes: [.init(heading: "Different run, different pick", text: "These rows use the line from the accuracy run. If the line has moved, the pick here can differ from the one above.")])
+    }
+
+    private var statsGuide: NCAABGuide {
+        NCAABGuide(id: "stats", title: "Team Stats", lead: "Season ratings",
+            text: "Adjusted offense and defense are points scored and allowed per 100 possessions, adjusted for the opponent. Lower is better on defense. Green marks the better team.",
+            notes: [
+                .init(heading: "Tempo", text: "Possessions per 40 minutes. A faster pace usually means more points for both teams."),
+                .init(heading: "Luck", text: "How far a team’s record sits above or below what its scoring would suggest.")
+            ])
+    }
+
+    private var thrillGuide: NCAABGuide {
+        NCAABGuide(id: "thrill", title: "Thrill Score", lead: "How watchable this looks",
+            text: "A higher score points to a closer or better matchup. It says nothing about which side to bet.")
+    }
+
+    private var signalsGuide: NCAABGuide {
+        NCAABGuide(id: "signals", title: "Other Signals", lead: "Reads on other markets",
+            text: "These signals fired on this game for a market without its own widget here. Tap one for its trigger and record.")
+    }
+}
+
+/// Gives `scrollTo` a target that clears the pinned odds without adding space.
+private struct NCAABAnchor: ViewModifier {
+    let id: String
+    let height: CGFloat
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: height).allowsHitTesting(false).id(id)
+            content
         }
-    }
-
-    @ViewBuilder
-    private var statsHeader: some View {
-        HStack {
-            Color.clear.frame(width: 0).frame(maxWidth: .infinity, alignment: .leading)
-            Text(game.awayTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty ?? TeamInitials.from(game.awayTeam))
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.appTextSecondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-            Text(game.homeTeamAbbrev?.trimmingCharacters(in: .whitespaces).nonEmpty ?? TeamInitials.from(game.homeTeam))
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.appTextSecondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-        }
-        .padding(.bottom, 4)
-        .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.appBorder), alignment: .bottom)
-    }
-
-    @ViewBuilder
-    private func statsRow(label: String, away: String, home: String, better: String?) -> some View {
-        let betterColor = Color(red: 0.02, green: 0.59, blue: 0.41)
-        HStack {
-            Text(label)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.appTextSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(away)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(better == "away" ? betterColor : Color.appTextPrimary)
-                .frame(maxWidth: .infinity, alignment: .center)
-            Text(home)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(better == "home" ? betterColor : Color.appTextPrimary)
-                .frame(maxWidth: .infinity, alignment: .center)
-        }
-    }
-
-    /// Open projected final, same widget the football sheets use. No tap to reveal.
-    @ViewBuilder
-    private var projectedScoreSection: some View {
-        if let homeScore = game.homeScorePred, let awayScore = game.awayScorePred {
-            WidgetCollapsingSection(
-                title: "Score Prediction",
-                systemImage: "sportscourt",
-                iconTint: Color.appPrimary
-            ) {
-                ProjectedScoreRow(
-                    away: ProjectedScoreRow.Side(
-                        logoURL: game.awayTeamLogo,
-                        abbr: game.awayTeamAbbrev?.nonEmpty ?? TeamInitials.from(game.awayTeam),
-                        primary: awayColors.primary,
-                        secondary: awayColors.secondary,
-                        score: awayScore
-                    ),
-                    home: ProjectedScoreRow.Side(
-                        logoURL: game.homeTeamLogo,
-                        abbr: game.homeTeamAbbrev?.nonEmpty ?? TeamInitials.from(game.homeTeam),
-                        primary: homeColors.primary,
-                        secondary: homeColors.secondary,
-                        score: homeScore
-                    )
-                )
-            }
-        }
-    }
-
-    /// RN renders a fallback "Model Projections" summary when there are no
-    /// per-team predicted scores but the model still has margin + total.
-    @ViewBuilder
-    private var modelProjectionsSection: some View {
-        if game.homeScorePred == nil, let margin = game.predHomeMargin, let total = game.predTotalPoints {
-            WidgetCollapsingSection(
-                title: "Model Projections",
-                systemImage: "rectangle.grid.2x2.fill",
-                iconTint: Color.appAccentPurple,
-                headline: "Model projects \(margin > 0 ? game.homeTeam : game.awayTeam) by \(GameWidgetHeadlines.one(abs(margin))) with \(GameWidgetHeadlines.one(total)) total points."
-            ) {
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("Predicted Margin")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color.appTextSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("\(margin > 0 ? game.homeTeam : game.awayTeam) by \(String(format: "%.1f", Swift.abs(margin)))")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.appAccentPurple)
-                    }
-                    HStack {
-                        Text("Predicted Total")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color.appTextSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("\(String(format: "%.1f", total)) points")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.appAccentPurple)
-                    }
-                }
-                .padding(12)
-                .background(Color.appTextMuted.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-            }
-        }
-    }
-
-    // MARK: - Wrappers / helpers
-
-    @ViewBuilder
-    private func comparisonBox(
-        label: String,
-        value: String,
-        color: Color,
-        isHighlight: Bool = false
-    ) -> some View {
-        VStack(spacing: 4) {
-            Text(label.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(color.opacity(isHighlight ? 1 : 0.7))
-            Text(value)
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(color)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-        .padding(.horizontal, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(isHighlight ? color.opacity(0.1) : Color.appSurfaceMuted.opacity(0.5))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(isHighlight ? color.opacity(0.25) : .clear, lineWidth: 1)
-        )
-    }
-
-    /// Amber FADE ALERT pill — visually identical to the NBA sheet's pill so
-    /// the cross-sport language stays consistent. Only rendered when a
-    /// prediction's `isFadeAlert` is true (RN currently never trips this for
-    /// NCAAB but the path is wired).
-    @ViewBuilder
-    private var fadeAlertPill: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 11))
-            Text("FADE ALERT")
-                .font(.system(size: 10, weight: .bold))
-                .tracking(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color.appAccentAmber.opacity(0.2), in: Capsule())
-        .overlay(Capsule().stroke(Color.appAccentAmber.opacity(0.4), lineWidth: 1))
-        .foregroundStyle(Color.appAccentAmber)
-    }
-
-    /// "Fade the spread" suggestion copy. Mirrors RN's
-    /// `${oppositeTeam} ${oppositeSpread}` — fade the opposite team at the
-    /// opposite spread.
-    private func fadeSuggestionSpread(_ prediction: SpreadPrediction) -> String {
-        let oppositeTeam = prediction.isHome ? game.awayTeam : game.homeTeam
-        let oppositeSpread = prediction.isHome ? game.awaySpread : game.homeSpread
-        return "\(oppositeTeam) \(GameCardFormatting.formatSpread(oppositeSpread))"
-    }
-
-    /// "Fade the total" suggestion copy. RN flips the direction (Over → Under
-    /// and vice-versa) and pairs it with the rounded Vegas line.
-    private func fadeSuggestionOU(_ prediction: OUPrediction) -> String {
-        let oppositeDirection = prediction.isOver ? "Under" : "Over"
-        let line = GameCardFormatting.roundToNearestHalf(prediction.line)
-        return "\(oppositeDirection) \(line)"
-    }
-
-    @ViewBuilder
-    private func explanation(text: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "info.circle")
-                Text("What This Means")
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .foregroundStyle(Color.appPrimary)
-            Text(text)
-                .font(.system(size: 13))
-                .lineSpacing(4)
-                .foregroundStyle(Color.appTextSecondary)
-        }
-        .padding(12)
-        .background(Color.appPrimary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.appPrimary.opacity(0.25), lineWidth: 1)
-        )
-    }
-
-    private struct SpreadPrediction {
-        let edge: Double
-        let predictedTeam: String
-        let predictedSpread: Double?
-        let isHome: Bool
-        let vegasSpread: Double?
-        let probability: Double?
-        /// RN hardcodes this to `false` today — the field is present so the
-        /// fade-alert UI is wired and ready to flip on once the NCAAB
-        /// backend exposes a fade threshold (mirrors RN parity exactly).
-        let isFadeAlert: Bool
-    }
-
-    private struct OUPrediction {
-        let edge: Double
-        let isOver: Bool
-        let modelTotal: Double?
-        let line: Double?
-        /// Same fade-alert plumbing as `SpreadPrediction` above.
-        let isFadeAlert: Bool
-    }
-
-    /// Three-tier copy mirrors RN's `getSpreadExplanation`: low / mid / high edge.
-    private func spreadExplanation(_ prediction: SpreadPrediction) -> String {
-        let edge = String(format: "%.1f", prediction.edge)
-        let team = prediction.predictedTeam
-        let spread = GameCardFormatting.formatSpread(prediction.predictedSpread)
-        if prediction.edge < 2 {
-            return "Our model differs from Vegas by \(edge) points on \(team). This small edge indicates our projection is fairly close to the market's assessment. While the value is limited, our model still sees \(team) as slightly better positioned than the Vegas spread suggests."
-        }
-        if prediction.edge < 4 {
-            return "Our model projects \(team) to cover \(spread) with a \(edge)-point edge over Vegas. This moderate discrepancy shows our analytics identify a meaningful difference in how we evaluate this matchup compared to the current market line."
-        }
-        return "Our model sees a significant \(edge)-point edge favoring \(team) to cover \(spread). This large discrepancy indicates our projections differ substantially from the Vegas line, suggesting strong value on this side of the spread."
-    }
-
-    private func ouExplanation(_ prediction: OUPrediction) -> String {
-        let edge = String(format: "%.1f", prediction.edge)
-        let direction = prediction.isOver ? "OVER" : "UNDER"
-        let line = GameCardFormatting.roundToNearestHalf(prediction.line)
-        let modelTotal = GameCardFormatting.roundToNearestHalf(prediction.modelTotal)
-        if prediction.edge < 2 {
-            return "Our model projects a total that's \(edge) points different from Vegas, favoring the \(direction.lowercased()). This small edge indicates our scoring projection is fairly aligned with the market, though we still see slight value on the \(direction.lowercased()) side."
-        }
-        if prediction.edge < 4 {
-            return "Our model projects a \(modelTotal) total with a \(edge)-point edge favoring the \(direction.lowercased()). This moderate discrepancy shows our scoring projection doesn't align with the market, suggesting meaningful value on the \(direction.lowercased())."
-        }
-        return "Our model sees a significant \(edge)-point edge favoring the \(direction.lowercased()). This large difference between our \(modelTotal) projection and the Vegas \(line) line indicates the actual total is more likely to land on the \(direction.lowercased()) side than what the current market implies."
+        .padding(.top, -height)
     }
 }
 
