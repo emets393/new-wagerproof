@@ -39,6 +39,7 @@ struct ScreenshotHarnessView: View {
     // SAME instances injected below (mirrors WagerproofApp.init).
     @State private var revenueCatStore: RevenueCatStore
     @State private var adminModeStore: AdminModeStore
+    @State private var showTestDetail = true
     @State private var settingsStore = SettingsStore()
     @State private var proAccessStore: ProAccessStore
     @State private var agentPickAuditStore = AgentPickAuditStore()
@@ -48,6 +49,7 @@ struct ScreenshotHarnessView: View {
         let rc = RevenueCatStore()
         let admin = AdminModeStore()
         rc.debugSet(status: .granted)
+        if UserDefaults.standard.string(forKey: "propQA") == "locked" { rc.debugSetTier(.standard) }
         admin.debugSet(isAdmin: false)
         _revenueCatStore = State(initialValue: rc)
         _adminModeStore = State(initialValue: admin)
@@ -634,6 +636,19 @@ struct ScreenshotHarnessView: View {
             // NavigationStack since it's normally a pushed destination.
             NavigationStack {
                 switch UserDefaults.standard.string(forKey: "propQA") {
+                case "locked", "postponed":
+                    Text("Picks")
+                        .navigationDestination(isPresented: $showTestDetail) {
+                            if UserDefaults.standard.string(forKey: "propQA") == "locked" {
+                                PlayerPropDetailView(selection: PropsFixtures.sampleSelection)
+                            } else {
+                                let game = MLBGame(id: "postponed", gamePk: 0, officialDate: "2026-12-27",
+                                                   awayAbbr: "NYY", homeAbbr: "BOS", isPostponed: true)
+                                MLBGameCarousel(games: [game], initialGame: game)
+                                    .environment(PropsStore())
+                                    .environment(ParlayGodStore())
+                            }
+                        }
                 case "nba":
                     NbaPropDetailPage(row: Self.nbaSample, store: NbaPropBoardStore())
                 case "board":

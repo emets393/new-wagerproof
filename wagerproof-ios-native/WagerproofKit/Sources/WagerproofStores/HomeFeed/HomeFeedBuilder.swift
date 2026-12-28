@@ -554,6 +554,27 @@ public struct HomeFeedBuilder {
         return pool.count == 1 ? pool[0] : nil
     }
 
+    /// The canonical fixture is available even when no side qualified for Picks.
+    public struct PropGame {
+        public let gameKey: String
+        public let dateKey: String
+        public let startsAt: Date?
+        public let away: HomePick.Team
+        public let home: HomePick.Team
+        public var matchup: String { "\(away.abbr) @ \(home.abbr)" }
+    }
+
+    func propGame(_ sport: GamesStore.Sport, id: String, team: String, opponent: String,
+                  date: String, time: String?) -> PropGame? {
+        let start = HomeFeedFormat.instant(time)
+        let day = date.isEmpty ? start.map(HomeFeedFormat.dateKey) ?? "" : String(date.prefix(10))
+        // MLB must preserve the game_pk for doubleheaders.
+        guard let game = games[Self.key(sport, id)] ?? (sport == .mlb ? nil :
+            resolveGame(sport, team, opponent, dateKey: day, start: start)) else { return nil }
+        return PropGame(gameKey: Self.key(sport, game.id), dateKey: game.dateKey, startsAt: game.start,
+                        away: game.away, home: game.home)
+    }
+
     /// One code per franchise, whichever feed spelled it.
     static func code(_ team: String, _ sport: GamesStore.Sport) -> String {
         let raw = team.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()

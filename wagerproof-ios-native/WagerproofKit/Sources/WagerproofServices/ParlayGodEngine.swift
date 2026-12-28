@@ -402,7 +402,7 @@ public enum ParlayGodEngine {
                     return ParlayLeg(
                         kind: .prop, category: category, gameKey: gameKey, matchupLabel: label,
                         gameTimeEt: matchup.gameTimeEt, subject: name, teamAbbr: teamAbbr,
-                        playerId: row.playerId, betText: propBetText(market: row.market, line: line, over: over),
+                        playerId: row.playerId, propLine: line, betText: propBetText(market: row.market, line: line, over: over),
                         odds: odds, evidence: evidence, streakN: n, marketKey: row.market
                     )
                 }
@@ -501,7 +501,8 @@ public enum ParlayGodEngine {
                     return ParlayLeg(
                         kind: .prop, sport: .nfl, category: category, gameKey: player.gameId, matchupLabel: label,
                         gameTimeEt: player.kickoff ?? (player.gameDate.isEmpty ? nil : player.gameDate),
-                        subject: name, teamAbbr: team, playerId: nil, headshotUrl: player.headshotUrl,
+                        subject: name, teamAbbr: team, playerId: nil,
+                        propPlayerID: player.playerId ?? player.playerName, propLine: line, headshotUrl: player.headshotUrl,
                         betText: "\(over ? "Over" : "Under") \(lineText(line)) \(marketLabel)",
                         odds: odds, evidence: evidence, streakN: n, marketKey: market.market
                     )

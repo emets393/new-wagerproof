@@ -208,7 +208,7 @@ extension WatchlistPick {
     @MainActor
     static func playerProp(sport: GamesStore.Sport, gameID: String, matchup: String, date: String,
                            time: String?, player: String, market: String, label: String,
-                           side: Side, line: Double?, odds: Int?, game: HomePick?) -> Self? {
+                           side: Side, line: Double?, odds: Int?, game: HomeFeedBuilder.PropGame?) -> Self? {
         let start = game?.startsAt ?? HomeFeedFormat.instant(time)
         let day = game?.dateKey ?? start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10))
         guard !gameID.isEmpty, !player.isEmpty, !market.isEmpty, day.count == 10,

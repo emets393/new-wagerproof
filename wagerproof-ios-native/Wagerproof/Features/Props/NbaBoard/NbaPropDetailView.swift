@@ -56,7 +56,8 @@ private struct NbaPropDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if !row.isOut {
                     PropPrices(sport: .nba, player: row.playerName ?? "", playerID: row.athleteId,
-                               gameID: row.gameKey, team: row.team ?? "", opponent: row.opponent ?? "",
+                               gameID: row.gameKey, team: row.awayAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.team ?? "",
+                               opponent: row.homeAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.opponent ?? "",
                                date: row.gameDate ?? "", time: row.commenceTime, market: row.market ?? "",
                                label: market, line: row.line,
                                over: (over?.price ?? row.overPrice).flatMap { Int(exactly: $0.rounded()) },

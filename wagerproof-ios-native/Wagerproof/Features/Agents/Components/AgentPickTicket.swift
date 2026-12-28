@@ -313,8 +313,7 @@ struct ExpandedAgentPickTicket: View {
                         status: pick.ticketStatus, odds: pick.odds?.nonEmpty ?? "—", stake: pick.units,
                         confidence: pick.confidence, reasoning: reasoning, agent: agent, sport: pick.sport,
                         showsBranding: showsBranding, forSharing: forSharing, onFactor: onFactor, onAudit: onAudit,
-                        prop: PlayerPropRoute(sport: pick.sport, game: pick.gameId, date: pick.gameDate, name: pick.propPlayer,
-                                              market: pick.propMarket, line: pick.propLine, title: pick.pickSelection)) {
+                        prop: PlayerPropRoute(pick)) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     if let teams = pick.awayHomeNames {

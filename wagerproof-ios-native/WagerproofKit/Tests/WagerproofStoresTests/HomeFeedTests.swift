@@ -321,6 +321,12 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual(Set(picks.map(\.title)), ["Brunson Over 26.5 points", "Tatum Over 26.5 points"])
         let brunson = picks.first { $0.prop?.playerId == "7" }
         XCTAssertEqual(brunson?.gameId, "2")
+        input.nbaProps = []
+        let noPicks = HomeFeedBuilder(input)
+        XCTAssertTrue(noPicks.build().isEmpty)
+        let saved = noPicks.propGame(.nba, id: "2026-12-22:GS:NY", team: "GS", opponent: "NY", date: "2026-12-22", time: nil)
+        XCTAssertEqual(saved?.gameKey, brunson?.gameKey)
+        XCTAssertEqual(saved?.startsAt, brunson?.startsAt)
         XCTAssertEqual(brunson?.price, -105)
         XCTAssertEqual(brunson?.prop?.team?.abbr, "GSW")
         XCTAssertEqual(brunson?.prop?.headshotURL, "https://example.org/7.png")
@@ -513,6 +519,20 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual((store.visible + store.otherProps).map(\.title), ["Goff 239.5 pass yards"])
     }
 
+    func testWidgetPropOpensExactMarketAfterHydration() {
+        let store = HomeFeedStore()
+        let input = propInput([nflPlayer("Jared Goff", id: "00-2", team: "DET", opponent: "GB", hits: 5)])
+        store.open(HomePropsLink(sport: "NFL", player: "Jared Goff", market: "player_pass_yds"))
+        store.rebuild(input)
+        XCTAssertEqual(store.linkedProp?.prop?.playerId, "00-2")
+        store.clearPropLink()
+        store.rebuild(input)
+        XCTAssertNil(store.linkedProp)
+        store.open(HomePropsLink(sport: "NFL", player: "Goff", market: "player_pass_yds"))
+        XCTAssertNil(store.linkedProp)
+        XCTAssertEqual(store.otherProps.count, 1)
+    }
+
     func testPropIdWaitsForTheSlateAndYieldsToTheUser() {
         let input = propInput([nflPlayer(), nflPlayer("Jared Goff", id: "00-2", team: "DET", opponent: "GB", hits: 5)])
         let store = HomeFeedStore()
@@ -523,11 +543,15 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual((store.visible + store.otherProps).compactMap(\.prop?.playerName), ["Jared Goff"])
         XCTAssertEqual(store.filter.market, .prop("player_pass_yds"))
 
+        XCTAssertEqual(store.linkedProp?.prop?.playerName, "Jared Goff")
+        store.clearPropLink()
+        XCTAssertNil(store.linkedProp)
         let moved = HomeFeedStore()
         moved.open(HomePropsLink(propId: "00-2:player_pass_yds"))
         moved.filter.query = "love"
         moved.rebuild(input)
         XCTAssertEqual(moved.filter.query, "love")
+        XCTAssertNil(moved.linkedProp)
 
         store.open(HomePropsLink(propId: "nothing-like-this"))
         XCTAssertEqual(store.filter.kind, .prop, "An unknown id still shows props")

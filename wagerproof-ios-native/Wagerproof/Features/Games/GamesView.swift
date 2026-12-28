@@ -350,6 +350,10 @@ struct GamesView: View {
                 feed.open(link)
                 tabStore.pendingPropsLink = nil
             }
+            .onChange(of: feed.linkedProp, initial: true) { _, pick in
+                guard let pick else { return }
+                openPick(pick)
+            }
             // Tab contents remain alive while the detached Search tab owns the
             // keyboard. Clear only the first-responder state (not the filter
             // text) so closing Search cannot hand focus back here.
@@ -382,6 +386,7 @@ struct GamesView: View {
     /// games, so a miss means the slate changed under this tap; the rebuild takes
     /// the row away.
     private func openPick(_ pick: HomePick) {
+        feed.clearPropLink()
         if let prop = PlayerPropRoute(pick) {
             searchFocused = false
             pushedProp = prop

@@ -28,6 +28,23 @@ struct PlayerPropRoute: Hashable {
         rowID = prop.sourceRowId
     }
 
+    init?(_ pick: AgentPick) {
+        self.init(sport: pick.sport, game: pick.gameId, date: pick.gameDate, name: pick.propPlayer,
+                  market: pick.propMarket, line: pick.propLine, title: pick.pickSelection)
+    }
+
+    init?(_ leg: ParlayLeg) {
+        guard leg.kind == .prop, let id = leg.propPlayerID else { return nil }
+        sport = leg.sport == .mlb ? .mlb : .nfl
+        gameID = leg.gameKey
+        date = HomeFeedFormat.instant(leg.gameTimeEt).map(HomeFeedFormat.dateKey) ?? String((leg.gameTimeEt ?? "").prefix(10))
+        playerID = id
+        player = leg.subject
+        market = leg.marketKey
+        line = leg.propLine
+        title = "\(leg.subject) · \(leg.betText)"
+    }
+
     init?(_ pick: WatchlistPick) {
         guard let parts = pick.propKey?.split(separator: "|", maxSplits: 1), parts.count == 2,
               let league = GamesStore.Sport(rawValue: pick.sport) else { return nil }

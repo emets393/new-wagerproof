@@ -137,6 +137,7 @@ struct MLBGameBottomSheet: View {
                         .padding(16)
                         .padding(.top, heroTopInset > 0 ? heroTopInset + 44 : 0)
                 }
+                .compactMatchup(collapse, height: pinnedHeight) { Spacer() }
             } else {
                 page
             }

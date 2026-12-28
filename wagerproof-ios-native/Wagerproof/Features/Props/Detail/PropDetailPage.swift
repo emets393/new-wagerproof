@@ -28,35 +28,43 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
     @State private var jumping = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isFeatureGatePreview) private var lockedPreview
     @Namespace private var viewport
 
     private var active: PropMarketOption? { markets.first { $0.id == selected } ?? markets.first }
+
+    private var goBack: (@MainActor () -> Void)? {
+        if lockedPreview { return nil }
+        return { dismiss() }
+    }
 
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 580 && geo.size.width < 760 && geo.size.height > geo.size.width
             let layout = MatchupBarLayout(height: wide ? 74 : max(64, geo.safeAreaInsets.top + 54),
-                                          leading: 72, trailing: wide ? 212 : 16, goBack: { dismiss() })
+                                          leading: 72, trailing: wide ? 212 : 16, goBack: goBack)
             ScrollViewReader { reader in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    // Market stacks vary by several screens in height. Measure the
+                    // small set for one player so scrollTo has exact destinations.
+                    VStack(alignment: .leading, spacing: 0) {
                         header(reader)
                             .padding(.top, layout.height + 2)
                             .expandedMatchup(collapse, height: layout.height)
+                            .padding(.top, -layout.height)
                             .id("prop-top")
                         if stacked {
                             ForEach(markets) { market in
                                 content(market.id)
+                                    .frame(minHeight: market.id == markets.last?.id ? max(0, geo.size.height - layout.height) : nil, alignment: .top)
                                     .onGeometryChange(for: Bool.self) { proxy in
                                         let rect = proxy.frame(in: .named(viewport))
-                                        let y = layout.height + 28
+                                        let y = layout.height + 60
                                         return rect.minY <= y && rect.maxY > y
                                     } action: { visible in
                                         if visible && !jumping { selected = market.id }
                                     }
-                                    .padding(.top, layout.height)
                                     .id(market.id)
-                                    .padding(.top, -layout.height)
                             }
                         } else {
                             content(selected)
@@ -68,18 +76,19 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
                     .padding(.bottom, bottom + geo.safeAreaInsets.bottom)
                 }
                 #if DEBUG
-                .task {
-                    if ScreenshotHarness.isActive, UserDefaults.standard.bool(forKey: "propJumpQA"), let last = markets.last {
-                        try? await Task.sleep(for: .seconds(1.8))
-                        select(last.id, reader)
-                    }
+                .task(id: markets.map(\.id)) {
+                    guard ScreenshotHarness.isActive, UserDefaults.standard.bool(forKey: "propJumpQA"),
+                          let target = markets.last else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !Task.isCancelled else { return }
+                    select(target.id, reader)
                 }
                 #endif
+                .contentMargins(.top, layout.height, for: .scrollContent)
                 .coordinateSpace(name: viewport)
                 .scrollIndicators(.hidden)
                 .onScrollPhaseChange { _, phase in
                     if phase == .interacting { jumping = false; onScroll() }
-                    if phase == .idle { jumping = false }
                 }
                 .compactMatchup(collapse, height: layout.height) { compact(reader) }
                 .environment(\.matchupBar, layout)
@@ -97,7 +106,10 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
                     }
             }.ignoresSafeArea()
         }
-        .toolbar(.hidden, for: .navigationBar, .tabBar)
+        // The locked preview blocks touches and accessibility inside the page.
+        // Leave navigation (including a sheet's Close item) outside that overlay.
+        .toolbar(lockedPreview ? .visible : .hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private func select(_ id: String, _ reader: ScrollViewProxy) {
@@ -105,7 +117,9 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
         jumping = true
         withAnimation(reduced ? nil : .smooth(duration: 0.3)) {
             reader.scrollTo(stacked ? id : "prop-top", anchor: .top)
-        } completion: { jumping = false }
+        } completion: {
+            if selected == id { jumping = false }
+        }
     }
 
     private func header(_ reader: ScrollViewProxy) -> some View {
@@ -132,10 +146,10 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
                                 }
                                 .buttonStyle(.plain).disabled(!option.enabled)
                                 .accessibilityAddTraits(current ? .isSelected : [])
-                                .id(option.id)
+                                .id("chip-\(option.id)")
                             }
                         }
-                    }.onChange(of: selected, initial: true) { _, key in chips.scrollTo(key, anchor: .center) }
+                    }.onChange(of: selected, initial: true) { _, key in chips.scrollTo("chip-\(key)", anchor: .center) }
                 }
             }
         }.padding(.bottom, 6)
@@ -150,7 +164,9 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
                 }
             }.buttonStyle(.plain).accessibilityHint("Back to top")
             Spacer(minLength: 0)
-            if let active {
+            if let active, markets.count == 1 {
+                Text(active.label).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
+            } else if let active {
                 Menu {
                     ForEach(markets) { option in
                         Button(option.label) { select(option.id, reader) }.disabled(!option.enabled)
@@ -160,7 +176,7 @@ struct PropDetailPage<Portrait: View, Content: View>: View {
                         Text(active.label).lineLimit(1).minimumScaleFactor(0.75)
                         if markets.count > 1 { Image(systemName: "chevron.down") }
                     }.font(.caption.bold()).frame(minHeight: 44)
-                }.tint(.primary).disabled(markets.count < 2)
+                }.tint(.primary)
             }
         }
     }
@@ -211,18 +227,8 @@ struct PropPrices: View {
 
     private var touchdown: Bool { market == "player_anytime_td" }
 
-    private var game: HomePick? {
-        let day = HomeFeedFormat.instant(time).map(HomeFeedFormat.dateKey) ?? String(date.prefix(10))
-        return feed?.picks.first { row in
-            guard row.sport == sport else { return false }
-            if row.gameId == gameID { return true }
-            guard sport != .mlb, row.dateKey == day else { return false }
-            return Set([row.away.abbr, row.home.abbr]) == Set([team, opponent])
-        }
-    }
-
     var body: some View {
-        let match = game
+        let match = feed?.propGame(sport, id: gameID, team: team, opponent: opponent, date: date, time: time)
         let row = match.flatMap { game in
             feed?.picks.first { pick in
                 pick.gameKey == game.gameKey && pick.prop?.playerId == playerID && pick.prop?.marketKey == market
@@ -261,7 +267,7 @@ struct PropPrices: View {
         return side == .over ? "Over" : "Under"
     }
 
-    private func price(_ side: WatchlistPick.Side, _ odds: Int?, _ game: HomePick?, _ direction: WatchlistPick.Side?) -> some View {
+    private func price(_ side: WatchlistPick.Side, _ odds: Int?, _ game: HomeFeedBuilder.PropGame?, _ direction: WatchlistPick.Side?) -> some View {
         HStack(spacing: 6) {
             if let book = side == .over ? overBook : underBook {
                 SportsbookLogoView(logoURL: nil, bookKey: book, bookName: book, style: .compact)

@@ -10,8 +10,8 @@ import WagerproofModels
 ///     Home · Agents · Outliers       🔍 (detached)
 ///
 /// Home mixes game picks and player props in one feed and holds the matchup
-/// list. Player props have no tab or page of their own: every route to them
-/// opens Home with its Props filter on.
+/// list. Generic props links open the filtered feed. Specific picks open the
+/// corresponding player and market.
 /// The live Scoreboard tab was removed (the code stays in `Features/Scoreboard/`
 /// for a possible future return).
 ///
