@@ -22,6 +22,8 @@ struct AgentPickMiniTicket: View {
     let pick: AgentPick
     /// Agent brand tint — drives the units stamp + the pending confidence gauge.
     var accent: Color = .appPrimary
+    var matchupSelection: String? = nil
+    var matchupWidth: CGFloat? = nil
 
     // FIXED geometry so the perforation notch always lands on the tear line and
     // every ticket in the rail is uniform. Mirrors the full ticket's ratios.
@@ -38,10 +40,12 @@ struct AgentPickMiniTicket: View {
         VStack(spacing: 0) {
             topSection
                 .frame(height: Self.notchY)
-            bottomSection
+            Group {
+                if let matchupSelection { matchupFooter(matchupSelection) } else { bottomSection }
+            }
                 .frame(height: Self.height - Self.notchY)
         }
-        .frame(width: Self.width, height: Self.height)
+        .frame(width: matchupWidth ?? Self.width, height: Self.height)
         .background { miniTicketCardstock(notchY: Self.notchY) }
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -112,6 +116,18 @@ struct AgentPickMiniTicket: View {
     }
 
     // MARK: Bottom — selection + odds / units stamps
+
+    private func matchupFooter(_ selection: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(selection).matchupTitle().lineLimit(2).minimumScaleFactor(0.78)
+            HStack {
+                MiniPickStamp(label: "Odds", value: pick.odds?.nonEmptyMini ?? "—", alignment: .leading)
+                Spacer()
+                MiniPickStamp(label: "Market", value: PickTicketFormat.market(pick), alignment: .trailing)
+            }
+            Text(String(pick.gameDate.prefix(10))).font(.caption2).foregroundStyle(.secondary)
+        }.padding(.horizontal, 14)
+    }
 
     private var bottomSection: some View {
         VStack(alignment: .leading, spacing: 9) {

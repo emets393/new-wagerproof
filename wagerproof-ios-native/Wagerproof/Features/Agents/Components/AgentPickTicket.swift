@@ -196,6 +196,7 @@ struct AgentPlayTicket<Content: View>: View {
     var forSharing = false
     var onFactor: ((PickFactor) -> Void)? = nil
     var onAudit: (() -> Void)? = nil
+    var prop: PlayerPropRoute? = nil
     @ViewBuilder let content: Content
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -212,7 +213,15 @@ struct AgentPlayTicket<Content: View>: View {
                     }
                 }
                 .font(.caption.weight(.medium))
-                Text(title)
+                Group {
+                    if let prop, !forSharing {
+                        NavigationLink { RoutedPlayerProp(route: prop) } label: {
+                            Text(title) + Text(" ") + Text(Image(systemName: "chevron.right")).font(.subheadline)
+                        }.buttonStyle(.plain)
+                    } else {
+                        Text(title)
+                    }
+                }
                     .font(.title.bold()).tracking(-0.6)
                     .fixedSize(horizontal: false, vertical: true)
                 content
@@ -303,7 +312,8 @@ struct ExpandedAgentPickTicket: View {
                         subtitle: "\(pick.sport.label) · \(PickTicketFormat.market(pick)) · \(PickTicketFormat.gameDate(pick.gameDate))",
                         status: pick.ticketStatus, odds: pick.odds?.nonEmpty ?? "—", stake: pick.units,
                         confidence: pick.confidence, reasoning: reasoning, agent: agent, sport: pick.sport,
-                        showsBranding: showsBranding, forSharing: forSharing, onFactor: onFactor, onAudit: onAudit) {
+                        showsBranding: showsBranding, forSharing: forSharing, onFactor: onFactor, onAudit: onAudit,
+                        prop: PlayerPropRoute(pick)) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     if let teams = pick.awayHomeNames {

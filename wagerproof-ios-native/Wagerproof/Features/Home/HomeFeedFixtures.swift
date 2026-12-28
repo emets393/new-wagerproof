@@ -123,13 +123,23 @@ enum HomeFeedFixtures {
         )
     }
 
+    static func matchupProps() -> PropsStore {
+        let props = PropsStore()
+        props.debugSet(nflPlayers: [
+            player("Jalen Hurts", id: "qa-1", team: "PHI", opponent: "DAL", isHome: true, market: "player_pass_yds", line: 220.5, log: [231,264,225,310,252,245,228,256,231,254], average: 249.6, gameID: "nfl-fixture-1"),
+            player("CeeDee Lamb", id: "qa-2", team: "DAL", opponent: "PHI", isHome: false, market: "player_reception_yds", line: 68.5, log: [80,95,73,85,92,110,72,88,76,91], average: 86.2, gameID: "nfl-fixture-1"),
+            player("Saquon Barkley", id: "qa-3", team: "PHI", opponent: "DAL", isHome: true, market: "player_rush_yds", line: 72.5, log: [83,82,91,75,74,99,90,92,89,101], average: 87.6, gameID: "nfl-fixture-1")
+        ])
+        return props
+    }
+
     private static func player(
-        _ name: String, id: String, team: String, opponent: String, isHome: Bool, market: String, line: Double, log: [Double], average: Double, flags: [String] = []
+        _ name: String, id: String, team: String, opponent: String, isHome: Bool, market: String, line: Double, log: [Double], average: Double, flags: [String] = [], gameID: String = "kc-buf"
     ) -> NFLPropPlayer {
         let start = Date().addingTimeInterval(5 * 3600)
         return NFLPropPlayer(
             playerName: name, playerId: id, headshotUrl: nil, team: team, opponent: opponent, isHome: isHome, position: nil,
-            gameId: "kc-buf", eventId: nil, gameDate: HomeFeedFormat.dateKey(start), slot: nil, week: 16, season: 2026,
+            gameId: gameID, eventId: nil, gameDate: HomeFeedFormat.dateKey(start), slot: nil, week: 16, season: 2026,
             reportStatus: nil, practiceStatus: nil,
             markets: [NFLPropMarket(
                 market: market, closeLine: line, openLine: nil, lineDelta: nil, lineRange: nil, overPrice: -110, underPrice: -115,

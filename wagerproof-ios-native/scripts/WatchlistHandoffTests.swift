@@ -147,6 +147,18 @@ private func checkLines() throws {
     try refused(pick(.prop, .over, line: 250.5, prop: "josh allen|player_pass_yds"), .differentLine([249.5]), "prop")
 }
 
+private func checkSameGameTicket() throws {
+    // Even if a grouped pick carries a stale single selection, never resolve
+    // that one leg as a substitute for the whole ticket.
+    var grouped = pick()
+    grouped.sameGameTicket = .init(gameID: "one", legs: [
+        .init(gameID: "one", market: "moneyline", side: .home, title: "BUF ML", odds: -130),
+        .init(gameID: "one", market: "total", side: .under, title: "Under 47.5", odds: -115, line: 47.5)
+    ], book: nil)
+    try expect(grouped.sameGameTicket != nil, "test requires a valid grouped ticket")
+    try refused(grouped, .unsupported, "same-game ticket has no joint selection")
+}
+
 private func checkMissing() throws {
     try refused(pick(away: "Miami", home: "New England"), .noGame, "game not in the sample")
     try refused(pick(away: "Buffalo", home: "Kansas City"), .noGame, "home and away swapped")
@@ -303,6 +315,7 @@ private enum WatchlistHandoffTests {
         test("FanDuel link", checkFanDuel)
         test("every market", checkEveryMarket)
         test("different lines", checkLines)
+        test("same-game ticket", checkSameGameTicket)
         test("missing data", checkMissing)
         test("prices and ids", checkPricesAndIDs)
         test("ambiguous matches", checkAmbiguous)

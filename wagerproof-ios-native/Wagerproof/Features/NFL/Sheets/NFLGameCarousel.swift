@@ -25,6 +25,7 @@ struct NFLGameCarousel: View {
         GameDetailCarousel(
             games: games,
             initialGame: initialGame,
+            respectsHorizontalInsets: true,
             onClose: onClose,
             teamColors: { game in
                 (NFLTeamColors.colorPair(for: game.awayTeam).primary,

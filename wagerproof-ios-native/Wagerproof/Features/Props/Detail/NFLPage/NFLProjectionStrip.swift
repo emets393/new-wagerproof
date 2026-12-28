@@ -36,10 +36,6 @@ struct NFLProjectionStrip: View {
 
     private var statusRow: some View {
         HStack {
-            Text("Projection comparison".uppercased())
-                .font(.system(size: 9, weight: .black))
-                .tracking(0.6)
-                .foregroundStyle(Color.appTextMuted)
             Spacer()
             statusChip
         }

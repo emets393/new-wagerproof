@@ -344,7 +344,9 @@ struct WatchlistHandoff: Equatable {
                               now: Date) throws(Problem) -> Match {
         let day = easternDay(now)
         guard !pick.hasStarted(now: now, today: day) else { throw .started }
-        guard let sportKey = sportKeys[pick.sport], let away = pick.away, let home = pick.home else { throw .unsupported }
+        // The snapshot only contains individual outcomes, never an SGP quote.
+        guard pick.sameGameTicket == nil, let sportKey = sportKeys[pick.sport],
+              let away = pick.away, let home = pick.home else { throw .unsupported }
 
         let sameTeams = sample.events.filter {
             $0.sportKey == sportKey && WatchlistBookNames.isTeam($0.awayTeam, away.name, sport: pick.sport)

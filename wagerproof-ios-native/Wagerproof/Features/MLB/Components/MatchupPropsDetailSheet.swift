@@ -111,7 +111,7 @@ struct MatchupPropsDetailSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(matchup.awayAbbr) @ \(matchup.homeAbbr) · Player Props")
-                .font(.system(size: 18, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Color.appTextPrimary)
             Text("\(MLBFormatting.dateLabel(matchup.officialDate)) · \(MLBFormatting.gameTime(matchup.gameTimeEt))")
                 .font(.system(size: 12, weight: .semibold))

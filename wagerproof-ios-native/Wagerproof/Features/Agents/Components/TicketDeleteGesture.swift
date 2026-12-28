@@ -14,6 +14,32 @@ extension AgentBetItem {
     }
 }
 
+/// Open a live prop directly. Keep the original agent ticket and its
+/// reasoning available separately, including after the market closes.
+struct AgentTicketTarget<Content: View>: View {
+    let item: AgentBetItem
+    let onSelect: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if case .pick(let pick) = item, pick.result == .pending, let route = PlayerPropRoute(pick) {
+            HStack(spacing: 0) {
+                NavigationLink { RoutedPlayerProp(route: route) } label: { content() }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Open player prop")
+                Button(action: onSelect) {
+                    Image(systemName: "info.circle").foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Agent reasoning and ticket")
+            }
+        } else {
+            Button(action: onSelect) { content() }.buttonStyle(.plain)
+        }
+    }
+}
+
 /// Save is the only full-swipe action. A ticket that cannot be saved
 /// requires an explicit tap on Delete and confirmation by its owner.
 struct AgentTicketSwipe<Content: View>: View {
@@ -42,8 +68,7 @@ struct AgentTicketSwipe<Content: View>: View {
     }
 
     var body: some View {
-        Button(action: onSelect) { content }
-            .buttonStyle(.plain)
+        AgentTicketTarget(item: item, onSelect: onSelect) { content }
             .accessibilityIdentifier((inHistory ? "history.ticket." : "agent.ticket.") + item.id)
             .task(id: item) { bets = WatchlistPick.from(item, feed: feed, games: games) }
             .swipeActions(edge: .leading) { saveAction }

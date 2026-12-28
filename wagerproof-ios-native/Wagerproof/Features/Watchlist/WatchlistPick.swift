@@ -41,12 +41,17 @@ struct WatchlistPick: Codable, Identifiable, Equatable {
     /// Set when the user chose this over another pick from the same game.
     var chosenAt: Date?
 
-    /// A posted prop with no side has nothing to win, so it has no odds to add.
-    var canCount: Bool { price != nil && side != .undecided }
+    /// An SGP is a single saved item. Its leg prices are historical references,
+    /// never a joint quote. Older saves decode with this field absent.
+    var sameGameTicket: SameGameTicket?
+
+    var canCount: Bool { sameGameTicket == nil && price != nil && side != .undecided }
 
     func hasStarted(now: Date, today: String) -> Bool {
         if let startsAt { return startsAt <= now }
-        return dateKey < today
+        // A future ticket without a verified time leaves the active list
+        // on game day until the feed can verify a kickoff.
+        return sameGameTicket == nil ? dateKey < today : dateKey <= today
     }
 
     /// True when this bet winning means `other` has also won: Chiefs ML covers
@@ -73,7 +78,70 @@ struct WatchlistPick: Codable, Identifiable, Equatable {
         return valid(Int(text))
     }
 
-    static func valid(_ price: Int?) -> Int? { price.flatMap { abs($0) >= 100 && abs($0) <= 1_000_000 ? $0 : nil } }
+    static func valid(_ price: Int?) -> Int? { price.flatMap { (100...1_000_000).contains($0.magnitude) ? $0 : nil } }
+}
+
+extension WatchlistPick {
+    struct SameGameLeg: Codable, Equatable {
+        let gameID: String
+        let market: String
+        let side: Side
+        let title: String
+        let odds: Int
+        var line: Double?
+        var playerID: String?
+
+        fileprivate var key: String { market.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        fileprivate var player: String { playerID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "" }
+
+        /// The identity includes the exact line, never the price or display
+        /// wording. Length-prefixed fields let source IDs contain punctuation.
+        fileprivate var identity: String {
+            let number = line.map { $0 == 0 ? "0" : String($0) } ?? ""
+            return [key, player, side.rawValue, number]
+                .map { "\($0.utf8.count):\($0)" }.joined()
+        }
+    }
+
+    struct SameGameTicket: Codable, Equatable {
+        let legs: [SameGameLeg]
+        let book: String?
+
+        init?(gameID: String, legs: [SameGameLeg], book: String?) {
+            func present(_ text: String) -> Bool {
+                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            guard present(gameID), (2...4).contains(legs.count) else { return nil }
+            var teamSide: Side?
+            var markets: Set<[String]> = []
+            for leg in legs {
+                guard leg.gameID == gameID, present(leg.title), present(leg.market),
+                      WatchlistPick.valid(leg.odds) != nil, leg.line?.isFinite != false else { return nil }
+                // Duplicate, opposite and alternate lines on the same market
+                // for the same subject are all unsafe to treat as distinct legs.
+                guard markets.insert([leg.key, leg.player]).inserted else { return nil }
+                switch leg.key {
+                case "moneyline", "f5_moneyline", "spread", "f5_spread":
+                    guard leg.playerID == nil, leg.side == .away || leg.side == .home,
+                          teamSide == nil || teamSide == leg.side,
+                          leg.key.hasSuffix("moneyline") == (leg.line == nil) else { return nil }
+                    teamSide = leg.side
+                case "total", "f5_total":
+                    guard leg.playerID == nil, leg.side == .over || leg.side == .under,
+                          let line = leg.line, line > 0 else { return nil }
+                default:
+                    guard !leg.player.isEmpty, leg.side == .over || leg.side == .under,
+                          leg.line != nil || leg.key == "player_anytime_td" else { return nil }
+                }
+            }
+            self.legs = legs
+            self.book = book.flatMap { present($0) ? $0 : nil }
+        }
+
+        func id(gameKey: String) -> String {
+            gameKey + "|sgp|" + legs.map(\.identity).sorted().joined(separator: "|")
+        }
+    }
 }
 
 /// The combined estimate. Multiplying prices is only fair for separate games,
@@ -154,8 +222,13 @@ enum WatchlistShare {
     static func text(_ picks: [WatchlistPick], estimate: WatchlistEstimate, wager: Int,
                      price: (Int) -> String, when: (WatchlistPick) -> String) -> String {
         func leg(_ pick: WatchlistPick, _ mark: String) -> String {
-            let odds = pick.price.map { " (\(price($0)))" } ?? ""
             let context = [pick.matchup, pick.sportLabel, when(pick)].filter { !$0.isEmpty }.joined(separator: " · ")
+            if let ticket = pick.sameGameTicket {
+                let lines = ticket.legs.map { "   • \($0.title) (\(price($0.odds)))" }.joined(separator: "\n")
+                let source = ticket.book.map { " at \($0)" } ?? ""
+                return "\(mark) \(pick.title)\n   \(context)\n\(lines)\n   Individual prices\(source). No combined quote."
+            }
+            let odds = pick.price.map { " (\(price($0)))" } ?? ""
             return "\(mark) \(pick.title)\(odds)" + (context.isEmpty ? "" : "\n   \(context)")
         }
         let counted = picks.filter { estimate.countedIDs.contains($0.id) }

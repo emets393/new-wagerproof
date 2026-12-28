@@ -177,3 +177,80 @@ extension WatchlistPick {
 private extension WatchlistPick.Team {
     init(_ team: HomePick.Team) { self.init(name: team.name, abbr: team.abbr, logoURL: team.logoURL) }
 }
+
+extension WatchlistPick {
+    /// Use the feed's exact identity for comparable bets. Period and team
+    /// totals retain their full selection so they never merge with game totals.
+    @MainActor
+    static func matchupPick(_ sport: GamesStore.Sport, id: String, date: String, time: String?,
+                            away: String, home: String, awayCode: String, homeCode: String,
+                            market: Market, side: Side, line: Double?, title: String, odds: Int?,
+                            qualifier: String? = nil) -> Self? {
+        guard !id.isEmpty, side != .undecided, market == .moneyline || line?.isFinite == true else { return nil }
+        let key = HomeFeedStore.gameKey(sport, id)
+        let selection = qualifier.map { "\($0) \(title)" } ?? title
+        let savedLine = market == .moneyline ? nil : line
+        let identifier = qualifier == nil ? gameID(key, market, side, savedLine) : customID(key, selection)
+        let start = HomeFeedFormat.instant(time)
+        let price = valid(odds)
+        let now = Date()
+        return Self(id: identifier, sport: sport.rawValue, sportLabel: sport.label, gameKey: key,
+                    market: qualifier == nil ? market : .custom, side: side, line: savedLine, propKey: nil,
+                    title: selection, matchup: "\(awayCode) @ \(homeCode)",
+                    away: Team(name: away, abbr: awayCode, logoURL: nil),
+                    home: Team(name: home, abbr: homeCode, logoURL: nil),
+                    price: price, savedPrice: price, priceAt: price == nil ? nil : now,
+                    startsAt: start, dateKey: start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10)), savedAt: now)
+    }
+}
+
+extension WatchlistPick {
+    @MainActor
+    static func playerProp(sport: GamesStore.Sport, gameID: String, matchup: String, date: String,
+                           time: String?, player: String, market: String, label: String,
+                           side: Side, line: Double?, odds: Int?, game: HomeFeedBuilder.PropGame?) -> Self? {
+        let start = game?.startsAt ?? HomeFeedFormat.instant(time)
+        let day = game?.dateKey ?? start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10))
+        guard !gameID.isEmpty, !player.isEmpty, !market.isEmpty, day.count == 10,
+              side == .over || side == .under, market == touchdown || line?.isFinite == true else { return nil }
+        let gameKey = game?.gameKey ?? HomeFeedStore.gameKey(sport, gameID)
+        let prop = "\(HomeFeedFormat.fold(player))|\(market)"
+        let number = market == touchdown ? nil : line
+        let direction = number.map { "\(side == .over ? "Over" : "Under") \(HomeFeedFormat.number($0))" }
+            ?? (side == .over ? "Yes" : "No")
+        let price = valid(odds)
+        let now = Date()
+        return Self(id: propID(gameKey, prop, side, number), sport: sport.rawValue, sportLabel: sport.label,
+                    gameKey: gameKey, market: .prop, side: side, line: number, propKey: prop,
+                    title: "\(player) · \(label) \(direction)", matchup: game?.matchup ?? matchup,
+                    away: game.map { Team($0.away) }, home: game.map { Team($0.home) },
+                    price: price, savedPrice: price, priceAt: price == nil ? nil : now,
+                    startsAt: start, dateKey: day, savedAt: now)
+    }
+}
+
+extension WatchlistPick {
+    /// Save the ticket intact. A .custom, .undecided item also stays out of
+    /// estimates and book links in app versions predating grouped tickets.
+    @MainActor
+    static func sameGame(_ sport: GamesStore.Sport, id: String, date: String, time: String?,
+                         away: String, home: String, awayCode: String, homeCode: String,
+                         legs: [SameGameLeg], book: String? = nil) -> Self? {
+        guard let ticket = SameGameTicket(gameID: id, legs: legs, book: book),
+              [away, home, awayCode, homeCode].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+              awayCode.caseInsensitiveCompare(homeCode) != .orderedSame else { return nil }
+        let now = Date()
+        let start = HomeFeedFormat.instant(time)
+        let day = start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10))
+        guard day.count == 10, let parsed = HomeFeedFormat.day(day), HomeFeedFormat.dateKey(parsed) == day,
+              start != nil || day != HomeFeedFormat.dateKey(now) else { return nil }
+
+        let key = HomeFeedStore.gameKey(sport, id)
+        return Self(id: ticket.id(gameKey: key), sport: sport.rawValue, sportLabel: sport.label, gameKey: key,
+                    market: .custom, side: .undecided, line: nil, propKey: nil,
+                    title: "Same Game Parlay", matchup: "\(awayCode) @ \(homeCode)",
+                    away: Team(name: away, abbr: awayCode), home: Team(name: home, abbr: homeCode),
+                    price: nil, savedPrice: nil, priceAt: nil, startsAt: start, dateKey: day, savedAt: now,
+                    sameGameTicket: ticket)
+    }
+}

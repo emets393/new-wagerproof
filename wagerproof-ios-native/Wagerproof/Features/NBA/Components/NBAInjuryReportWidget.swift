@@ -3,12 +3,9 @@ import WagerproofDesign
 import WagerproofModels
 
 /// NBA injury report widget for the game bottom sheet. Mirrors RN
-/// `components/nba/InjuryReportWidget.tsx`. Collapsible card listing per-team
-/// injuries with PIE (Player Impact Estimate) values plus a footer that
-/// shows the cumulative injury-impact delta.
-///
-/// Tap header → toggle expansion. The collapsed pill is intentionally tall
-/// enough to ship as the closed-state placeholder when `isLoading`.
+/// `components/nba/InjuryReportWidget.tsx`. Lists per-team injuries with PIE
+/// (Player Impact Estimate) values plus a footer that shows the cumulative
+/// injury-impact delta. The title and info button belong to the host.
 struct NBAInjuryReportWidget: View {
     let awayTeam: String
     let homeTeam: String
@@ -19,11 +16,6 @@ struct NBAInjuryReportWidget: View {
     let isLoading: Bool
     let errorMessage: String?
 
-    /// Expansion is driven by the hosting `WidgetSection` header (the title +
-    /// chevron + card chrome now live there), so the collapse toggle is shared
-    /// with the rest of the pinned widgets.
-    @Binding var expanded: Bool
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if isLoading {
@@ -32,22 +24,10 @@ struct NBAInjuryReportWidget: View {
                     .frame(maxWidth: .infinity)
             } else if let errorMessage {
                 errorState(errorMessage)
-            } else if expanded {
-                content
             } else {
-                collapsedHint
+                content
             }
         }
-    }
-
-    /// Shown in place of the table when collapsed so the section body isn't
-    /// empty before the user taps the header.
-    @ViewBuilder
-    private var collapsedHint: some View {
-        Text("Tap to view injuries and impact scores")
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Color.appTextSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -68,14 +48,12 @@ struct NBAInjuryReportWidget: View {
         if awayInjuries.isEmpty && homeInjuries.isEmpty {
             emptyState
         } else {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 28) {
                 teamBlock(name: awayTeam, injuries: awayInjuries)
                 teamBlock(name: homeTeam, injuries: homeInjuries)
                 Divider()
                 impactFooter
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
         }
     }
 
@@ -91,8 +69,6 @@ struct NBAInjuryReportWidget: View {
         }
         .frame(maxWidth: .infinity)
         .padding(24)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
     }
 
     @ViewBuilder

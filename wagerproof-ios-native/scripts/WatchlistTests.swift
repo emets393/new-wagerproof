@@ -68,6 +68,72 @@ private func checkSafety() throws {
     try equal(WatchlistEstimate([left]).count, 0, "an unticked pick stays out")
 }
 
+private typealias Leg = WatchlistPick.SameGameLeg
+private typealias Ticket = WatchlistPick.SameGameTicket
+private let ml = Leg(gameID: "g", market: "moneyline", side: .away, title: "KC ML", odds: +120)
+private let total = Leg(gameID: "g", market: "total", side: .under, title: "Under 48", odds: -110, line: 48)
+private let prop = Leg(gameID: "g", market: "player_pass_yds", side: .over,
+                       title: "J. Allen · Over 220.5 Passing Yards", odds: -115, line: 220.5, playerID: "12")
+
+private func checkTicketIdentity() throws {
+    func id(_ legs: [Leg]) -> String? {
+        Ticket(gameID: "g", legs: legs, book: nil)?.id(gameKey: "nfl|g")
+    }
+    let original = id([ml, total, prop])
+    try expect(original != nil, "valid three-leg ticket")
+    let repriced = Leg(gameID: "g", market: "moneyline", side: .away, title: "Chiefs ML", odds: +115)
+    try equal(id([prop, repriced, total]), original, "order, price and wording do not create a new ticket")
+    var alternate = prop
+    alternate.line = 225.5
+    try expect(id([ml, total, alternate]) != original, "exact prop line matters")
+    alternate = prop
+    alternate.playerID = "13"
+    try expect(id([ml, total, alternate]) != original, "identical display names do not merge players")
+    try expect(id([alternate, prop]) != nil, "distinct players may share a market")
+    let f5 = Leg(gameID: "g", market: "f5_moneyline", side: .away, title: "F5 KC ML", odds: +140)
+    try expect(id([ml, f5]) != nil, "first five is distinct from full game")
+}
+
+private func checkTicketSafety() throws {
+    let otherGame = Leg(gameID: "h", market: "spread", side: .away, title: "KC +3", odds: -110, line: 3)
+    let oppositeTeam = Leg(gameID: "g", market: "spread", side: .home, title: "BUF -3", odds: -110, line: -3)
+    let oppositeTotal = Leg(gameID: "g", market: "total", side: .over, title: "Over 48", odds: +100, line: 48)
+    let badOdds = Leg(gameID: "g", market: "moneyline", side: .away, title: "KC ML", odds: Int.min)
+    let badSide = Leg(gameID: "g", market: "moneyline", side: .under, title: "KC ML", odds: -140)
+    var alternate = prop, missingPlayer = prop, missingLine = total, badLine = total
+    alternate.line = 225.5
+    missingPlayer.playerID = " "
+    missingLine.line = nil
+    badLine.line = .nan
+    for pair in [[], [ml], [ml, ml], [ml, otherGame], [ml, oppositeTeam], [total, oppositeTotal],
+                 [prop, alternate], [ml, missingPlayer], [ml, missingLine], [ml, badLine],
+                 [total, badOdds], [total, badSide]] {
+        try expect(Ticket(gameID: "g", legs: pair, book: nil) == nil, "unsafe ticket accepted: \(pair)")
+    }
+}
+
+private func checkTicketStorage() throws {
+    let single = pick("KC ML", game: "g", price: 120, side: .away)
+    var group = pick("Same Game Parlay", game: "g", price: nil, market: .custom, side: .undecided)
+    group.sameGameTicket = Ticket(gameID: "g", legs: [ml, total], book: "Sample")
+    let saved = ["one": [single, group], "two": [single]]
+    let data = try JSONEncoder().encode(saved)
+    let loaded = try JSONDecoder().decode([String: [WatchlistPick]].self, from: data)
+    try equal(loaded, saved, "single records without ticket field and grouped records round trip by user")
+    try equal(WatchlistEstimate([group, single]).countedIDs, [single.id], "group never competes with a counted single")
+    let text = share([group])
+    try expect(text.contains("KC ML (+120)") && text.contains("Under 48 (-110)") && text.contains("No combined quote"),
+               "share includes every leg with its individual price")
+    try expect(!text.contains("to win") && !text.contains("Implied chance"), "no calculated group payout")
+    let now = Date(timeIntervalSince1970: 0)
+    try expect(!group.hasStarted(now: now, today: "2026-12-26"), "future ticket pending kickoff")
+    try expect(group.hasStarted(now: now, today: group.dateKey), "unknown time fails closed on game day")
+    try expect(!single.hasStarted(now: now, today: single.dateKey), "legacy unknown-time singles unchanged")
+    group.startsAt = now.addingTimeInterval(30)
+    try expect(!group.hasStarted(now: now, today: group.dateKey), "verified future kickoff is active")
+    try expect(group.hasStarted(now: now.addingTimeInterval(30), today: group.dateKey), "inactive at kickoff")
+}
+
 private func checkChanceText() throws {
     func text(_ legs: Int, _ price: Int) -> String {
         WatchlistEstimate((0..<legs).map { pick("P", game: "\($0)", price: price) }).chanceText
@@ -145,6 +211,9 @@ private enum WatchlistTests {
         test("profit", checkProfit)
         test("combined odds", checkCombined)
         test("unpriced and same-game picks", checkSafety)
+        test("same-game identity", checkTicketIdentity)
+        test("same-game safety", checkTicketSafety)
+        test("same-game storage and sharing", checkTicketStorage)
         test("implied chance text", checkChanceText)
         test("wager stops", checkWager)
         test("money", checkMoney)

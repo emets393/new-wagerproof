@@ -4,91 +4,41 @@ import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
-/// One player's NBA prop history. Switching market stays on the page instead of
-/// pushing another copy.
 struct NbaPropDetailPage: View {
+    let row: NbaSlateProp
     let store: NbaPropBoardStore
-    @State private var row: NbaSlateProp
+    @State private var selected: String
+    #if DEBUG
+    var samples: [NbaSlateProp]?
+    #endif
 
     init(row: NbaSlateProp, store: NbaPropBoardStore) {
+        self.row = row
         self.store = store
-        _row = State(initialValue: row)
+        _selected = State(initialValue: row.id)
+    }
+
+    private var rows: [NbaSlateProp] {
+        #if DEBUG
+        if let samples { return samples }
+        #endif
+        return store.rows
     }
 
     var body: some View {
-        NbaPropDetailView(row: row, rows: store.rows, defs: store.defs) { row = $0 }
-    }
-}
-
-private struct NbaPropDetailView: View {
-    let row: NbaSlateProp
-    let rows: [NbaSlateProp]
-    let defs: [String: NbaPropDef]
-    var onMarket: (NbaSlateProp) -> Void
-    @State private var books: [NbaBookQuote] = []
-    @State private var history: [NbaBookQuote] = []
-    @State private var booksLoading = true
-
-    private var names: [String: String] { NbaPropCopy.athleteNames(rows) }
-    private var siblings: [NbaSlateProp] { NbaPropCopy.siblings(rows, of: row) }
-    private var form: NbaRecentForm { NbaPropCopy.recentForm(row) }
-    private var last5: NbaRecentForm { NbaPropCopy.recentForm(row, limit: 5) }
-    private var side: NbaPickSide? { NbaPropCopy.pickSide(row, defs: defs) }
-    private var lineText: String { NbaPropCopy.formatNumber(row.line) }
-    private var market: String { row.marketLabel ?? row.market ?? "Prop" }
-
-    var body: some View {
-        let bestOver = NbaPropCopy.bestQuote(books, side: .over)
-        let bestUnder = NbaPropCopy.bestQuote(books, side: .under)
-        let hero = side == .under ? bestUnder : side == .over ? bestOver : nil
-        let heroPrice = hero?.price ?? (side == .under ? row.underPrice : side == .over ? row.overPrice : nil)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                if siblings.count > 1 { marketChips }
-                pickBlock(hero: hero, heroPrice: heroPrice, bestOver: bestOver, bestUnder: bestUnder)
-                hitRate
-                formChart
-                VStack(alignment: .leading, spacing: 10) {
-                    shop(bestOver: bestOver, bestUnder: bestUnder)
-                    movement
-                }
-                HStack(alignment: .top, spacing: 8) {
-                    formStat("Last 5 games", avg: row.l5Avg, hits: last5.games > 0 ? last5.hits : nil, games: last5.games > 0 ? last5.games : nil)
-                    formStat("Last 10 games", avg: row.l10Avg, hits: form.games > 0 ? form.hits : nil, games: form.games > 0 ? form.games : nil)
-                    formStat("This season", avg: row.sznAvg, hits: NbaPropCopy.clearedCount(rate: row.overRateSzn, games: row.gpPrior), games: row.gpPrior.map { Int($0) })
-                }
-            }
-            .padding(16)
-            .opacity(row.isOut ? 0.6 : 1)
-        }
-        .background(Color.appSurface)
-        .navigationTitle(row.playerName ?? "Prop")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: row.id) {
-            booksLoading = true
-            let result = await NBAPropsService.shared.books(for: row)
-            books = result.current
-            history = result.history
-            booksLoading = false
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            NbaHeadshot(url: row.headshotURL, fallback: row.position ?? "NBA", size: 56)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.playerName ?? "Player")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
-                Text(headerMeta)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.appTextSecondary)
-                if row.isOut {
-                    Text("Out")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.appTextMuted)
-                }
+        let siblings = NbaPropCopy.siblings(rows, of: row)
+        let first = siblings.first { $0.id == row.id } ?? row
+        let choices = [first] + siblings.filter { $0.id != row.id }
+        let names = NbaPropCopy.athleteNames(rows)
+        PropDetailPage(name: row.playerName ?? "Player", subtitle: (row.isOut ? "Out · " : "") + headerMeta,
+                       team: NBATeams.colorPair(for: row.team ?? "").primary,
+                       opponent: NBATeams.colorPair(for: row.opponent ?? "").primary,
+                       markets: choices.map { PropMarketOption(id: $0.id, label: $0.marketLabel ?? $0.market ?? "Prop") },
+                       selected: $selected) { size in
+            NbaHeadshot(url: row.headshotURL, fallback: row.position ?? "NBA", size: size)
+        } content: { key in
+            if let market = choices.first(where: { $0.id == key }) {
+                NbaMarketWidget(row: market, names: names, defs: store.defs)
             }
         }
     }
@@ -100,73 +50,88 @@ private struct NbaPropDetailView: View {
         return [row.position, matchup, tipLabel(row.commenceTime)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private var marketChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(siblings) { sibling in
-                    let active = sibling.id == row.id
-                    Button { onMarket(sibling) } label: {
-                        Text("\(sibling.marketLabel ?? sibling.market ?? "Prop") \(NbaPropCopy.formatNumber(sibling.line))")
-                            .font(.system(size: 12, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(active ? Color.white : Color.appTextPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(active ? Color.appPrimary : Color.appSurfaceElevated, in: Capsule())
-                            .overlay(Capsule().strokeBorder(active ? Color.clear : Color.primary.opacity(0.08), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
+    private func tipLabel(_ iso: String?) -> String? {
+        guard let iso else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        guard let date = fractional.date(from: iso) ?? plain.date(from: iso) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = TimeZone(identifier: "America/New_York")
+        formatter.setLocalizedDateFormatFromTemplate("EEE MMM d jmm")
+        return "\(formatter.string(from: date)) ET"
+    }
+}
+
+private struct NbaMarketWidget: View {
+    let row: NbaSlateProp
+    let names: [String: String]
+    let defs: [String: NbaPropDef]
+    @State private var loadedID: String?
+    @State private var currentBooks: [NbaBookQuote] = []
+    private var books: [NbaBookQuote] { booksLoading ? [] : currentBooks }
+    @State private var history: [NbaBookQuote] = []
+    private var booksLoading: Bool { loadedID != row.id }
+
+    @State private var requested = false
+    private var form: NbaRecentForm { NbaPropCopy.recentForm(row) }
+    private var last5: NbaRecentForm { NbaPropCopy.recentForm(row, limit: 5) }
+    private var side: NbaPickSide? { NbaPropCopy.pickSide(row, defs: defs) }
+    private var market: String { row.marketLabel ?? row.market ?? "Prop" }
+
+    var body: some View {
+        let prices = books.filter { $0.line == row.line }
+        let over = NbaPropCopy.bestQuote(prices, side: .over)
+        let under = NbaPropCopy.bestQuote(prices, side: .under)
+        PropMarketWidget(label: market, values: form.bars.map(\.value), threshold: row.line, signals: row.flags.count,
+                         canAdjust: !row.isOut,
+                         overs: books.compactMap { PropLinePrice(line: $0.line, odds: $0.overOdds.flatMap { Int(exactly: $0.rounded()) }, book: $0.bookmaker) },
+                         unders: books.compactMap { PropLinePrice(line: $0.line, odds: $0.underOdds.flatMap { Int(exactly: $0.rounded()) }, book: $0.bookmaker) }) { adjustment, scrubber in
+            if !row.isOut {
+                PropPrices(sport: .nba, player: row.playerName ?? "", playerID: row.athleteId,
+                           gameID: row.gameKey, team: row.awayAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.team ?? "",
+                           opponent: row.homeAbbr.flatMap { $0.isEmpty ? nil : $0 } ?? row.opponent ?? "",
+                           date: row.gameDate ?? "", time: row.commenceTime, market: row.market ?? "",
+                           label: market, postedLine: row.line, adjustment: adjustment, scrubber: scrubber,
+                           over: (over?.price ?? row.overPrice).flatMap { Int(exactly: $0.rounded()) },
+                           under: (under?.price ?? row.underPrice).flatMap { Int(exactly: $0.rounded()) },
+                           lean: side.map { $0 == .over ? .over : .under }, overBook: over?.book, underBook: under?.book)
+            } else {
+                Text(market + " · Out").matchupTitle()
+            }
+        } analysis: { _ in
+            if !row.flags.isEmpty {
+                PropSection(title: "Prop Signals", help: "These patterns come from the player’s current role, teammate availability and past games. Read each signal’s conditions before interpreting its record.") {
+                    ForEach(row.flags, id: \.self) { key in signalCard(key) }
                 }
             }
-        }
-    }
-
-    private func pickBlock(hero: NbaBookPrice?, heroPrice: Double?, bestOver: NbaBookPrice?, bestUnder: NbaBookPrice?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(market.uppercased())
-                .font(.system(size: 11, weight: .bold))
-                .tracking(0.6)
-                .foregroundStyle(Color.appTextMuted)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(side == nil ? lineText : "\(side == .over ? "Over" : "Under") \(lineText)")
-                    .font(.system(size: 32, weight: .black, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.appPrimary)
-                if side != nil {
-                    HStack(spacing: 5) {
-                        NbaBookMark(book: hero?.book)
-                        Text(NbaPropCopy.formatAmerican(heroPrice))
-                            .font(.system(size: 15, weight: .bold))
-                            .monospacedDigit()
-                    }
+            PropSection(title: "Recent Games", help: "The bars show the player’s actual totals against the current line. The percentage counts games above the line, regardless of which side is highlighted.") {
+                hitRate
+                formChart
+            }
+            PropSection(title: "Form", help: "Compare the average and number of games above this line across short and long samples.") {
+                HStack(alignment: .top, spacing: 8) {
+                    formStat("Last 5", avg: row.l5Avg, hits: last5.games > 0 ? last5.hits : nil, games: last5.games > 0 ? last5.games : nil)
+                    formStat("Last 10", avg: row.l10Avg, hits: form.games > 0 ? form.hits : nil, games: form.games > 0 ? form.games : nil)
+                    formStat("Season", avg: row.sznAvg, hits: NbaPropCopy.clearedCount(rate: row.overRateSzn, games: row.gpPrior), games: row.gpPrior.map { Int($0) })
                 }
             }
-            HStack(spacing: 8) {
-                pricePill("Over", price: bestOver?.price ?? row.overPrice, book: bestOver?.book, emphasis: side != .under)
-                pricePill("Under", price: bestUnder?.price ?? row.underPrice, book: bestUnder?.book, emphasis: side == .under)
-            }
-            ForEach(row.flags, id: \.self) { key in
-                signalCard(key)
-            }
+            shop(bestOver: over, bestUnder: under)
+            movement
         }
-    }
-
-    private func pricePill(_ label: String, price: Double?, book: String?, emphasis: Bool) -> some View {
-        HStack(spacing: 5) {
-            NbaBookMark(book: book)
-            Text("\(label) \(lineText)")
-                .lineLimit(1)
-            Text(NbaPropCopy.formatAmerican(price))
-                .fontWeight(.bold)
-                .foregroundStyle(emphasis ? Color.appPrimary : Color.appTextPrimary)
+        .onScrollVisibilityChange(threshold: 0.1) { visible in
+            if visible { requested = true }
         }
-        .font(.system(size: 12, weight: .semibold))
-        .monospacedDigit()
-        .foregroundStyle(emphasis ? Color.appTextPrimary : Color.appTextSecondary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(emphasis ? Color.appPrimary.opacity(0.12) : Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(emphasis ? Color.appPrimary.opacity(0.35) : Color.clear, lineWidth: 1))
+        .task(id: requested) {
+            guard requested, !row.isOut, loadedID != row.id else { return }
+            let result = await NBAPropsService.shared.books(for: row)
+            guard !Task.isCancelled else { return }
+            currentBooks = result.current
+            history = result.history
+            loadedID = row.id
+        }
     }
 
     private func signalCard(_ key: String) -> some View {
@@ -228,11 +193,7 @@ private struct NbaPropDetailView: View {
     }
 
     private func shop(bestOver: NbaBookPrice?, bestUnder: NbaBookPrice?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("SHOP THE LINE")
-                .font(.system(size: 11, weight: .bold))
-                .tracking(0.4)
-                .foregroundStyle(Color.appTextMuted)
+        PropSection(title: "Sportsbook Lines", help: "Compare each book’s line and price together. Best marks the highest payout at the displayed threshold for each side.") {
             if booksLoading {
                 Text("Loading posted prices…").font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
             } else if books.isEmpty {
@@ -243,15 +204,12 @@ private struct NbaPropDetailView: View {
                 }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurfaceElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func bookRow(_ quote: NbaBookQuote, bestOver: NbaBookPrice?, bestUnder: NbaBookPrice?) -> some View {
         let book = quote.bookmaker ?? ""
-        let overBest = bestOver?.book == book && bestOver?.price == quote.overOdds
-        let underBest = bestUnder?.book == book && bestUnder?.price == quote.underOdds
+        let overBest = quote.line == row.line && bestOver?.book == book && bestOver?.price == quote.overOdds
+        let underBest = quote.line == row.line && bestUnder?.book == book && bestUnder?.price == quote.underOdds
         return HStack(alignment: .top, spacing: 8) {
             NbaBookMark(book: book, style: .regular)
             VStack(alignment: .leading, spacing: 2) {
@@ -276,20 +234,13 @@ private struct NbaPropDetailView: View {
 
     private var movement: some View {
         let summary = NbaPropCopy.lineMovement(history)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("LINE MOVEMENT")
-                .font(.system(size: 11, weight: .bold))
-                .tracking(0.4)
-                .foregroundStyle(Color.appTextMuted)
+        return PropSection(title: "Line Movement", help: "The chart follows posted lines over time. The opening and current values show how the market has moved.") {
             if booksLoading {
                 Text("Loading the line history…").font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
             } else {
                 NbaMovementChart(summary: summary, openLine: row.openLine, currentLine: row.line)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurfaceElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func formStat(_ window: String, avg: Double?, hits: Int?, games: Int?) -> some View {
@@ -306,7 +257,7 @@ private struct NbaPropDetailView: View {
                 .foregroundStyle(Color.appTextSecondary)
                 .lineLimit(2)
             if let hits, let games, games > 0, row.line != nil {
-                Text("Over \(lineText) in \(hits) of \(games)")
+                Text("Over \(NbaPropCopy.formatNumber(row.line)) in \(hits) of \(games)")
                     .font(.system(size: 11, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
             } else if let games, games > 0 {
@@ -320,19 +271,7 @@ private struct NbaPropDetailView: View {
         .background(Color.appSurfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    private func tipLabel(_ iso: String?) -> String? {
-        guard let iso else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = fractional.date(from: iso) ?? plain.date(from: iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = TimeZone(identifier: "America/New_York")
-        formatter.setLocalizedDateFormatFromTemplate("EEE MMM d jmm")
-        return "\(formatter.string(from: date)) ET"
-    }
+
 }
 
 private enum NbaMarketEmoji {
@@ -420,7 +359,11 @@ private struct NbaRecentChart: View {
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(bar.cleared ? Color.appPrimary : Color.appTextMuted.opacity(0.35))
                             .frame(height: max(8, CGFloat(bar.value / max(peak, 1)) * 88))
-                        GameCardTeamAvatar(teamName: bar.opponent ?? "", sport: "nba", size: 16, colors: NBATeams.colorPair(for: bar.opponent ?? ""))
+                        if let opponent = bar.opponent, !opponent.isEmpty {
+                            GameCardTeamAvatar(teamName: opponent, sport: "nba", size: 16, colors: NBATeams.colorPair(for: opponent))
+                        } else {
+                            Color.clear.frame(height: 16)
+                        }
                         Text(shortDate(bar.date))
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(Color.appTextMuted)

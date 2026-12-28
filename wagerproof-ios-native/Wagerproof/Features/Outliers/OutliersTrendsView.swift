@@ -76,6 +76,8 @@ struct OutliersTrendsView: View {
     @Environment(ParlayGodStore.self) private var parlayGodStore
 
     @State private var showMatchupPicker = false
+    @State private var showSortSheet = false
+    @State private var market: String?
     @State private var sortMode: OutliersSortMode = .strongest
     @State private var quickFilterText = ""
     @State private var presentationCache = OutliersPresentationCache()
@@ -99,7 +101,7 @@ struct OutliersTrendsView: View {
             Section {
                 // Parlay God is the page's top category — perfect-streak parlays
                 // above the per-market trend carousels.
-                if activeQuickFilter.isEmpty {
+                if activeQuickFilter.isEmpty && !hasPill {
                     ParlayGodRail(
                         title: "Parlay God",
                         icon: "bolt.fill",
@@ -124,8 +126,10 @@ struct OutliersTrendsView: View {
         .task { await parlayGodStore.refreshIfNeeded() }
         .onChange(of: store.sport) { _, _ in
             store.onSportChanged()
+            resetPills()
             Task { await store.refresh() }
         }
+        .sheet(isPresented: $showSortSheet) { sortSheet }
         .sheet(isPresented: $showMatchupPicker) {
             OutliersMatchupPickerSheet(
                 sport: store.sport,
@@ -147,123 +151,114 @@ struct OutliersTrendsView: View {
 
     // MARK: - Filter pills
 
-    /// Quick Filter + compact icon controls match Games and Props. The
-    /// Outliers-specific subject and matchup filters remain labeled below.
+    private var defaultSubject: OutliersTrendsSubject { store.sport.allowedSubjects.first ?? .all }
+
+    private var hasPill: Bool {
+        store.subject != defaultSubject || store.matchupFilter != .allGames || market != nil
+    }
+
+    private func resetPills() {
+        store.subject = defaultSubject
+        store.matchupFilter = .allGames
+        market = nil
+    }
+
+    private func resetAll() {
+        resetPills()
+        quickFilterText = ""
+        sortMode = .strongest
+    }
+
     private var outliersHeader: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                quickFilterBar
-                    .layoutPriority(1)
-                sportControl
-                sortControl
+        FeedControls(namespace: "outliers", placeholder: "Search teams, players…",
+                     searchLabel: "Search outliers", query: $quickFilterText,
+                     searchFocused: $quickFilterFocused, modeTitle: store.sport.label) {
+            Button { quickFilterFocused = false; showSortSheet = true } label: {
+                FeedSortIcon(active: sortMode != .strongest || market != nil)
             }
-            .padding(.horizontal, 14)
-
-            if store.sport.hasTrendsData {
-                filterPills
-            }
-        }
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-    }
-
-    /// Sticky second row, pinned below the nav bar with the Quick Filter row.
-    private var filterPills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                if store.sport.allowedSubjects.count > 1 {
-                    subjectPill
-                }
-                matchupPill
-            }
-            .padding(.horizontal, Spacing.lg)
-            .padding(.vertical, 2)
-        }
-    }
-
-    private var sportControl: some View {
-        Menu {
+            .buttonStyle(.plain)
+            .accessibilityLabel("Sort and filter")
+            .accessibilityIdentifier("outliers.sort")
+        } modes: {
             Picker("Sport", selection: $store.sport) {
                 ForEach(OutliersTrendsSport.allCases) { sport in
                     Label(sport.label, systemImage: sportIcon(sport)).tag(sport)
                 }
             }
-        } label: {
-            menuIconLabel(sportIcon(store.sport))
+        } pills: {
+            FeedFilterPill(identifier: "outliers.all", title: "All", isOn: !hasPill, isAll: true) {
+                resetPills()
+            }
+            if let market, let selected = store.marketSections.first(where: { $0.id == market }) {
+                marketPill(selected)
+            }
+            if store.matchupFilter != .allGames { matchupPill }
+            let subjects = store.sport.allowedSubjects.filter { $0 != defaultSubject }
+            ForEach(subjects.filter { $0 == store.subject } + subjects.filter { $0 != store.subject }) { subject in
+                FeedFilterPill(identifier: "outliers.\(subject.id)", title: subject.label, isOn: subject == store.subject) {
+                    store.subject = subject == store.subject ? defaultSubject : subject
+                }
+            }
+            if store.matchupFilter == .allGames { matchupPill }
+            ForEach(store.marketSections.filter { $0.id != market }) { marketPill($0) }
         }
+        .clipped()
+        .onSubmit { quickFilterFocused = false }
+        .onChange(of: store.marketSections.map(\.id)) { _, ids in
+            if !store.isLoading, let market, !ids.contains(market) { self.market = nil }
+        }
+        .sensoryFeedback(.selection, trigger: store.subject)
         .sensoryFeedback(.selection, trigger: store.sport)
-        .accessibilityLabel("Choose sport shown")
+        .sensoryFeedback(.selection, trigger: market)
+        .sensoryFeedback(.selection, trigger: store.matchupFilter)
     }
 
-    private var sortControl: some View {
-        Menu {
-            Picker("Sort Trends", selection: $sortMode) {
-                ForEach(OutliersSortMode.allCases, id: \.self) { mode in
-                    Label(mode.label, systemImage: mode.icon).tag(mode)
+    private func marketPill(_ section: OutliersTrendsMarketSection) -> some View {
+        FeedFilterPill(identifier: "outliers.market.\(section.id)", title: section.title, isOn: section.id == market) {
+            market = market == section.id ? nil : section.id
+        }
+    }
+
+    private var sortSheet: some View {
+        NavigationStack {
+            List {
+                Section("Sort") {
+                    ForEach(OutliersSortMode.allCases, id: \.rawValue) { mode in
+                        option(mode.label, selected: mode == sortMode) { sortMode = mode }
+                    }
+                }
+                if !store.marketSections.isEmpty {
+                    Section("Pick types") {
+                        ForEach(store.marketSections) { section in
+                            option(section.title, selected: market == section.id) {
+                                market = market == section.id ? nil : section.id
+                            }
+                            .accessibilityIdentifier("outliers.sort.\(section.id)")
+                        }
+                    }
+                }
+                if hasPill || !activeQuickFilter.isEmpty || sortMode != .strongest {
+                    Section { Button("Reset filters", role: .destructive) { resetAll() } }
                 }
             }
-        } label: {
-            menuIconLabel("arrow.up.arrow.down", isActive: sortMode != .strongest)
-        }
-        .sensoryFeedback(.selection, trigger: sortMode)
-        .accessibilityLabel("Sort outliers")
-    }
-
-    private var quickFilterBar: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(quickFilterFocused ? Color.appPrimary : Color.appTextMuted)
-
-            TextField("Quick Filter", text: $quickFilterText)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color.appTextPrimary)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .focused($quickFilterFocused)
-                .onSubmit { quickFilterFocused = false }
-                .accessibilityLabel("Quick filter outliers")
-
-            if !activeQuickFilter.isEmpty {
-                Button {
-                    quickFilterText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.appTextMuted)
-                        .frame(width: 26, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear quick filter")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 44)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlassBackground(in: Capsule(), interactive: true)
-    }
-
-    private func menuIconLabel(_ systemName: String, isActive: Bool = false) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(isActive ? Color.appPrimary : Color.appTextPrimary)
-            .frame(width: 44, height: 44)
-            .liquidGlassBackground(in: Circle(), interactive: true)
-            .contentShape(Rectangle())
-    }
-
-    private var subjectPill: some View {
-        Menu {
-            Picker("Subject", selection: $store.subject) {
-                ForEach(store.sport.allowedSubjects) { subject in
-                    Label(subject.label, systemImage: subjectIcon(subject)).tag(subject)
+            .navigationTitle("Sort and filter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showSortSheet = false }.tint(Color.appPrimary)
                 }
             }
-        } label: {
-            pillLabel(icon: subjectIcon(store.subject), text: store.subject.label)
-        }
+        }.presentationDetents([.medium, .large])
+    }
+
+    private func option(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(label).foregroundStyle(Color.appTextPrimary)
+                Spacer()
+                if selected { Image(systemName: "checkmark").foregroundStyle(Color.appPrimary) }
+            }
+        }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// Always opens the searchable picker sheet (every sport) — the sheet rows
@@ -271,7 +266,7 @@ struct OutliersTrendsView: View {
     /// native menu can't show. The pill itself mirrors that: the selected game's
     /// diagonal logo pair, or a grid glyph for "All games".
     private var matchupPill: some View {
-        Button { showMatchupPicker = true } label: {
+        Button { quickFilterFocused = false; showMatchupPicker = true } label: {
             matchupPillLabel
         }
         .buttonStyle(.plain)
@@ -289,8 +284,8 @@ struct OutliersTrendsView: View {
                     size: 21
                 )
                 Text(matchupPillText)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.appSurface)
                     .lineLimit(1)
                 pillChevron
             }
@@ -312,7 +307,7 @@ struct OutliersTrendsView: View {
         pillContainer {
             Image(systemName: icon)
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.appTextPrimary)
             Text(text)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Color.appTextPrimary)
@@ -325,16 +320,16 @@ struct OutliersTrendsView: View {
     /// `.ultraThinMaterial` fallback pre-26 via `liquidGlassBackground`).
     private func pillContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 6) { content() }
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .liquidGlassBackground(in: Capsule(), interactive: true)
-            .overlay(Capsule().stroke(Color.appBorder.opacity(0.35), lineWidth: 1))
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .liquidGlassBackground(in: Capsule(), tint: store.matchupFilter == .allGames ? .clear : Color.appPrimary)
+            .frame(minHeight: 44).contentShape(Rectangle())
     }
 
     private var pillChevron: some View {
         Image(systemName: "chevron.down")
             .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(Color.appTextMuted)
+            .foregroundStyle(store.matchupFilter == .allGames ? Color.appTextMuted : Color.appSurface)
     }
 
     private func sportIcon(_ sport: OutliersTrendsSport) -> String {
@@ -342,16 +337,6 @@ struct OutliersTrendsView: View {
         case .nfl, .ncaaf: return "football.fill"
         case .mlb: return "figure.baseball"
         case .nba, .ncaab: return "basketball.fill"
-        }
-    }
-
-    private func subjectIcon(_ subject: OutliersTrendsSubject) -> String {
-        switch subject {
-        case .all: return "square.grid.2x2.fill"
-        case .teams: return "shield.lefthalf.filled"
-        case .coaches: return "person.fill"
-        case .refs: return "flag.fill"
-        case .players: return "figure.run"
         }
     }
 
@@ -386,7 +371,7 @@ struct OutliersTrendsView: View {
     }
 
     private var displaySections: [OutliersTrendsMarketSection] {
-        let query = activeQuickFilter.lowercased()
+        let query = HomeFeedFormat.fold(quickFilterText)
         let key = OutliersPresentationKey(
             revision: store.presentationRevision,
             sport: store.sport,
@@ -396,11 +381,12 @@ struct OutliersTrendsView: View {
             sortMode: sortMode.rawValue
         )
 
-        return presentationCache.sections(key: key) {
-            store.marketSections.compactMap { section in
+        let results = presentationCache.sections(key: key) {
+            let games = presentationCache.gamesByID(revision: store.presentationRevision, games: store.games)
+            return store.marketSections.compactMap { section in
                 let matchingCards = query.isEmpty
                     ? section.cards
-                    : section.cards.filter { cardMatches($0, query: query) }
+                    : section.cards.filter { cardMatches($0, game: games[$0.gameId], query: query) }
 
                 let sortedCards = matchingCards.sorted { lhs, rhs in
                     switch sortMode {
@@ -421,13 +407,14 @@ struct OutliersTrendsView: View {
                 return OutliersTrendsMarketSection(
                     marketKey: section.marketKey,
                     title: section.title,
-                    cards: sortedCards
+                    cards: Array(sortedCards.prefix(OutliersTrendsStore.sectionCardCap))
                 )
             }
         }
+        return results.filter { market == nil || market == $0.id }
     }
 
-    private func cardMatches(_ card: OutliersTrendsCard, query: String) -> Bool {
+    private func cardMatches(_ card: OutliersTrendsCard, game: OutliersTrendsGame?, query: String) -> Bool {
         let searchableText = [
             card.subjectName,
             card.subjectDetail ?? "",
@@ -442,9 +429,10 @@ struct OutliersTrendsView: View {
             }.joined(separator: " "),
         ]
         .joined(separator: " ")
-        .lowercased()
 
-        return searchableText.contains(query)
+        let teams = game.map { [$0.awayTeam, $0.homeTeam, $0.awayAb, $0.homeAb].joined(separator: " ") } ?? ""
+        let folded = HomeFeedFormat.fold(searchableText + " " + teams)
+        return query.split(whereSeparator: { $0.isWhitespace }).allSatisfy { folded.contains($0) }
     }
 
     @ViewBuilder
@@ -540,6 +528,7 @@ struct OutliersTrendsView: View {
         }
         .snappingCardCarousel(inset: Spacing.lg)
         .padding(.horizontal, -Spacing.lg)
+        .clipped()
     }
 
     private var updatingIndicator: some View {
@@ -641,6 +630,9 @@ struct OutliersTrendsView: View {
                 .font(.system(size: 13))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color.appTextSecondary)
+            if hasPill || !activeQuickFilter.isEmpty {
+                Button("Clear filters") { resetAll() }.tint(Color.appPrimary)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)

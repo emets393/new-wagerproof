@@ -65,9 +65,14 @@ struct NFLRecentGamesChart: View {
                 chart
                     .frame(height: 172)
                 oppRow
-                Text("Oldest left → most recent right")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Color.appTextMuted)
+                if let line {
+                    HStack(spacing: 6) {
+                        Rectangle().fill(Color.appPrimary).frame(width: 14, height: 2)
+                        Text(lineLabel ?? "Line \(NFLPlayerProps.formatLine(line))")
+                        Spacer()
+                        Text("Oldest → newest")
+                    }.font(.caption2).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -110,15 +115,6 @@ struct NFLRecentGamesChart: View {
                 RuleMark(y: .value("Line", line))
                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                     .foregroundStyle(Color.appPrimary.opacity(0.85))
-                    .annotation(position: .top, alignment: .leading, spacing: 2) {
-                        Text(lineLabel ?? "Line \(NFLPlayerProps.formatLine(line))")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.appPrimary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.appSurface.opacity(0.92), in: Capsule())
-                            .overlay(Capsule().stroke(Color.appPrimary.opacity(0.35), lineWidth: 0.6))
-                    }
             }
         }
         // Fixed domain keeps game-log order (oldest → newest).

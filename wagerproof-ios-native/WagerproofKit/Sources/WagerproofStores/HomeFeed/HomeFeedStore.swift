@@ -42,8 +42,8 @@ public final class HomeFeedStore {
     /// Prop boards already built from the current slate. Reading every player's
     /// log is too slow to repeat on each keystroke.
     @ObservationIgnored private var boards: [BoardKey: [HomePick]] = [:]
-    /// A WagerBot prop still waiting for its slate, with the filter the link set.
-    @ObservationIgnored private var pendingProp: (id: String, filter: HomeFeedFilter)?
+    /// Widget and WagerBot links can arrive before the game or player slate.
+    @ObservationIgnored private var pendingProp: (id: String?, filter: HomeFeedFilter)?
     @ObservationIgnored private var agentPicksOwner: String?
     @ObservationIgnored private let fetchAgentPicks: @Sendable ([String]) async throws -> [AgentPick]
 
@@ -84,9 +84,9 @@ public final class HomeFeedStore {
         picks = builder.build()
         propSlate = builder.propSlate()
         hasBuilt = true
-        resolvePendingProp()
         dropDeadFilters()
         refilter()
+        resolvePendingProp()
     }
 
     private func refilter() {
@@ -141,6 +141,19 @@ public final class HomeFeedStore {
 
     // MARK: - Links to player props
 
+    public func propGame(_ sport: GamesStore.Sport, id: String, team: String, opponent: String,
+                         date: String, time: String?) -> HomeFeedBuilder.PropGame? {
+        _ = revision // observe rebuilds of the non-observable slate index
+        return builder?.propGame(sport, id: id, team: team, opponent: opponent, date: date, time: time)
+    }
+
+    public private(set) var linkedProp: HomePick?
+
+    public func clearPropLink() {
+        pendingProp = nil
+        linkedProp = nil
+    }
+
     /// Every former route to the props page: Home, Picks, Props selected, and
     /// narrowed to whatever the link names. The league in view is kept when the
     /// link names none and that league has props.
@@ -154,21 +167,37 @@ public final class HomeFeedStore {
         next.query = link.player ?? ""
         mode = .picks
         filter = next
-        pendingProp = link.propId.map { ($0, next) }
+        linkedProp = nil
+        let specific = link.propId != nil || (link.player != nil && link.market != nil)
+        pendingProp = specific ? (link.propId, next) : nil
         resolvePendingProp()
     }
 
     private func resolvePendingProp() {
         guard let pending = pendingProp else { return }
         // The user has moved on; do not pull the feed away from them.
-        guard filter == pending.filter else { return pendingProp = nil }
-        guard let match = builder?.player(propId: pending.id) else { return }
-        pendingProp = nil
+        guard mode == .picks, filter == pending.filter else { return clearPropLink() }
         var next = pending.filter
-        next.query = match.name
-        next.sport = match.sport
-        if let market = match.market { next.market = .prop(market) }
-        filter = next
+        if let id = pending.id {
+            guard let match = builder?.player(propId: id) else { return }
+            next.query = match.name
+            next.sport = match.sport
+            if let market = match.market { next.market = .prop(market) }
+            filter = next
+            pendingProp = (nil, next)
+        }
+        // Exact links open one market. Leave partial searches and ambiguous
+        // doubleheaders on the filtered list for disambiguation.
+        guard let market = next.propMarketKey else { return clearPropLink() }
+        let exact = (visible + otherProps).filter {
+            guard let prop = $0.prop, prop.marketKey == market else { return false }
+            return HomeFeedFormat.fold(prop.playerName) == HomeFeedFormat.fold(next.query)
+        }
+        guard let first = exact.first else { return }
+        pendingProp = nil
+        if exact.allSatisfy({ $0.gameKey == first.gameKey && $0.prop?.playerId == first.prop?.playerId }) {
+            linkedProp = first
+        }
     }
 
     // MARK: - Pills. Only values that exist on the board are offered.

@@ -55,15 +55,14 @@ struct RosterPicks: View {
                 // clip a longer selection when scrolling from a shorter one.
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        Button {
+                        AgentTicketTarget(item: item, onSelect: {
                             ticket = RosterTicket(agent: agent, items: items, index: index)
-                        } label: {
+                        }) {
                             RosterPickPreview(item: item, accent: accent)
-                                .containerRelativeFrame(.horizontal) { width, _ in
-                                    min(390, max(width - peek, width * 0.86))
-                                }
                         }
-                        .buttonStyle(.plain)
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            min(390, max(width - peek, width * 0.86))
+                        }
                         .accessibilityIdentifier("roster.ticket." + item.id)
                         .accessibilityValue("\(index + 1) of \(items.count)")
                     }
