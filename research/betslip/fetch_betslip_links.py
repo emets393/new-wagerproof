@@ -233,6 +233,11 @@ def collect(sport, cfg, okey, skey):
                         "market": mk["key"], "selection": selection,
                         "point": oc.get("point"), "price": oc.get("price"),
                         "link": link, "sid": oc.get("sid"),
+                        # ⛔ All THREE ids, not just the outcome. An app betslip
+                        # payload needs them: Fanatics' legs[] carries eventId +
+                        # marketId + selectionId. Parsing these back out of the
+                        # URL string is how the Fanatics slip came up empty.
+                        "event_sid": bk.get("sid"), "market_sid": mk.get("sid"),
                         "event_link": bk.get("link"),
                         "oddsapi_event_id": ev["id"],
                         "commence_time": ev.get("commence_time"),

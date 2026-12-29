@@ -225,3 +225,43 @@ false`), and books reprice correlated same-game legs — usually worse. A same-g
 ticket that deep-links to a book will therefore show a different payout at the
 book than in our UI. Either restrict parlay hand-off to `onePerGame` tickets or
 stop displaying a computed price for same-game ones.
+
+---
+
+# Opening links on mobile (app hand-off)
+
+The `link` The Odds API returns is a **web** URL. Whether it opens the book's APP
+is decided by the book's own universal-link config, not by us. Those configs are
+public, and checking them beats guessing. Findings 2026-12-29:
+
+| Book | `apple-app-site-association` paths | Consequence |
+|---|---|---|
+| **FanDuel** | `com.fanduel.sportsbookwrapper` claims **`/*`** | our `/addToBetslip` link SHOULD open the app; if it doesn't, suspect an in-app webview or the app not being installed, not the URL |
+| **Caesars** | only state-scoped: `/us/az/bet/*`, `/us/nj/bet/*`, … and an `exclude` on `?dl=retail_mode` | ⛔ our ROOT-level `/?selectionIds=…` link matches NO path, so the Caesars app will never open from it — Caesars needs the user's state for app hand-off |
+| **DraftKings** | 403s automated fetches | unread; confirmed working by hand |
+| **Fanatics** | n/a — AppsFlyer OneLink handles routing | app opens reliably; the open question is payload, not routing |
+
+⚠ **Universal links frequently do not fire from inside an in-app browser** (a chat
+app's webview). Test mobile hand-off from Safari/Chrome directly, or the result is
+a testing artifact rather than a product defect.
+
+**Implication for clients:** open the book link in the SYSTEM browser, never an
+in-app webview, and let the OS hand off to the app. The book's web betslip is then
+the natural fallback when the app isn't installed. Maintaining per-book app
+schemes instead means six integrations that break silently.
+
+## The `{state}` dependency is bigger than it looked
+
+It is not only BetMGM and BetRivers (whose links are literal `{state}`
+templates). **Caesars needs the state for app hand-off too**, because its
+universal-link paths are state-scoped. One "which state do you bet in?" profile
+field therefore unlocks: BetMGM web + app, BetRivers web + app, and Caesars app.
+
+## Fanatics: the ids were right
+
+The empty-slip report was NOT caused by bad ids. The captured triple matches what
+the single-leg URL contains exactly (South Carolina −14: event 6176063, market
+812754952, selection 1998158624). The payload was structurally correct, so the
+cause is elsewhere -- most likely that `pid=share_bet` accepts a single leg only,
+or app login/region state. Test the SINGLE-leg Fanatics link before concluding
+anything about multi-leg.
