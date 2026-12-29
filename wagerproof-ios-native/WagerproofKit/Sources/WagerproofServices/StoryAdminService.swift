@@ -164,6 +164,21 @@ public enum StoryAdminService {
 
     // MARK: - Send
 
+    public static let pushTitleMax = 65
+    public static let pushBodyMax = 240
+    private struct PushTextUpdate: Encodable { let push_title: String; let push_body: String }
+
+    /// The owner's own wording for the notification. The writer's draft is a
+    /// starting point; what is saved here is what gets sent.
+    public static func savePushText(storyId: UUID, title: String, body: String) async throws {
+        let main = await MainSupabase.shared.client
+        try await main
+            .from("stories")
+            .update(PushTextUpdate(push_title: String(title.prefix(pushTitleMax)), push_body: String(body.prefix(pushBodyMax))))
+            .eq("id", value: storyId.uuidString.lowercased())
+            .execute()
+    }
+
     public struct Audience: Decodable, Sendable {
         public let users: Int
         public let iosUsers: Int

@@ -188,6 +188,12 @@ count), or Publish without a notification. A tapped story notification reaches
 `MainTabView.openDeepLink` hands it to `StoryPresenter.open(id:)`. App builds from before
 stories read the unknown route as `feed` and open the home feed.
 
+The owner can rewrite the notification on that screen ("Edit the header and message":
+header up to 65 characters, message up to 240, live counts). It saves straight to
+`stories.push_title` / `push_body`, and what is stored is what sends. The writer's emoji
+rule does not apply to the owner's own wording. Asking the writer for another draft in
+the chat overwrites both lines again, so edit the notification last.
+
 **Not live, and not proven end to end.** The database functions were exercised inside
 rolled-back transactions (publish, refuse a second publish, queue for an audience, lock
 for anon). No story has been sent. Still needed before a real send works: the website

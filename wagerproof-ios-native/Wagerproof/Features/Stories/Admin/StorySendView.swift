@@ -26,6 +26,12 @@ struct StorySendView: View {
         isPreview = true
         _story = State(initialValue: story)
         _audience = State(initialValue: audience)
+        // `-storySendEditing` opens the preview with the notification editor showing.
+        if ProcessInfo.processInfo.arguments.contains("-storySendEditing") {
+            _editing = State(initialValue: true)
+            _draftTitle = State(initialValue: story.pushTitle ?? "")
+            _draftBody = State(initialValue: story.pushBody ?? "")
+        }
     }
 
     static var sample: StorySendView? {
@@ -37,6 +43,9 @@ struct StorySendView: View {
     }
     #endif
     @State private var busy: String?
+    @State private var editing = false
+    @State private var draftTitle = ""
+    @State private var draftBody = ""
     @State private var notice: String?
     @State private var errorText: String?
     @State private var confirmSend = false
@@ -106,25 +115,102 @@ struct StorySendView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.appPrimary))
     }
 
-    /// Drawn the way it lands on a lock screen, because that is all most people see.
+    /// Drawn the way it lands on a lock screen, because that is all most people
+    /// see. The owner can rewrite both lines here; his wording is what sends.
     private func notification(_ story: EdgeStory) -> some View {
         card("THE NOTIFICATION") {
-            HStack(alignment: .top, spacing: 12) {
-                RoundedRectangle(cornerRadius: 9).fill(Color.appPrimary).frame(width: 38, height: 38)
-                    .overlay(Image(systemName: "bolt.fill").font(.system(size: 17, weight: .black)).foregroundStyle(.black))
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text("WagerProof").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.appTextSecondary)
-                        Spacer()
-                        Text("now").font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
+            if editing {
+                field("HEADER", text: $draftTitle, limit: StoryAdminService.pushTitleMax, lines: 1...2, weight: .bold)
+                field("MESSAGE", text: $draftBody, limit: StoryAdminService.pushBodyMax, lines: 2...6, weight: .regular)
+                HStack(spacing: 10) {
+                    Button("Cancel") { editing = false }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.appTextPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appBorderStrong))
+                    Button { Task { await saveText() } } label: {
+                        Text(busy == "text" ? "Saving…" : "Save")
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundStyle(Color(hex: 0x052E16))
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .background(Color.appPrimary, in: RoundedRectangle(cornerRadius: 14))
                     }
-                    Text(story.pushTitle ?? "No title yet").font(.system(size: 15, weight: .bold))
-                    Text(story.pushBody ?? "").font(.system(size: 14)).lineSpacing(1)
+                    .disabled(busy != nil || draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .foregroundStyle(Color.appTextPrimary)
+                .buttonStyle(.plain)
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 9).fill(Color.appPrimary).frame(width: 38, height: 38)
+                        .overlay(Image(systemName: "bolt.fill").font(.system(size: 17, weight: .black)).foregroundStyle(.black))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text("WagerProof").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.appTextSecondary)
+                            Spacer()
+                            Text("now").font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)
+                        }
+                        Text(story.pushTitle ?? "No header yet").font(.system(size: 15, weight: .bold))
+                        Text(story.pushBody ?? "").font(.system(size: 14)).lineSpacing(1)
+                    }
+                    .foregroundStyle(Color.appTextPrimary)
+                }
+                .padding(12)
+                .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 16))
+                if !isPublished {
+                    Button {
+                        draftTitle = story.pushTitle ?? ""
+                        draftBody = story.pushBody ?? ""
+                        editing = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "pencil").font(.system(size: 13, weight: .bold))
+                            Text("Edit the header and message").font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundStyle(Color.appPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .padding(12)
-            .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func field(_ title: String, text: Binding<String>, limit: Int, lines: ClosedRange<Int>, weight: Font.Weight) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.system(size: 11, weight: .bold)).tracking(0.9).foregroundStyle(Color.appTextSecondary)
+                Spacer()
+                // The phone cuts a notification off past these lengths, so the count is live.
+                Text("\(text.wrappedValue.count)/\(limit)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(text.wrappedValue.count >= limit ? Color.appAccentAmber : Color.appTextSecondary)
+            }
+            TextField("", text: text, axis: .vertical)
+                .lineLimit(lines)
+                .font(.system(size: 15, weight: weight))
+                .foregroundStyle(Color.appTextPrimary)
+                .padding(12)
+                .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appBorderStrong))
+                .onChange(of: text.wrappedValue) { _, new in
+                    if new.count > limit { text.wrappedValue = String(new.prefix(limit)) }
+                }
+        }
+    }
+
+    private func saveText() async {
+        guard let current = story, busy == nil else { return }
+        busy = "text"; errorText = nil; notice = nil
+        defer { busy = nil }
+        do {
+            try await StoryAdminService.savePushText(storyId: current.id, title: draftTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                     body: draftBody.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Read it back: the screen shows what is stored, which is what sends.
+            if !isPreview { await load() }
+            editing = false
+            notice = "Notification updated."
+        } catch {
+            errorText = "Not saved: \(error.localizedDescription)"
         }
     }
 
@@ -155,7 +241,8 @@ struct StorySendView: View {
                 label("Send now", icon: "paperplane.fill", filled: true, working: busy == "send")
             }
             .buttonStyle(.plain)
-            .disabled(busy != nil || story.pushTitle?.isEmpty != false)
+            // Unsaved edits would not be what sends, so finish or cancel them first.
+            .disabled(busy != nil || editing || story.pushTitle?.isEmpty != false)
             Button("Publish without a notification") { confirmQuiet = true }
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.appTextSecondary)
