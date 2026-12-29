@@ -103,6 +103,12 @@ struct ScreenshotHarnessView: View {
             }
         }
         .overlay {
+            // `-storyComposePreview` shows the owner's write-a-story screen, filled in.
+            if ProcessInfo.processInfo.arguments.contains("-storyComposePreview") {
+                NavigationStack { StoryComposeView(previewFilled: true) }
+            }
+        }
+        .overlay {
             // `-storyListPreview` shows the Stories list with sample rows.
             if ProcessInfo.processInfo.arguments.contains("-storyListPreview") {
                 StoryListView(preview: StoryListView.sample) { _ in }

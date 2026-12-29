@@ -202,6 +202,24 @@ carry the story id, and an app build with this code. Preview:
 `-uiScreenshotMode mainTabs -offlineBackend -storySendPreview` (add `-storySendEditing`
 for the notification editor).
 
+### A story the owner writes himself
+
+`Admin/StoryComposeView.swift`, from the pencil button on the trigger inbox: headline, the
+story, and an optional pick typed as it should read ("Celtics Moneyline (-250)"). No pick
+means information only. Two ways on:
+
+- **Use my words** calls `create_manual_story(title, body, pick_title)` (migration
+  `20261230140000_story_manual.sql`, installed in MAIN). No model call. The story is
+  stored `source = 'manual'`, `situation = 'custom'`, `ready`, with blank lines as
+  paragraph breaks and a notification drafted from the headline and first paragraph, then
+  opens Review & send. When there is a pick, the teaser is a fixed neutral line, because
+  the opening paragraph may name the pick and the teaser is what a locked reader sees.
+- **Have AI write it from my notes** calls the writer's `start_manual` action and opens
+  the usual chat. His notes are the whole fact sheet. Needs `story-writer` deployed.
+
+The page draws a typed pick as its own "The play" card (it has no matchup to sit in, so
+no logos, and no Save pick or Open game in the app: a typed pick names no game).
+
 ### The Stories list (iPhone)
 
 `Reader/StoryListView.swift`, opened from the side menu's "Stories" row

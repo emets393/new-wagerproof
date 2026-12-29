@@ -76,6 +76,7 @@ public enum StorySituation {
 
     public static func label(_ situation: String) -> String {
         switch situation {
+        case "custom": return "Your story"
         case "sharp_split": return "Sharp money"
         case "hot_signal": return "Hot signal"
         case "prop_signal": return "Prop signal"
@@ -187,7 +188,7 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
 
 /// One round trip with the writer: the story as it now stands, the whole
 /// thread, and anything the number check still objects to in the latest draft.
-public struct StoryThread: Codable, Sendable {
+public struct StoryThread: Codable, Hashable, Sendable {
     public let story: EdgeStory
     public let messages: [StoryMessage]
     public let warnings: [String]

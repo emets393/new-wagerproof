@@ -46,6 +46,7 @@ export interface StoryPayload {
   published_at?: string | null;
   teaser?: string | null;
   has_picks?: boolean;
+  picks?: StoryPick[] | null;
   picks_locked?: boolean;
   blocks?: StoryBlock[] | null;
   facts?: { situation?: string; subjects?: StorySubject[] } | null;
@@ -474,6 +475,12 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
       body.push(...(i === 0 ? drawn : drawn.slice(0, 1)));
       if (i === 0) body.push(reasons(subject));
     });
+    // A story the owner wrote himself has no subjects, so its pick has no
+    // matchup card to sit in. It gets a card of its own.
+    if (!subjects.length && showPlay) {
+      body.push(...(story.picks ?? []).filter((p) => p?.title).map((p) =>
+        card(`<div class="play"><div><div class="kicker green">The play</div><div class="pick">${esc(p.title)}</div></div></div>`)));
+    }
     body.push(words(story, opts.mode));
   }
 

@@ -3,6 +3,7 @@
 // The owner's editor loop for Edge Stories. JWT required + has_role('admin').
 //
 //   start     { candidate_id, notes }      first draft for a trigger
+//   start_manual { notes, pick_title? }    first draft from the owner's own notes, no trigger
 //   reply     { story_id, message }        another draft, after the owner's note
 //   use_draft { story_id, message_id }     make an earlier draft the current one
 //
@@ -120,6 +121,8 @@ serve(async (req) => {
     switch (payload?.action) {
       case 'start':
         return await start(db, openaiKey, user.id, String(payload.candidate_id ?? ''), String(payload.notes ?? ''));
+      case 'start_manual':
+        return await startManual(db, openaiKey, user.id, String(payload.notes ?? ''), String(payload.pick_title ?? ''));
       case 'reply':
         return await reply(db, openaiKey, String(payload.story_id ?? ''), String(payload.message ?? ''));
       case 'use_draft':
@@ -162,6 +165,24 @@ async function start(db: SupabaseClient, openaiKey: string, userId: string, cand
   await db.from('story_messages').insert({ story_id: story.id, role: 'owner', body: ownerNote });
 
   return await writeDraft(db, openaiKey, story.id, sheet, [{ role: 'user', content: firstTurn(sheet, ownerNote) }], ownerNote);
+}
+
+// A story with no trigger behind it: the owner's notes are the whole fact
+// sheet, so the only numbers the writer may use are the ones he typed.
+async function startManual(db: SupabaseClient, openaiKey: string, userId: string, notes: string, pickTitle: string) {
+  const text = notes.trim();
+  if (!text) return json({ error: 'notes are required' }, 400);
+  const pick = pickTitle.trim();
+  const sheet = { situation: 'custom', owner_text: text, pick: pick || null, subjects: [] };
+  const { data: story, error } = await db
+    .from('stories')
+    .insert({ situation: 'custom', source: 'manual', status: 'generating', facts: sheet,
+      picks: pick ? [{ title: pick }] : [], owner_brief: text, model: MODEL, created_by: userId })
+    .select('id').single();
+  if (error) throw error;
+  await db.from('story_messages').insert({ story_id: story.id, role: 'owner', body: text });
+  const ask = pick ? `${text}\n\nThe pick is: ${pick}` : `${text}\n\nThere is no pick. This story is information only: do not recommend a bet.`;
+  return await writeDraft(db, openaiKey, story.id, sheet, [{ role: 'user', content: firstTurn(sheet, ask) }], ask);
 }
 
 async function reply(db: SupabaseClient, openaiKey: string, storyId: string, message: string) {

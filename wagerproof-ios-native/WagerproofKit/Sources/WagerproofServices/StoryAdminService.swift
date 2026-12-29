@@ -119,11 +119,27 @@ public enum StoryAdminService {
         var message_id: String?
         var notes: String?
         var message: String?
+        var pick_title: String?
     }
 
     /// First draft for a trigger, with the owner's notes.
     public static func writeStory(candidateId: UUID, notes: String) async throws -> StoryThread {
         try await writer(WriterRequest(action: "start", candidate_id: candidateId.uuidString.lowercased(), notes: notes))
+    }
+
+    private struct ManualParams: Encodable { let p_title: String; let p_body: String; let p_pick_title: String? }
+
+    /// A story in the owner's own words, exactly as typed. No model call.
+    /// Comes back ready to send; `pickTitle` nil makes it information only.
+    public static func createManualStory(title: String, body: String, pickTitle: String?) async throws -> UUID {
+        let main = await MainSupabase.shared.client
+        return try await main.rpc("create_manual_story", params: ManualParams(p_title: title, p_body: body, p_pick_title: pickTitle))
+            .execute().value
+    }
+
+    /// The writer drafts a story from the owner's notes, with no trigger behind it.
+    public static func writeManualStory(notes: String, pickTitle: String?) async throws -> StoryThread {
+        try await writer(WriterRequest(action: "start_manual", notes: notes, pick_title: pickTitle))
     }
 
     /// Another draft after a note from the owner.

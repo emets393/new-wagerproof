@@ -57,6 +57,15 @@ struct StoryInboxView: View {
         }
         .background(Color.appSurface.ignoresSafeArea())
         .navigationTitle("Story triggers")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                // A story with no trigger behind it: the owner's own idea.
+                NavigationLink { StoryComposeView() } label: {
+                    Label("Write a story", systemImage: "square.and.pencil")
+                }
+                .tint(Color.appPrimary)
+            }
+        }
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await load() }
         .task { await load() }

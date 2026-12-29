@@ -92,4 +92,17 @@ describe('renderStoryPage', () => {
     expect(parseRecord('n/a')).toBeNull();
     expect(renderStoryNotFound()).toContain('noindex');
   });
+
+  it('shows the pick of a story the owner wrote himself, and nothing when there is none', () => {
+    const own = { id: 'x', situation: 'custom', title: 'Why Boston is different at home', has_picks: true, picks_locked: false,
+      picks: [{ title: 'Celtics Moneyline (-250)' }], facts: { situation: 'custom', subjects: [] },
+      blocks: [{ type: 'read', paragraphs: ['First paragraph.', 'Second paragraph.'] }] };
+    const html = renderStoryPage(own as never, { mode: 'app', url: 'https://wagerproof.bet/stories/x' });
+    expect(html).toContain('Celtics Moneyline (-250)');
+    expect(html).toContain('Second paragraph.');
+    const info = renderStoryPage({ ...own, has_picks: false, picks: [] } as never, { mode: 'app', url: 'u' });
+    expect(info).not.toContain('The play');
+    const locked = renderStoryPage({ ...own, picks_locked: true, picks: [], blocks: [], facts: null, teaser: 'Inside.' } as never, { mode: 'app', url: 'u' });
+    expect(locked).not.toContain('Celtics');
+  });
 });
