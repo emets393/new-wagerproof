@@ -12,6 +12,9 @@ import WagerproofDesign
 struct StoryWebScreen: View {
     enum Source {
         case url(URL)
+        /// A page that needs the reader's sign-in sent with it, so a subscriber
+        /// gets the pick on a story that is locked to the public.
+        case request(URLRequest)
         /// A page handed over as markup. Debug previews only.
         case html(String, baseURL: URL?)
     }
@@ -157,6 +160,7 @@ private struct StoryWebContent: UIViewRepresentable {
         context.coordinator.observe(web)
         switch source {
         case .url(let url): web.load(URLRequest(url: url))
+        case .request(let request): web.load(request)
         case .html(let html, let base): web.loadHTMLString(html, baseURL: base)
         }
         return web

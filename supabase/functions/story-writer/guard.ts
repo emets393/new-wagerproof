@@ -10,16 +10,36 @@ export interface StoryDraft {
   headline: string;
   push_title: string;
   push_body: string;
-  /** Two or three short paragraphs for the story page. */
+  /** Two or three short paragraphs for the story page in the app. */
   read: string[];
+  /** The longer version for the website. Absent on drafts written before it existed. */
+  article?: ArticleSection[];
   /** Shown to non-subscribers when the pick is locked. Sells the story, never names the bet. */
   teaser: string;
   /** One line to the owner on what this draft does or changed. */
   note: string;
 }
 
+export interface ArticleSection {
+  heading: string;
+  paragraphs: string[];
+}
+
 export const PUSH_TITLE_MAX = 65;
 export const PUSH_BODY_MAX = 240;
+
+/** True when the text opens with an emoji (a flag or a keycap counts). */
+export function startsWithEmoji(text: string): boolean {
+  return /^\s*(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u.test(text ?? '');
+}
+
+export function hasEmoji(text: string): boolean {
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text ?? '');
+}
+
+export function articleText(draft: StoryDraft): string[] {
+  return (draft.article ?? []).flatMap((s) => [s.heading ?? '', ...(s.paragraphs ?? [])]);
+}
 
 /** Numbers as a reader sees them: "61-48" is 61 and 48, "+14.5" is 14.5, "56%" is 56. */
 export function numbersIn(text: string): string[] {
@@ -55,7 +75,7 @@ export function unsupportedNumbers(draft: StoryDraft, factSheet: unknown, notes:
   for (const n of numbersIn(notes ?? '')) add(n);
   allowed.add(String(subjectCount));
 
-  const text = [draft.headline, draft.push_title, draft.push_body, ...(draft.read ?? [])].join(' \n ');
+  const text = [draft.headline, draft.push_title, draft.push_body, ...(draft.read ?? []), ...articleText(draft)].join(' \n ');
   const bad = new Set<string>();
   for (const n of numbersIn(text)) if (!allowed.has(n) && !allowed.has(String(Number(n)))) bad.add(n);
   return [...bad];
@@ -69,7 +89,13 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
   if (!draft.push_body?.trim()) problems.push('push_body is empty');
   if ([...(draft.push_title ?? '')].length > PUSH_TITLE_MAX) problems.push(`push_title is over ${PUSH_TITLE_MAX} characters`);
   if ([...(draft.push_body ?? '')].length > PUSH_BODY_MAX) problems.push(`push_body is over ${PUSH_BODY_MAX} characters`);
+  // The notification is the only thing most people ever see. The owner's rule:
+  // it always carries emojis, without him having to ask.
+  if (draft.push_title?.trim() && !startsWithEmoji(draft.push_title)) problems.push('push_title must start with an emoji');
+  if (draft.push_body?.trim() && !hasEmoji(draft.push_body)) problems.push('push_body must include at least one emoji');
   if (!draft.read?.length) problems.push('read has no paragraphs');
+  if (draft.article && draft.article.filter((s) => s.paragraphs?.length).length < 3) problems.push('article needs at least 3 sections with paragraphs');
+  if (hasEmoji(articleText(draft).join(' ')) || hasEmoji((draft.read ?? []).join(' '))) problems.push('no emojis in read or article');
   if (!draft.teaser?.trim()) problems.push('teaser is empty');
   // The teaser is what a locked-out reader sees. Any number in it is the line,
   // the price or the record, so the simplest safe rule is: no numbers at all.

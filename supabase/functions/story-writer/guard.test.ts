@@ -11,7 +11,7 @@ const sheet = {
 const draft = (p: Partial<StoryDraft> = {}): StoryDraft => ({
   headline: 'Denver has the signal and the money',
   push_title: '💰 Denver +14.5 has two things going for it',
-  push_body: 'Our 61-48 road-dog signal fires on Denver.',
+  push_body: 'Our 61-48 road-dog signal fires on Denver 🔥',
   read: ['3 teams fit tonight.'],
   teaser: 'The agents all landed on the same side of tonight\'s Denver game.',
   note: 'First pass.',
@@ -27,7 +27,7 @@ Deno.test('passes a draft that only quotes the sheet, a subject count and prose 
 });
 
 Deno.test('flags every number the sheet does not hold', () => {
-  const bad = draft({ push_body: 'This signal is 70-30 and hits 64% of the time.' });
+  const bad = draft({ push_body: '🔥 This signal is 70-30 and hits 64% of the time.' });
   assertEquals(unsupportedNumbers(bad, sheet, '', 3), ['70', '30', '64']);
 });
 
@@ -37,15 +37,30 @@ Deno.test('lets a share be quoted as a percent, from either side, and a decimal 
 });
 
 Deno.test('accepts a number the owner typed in their notes', () => {
-  const d = draft({ push_body: 'He has scored 30 in back-to-back games.' });
+  const d = draft({ push_body: '🔥 He has scored 30 in back-to-back games.' });
   assertEquals(unsupportedNumbers(d, sheet, 'mention he scored 30 twice in a row', 3), []);
 });
 
 Deno.test('reports an over-long notification title', () => {
-  assertEquals(draftProblems(draft({ push_title: 'x'.repeat(70) }), sheet, '', 3), ['push_title is over 65 characters']);
+  assertEquals(draftProblems(draft({ push_title: '🔥' + 'x'.repeat(70) }), sheet, '', 3), ['push_title is over 65 characters']);
 });
 
 Deno.test('rejects a teaser that gives away a number', () => {
   assertEquals(draftProblems(draft({ teaser: 'Take Denver +14.5 tonight.' }), sheet, '', 3),
     ['teaser must not contain any number']);
+});
+
+Deno.test('a notification without emojis is sent back', () => {
+  const d = draft({ push_title: 'Denver +14.5 has two things going for it', push_body: 'Our 61-48 road-dog signal fires on Denver.' });
+  assertEquals(draftProblems(d, sheet, '', 3), ['push_title must start with an emoji', 'push_body must include at least one emoji']);
+});
+
+Deno.test('the website article is held to the same numbers, needs three sections and no emojis', () => {
+  const section = (heading: string, p: string) => ({ heading, paragraphs: [p] });
+  const good = draft({ article: [section('The signal', 'It is 61-48 this season.'), section('Tonight', '3 teams fit.'), section('The play', 'Denver +14.5.')] });
+  assertEquals(draftProblems(good, sheet, '', 3), []);
+  const invented = draft({ article: [section('The signal', 'It is 88-13.'), section('Tonight', 'x'), section('The play', 'y')] });
+  assertEquals(draftProblems(invented, sheet, '', 3), ["these numbers are not in the fact sheet or the owner's notes: 88, 13"]);
+  const thin = draft({ article: [section('Only one', 'x 🔥')] });
+  assertEquals(draftProblems(thin, sheet, '', 3), ['article needs at least 3 sections with paragraphs', 'no emojis in read or article']);
 });

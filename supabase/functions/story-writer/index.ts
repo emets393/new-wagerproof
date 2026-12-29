@@ -43,9 +43,10 @@ HARD RULES
 
 OUTPUT
 - headline: one sentence, under 70 characters, states the edge.
-- push_title: under ${PUSH_TITLE_MAX} characters, starts with exactly one fitting emoji, makes someone want to open it.
-- push_body: under ${PUSH_BODY_MAX} characters, one or two sentences, includes the single best number.
-- read: 2 or 3 short paragraphs (1-2 sentences each) for the story page. No emojis here.
+- push_title: the notification's top line, and the most important thing you write. Under ${PUSH_TITLE_MAX} characters. Starts with one emoji that fits the story (🔥 hot streak, 🚨 big alert, 💰 money, 🤖 agents, 🌬️ wind, 🎂 birthday, 📈 over, 📉 under, 👀 something odd). Write it as a tagline that makes a bettor stop and tap: a hook, a tease or a bold claim, never a flat description. "🚨 21 agents. One side. Bucks tonight." beats "Agent consensus on Bucks spread".
+- push_body: under ${PUSH_BODY_MAX} characters, one or two punchy sentences with the single best number, and one or two emojis placed where they add energy (never a row of them). End on a reason to open it, not on the full answer.
+- read: 2 or 3 short paragraphs (1-2 sentences each) for the story page in the app. No emojis here.
+- article: the longer version for the website. 4 to 6 sections, each with a short plain heading (no emojis, no numbers the sheet lacks) and 1 to 3 paragraphs of 2-4 sentences. Cover, in order: what the edge is, the evidence behind it (walk through the fact sheet's numbers one at a time), the matchup or player context from the sheet, what else points the same way, and the play. Explain terms a new bettor would not know. Same hard rules: only the sheet's numbers, no emojis.
 - teaser: one or two sentences shown to people who cannot see the pick. Name the game or player and what kind of edge it is, and make them want it. Never say which side or bet it is, and use no numbers at all.
 - note: one plain sentence to the editor on what you did, or what you changed from the last draft.
 
@@ -54,12 +55,21 @@ When the editor replies with changes, make exactly those changes and keep everyt
 const DRAFT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['headline', 'push_title', 'push_body', 'read', 'teaser', 'note'],
+  required: ['headline', 'push_title', 'push_body', 'read', 'article', 'teaser', 'note'],
   properties: {
     headline: { type: 'string' },
     push_title: { type: 'string' },
     push_body: { type: 'string' },
     read: { type: 'array', items: { type: 'string' } },
+    article: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['heading', 'paragraphs'],
+        properties: { heading: { type: 'string' }, paragraphs: { type: 'array', items: { type: 'string' } } },
+      },
+    },
     teaser: { type: 'string' },
     note: { type: 'string' },
   },
@@ -225,7 +235,8 @@ async function applyDraft(db: SupabaseClient, storyId: string, draft: StoryDraft
   const { error } = await db.from('stories').update({
     status: 'ready', error: null, title: draft.headline, push_title: draft.push_title, push_body: draft.push_body,
     teaser: draft.teaser ?? null,
-    blocks: [{ type: 'read', paragraphs: draft.read }],
+    // `read` is the short version the app shows; `article` is the long one for the website.
+    blocks: [{ type: 'read', paragraphs: draft.read }, ...(draft.article?.length ? [{ type: 'article', sections: draft.article }] : [])],
   }).eq('id', storyId);
   if (error) throw error;
 }

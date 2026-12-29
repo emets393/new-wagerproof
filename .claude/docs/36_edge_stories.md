@@ -166,6 +166,33 @@ and stored on the `stories` row (migration `20261230100000_story_audience.sql`, 
 Not built: the send itself. These settings are saved but nothing reads
 `target_subscription` / `target_platforms` yet.
 
+## The story page
+
+One pure function, `src/features/stories/page/renderStoryPage.ts`, turns what `get_story`
+returns into a complete HTML page. `netlify/functions/story-page.mts` serves it at
+`/stories/<anything>-<story id>`, rendered on request rather than at build time like
+`/guides`, because a story has to exist the moment the owner sends it.
+
+| | In the apps (`?view=app`) | On the website |
+|---|---|---|
+| Words | the short `read` block | the long `article` block (falls back to `read`) |
+| Chrome | none (the app draws its own) | site header, sign-up card, Article JSON-LD, canonical |
+| Locked pick | app passes the user's token, so a subscriber sees it | teaser and "Unlock the pick" |
+
+The writer supplies sentences only. Every number and graphic is drawn from the story's
+fact sheet: agents count, hot-agent list, model card, signal record with last-10 dots,
+team-spot tally, streak game tiles, money meter, prop bar chart against the line, referee
+gauge, wind field. Rules the renderer enforces, each with a test: a record is drawn only
+when it is winning; an over/under spot record is read from the side being bet; a
+moneyline price change is never called a move in points; an information-only story shows
+no play even though its facts carry one; a locked reader's page contains nothing about
+the bet (the server sent no facts). `star_out` and `book_gap` have no graphic yet and
+render header, reasons and words only.
+
+**Not live:** the route ships with the website, so it exists only after this branch
+reaches production, and no story is published yet. Tests:
+`npx vitest run src/features/stories`.
+
 ## Story reader (iOS)
 
 `Reader/StoryFlowView.swift` is a story from start to finish: the big-play intro when
@@ -189,8 +216,10 @@ A story about several games gets "Open games" and a chooser. An information-only
 has no Save pick button.
 
 `StoryReaderService.fetch(id:)` reads a story through `get_story` into `StoryPage`.
-**Nothing opens a real story yet:** there is no published page address to load and no
-notification route, so the only caller of the flow is the preview. To watch it: launch with
+`StoryPresenter.open(id:)` does the same and loads the page from
+`wagerproof.bet/stories/<id>?view=app` with the user's token. **Nothing calls it yet:**
+there is no notification route and no published story, so the only caller of the flow is
+the preview, which shows a saved copy of a real rendered page. To watch it: launch with
 `-uiScreenshotMode mainTabs -offlineBackend -storyFlowPreview` (add
 `-storyRevealArt team|player|over|under`). The preview plays the intro and saves the pick
 by itself; Open game needs a tap.
@@ -274,6 +303,15 @@ notes (a share may be quoted as a percent from either side, a decimal rounded). 
 that fails gets one repair pass; whatever still fails is returned as `warnings` and shown
 to the owner in an amber card rather than hidden. Spelled-out numbers are not checked.
 Tests: `deno test supabase/functions/story-writer/guard.test.ts` (6).
+
+**Notification text.** The owner's rule is that every notification carries emojis and
+reads as a tagline people want to tap, without him asking. The prompt says so and the
+guard enforces it: `push_title` must start with an emoji and `push_body` must contain
+one, or the draft goes back for its one repair pass. `read` and `article` must have none.
+
+**Two lengths.** Each draft carries `read` (2-3 short paragraphs, shown in the apps) and
+`article` (4-6 headed sections, shown on the website). Both are held to the fact sheet's
+numbers. They are stored as two entries in `stories.blocks`.
 
 ## Agent combination triggers
 
