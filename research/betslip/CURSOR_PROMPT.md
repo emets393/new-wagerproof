@@ -234,47 +234,90 @@ the MLB player-props report (`src/features/mlbTools/playerPropsReport/`).
 
 ---
 
-## 10. Parlays — read this before building
+## 10. Parlays — DraftKings confirmed, others not
 
-The user wants multi-select → one parlay betslip. **Do not start here, and do not promise it
-in the UI until step 1 below is done.**
+**Verified by hand on 2026-12-29.** Build to this table, not to assumptions:
 
-**The Odds API gives us no parlay link and no parlay price.** Links are per outcome; the
-official deep-links docs define a single-link fallback chain and nothing multi-leg. What we
-do have is `sid` on every row — the bookmaker's own outcome id, which exists expressly so
-integrators can build their own links.
+| Book | Single leg | Parlay | Format |
+|---|---|---|---|
+| **DraftKings** | ✅ works | ✅ **works** | `?outcomes=<sid1>,<sid2>,...` — comma-joined |
+| **FanDuel** | ✅ works | ❌ comma failed | unknown; two candidates still untested |
+| Caesars | web only | untested | app cannot open — see §11 |
+| Fanatics | app opens, slip empty | ❌ | payload correct, cause unknown |
 
-**Step 1 — verify, by hand, before writing code.** Take two `sid` values from two *different*
-games, same book, and open:
+So: **ship parlay hand-off for DraftKings. Single-leg buttons for everyone else.**
+Do not render a parlay button for a book until its format is in the table above as
+a tick — an unverified multi-leg URL fails as "one or more of your picks are not
+available", which users read as our bug.
 
+### Building the DraftKings parlay URL
+
+```ts
+const url = `https://sportsbook.draftkings.com/?outcomes=${legs.map(l => l.sid).join(',')}`;
 ```
-https://sportsbook.draftkings.com/?outcomes=<sid1>,<sid2>
-```
 
-If the slip shows two legs, comma-joining works and the rest is easy. The URL shapes are
-encouraging but unproven — DraftKings' param is plural (`outcomes`) and the sid is the whole
-value, Caesars' is plural (`selectionIds`), and BetRivers has an explicit `{pickType}` slot
-for single-vs-parlay. FanDuel's are singular (`marketId`/`selectionId`) and are the least
-likely to accept multiples without repeated params. **This could not be tested from the
-agent environment — Chrome blocks sportsbook domains.**
+`sid` is on every row of `betslip_links_live` — game lines and props alike, so a
+parlay can mix a spread, a total and a player prop. All legs must be from the same
+`bookmaker_key`; there is no cross-book parlay.
 
-**Step 2 — the price will not match, and that is the real trap.**
-`src/features/parlayGod/engine.ts` already prices a ticket correctly for *independent* legs
-(`decimalOdds` → product → `combinedOddsText`). But `assemble()` also builds **same-game**
-tickets (`uniqueSubjects: false`), and books reprice correlated same-game legs — normally
-worse than the naive product. So a same-game ticket will show one payout in our UI and a
-different one at the book.
+### Pricing — do not get this wrong
 
-Pick one of these, don't ship neither:
-- restrict parlay hand-off to `onePerGame` tickets, where the product is the right price; or
+`src/features/parlayGod/engine.ts` already prices a ticket as the product of
+decimal odds (`decimalOdds` → product → `combinedOddsText`). That is correct for
+**independent** legs only. `assemble()` also builds SAME-GAME tickets
+(`uniqueSubjects: false`), and books reprice correlated legs — normally worse. A
+same-game ticket deep-linked to DraftKings will show a different payout there than
+in our UI.
+
+Pick one, don't ship neither:
+- restrict parlay hand-off to `onePerGame` tickets, where the product is right; or
 - keep same-game tickets but stop displaying a computed price for them.
 
-**Step 3 — build on what exists.** Parlay God already does leg selection, conflict rules
-(opposite totals sides, same-game legs backing different teams) and combined pricing. A
-multi-select parlay builder should reuse `assemble()` and `combinedOddsText` rather than
-reimplementing them; the only new part is collecting `sid`s from the chosen legs and joining
-them per book.
+### Reuse, don't rebuild
 
-**Fallback if multi-leg URLs turn out not to work:** open the first leg's betslip link and
-show the remaining legs for manual entry, or drop parlay hand-off and keep single-leg
-buttons. Do not fake it by opening several tabs.
+Parlay God already does leg selection, conflict rules (opposite totals sides,
+same-game legs backing different teams) and combined pricing. A multi-select
+builder should reuse `assemble()` and `combinedOddsText`. The only new code is
+collecting `sid`s from the chosen legs and joining them.
+
+### It is an undocumented contract
+
+The Odds API only promises per-outcome links; multi-leg is a URL shape we inferred
+and verified by hand. A book can change it without notice and the button fails
+silently. If parlays ship, add a health check that opens a known two-leg URL and
+alerts on regression.
+
+---
+
+## 11. Opening links on mobile
+
+**Open book links in the SYSTEM browser, never an in-app webview.** The OS then
+hands off to the book's app via its universal-link config, and the book's web
+betslip is the natural fallback when the app is not installed. Maintaining
+per-book app schemes instead means six integrations that break silently.
+
+Read from the books' own published configs:
+
+- **FanDuel** claims `/*` on `sportsbook.fanduel.com`, so `/addToBetslip` opens the
+  app. Confirmed working for single legs.
+- ⛔ **Caesars** claims only state-scoped paths (`/us/az/bet/*`, `/us/nj/bet/*`, …).
+  Our root-level `/?selectionIds=…` matches none, so **the Caesars app will never
+  open from our link** — it is web-only until we know the user's state.
+- ⚠ Universal links frequently do not fire from inside an in-app webview. If you
+  test by tapping a link in a chat app, a failure may be the webview, not the URL.
+
+### Fallback rule — implement this
+
+**Betslip link first, `event_link` second.** If a book's prefilled link fails, or
+its format is unverified, open `event_link` instead: the user lands on the right
+game at the right book and taps once. `event_link` is on every row. This degrades
+gracefully for all four books today and does not depend on reverse-engineering
+anyone's app.
+
+### The `{state}` field is the highest-leverage UI in this feature
+
+One profile setting — *"which state do you bet in?"* — unlocks **BetMGM web + app,
+BetRivers web + app, and the Caesars app**. That is 818 game-line rows and 1,216
+prop rows currently sitting unusable, plus app hand-off for a third book. Pair it
+with a "my sportsbooks" preference so a card shows one or two buttons instead of
+four.

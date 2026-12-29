@@ -198,7 +198,22 @@ Identical split to game lines — the same four books are usable:
 
 # Parlays
 
-**The Odds API has no parlay link and no parlay price.** Links are per *outcome*;
+✅ **DraftKings parlays WORK** — verified by hand 2026-12-29:
+`?outcomes=<sid1>,<sid2>` with comma-joined sids puts every leg on the slip. Legs
+may mix game lines and props, but all must come from one bookmaker.
+
+❌ **FanDuel's comma format does NOT work**, though its single-leg link does.
+Caesars and Fanatics multi-leg remain untested/failing. So parlay hand-off ships
+**DraftKings-only**; every other book gets single-leg buttons until its format is
+verified. Rendering an unverified multi-leg URL produces "one or more of your
+picks are not available", which users read as *our* bug.
+
+⚠ This is an UNDOCUMENTED contract. The Odds API only promises per-outcome links;
+multi-leg is a URL shape we inferred and confirmed by clicking. A book can change
+it without notice and the button fails silently — if parlays ship, add a health
+check that opens a known two-leg URL and alerts on regression.
+
+**The Odds API itself has no parlay link and no parlay price.** Links are per *outcome*;
 the official deep-links release page documents a single-link fallback chain
 (outcome → market → event → homepage) and nothing multi-leg.
 
