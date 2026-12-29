@@ -202,11 +202,26 @@ Identical split to game lines — the same four books are usable:
 `?outcomes=<sid1>,<sid2>` with comma-joined sids puts every leg on the slip. Legs
 may mix game lines and props, but all must come from one bookmaker.
 
-❌ **FanDuel's comma format does NOT work**, though its single-leg link does.
-Caesars and Fanatics multi-leg remain untested/failing. So parlay hand-off ships
-**DraftKings-only**; every other book gets single-leg buttons until its format is
-verified. Rendering an unverified multi-leg URL produces "one or more of your
-picks are not available", which users read as *our* bug.
+✅ **FanDuel parlays WORK too** — but not with the comma-joined `marketId`/
+`selectionId` pair that was tried first. The working form is PLURAL parameter
+names with parallel comma lists:
+`?marketIds=<m1>,<m2>&selectionIds=<s1>,<s2>`, paired positionally.
+
+FanDuel also accepts repeated singular params
+(`?marketId=a&selectionId=x&marketId=b&selectionId=y`), and both were verified by
+hand. **Prefer the plural form.** Repeated query parameters are the classic thing
+CDNs, proxies and HTTP client libraries collapse to one value; if any layer ever
+dedupes them the slip comes back with legs MISSING rather than empty, and a user
+could place a parlay that is not the one they picked. One value per parameter
+cannot be deduped.
+
+⚠ FanDuel needs the marketId as well as the sid, and returns null for
+`market_sid` -- so the marketId has to be parsed out of `link`. That is the one
+place a client must read a URL rather than a column.
+
+Caesars and Fanatics multi-leg remain untested/failing, so they get single-leg
+buttons. Rendering an unverified multi-leg URL produces "one or more of your picks
+are not available", which users read as *our* bug.
 
 ⚠ This is an UNDOCUMENTED contract. The Odds API only promises per-outcome links;
 multi-leg is a URL shape we inferred and confirmed by clicking. A book can change

@@ -241,11 +241,12 @@ the MLB player-props report (`src/features/mlbTools/playerPropsReport/`).
 | Book | Single leg | Parlay | Format |
 |---|---|---|---|
 | **DraftKings** | ✅ works | ✅ **works** | `?outcomes=<sid1>,<sid2>,...` — comma-joined |
-| **FanDuel** | ✅ works | ❌ comma failed | unknown; two candidates still untested |
+| **FanDuel** | ✅ works | ✅ **works** | `?marketIds=<m1>,<m2>&selectionIds=<s1>,<s2>` — parallel comma lists |
 | Caesars | web only | untested | app cannot open — see §11 |
 | Fanatics | app opens, slip empty | ❌ | payload correct, cause unknown |
 
-So: **ship parlay hand-off for DraftKings. Single-leg buttons for everyone else.**
+So: **ship parlay hand-off for DraftKings and FanDuel. Single-leg buttons for the
+other two.** That covers the two largest US books.
 Do not render a parlay button for a book until its format is in the table above as
 a tick — an unverified multi-leg URL fails as "one or more of your picks are not
 available", which users read as our bug.
@@ -259,6 +260,38 @@ const url = `https://sportsbook.draftkings.com/?outcomes=${legs.map(l => l.sid).
 `sid` is on every row of `betslip_links_live` — game lines and props alike, so a
 parlay can mix a spread, a total and a player prop. All legs must be from the same
 `bookmaker_key`; there is no cross-book parlay.
+
+### Building the FanDuel parlay URL
+
+FanDuel needs `marketId` as well as `selectionId` per leg. **`sid` is the
+selectionId; the marketId must be parsed out of `link`** (FanDuel returns null for
+`market_sid`, so there is no column for it):
+
+```ts
+// link looks like: .../addToBetslip?marketId=42.631817701&selectionId=550999
+const marketIdOf = (link: string) =>
+  new URL(link).searchParams.get('marketId');
+
+const url = 'https://sportsbook.fanduel.com/addToBetslip'
+  + `?marketIds=${legs.map(l => marketIdOf(l.link)).join(',')}`
+  + `&selectionIds=${legs.map(l => l.sid).join(',')}`;
+```
+
+⚠ The two lists are paired **positionally**, so they must be the same length and
+in the same order. Guard that before building the URL.
+
+**Two formats work; use the plural one above, not repeated params.** FanDuel also
+accepts `?marketId=a&selectionId=x&marketId=b&selectionId=y`, but repeated query
+parameters are the classic thing CDNs, proxies and HTTP client libraries collapse
+to a single value. If any layer ever dedupes them, the slip comes back with legs
+**missing rather than empty** — a user could place a parlay that isn't the one
+they picked. The plural form carries one value per parameter and cannot be
+deduped. Both were verified by hand 2026-12-29.
+
+### Single legs use the stored `link`
+
+Do not build a URL for a one-leg bet. The `link` column is the book's own,
+verified working on every book. Construct a URL only for 2+ legs.
 
 ### Pricing — do not get this wrong
 
