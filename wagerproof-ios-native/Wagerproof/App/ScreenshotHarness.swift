@@ -74,9 +74,27 @@ struct ScreenshotHarnessView: View {
         .overlay {
             // `-storyRevealPreview` plays the big-play intro by itself.
             if ProcessInfo.processInfo.arguments.contains("-storyRevealPreview") {
-                StoryRevealView(kicker: "MAJOR EDGE", context: "NBA · Tonight",
-                                headline: "Every agent betting this spread is on the Bucks",
-                                pickTitle: "Bucks Spread (+12.5)", autoplay: true, onFinished: {})
+                // `-storyRevealArt team|player|over|under` picks the sample bet.
+                let kind = UserDefaults.standard.string(forKey: "storyRevealArt") ?? "team"
+                switch kind {
+                case "player":
+                    StoryRevealView(kicker: "PLAYER EDGE", context: "NBA · Tonight",
+                                    headline: "He has cleared this number in 8 of his last 10",
+                                    pickTitle: "Giannis Antetokounmpo Over 29.5 Points (-112)",
+                                    art: .player(headshot: URL(string: "https://a.espncdn.com/i/headshots/nba/players/full/3032977.png"), over: true),
+                                    autoplay: true, onFinished: {})
+                case "over", "under":
+                    StoryRevealView(kicker: "MAJOR EDGE", context: "NBA · Tonight",
+                                    headline: kind == "over" ? "The model and three signals all point up" : "This referee crew keeps games low",
+                                    pickTitle: kind == "over" ? "Over 229.5 (-113)" : "Under 226.5 (-109)",
+                                    art: kind == "over" ? .over : .under, autoplay: true, onFinished: {})
+                default:
+                    StoryRevealView(kicker: "MAJOR EDGE", context: "NBA · Tonight",
+                                    headline: "Every agent betting this spread is on the Bucks",
+                                    pickTitle: "Bucks Spread (+12.5)",
+                                    art: .team(logo: URL(string: "https://a.espncdn.com/i/teamlogos/nba/500/mil.png")),
+                                    autoplay: true, onFinished: {})
+                }
             }
         }
         .overlay {

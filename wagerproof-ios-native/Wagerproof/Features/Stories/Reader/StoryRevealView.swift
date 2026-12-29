@@ -15,10 +15,24 @@ struct StoryRevealView: View {
     let headline: String
     /// nil for an information-only story: the headline becomes the hero.
     let pickTitle: String?
+    /// The picture over the pick: who or what the bet is on.
+    var art: Art = .none
     /// Plays the hold by itself. Screenshot and recording runs only.
     var autoplay = false
     /// The user tapped through to the article.
     let onFinished: () -> Void
+
+    /// One picture per kind of bet, so a glance says what the play is.
+    enum Art: Equatable {
+        /// Spread or moneyline: the team being bet.
+        case team(logo: URL?)
+        /// Player prop: the player's face, with which way the bet goes.
+        case player(headshot: URL?, over: Bool?)
+        /// A total: green arrow up for the over, red arrow down for the under.
+        case over
+        case under
+        case none
+    }
 
     enum Stage { case arriving, sealed, bursting, revealed }
     static let holdSeconds = 3.0
@@ -26,6 +40,7 @@ struct StoryRevealView: View {
     @State private var stage: Stage = .arriving
     @State private var hold = 0.0            // 0...1 while the user presses
     @State private var holding = false
+    @State private var holdStartedAt: Date?
     @State private var appearedAt = Date()
     @State private var burstAt: Date?
     @State private var shake = CGSize.zero
@@ -191,6 +206,60 @@ struct StoryRevealView: View {
 
     // MARK: Revealed — the pick is the hero, the tag line sits under it
 
+    @ViewBuilder
+    private var artView: some View {
+        switch art {
+        case .team(let logo):
+            portrait(logo, fit: .fit, inset: 26, plate: Color.white, ring: green)
+        case .player(let headshot, let over):
+            portrait(headshot, fit: .fill, inset: 0, plate: Color(hex: 0x1F1F1F), ring: green)
+                .overlay(alignment: .bottomTrailing) {
+                    if let over { arrowBadge(over: over, size: 54).offset(x: 6, y: 6) }
+                }
+        case .over:
+            arrowBadge(over: true, size: 168)
+        case .under:
+            arrowBadge(over: false, size: 168)
+        case .none:
+            EmptyView()
+        }
+    }
+
+    private func portrait(_ url: URL?, fit: ContentMode, inset: CGFloat, plate: Color, ring: Color) -> some View {
+        ZStack {
+            Circle().fill(plate)
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().aspectRatio(contentMode: fit)
+                } else {
+                    // Still loading, or no picture for this one: the plate alone reads fine.
+                    Color.clear
+                }
+            }
+            .padding(inset)
+            .clipShape(Circle())
+        }
+        .frame(width: 168, height: 168)
+        .overlay(Circle().stroke(ring, lineWidth: 4))
+        .shadow(color: ring.opacity(0.9), radius: breathe ? 34 : 20)
+    }
+
+    /// Green up for an over, red down for an under.
+    private func arrowBadge(over: Bool, size: CGFloat) -> some View {
+        let tint = over ? green : Color.appAccentRed
+        return ZStack {
+            Circle().fill(tint.opacity(size > 100 ? 0.18 : 1))
+            Circle().stroke(tint, lineWidth: size > 100 ? 4 : 0)
+            Image(systemName: over ? "arrow.up" : "arrow.down")
+                .font(.system(size: size * 0.5, weight: .black))
+                .foregroundStyle(size > 100 ? tint : .black)
+                .offset(y: size > 100 ? (breathe ? (over ? -5 : 5) : 0) : 0)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: tint.opacity(0.9), radius: size > 100 ? (breathe ? 34 : 20) : 6)
+        .accessibilityLabel(over ? "Over" : "Under")
+    }
+
     private var revealed: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
@@ -200,6 +269,14 @@ struct StoryRevealView: View {
                 .tracking(6)
                 .foregroundStyle(green)
                 .opacity(showHero ? 1 : 0)
+
+            if art != .none {
+                artView
+                    .padding(.top, 22)
+                    .scaleEffect(showHero ? 1 : 0.2)
+                    .opacity(showHero ? 1 : 0)
+                    .rotationEffect(.degrees(showHero ? 0 : -25))
+            }
 
             Group {
                 if let pickTitle {
@@ -229,7 +306,7 @@ struct StoryRevealView: View {
                         .shadow(color: green, radius: 22)
                 }
             }
-            .padding(.top, 22)
+            .padding(.top, 20)
             .scaleEffect(showHero ? 1 : 2.6)
             .opacity(showHero ? 1 : 0)
             .blur(radius: showHero ? 0 : 16)
@@ -302,8 +379,13 @@ struct StoryRevealView: View {
         var tick = 0
         var lastSecond = secondsLeft
         ticker?.invalidate()
+        // Measured against the clock, not counted in timer ticks: a busy main
+        // thread fires the timer late, and counting ticks stretched a 3-second
+        // hold to about 6.
+        let started = Date()
+        holdStartedAt = started
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
-            hold = min(1, hold + 1.0 / (60 * Self.holdSeconds))
+            hold = min(1, Date().timeIntervalSince(started) / Self.holdSeconds)
             tick += 1
             // Ticks tighten as the charge builds, with a thud on each count.
             let every = max(2, Int(13 - 11 * hold))

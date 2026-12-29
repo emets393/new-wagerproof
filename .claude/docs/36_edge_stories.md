@@ -190,6 +190,16 @@ alert opens the story directly. The sequence:
    under it, and a **Read the full story** button appears. There is no auto-advance: the
    button is the only way on, so the pick stays up as long as they want it.
 
+The reveal carries one picture so a glance says what the play is (`StoryRevealView.Art`):
+a spread or moneyline shows the **team logo**, a player prop shows the **player's face**
+with a small over/under arrow, and a total shows a **green up arrow** (over) or a **red
+down arrow** (under). The view takes image addresses; choosing them from a real pick is
+part of the notification wiring, which is not built.
+
+The hold is timed against the clock (`holdSeconds = 3`), not counted in timer ticks: a
+busy main thread fires the timer late, and counting ticks stretched it to about six
+seconds. Measured at 3.0s in a simulator recording.
+
 An information-only or locked story has no pick, so the headline is the hero. With Reduce
 Motion on, the field, flash and shake are dropped and the count and ring still work.
 **Not wired to a notification yet.** To watch it: launch with
