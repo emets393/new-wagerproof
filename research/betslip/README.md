@@ -310,7 +310,7 @@ schemes instead means six integrations that break silently.
 
 | Book | Host | App-link config | Verdict |
 |---|---|---|---|
-| BetMGM | `sports.oh.betmgm.com` (200, redirects to `www.oh.betmgm.com`) | claims **`/*`** | app should open -- substitution is all that is needed |
+| BetMGM | `sports.oh.betmgm.com` 301s its AASA to `www.oh.betmgm.com` | ⛔ claims ONLY `/*/sportsapp/*`, with `{"/": "/*", "exclude": true}` excluding everything else | app opens on `/en/sportsapp/` but the slip arrives EMPTY; `/en/sports` populates but stays in Safari -> **ship the web link** |
 | BetRivers | `oh.betrivers.com` (200) | ⛔ **none parsable** -- `.well-known/apple-app-site-association` returns the SPA's HTML | app will NOT open from a web link; web-only |
 
 So filling `{state}` unlocks BetMGM fully and BetRivers for web only. BetRivers
@@ -339,3 +339,31 @@ the single-leg URL contains exactly (South Carolina −14: event 6176063, market
 cause is elsewhere -- most likely that `pid=share_bet` accepts a single leg only,
 or app login/region state. Test the SINGLE-leg Fanatics link before concluding
 anything about multi-leg.
+
+
+---
+
+# ⛔ The goal is the PICK LANDING, not the app opening
+
+Opening the native app is a means; the promise is that the selection is on the slip
+when the user arrives. **Where those conflict, the populated slip wins.**
+
+BetMGM forced the question (2026-12-29): `/en/sports?options=...` falls to Safari
+but DOES populate, while `/en/sportsapp/?options=...` opens the app and arrives
+EMPTY. A user in Safari with their bet loaded can place it; a user in the app with
+an empty slip has lost the pick and must rebuild it by hand -- strictly worse while
+looking like a success. BetMGM therefore ships as the web link.
+
+## Two ways an app-link check lies to you
+
+Both of these produced confident wrong answers about BetMGM before a human clicked
+anything, so verify configs this way:
+
+1. **Fetch with redirects OFF.** Apple does not follow redirects when fetching
+   `apple-app-site-association`. `curl -L` happily followed BetMGM's 301 from
+   `sports.` to `www.` and validated a file iOS would never see.
+2. **Preserve `exclude` rules.** BetMGM's components are
+   `[{"/": "/*/sportsapp/*"}, {"/": "/*", "exclude": true}]`. A parser that reads
+   only the `/` key sees `/*` and concludes the whole host is claimed, when the
+   truth is the exact opposite. The same class of error hid Caesars' `/betslip`
+   route behind output truncation.

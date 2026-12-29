@@ -245,10 +245,23 @@ the MLB player-props report (`src/features/mlbTools/playerPropsReport/`).
 | **Caesars** | ✅ works | ✅ **works** | `/betslip?selectionIds=<s1>,<s2>&dl=betslip` — comma-joined |
 | **Fanatics** | ✅ works | ✅ **works** | `deep_link_sub1={"legs":[{eventId,marketId,selectionId},…]}` |
 
-So: **all four books support single legs AND parlays, and all four open the native
-app.** Verified by hand on a real device 2026-12-29, across four combinations each:
+So: **four books support single legs AND parlays AND open the native app.**
+Verified by hand on a real device 2026-12-29 across four combinations each —
 single game line, single player prop, two-leg parlay, and a cross-sport
-line + prop parlay. There is no book here that needs a reduced experience.
+line + prop parlay.
+
+| Book | App opens | Slip populates | Ship as |
+|---|---|---|---|
+| DraftKings | ✅ | ✅ | app + parlays |
+| FanDuel | ✅ | ✅ | app + parlays |
+| Caesars | ✅ | ✅ | app + parlays |
+| Fanatics | ✅ | ✅ | app + parlays |
+| BetMGM | app opens but slip is EMPTY | ✅ via browser | **web link only** |
+| BetRivers | iOS ❌ (no parsable AASA) / Android ✅ | ✅ | **web link only** |
+
+BetMGM and BetRivers also need the `{state}` field before they can ship at all, so
+they are phase 2 — and they ship as web links, not app links. See the rule below
+on why that is the right call rather than a compromise.
 Do not render a parlay button for a book until its format is in the table above as
 a tick — an unverified multi-leg URL fails as "one or more of your picks are not
 available", which users read as our bug.
@@ -369,6 +382,27 @@ Read from the books' own published configs:
   for a client to do; the `link` column already carries the app-ready path.
 - ⚠ Universal links frequently do not fire from inside an in-app webview. If you
   test by tapping a link in a chat app, a failure may be the webview, not the URL.
+
+### ⛔ The goal is the PICK LANDING, not the app opening
+
+Opening the native app is a means. The product promise is that the user's
+selection is on the slip when they arrive. **Where those conflict, the populated
+slip wins.**
+
+This is not hypothetical — BetMGM presents exactly that choice (tested 2026-12-29):
+
+| BetMGM link | App opens | Pick on slip |
+|---|---|---|
+| `/en/sports?options=…` | ❌ falls to Safari | ✅ **yes** |
+| `/en/sportsapp/?options=…` | ✅ yes | ❌ **no** |
+
+A user in Safari with their bet loaded can place it. A user in the BetMGM app with
+an empty slip has LOST the pick and must rebuild it by hand — strictly worse, while
+looking like a success. So BetMGM ships as the web link, and
+`/en/sportsapp/` is deliberately NOT used despite being the app-opening path.
+
+Apply the same test to any book added later: if the app-opening variant arrives
+empty, prefer the one that carries the bet.
 
 ### Android: the SAME links, and no path matching
 
