@@ -14,7 +14,11 @@ is in one Postgres table, refreshed every 15 minutes by a Render cron.
 `src/integrations/supabase/college-football-client.ts` (`collegeFootballSupabase`).
 Readable with the anon key; RLS allows `anon` and `authenticated`.
 
-**Table:** `public.betslip_links`
+**Read `public.betslip_links_live`, never the base table `betslip_links`.** The view
+guarantees two things you would otherwise have to remember on every call: **pre-game only**
+(a betslip sid dies at kickoff — the book answers a stale link with *"one or more of your
+picks are not available"*, which users read as our bug) and **ready links only** (no
+`{placeholder}` templates). Columns are identical.
 
 | column | type | notes |
 |---|---|---|
@@ -39,11 +43,10 @@ Primary key is `(sport, game_id, bookmaker_key, market, selection)`.
 
 ```ts
 const { data } = await collegeFootballSupabase
-  .from('betslip_links')
+  .from('betslip_links_live')     // the VIEW — pre-game + ready links only
   .select('bookmaker_key, bookmaker_title, market, selection, player, point, price, link, updated_at')
   .eq('sport', sport)
-  .eq('game_id', String(gameId))
-  .eq('link_is_template', false);
+  .eq('game_id', String(gameId));
 // Game lines are the rows where player === ''. Props are the rows where it is set.
 // One fetch per game covers both; filter in memory.
 ```
@@ -105,7 +108,7 @@ back to a constructed URL (see §5).
 
 ## 4. Five rules that will bite you
 
-1. **Never open a row where `link_is_template` is true.** BetMGM returns
+1. **Never open a templated link.** The view already excludes them; this is why. BetMGM returns
    `https://sports.{state}.betmgm.com/...` and BetRivers also needs `{pickType}` and
    `{wagerAmount}`. `sports.{state}.betmgm.com` is not a real host — the user gets a dead
    page. The query in §1 already filters them out; keep that filter. That leaves **four**
@@ -126,8 +129,9 @@ back to a constructed URL (see §5).
    NFL week N+1 has no links until the Tuesday slate build; hypothetical CFP bracket matchups
    the books post never get rows at all.
 
-5. **Rows vanish 6 hours after kickoff.** The cron prunes started games on purpose. Handle the
-   empty result rather than caching a link forever.
+5. **Rows disappear at kickoff**, and the view hides them to the second. Do not cache a link
+   across kickoff — set a React Query stale time of ~5 minutes and let it refetch. A link
+   that was valid when the page loaded is dead once the game starts.
 
 ---
 

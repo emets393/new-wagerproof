@@ -284,13 +284,22 @@ def main():
             sys.exit(f"[write] {resp.status_code} upserting {TABLE}: {resp.text[:500]}")
     print(f"[betslip] upserted {len(total)} rows")
 
-    # Drop links for games that have already started. The link still resolves at the
-    # book, but the price is gone and a live board is a different product -- better
-    # no button than a button onto a line that no longer exists.
+    # Drop links for games that have already started: the book retires the pre-game
+    # market at kickoff, so the sid 404s into "one or more of your picks are not
+    # available" -- which users read as OUR bug.
+    #
+    # ⛔ Prune AT KICKOFF, not kickoff + N hours. This was `- 6 hours` until
+    # 2026-12-29, meaning a game that started ten minutes ago kept its buttons; the
+    # exposure at the moment it was caught was 1,824 rows across 11 games, oldest
+    # 3h25m past kickoff. There is no case for a grace window: a started game's
+    # pre-game link is dead whether or not we keep the row.
+    #
+    # ⚠ This is HYGIENE, not the guarantee. A pruner only runs when the cron runs,
+    # so between runs the table always holds started games. Clients must read the
+    # view public.betslip_links_live, which filters commence_time > now() exactly.
     # ⛔ Ends in 'Z', not '+00:00': a literal '+' in a query string decodes to a
     # space and PostgREST answers 400 on the timestamp parse (hit 2026-12-28).
-    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)
-              ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d = requests.delete(f"{SUPA}/{TABLE}?commence_time=lt.{cutoff}",
                         headers={**hdrs(skey), "Prefer": "return=minimal"}, timeout=60)
     print(f"[betslip] pruned started games (<{cutoff}): HTTP {d.status_code}")
