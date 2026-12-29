@@ -103,6 +103,12 @@ struct ScreenshotHarnessView: View {
             }
         }
         .overlay {
+            // `-storyListPreview` shows the Stories list with sample rows.
+            if ProcessInfo.processInfo.arguments.contains("-storyListPreview") {
+                StoryListView(preview: StoryListView.sample) { _ in }
+            }
+        }
+        .overlay {
             // `-storySendPreview` shows the owner's review-and-send screen, filled in.
             if ProcessInfo.processInfo.arguments.contains("-storySendPreview"), let screen = StorySendView.sample {
                 NavigationStack { screen }

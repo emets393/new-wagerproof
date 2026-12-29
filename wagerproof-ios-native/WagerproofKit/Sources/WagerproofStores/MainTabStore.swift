@@ -51,6 +51,10 @@ public final class MainTabStore {
     /// directly inside the menu sheet would orphan presentations.
     public var isFeatureRequestsPresented: Bool = false
 
+    /// `true` when the Stories list should be presented from the tab shell.
+    /// Same side-menu dismiss-then-flip pattern as Feature Requests.
+    public var isStoriesPresented: Bool = false
+
     /// `true` when the Roast (B19) screen should be presented as a full-screen
     /// cover from the tab shell. Same chained-sheet-avoidance pattern as
     /// `isFeatureRequestsPresented` — the side menu dismisses itself first

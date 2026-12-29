@@ -198,9 +198,19 @@ the chat overwrites both lines again, so edit the notification last.
 rolled-back transactions (publish, refuse a second publish, queue for an audience, lock
 for anon). No story has been sent. Still needed before a real send works: the website
 deployed (the page the app loads), `admin-push-broadcast` redeployed for test sends to
-carry the story id, and an app build with this code. There is no stories list in the
-apps yet, so a dismissed notification has no way back to its story. Preview:
-`-uiScreenshotMode mainTabs -offlineBackend -storySendPreview`.
+carry the story id, and an app build with this code. Preview:
+`-uiScreenshotMode mainTabs -offlineBackend -storySendPreview` (add `-storySendEditing`
+for the notification editor).
+
+### The Stories list (iPhone)
+
+`Reader/StoryListView.swift`, opened from the side menu's "Stories" row
+(`MainTabStore.isStoriesPresented`). It reads `list_stories` and shows each story's type,
+title, teaser, age, and "Big play" / "Pick inside" tags. Tapping a row closes the list and
+then opens the story, because the reader is a full-screen cover on the same shell and iOS
+will not present one over an open sheet. Closing a story therefore returns to the tab, not
+the list. Only checked with sample rows (`-storyListPreview`); no story is published yet,
+so the real list is empty.
 
 ## The story page
 

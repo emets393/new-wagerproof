@@ -63,3 +63,37 @@ public struct StoryPage: Decodable, Identifiable, Hashable, Sendable {
         case picksLocked = "picks_locked"
     }
 }
+
+/// One row of the public stories list (`list_stories`). Title and teaser only:
+/// nothing here says which side a locked pick is on.
+public struct StoryListItem: Decodable, Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let situation: String?
+    public let title: String?
+    public let teaser: String?
+    public let publishedAt: Date?
+    public let dramaticIntro: Bool
+    public let hasPicks: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, situation, title, teaser
+        case publishedAt = "published_at"
+        case dramaticIntro = "dramatic_intro"
+        case hasPicks = "has_picks"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        situation = try c.decodeIfPresent(String.self, forKey: .situation)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        teaser = try c.decodeIfPresent(String.self, forKey: .teaser)
+        dramaticIntro = (try? c.decode(Bool.self, forKey: .dramaticIntro)) ?? false
+        hasPicks = (try? c.decode(Bool.self, forKey: .hasPicks)) ?? false
+        // Postgres timestamps carry microseconds, which the stock ISO decoder refuses.
+        let raw = try c.decodeIfPresent(String.self, forKey: .publishedAt)
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        publishedAt = raw.flatMap { f.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
+    }
+}

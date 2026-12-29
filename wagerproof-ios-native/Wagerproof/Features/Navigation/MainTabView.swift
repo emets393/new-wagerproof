@@ -291,6 +291,16 @@ struct MainTabView: View {
         // present it from the tab shell as a sheet so the side menu can
         // dismiss itself first and then flip the flag — sheets can't be
         // chained inside another sheet without flicker.
+        .sheet(isPresented: $binding.isStoriesPresented) {
+            // The reader is a full-screen cover on this same shell, and iOS
+            // will not put one over an open sheet: close the list, then open.
+            StoryListView { id in
+                tabStore.isStoriesPresented = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    Task { await StoryPresenter.shared.open(id: id) }
+                }
+            }
+        }
         .sheet(isPresented: $binding.isFeatureRequestsPresented) {
             FeatureRequestsView()
                 .environment(tabStore)
