@@ -5,8 +5,14 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -17,12 +23,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -32,6 +40,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -41,11 +50,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
+import com.wagerproof.app.features.gamecards.SportsbookLogoStyle
+import com.wagerproof.app.features.gamecards.SportsbookLogoView
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
+import com.wagerproof.core.design.components.liquidGlassCapsule
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.services.BetslipLinkRow
@@ -381,6 +394,7 @@ private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, up
     val counted = upcoming.filter { it.id in estimate.ids }
     var rows by remember { mutableStateOf<Map<String, List<BetslipLinkRow>>>(emptyMap()) }
     var book by remember { mutableStateOf<String?>(null) }
+    var booksOpen by remember { mutableStateOf(false) }
     LaunchedEffect(counted.map { it.game }) {
         val loaded = mutableMapOf<String, List<BetslipLinkRow>>()
         for (key in counted.map { it.game }.distinct()) {
@@ -422,15 +436,42 @@ private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, up
             val url = ready?.let { bookKey -> matched?.let { BetslipLinks.url(bookKey, it) } }
             if (ready != null && matched != null && url != null) {
                 val context = LocalContext.current
-                Button(onClick = { openBetslip(context, url, matched.firstOrNull()?.eventLink) }, modifier = Modifier.padding(top = 12.dp).fillMaxWidth()) {
-                    Text(if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}")
+                val available = BetslipLinks.launchBooks.filter { legs(counted, rows, it) != null }
+                Row(
+                    Modifier.padding(top = 12.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = { openBetslip(context, url, matched.firstOrNull()?.eventLink) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        SportsbookLogoView(ready, null, SportsbookLogoStyle.COMPACT)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}",
+                            maxLines = 1,
+                        )
+                    }
+                    if (available.size > 1) {
+                        WatchlistBookChip(
+                            selected = ready,
+                            expanded = booksOpen,
+                            onToggle = { booksOpen = !booksOpen },
+                        )
+                    }
                 }
-                if (BetslipLinks.launchBooks.any { it != ready && legs(counted, rows, it) != null }) {
-                    TextButton(onClick = {
-                        val next = BetslipLinks.launchBooks.filter { legs(counted, rows, it) != null }
-                        val index = next.indexOf(ready)
-                        book = next[(index + 1) % next.size]
-                    }) { Text("Choose another book") }
+                if (available.size > 1) {
+                    WatchlistBookList(
+                        books = available,
+                        selected = ready,
+                        expanded = booksOpen,
+                        detail = { option -> optionDetail(legs(counted, rows, option)) },
+                        onSelect = { option ->
+                            book = option
+                            booksOpen = false
+                        },
+                    )
                 }
                 if (matched.size > 1) {
                     Text("Combined price is an estimate. The sportsbook sets the final price, and same-game legs usually price lower.", fontSize = 12.sp, color = AppColors.appTextSecondary)
@@ -458,4 +499,87 @@ private fun legs(picks: List<SavedPick>, rows: Map<String, List<BetslipLinkRow>>
         matched += hit
     }
     return matched
+}
+
+private fun optionDetail(rows: List<BetslipLinkRow>?): String? {
+    val row = rows?.singleOrNull() ?: return null
+    val parts = mutableListOf<String>()
+    row.point?.takeIf { row.market != "h2h" }?.let { point ->
+        parts += if (row.market == "spreads") {
+            if (point > 0) "+${trimmed(point)}" else trimmed(point)
+        } else "${if (row.selection == "under") "U" else "O"} ${trimmed(point)}"
+    }
+    row.price?.let { parts += HomeFeedFormat.price(it) }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
+}
+
+private fun trimmed(value: Double): String =
+    if (value == value.toInt().toDouble()) value.toInt().toString() else value.toString()
+
+/** Compact glass chip beside the bet button. Tap to reveal the other launch books. */
+@Composable
+private fun WatchlistBookChip(
+    selected: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "bookChevron")
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .liquidGlassCapsule()
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggle()
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .semantics { contentDescription = if (expanded) "Hide sportsbooks" else "Change sportsbook" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SportsbookLogoView(selected, null, SportsbookLogoStyle.COMPACT)
+        Text("▾", color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.rotate(chevron))
+    }
+}
+
+@Composable
+private fun WatchlistBookList(
+    books: List<String>,
+    selected: String,
+    expanded: Boolean,
+    detail: (String) -> String?,
+    onSelect: (String) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    AnimatedVisibility(visible = expanded, enter = fadeIn(tween(180)) + expandVertically(tween(220)), exit = fadeOut(tween(140)) + shrinkVertically(tween(180))) {
+        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            books.forEach { option ->
+                val on = option == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .liquidGlassCapsule()
+                        .then(if (on) Modifier.border(1.dp, AppColors.appPrimary.copy(alpha = 0.55f), CircleShape) else Modifier)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(option)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SportsbookLogoView(option, null, SportsbookLogoStyle.COMPACT)
+                    Text(BetslipLinks.title(option), Modifier.weight(1f), color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    detail(option)?.let {
+                        Text(it, color = if (on) AppColors.appPrimary else AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    }
+                    if (on) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = AppColors.appPrimary)
+                }
+            }
+        }
+    }
 }

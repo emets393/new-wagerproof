@@ -42,6 +42,7 @@ struct WatchlistSheet: View {
     @State private var propRoute: PlayerPropRoute?
     @State private var linkRows: [String: [BetslipLinkRow]] = [:]
     @State private var chosenBook: BetslipBook?
+    @State private var booksOpen = false
     #if DEBUG
     @State private var handoff: WatchlistBookHandoffSheet.Source?
     #endif
@@ -375,32 +376,48 @@ struct WatchlistSheet: View {
             let order = [chosenBook ?? BetslipBook.preferred(preferred)] + BetslipBook.allCases
             let book = order.first { legs(for: counted, book: $0.rawValue) != nil } ?? order[0]
             let matched = legs(for: counted, book: book.rawValue)
+            let available = BetslipBook.allCases.filter { legs(for: counted, book: $0.rawValue) != nil }
             if let matched, let url = BetslipLinksService.url(book: book.rawValue, legs: matched) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Button {
-                        openBetslip(url, fallback: matched.compactMap(\.eventLink).first)
-                    } label: {
-                        Text(matched.count == 1
-                             ? "Bet this at \(BetslipLinksService.label(for: matched[0]))"
-                             : "Bet \(matched.count) at \(book.title)")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(oddsColor)
-                    .accessibilityIdentifier("watchlist.betslip")
-                    Menu {
-                        ForEach(BetslipBook.allCases, id: \.rawValue) { option in
-                            if legs(for: counted, book: option.rawValue) != nil {
-                                Button(option.title) { chosenBook = option }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Button {
+                            openBetslip(url, fallback: matched.compactMap(\.eventLink).first)
+                        } label: {
+                            HStack(spacing: 8) {
+                                SportsbookLogoView(logoURL: nil, bookKey: book.rawValue, bookName: book.title, style: .compact)
+                                Text(matched.count == 1
+                                     ? "Bet this at \(BetslipLinksService.label(for: matched[0]))"
+                                     : "Bet \(matched.count) at \(book.title)")
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.65)
                             }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(oddsColor, in: Capsule())
                         }
-                    } label: {
-                        Text("Choose another book")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+                        .buttonStyle(WatchlistBookPressStyle())
+                        .accessibilityIdentifier("watchlist.betslip")
+                        if available.count > 1 {
+                            WatchlistBookChip(
+                                selected: book,
+                                expanded: $booksOpen
+                            )
+                        }
                     }
-                    .accessibilityIdentifier("watchlist.betslip.books")
+                    if available.count > 1, booksOpen {
+                        WatchlistBookList(
+                            books: available,
+                            selected: book,
+                            detail: { option in
+                                legs(for: counted, book: option.rawValue).flatMap { optionDetail($0) }
+                            },
+                            onSelect: { option in
+                                chosenBook = option
+                                withAnimation(reduceMotion ? nil : .snappy) { booksOpen = false }
+                            }
+                        )
+                    }
                     if matched.count > 1 {
                         Text("Combined price is an estimate. The sportsbook sets the final price, and same-game legs usually price lower.")
                             .font(.caption2)
@@ -408,6 +425,8 @@ struct WatchlistSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .animation(reduceMotion ? nil : .snappy, value: book)
+                .animation(reduceMotion ? nil : .snappy, value: booksOpen)
             }
         }
     }
@@ -550,6 +569,25 @@ struct WatchlistSheet: View {
         withAnimation(.snappy) { store.remove(Set(picks.map(\.id)), for: user) }
     }
 
+    /// Point and price for one counted pick. A parlay keeps the book name only.
+    private func optionDetail(_ rows: [BetslipLinkRow]) -> String? {
+        guard rows.count == 1, let row = rows.first else { return nil }
+        var parts: [String] = []
+        if let point = row.point, row.market != "h2h" {
+            if row.market == "spreads" {
+                parts.append(point > 0 ? "+\(Self.trimmed(point))" : Self.trimmed(point))
+            } else {
+                parts.append("\(row.selection == "under" ? "U" : "O") \(Self.trimmed(point))")
+            }
+        }
+        if let price = row.price { parts.append(HomeFeedFormat.price(price)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    private static func trimmed(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(value)
+    }
+
     /// Always names the day: "4:25 PM" means nothing in a message read tomorrow.
     private func shareText(_ picks: [WatchlistPick], _ estimate: WatchlistEstimate) -> String {
         WatchlistShare.text(picks, estimate: estimate, wager: wager, price: HomeFeedFormat.price) { pick in
@@ -587,5 +625,100 @@ private struct WatchlistTeamPair: View {
                            colors: pick.sport == "nba" ? NBATeams.colorPair(for: team.name) : nil,
                            logoURL: team.logoURL, showsTeamRing: false)
             .background(Circle().fill(Color.appSurfaceElevated).padding(-1))
+    }
+}
+
+/// Compact Liquid Glass chip beside the bet button. Tap to reveal the other
+/// launch books with their logos; tap one to move the bet button onto it.
+private struct WatchlistBookChip: View {
+    let selected: BetslipBook
+    @Binding var expanded: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                SportsbookLogoView(logoURL: nil, bookKey: selected.rawValue, bookName: selected.title, style: .compact)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundStyle(Color.appTextMuted)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 52, minHeight: 48)
+            .liquidGlassBackground(in: Capsule(), interactive: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(WatchlistBookPressStyle())
+        .accessibilityLabel(expanded ? "Hide sportsbooks" : "Change sportsbook")
+        .accessibilityValue(selected.title)
+        .accessibilityIdentifier("watchlist.betslip.books")
+        .sensoryFeedback(.selection, trigger: expanded)
+    }
+}
+
+/// The expanded book list sits under the bet row so the chip can stay compact.
+private struct WatchlistBookList: View {
+    let books: [BetslipBook]
+    let selected: BetslipBook
+    let detail: (BetslipBook) -> String?
+    let onSelect: (BetslipBook) -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(books, id: \.rawValue) { option in
+                optionRow(option)
+            }
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private func optionRow(_ option: BetslipBook) -> some View {
+        let on = option == selected
+        return Button {
+            onSelect(option)
+        } label: {
+            HStack(spacing: 10) {
+                SportsbookLogoView(logoURL: nil, bookKey: option.rawValue, bookName: option.title, style: .compact)
+                Text(option.title)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.appTextPrimary)
+                Spacer(minLength: 8)
+                if let detail = detail(option) {
+                    Text(detail)
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(on ? Color.appPrimary : Color.appTextSecondary)
+                }
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(Color.appPrimary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .liquidGlassBackground(in: Capsule(), interactive: true)
+            .overlay {
+                if on { Capsule().strokeBorder(Color.appPrimary.opacity(0.55), lineWidth: 1) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(WatchlistBookPressStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("watchlist.betslip.book.\(option.rawValue)")
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+}
+
+/// Same squeeze as the signal pills, so the glass chip answers the finger.
+private struct WatchlistBookPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.62), value: configuration.isPressed)
     }
 }
