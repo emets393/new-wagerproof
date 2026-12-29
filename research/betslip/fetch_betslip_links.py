@@ -178,6 +178,28 @@ def resolve(name, alias, slate_names):
     return None
 
 
+def app_ready(book, link):
+    """Rewrite a book's web link onto a path its APP actually claims.
+
+    ⛔ CAESARS publishes its betslip link at the ROOT path
+    (sportsbook.caesars.com/?selectionIds=...), which matches NO pattern in its
+    apple-app-site-association -- so iOS hands it to Safari instead of the app,
+    while DraftKings/FanDuel/Fanatics all open theirs. Its AASA DOES claim a flat
+    "/betslip" route ("RN Web flat path (CXPT-5248): /betslip landing"), and a
+    query string plays no part in path matching, so simply moving the path makes
+    the same link open the app. Verified by hand 2026-12-29.
+
+    Their one exclude rule is ?dl=retail_mode; ours is dl=betslip, so it stands.
+
+    ⚠ Keep this list SHORT and evidence-based -- each entry is a guess about
+    someone else's app config until a human has clicked it. Do not add a book here
+    on the strength of its AASA alone.
+    """
+    if book == "williamhill_us" and "sportsbook.caesars.com/?" in link:
+        return link.replace("sportsbook.caesars.com/?", "sportsbook.caesars.com/betslip?", 1)
+    return link
+
+
 def collect(sport, cfg, okey, skey):
     games = slate(sport, cfg, skey)
     if not games:
@@ -232,7 +254,12 @@ def collect(sport, cfg, okey, skey):
                         "bookmaker_key": bk["key"], "bookmaker_title": bk.get("title"),
                         "market": mk["key"], "selection": selection,
                         "point": oc.get("point"), "price": oc.get("price"),
-                        "link": link, "sid": oc.get("sid"),
+                        "link": app_ready(bk["key"], link), "sid": oc.get("sid"),
+                        # ⛔ All THREE ids, not just the outcome. An app betslip
+                        # payload needs them: Fanatics' legs[] carries eventId +
+                        # marketId + selectionId. Parsing these back out of the
+                        # URL string is how the Fanatics slip came up empty.
+                        "event_sid": bk.get("sid"), "market_sid": mk.get("sid"),
                         "event_link": bk.get("link"),
                         "oddsapi_event_id": ev["id"],
                         "commence_time": ev.get("commence_time"),
@@ -284,13 +311,22 @@ def main():
             sys.exit(f"[write] {resp.status_code} upserting {TABLE}: {resp.text[:500]}")
     print(f"[betslip] upserted {len(total)} rows")
 
-    # Drop links for games that have already started. The link still resolves at the
-    # book, but the price is gone and a live board is a different product -- better
-    # no button than a button onto a line that no longer exists.
+    # Drop links for games that have already started: the book retires the pre-game
+    # market at kickoff, so the sid 404s into "one or more of your picks are not
+    # available" -- which users read as OUR bug.
+    #
+    # ⛔ Prune AT KICKOFF, not kickoff + N hours. This was `- 6 hours` until
+    # 2026-12-29, meaning a game that started ten minutes ago kept its buttons; the
+    # exposure at the moment it was caught was 1,824 rows across 11 games, oldest
+    # 3h25m past kickoff. There is no case for a grace window: a started game's
+    # pre-game link is dead whether or not we keep the row.
+    #
+    # ⚠ This is HYGIENE, not the guarantee. A pruner only runs when the cron runs,
+    # so between runs the table always holds started games. Clients must read the
+    # view public.betslip_links_live, which filters commence_time > now() exactly.
     # ⛔ Ends in 'Z', not '+00:00': a literal '+' in a query string decodes to a
     # space and PostgREST answers 400 on the timestamp parse (hit 2026-12-28).
-    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)
-              ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     d = requests.delete(f"{SUPA}/{TABLE}?commence_time=lt.{cutoff}",
                         headers={**hdrs(skey), "Prefer": "return=minimal"}, timeout=60)
     print(f"[betslip] pruned started games (<{cutoff}): HTTP {d.status_code}")
