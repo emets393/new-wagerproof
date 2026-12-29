@@ -295,18 +295,28 @@ deduped. Both were verified by hand 2026-12-29.
 Do not build a URL for a one-leg bet. The `link` column is the book's own,
 verified working on every book. Construct a URL only for 2+ legs.
 
-### Pricing — do not get this wrong
+### Pricing — label it an ESTIMATE (owner decision 2026-12-29)
 
-`src/features/parlayGod/engine.ts` already prices a ticket as the product of
-decimal odds (`decimalOdds` → product → `combinedOddsText`). That is correct for
-**independent** legs only. `assemble()` also builds SAME-GAME tickets
-(`uniqueSubjects: false`), and books reprice correlated legs — normally worse. A
-same-game ticket deep-linked to DraftKings will show a different payout there than
-in our UI.
+`src/features/parlayGod/engine.ts` prices a ticket as the product of decimal odds
+(`decimalOdds` → product → `combinedOddsText`). That is exact for **independent**
+legs, but `assemble()` also builds SAME-GAME tickets (`uniqueSubjects: false`), and
+books reprice correlated legs — normally worse than the naive product. A same-game
+ticket will therefore show one payout here and a different one on the book's slip.
 
-Pick one, don't ship neither:
-- restrict parlay hand-off to `onePerGame` tickets, where the product is right; or
-- keep same-game tickets but stop displaying a computed price for them.
+**The decision is to keep same-game tickets and present the price as an estimate**,
+not to restrict hand-off to one-leg-per-game. So:
+
+- Label the combined price as an estimate wherever it appears — e.g.
+  "Est. +265" or "≈ +265", with the book's own price being authoritative.
+- Say it once, near the number, in the user's words: the sportsbook sets the final
+  price, and same-game legs usually price lower.
+- ⛔ Never present a computed parlay price as the price the user will get. The
+  betslip is the source of truth; we are showing a projection.
+- Cross-game parlays are exact, so an estimate label is conservative there rather
+  than wrong — do not build two different treatments.
+
+This matters most on SGPs, where the gap is largest. A user who sees "+265" here
+and "+180" on DraftKings should understand why before they tap, not after.
 
 ### Reuse, don't rebuild
 

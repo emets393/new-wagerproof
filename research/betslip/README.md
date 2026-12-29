@@ -290,6 +290,18 @@ in-app webview, and let the OS hand off to the app. The book's web betslip is th
 the natural fallback when the app isn't installed. Maintaining per-book app
 schemes instead means six integrations that break silently.
 
+## BetMGM / BetRivers, probed for Ohio (2026-12-29)
+
+| Book | Host | App-link config | Verdict |
+|---|---|---|---|
+| BetMGM | `sports.oh.betmgm.com` (200, redirects to `www.oh.betmgm.com`) | claims **`/*`** | app should open -- substitution is all that is needed |
+| BetRivers | `oh.betrivers.com` (200) | ⛔ **none parsable** -- `.well-known/apple-app-site-association` returns the SPA's HTML | app will NOT open from a web link; web-only |
+
+So filling `{state}` unlocks BetMGM fully and BetRivers for web only. BetRivers
+also needs `{pickType}` (`single`) and `{wagerAmount}` (empty or a stake), and its
+coupon rides in a URL FRAGMENT (`#event/<id>?coupon=...`), which is a different
+shape from every other book.
+
 ## The `{state}` dependency — BetMGM and BetRivers only
 
 Caesars turned out NOT to need it: its AASA claims a flat `/betslip` route, so
