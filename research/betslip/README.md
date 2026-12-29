@@ -281,6 +281,22 @@ public, and checking them beats guessing. Findings 2026-12-29:
 | **DraftKings** | 403s automated fetches | unread; confirmed working by hand |
 | **Fanatics** | n/a — AppsFlyer OneLink handles routing | app opens reliably; the open question is payload, not routing |
 
+## Android needs no separate links
+
+Android App Links use the SAME https URLs. Every book publishes
+`/.well-known/assetlinks.json` with `delegate_permission/common.handle_all_urls`
+(verified 2026-12-29): DraftKings `com.draftkings.sportsbook`, FanDuel
+`com.fanduel.sportsbook`, Caesars `com.williamhill.us.nj.sports`, BetMGM
+`com.playmgm.nj.sports`, BetRivers `com.rush.oh.ri`.
+
+`handle_all_urls` is HOST-wide, unlike Apple's path-scoped AASA -- so the Caesars
+root-path problem never existed on Android and the `/betslip` rewrite is merely
+harmless there. One URL per selection serves both platforms.
+
+⚠ **BetRivers is the inverse of the usual case: Android ✅, iOS ⛔** (it publishes
+assetlinks.json but no parsable apple-app-site-association). It is Android + web
+only, not "skip it".
+
 ⚠ **Universal links frequently do not fire from inside an in-app browser** (a chat
 app's webview). Test mobile hand-off from Safari/Chrome directly, or the result is
 a testing artifact rather than a product defect.

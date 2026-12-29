@@ -370,6 +370,65 @@ Read from the books' own published configs:
 - ⚠ Universal links frequently do not fire from inside an in-app webview. If you
   test by tapping a link in a chat app, a failure may be the webview, not the URL.
 
+### Android: the SAME links, and no path matching
+
+⛔ **Do not compose Android-specific URLs.** Android App Links use the same https
+URLs as iOS universal links. There is one link per selection, full stop.
+
+Every book publishes `/.well-known/assetlinks.json` with
+`delegate_permission/common.handle_all_urls` (verified 2026-12-29):
+
+| Book | Android package | Android | iOS |
+|---|---|---|---|
+| DraftKings | `com.draftkings.sportsbook` | ✅ | ✅ |
+| FanDuel | `com.fanduel.sportsbook` | ✅ | ✅ |
+| Caesars | `com.williamhill.us.nj.sports` | ✅ | ✅ (after the `/betslip` rewrite) |
+| BetMGM (OH) | `com.playmgm.nj.sports` | ✅ | ✅ |
+| BetRivers (OH) | `com.rush.oh.ri` | ✅ | ⛔ no AASA — Android + web only |
+
+`handle_all_urls` is **host-wide**, unlike Apple's path-scoped AASA. So the Caesars
+root-path problem never existed on Android, and our `/betslip` rewrite is simply
+harmless there. One URL satisfies both platforms.
+
+### Per-platform: the difference is HOW you open, not WHAT you open
+
+**Android** (`wagerproof-android-native`) — ask for a non-browser handler first and
+fall back:
+
+```kotlin
+fun openBetslip(ctx: Context, url: String) {
+    val uri = Uri.parse(url)
+    // REQUIRE_NON_BROWSER throws if no APP claims the link, which is exactly the
+    // signal we want -- it never silently lands the user in Chrome.
+    val appIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+    }
+    try {
+        ctx.startActivity(appIntent)
+    } catch (e: ActivityNotFoundException) {
+        // App not installed, or the user turned off "Open supported links" for it.
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))   // browser
+    }
+}
+```
+
+**iOS** (`wagerproof-ios-native`) — `UIApplication.shared.open(url)`. Pass
+`options: [.universalLinksOnly: true]` and handle the `false` completion if you
+want app-or-nothing with your own fallback.
+
+⛔ **Never open these in an in-app `WKWebView` / `WebView`.** A webview resolves the
+URL itself and the OS never gets the chance to hand off, so the user lands on the
+book's web page with the app sitting unopened on the same device. This is the
+single most common way to break an otherwise-correct deep link.
+
+**Web** (`src/`) — `window.open(link, '_blank', 'noopener,noreferrer')`. On desktop
+it goes to the book's web betslip; nothing can open an app from a desktop browser,
+and that is fine. On mobile web the OS may still hand off.
+
+⚠ On Android the user can disable "Open supported links" per app, and on iOS a
+prior "open in browser" choice sticks per domain. Neither is something a URL can
+override, so the browser fallback must always work.
+
 ### Fallback rule — implement this
 
 **Betslip link first, `event_link` second.** If a book's prefilled link fails, or
