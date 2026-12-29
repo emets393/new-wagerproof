@@ -125,6 +125,9 @@ Rules the code holds to:
   kept in `trigger_line` when it differs.
 - **Nothing is invented.** No game match means no `pick`. A game with no posted line, or a
   moneyline with no price, gives a `pick` with the game but `market: null`.
+- **Odds are required only where they are the bet** (owner call 2026-12-29): a moneyline
+  or an anytime touchdown with no price is not a pick. A spread, total, first-half line
+  or other prop may show its number alone.
 - First-half bets keep the trigger's own line and have no price: no feed carries one.
 - A streak or spot is ridden: a run of losses or non-covers points at the other team.
 - Triggers with no bet of their own (birthday, star out) get the game and player only.

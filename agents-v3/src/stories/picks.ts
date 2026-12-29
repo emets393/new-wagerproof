@@ -96,7 +96,11 @@ export interface StoryPick {
   line: number | null;
   /** The number the trigger itself saw, when today's line has moved off it. */
   trigger_line: number | null;
-  /** American odds. null when the feed does not carry one — never assumed. */
+  /**
+   * American odds, never assumed. Always present on a moneyline or an anytime
+   * touchdown, where the odds are the whole bet; a spread, total or other prop
+   * may show its number alone.
+   */
   price: number | null;
   /** "full" or "h1". A first-half bet is not the same bet as the full game. */
   period: "full" | "h1";
@@ -106,6 +110,7 @@ export interface StoryPick {
   title: string | null;
 }
 
+const ANYTIME_TD = "player_anytime_td";
 const AGENT_SITUATIONS = new Set([
   "agent_consensus", "hot_agent_combo", "hot_agent", "agents_model", "agents_model_signal", "agent_fade",
 ]);
@@ -249,7 +254,13 @@ function betFor(d: Detection, g: SlateGame): Bet {
     const side = overUnder(f.direction);
     const line = num(f.line);
     if (!player) return NO_BET;
-    if (!market || !side || line === null) return { ...NO_BET, player, prop_market: market };
+    const noBet = { ...NO_BET, player, prop_market: market };
+    if (market === ANYTIME_TD) {
+      // A touchdown bet has no line, so its odds ARE the bet: no price, no pick.
+      const price = num(f.over_price) ?? num(f.price);
+      return price === null ? noBet : { ...noBet, market: "prop", side: "over", price };
+    }
+    if (!market || !side || line === null) return noBet;
     const price = num(side === "over" ? f.over_price : f.under_price);
     return { ...NO_BET, market: "prop", side, line, price, player, prop_market: market };
   }
@@ -305,6 +316,7 @@ function titleFor(bet: Bet, g: SlateGame): string | null {
   if (!bet.market || !bet.side) return null;
   const half = bet.period === "h1" ? "1H " : "";
   if (bet.market === "prop") {
+    if (bet.prop_market === ANYTIME_TD) return `${bet.player} Anytime Touchdown${priceText(bet.price)}`;
     const dir = bet.side === "over" ? "Over" : "Under";
     return `${bet.player} ${dir} ${bet.line} ${propLabel(bet.prop_market ?? "")}${priceText(bet.price)}`;
   }

@@ -69,6 +69,14 @@ describe("pickFor", () => {
       title: "Derrick Henry Under 12.5 Rush Attempts (+101)" });
   });
 
+  it("needs odds for an anytime touchdown, which has no line", () => {
+    const td = (facts: Record<string, unknown>) => pickFor(det({ situation: "prop_signal", sport: "nfl",
+      game_label: "BAL @ CIN", facts: { player: "Derrick Henry", market: "player_anytime_td", ...facts } }), slate)!;
+    expect(td({ over_price: -140 })).toMatchObject({ market: "prop", side: "over", line: null, price: -140,
+      title: "Derrick Henry Anytime Touchdown (-140)" });
+    expect(td({})).toMatchObject({ market: null, title: null });
+  });
+
   it("returns the game with no bet when the trigger names none", () => {
     const p = pickFor(det({ situation: "birthday", game_label: "CHI @ ATL", facts: { player: "Kyshawn George" } }), slate)!;
     expect(p).toMatchObject({ game_id: "21718381", market: null, title: null, player: "Kyshawn George" });
