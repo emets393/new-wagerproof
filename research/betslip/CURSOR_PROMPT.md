@@ -234,7 +234,7 @@ the MLB player-props report (`src/features/mlbTools/playerPropsReport/`).
 
 ---
 
-## 10. Parlays — DraftKings confirmed, others not
+## 10. Parlays — verified on all four books
 
 **Verified by hand on 2026-12-29.** Build to this table, not to assumptions:
 
