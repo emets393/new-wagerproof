@@ -1,0 +1,276 @@
+# Task: "Bet this at <book>" buttons that open a prefilled betslip
+
+Build the UI for one-tap betting handoff. A user sees a pick or a game line, taps a
+sportsbook button, and lands at that book **with the selection already on their betslip**.
+
+The data is already live. **Do not call The Odds API from the client.** Everything you need
+is in one Postgres table, refreshed every 15 minutes by a Render cron.
+
+---
+
+## 1. Where the data is
+
+**Project:** CFB Supabase (`jpxnjuwglavsjbgbasnl`) — use the existing client,
+`src/integrations/supabase/college-football-client.ts` (`collegeFootballSupabase`).
+Readable with the anon key; RLS allows `anon` and `authenticated`.
+
+**Table:** `public.betslip_links`
+
+| column | type | notes |
+|---|---|---|
+| `sport` | text | `nfl` \| `cfb` \| `nba` \| `ncaab` \| `mlb` |
+| `game_id` | text | **our** game id — joins directly to the feed `id` and `avatar_picks.game_id` |
+| `player` | text | `''` for game lines; the player's name for props |
+| `bookmaker_key` | text | `draftkings` \| `fanduel` \| `betmgm` \| `williamhill_us` \| `betrivers` \| `fanatics` |
+| `bookmaker_title` | text | display name — `williamhill_us` renders as **Caesars** |
+| `market` | text | `h2h` \| `spreads` \| `totals` |
+| `selection` | text | `home` \| `away` (h2h/spreads) · `over` \| `under` (totals) |
+| `point` | numeric | the spread/total **at the book right now** |
+| `price` | integer | american odds right now |
+| `link` | text | the prefilled betslip URL |
+| `link_is_template` | bool | **generated. `true` = DO NOT OPEN.** See §4 |
+| `event_link` | text | the book's event page — optional fallback |
+| `commence_time` | timestamptz | rows are pruned 6h after kickoff |
+| `updated_at` | timestamptz | last refresh |
+
+Primary key is `(sport, game_id, bookmaker_key, market, selection)`.
+
+**The query — one per game, nothing more:**
+
+```ts
+const { data } = await collegeFootballSupabase
+  .from('betslip_links')
+  .select('bookmaker_key, bookmaker_title, market, selection, player, point, price, link, updated_at')
+  .eq('sport', sport)
+  .eq('game_id', String(gameId))
+  .eq('link_is_template', false);
+// Game lines are the rows where player === ''. Props are the rows where it is set.
+// One fetch per game covers both; filter in memory.
+```
+
+Indexed on the PK prefix; the anon key returns a full game in ~130ms. Cache it in React Query
+with a ~5 minute stale time, keyed `['betslip', sport, gameId]`. One fetch per game, not per
+button — a game returns ~24 rows (4 books × 3 markets × 2 sides).
+
+---
+
+## 2. Mapping a pick to a row
+
+### From an agent pick (`avatar_picks`, on **main**)
+
+`avatar_picks` lives on the main project and `betslip_links` on CFB, so there is no SQL join —
+merge in the client by `game_id`, which is identical across both for all five sports
+(`2026_16_NYG_DET`, `401874299`, `21718376`, `373274`).
+
+```
+bet_type      ->  market
+──────────────────────────
+'spread'      ->  'spreads'
+'moneyline'   ->  'h2h'
+'total'       ->  'totals'
+'team_total'  ->  NO BUTTON   (market never captured)
+'prop'        ->  see "Props" below
+```
+
+`pick_selection` is free text and must be parsed for the side:
+
+- **totals** — starts with `Over` → `over`; `Under` → `under`.
+- **spreads / h2h** — starts with a team name (`"Atlanta Hawks +1.5"`, `"Belmont ML"`).
+  Compare it against the game's `home_team` / `away_team` from the feed to get `home`/`away`.
+  Match on the team name only; ignore the trailing number.
+
+### From a game-detail widget
+
+The user is choosing the side in the UI, so you already hold `market` and `selection`.
+No parsing.
+
+---
+
+## 3. What to render
+
+```
+[ DraftKings   DET -3.5  (-110) ]
+```
+
+Show `point` and `price` **from the `betslip_links` row**, not from the pick or the feed —
+see §4. Order books consistently (DraftKings, FanDuel, Caesars, Fanatics). Open with
+`window.open(link, '_blank', 'noopener,noreferrer')` on web; on native, open in the system
+browser so the book's own app-handoff can fire (Fanatics returns an AppsFlyer OneLink that
+deep-links straight into their app).
+
+If no row exists for the game → render nothing. No button is the correct state; do not fall
+back to a constructed URL (see §5).
+
+---
+
+## 4. Five rules that will bite you
+
+1. **Never open a row where `link_is_template` is true.** BetMGM returns
+   `https://sports.{state}.betmgm.com/...` and BetRivers also needs `{pickType}` and
+   `{wagerAmount}`. `sports.{state}.betmgm.com` is not a real host — the user gets a dead
+   page. The query in §1 already filters them out; keep that filter. That leaves **four**
+   books (DraftKings, FanDuel, Caesars, Fanatics), which is the intended launch set.
+
+2. **`point`/`price` are the book's live numbers, not the pick's.** An agent may have picked
+   `DET -3.5` when the book now offers `-4.5`. A betslip link cannot point at a line the book
+   no longer offers, so the button must show the book's current number. If it differs from the
+   pick's stored line, show the book's number on the button and leave the pick's line in the
+   pick card — do not silently imply the user is getting the pick's price.
+
+3. **No links exist for `team_total` or any `1H` selection.** Those markets are never
+   captured. `pick_selection` carries halves as text (`"Buffalo Bills 1H -1.5"`,
+   `"Over 17.5 1H"`) — detect `1H` and suppress the button. Rendering a full-game button on
+   a 1H pick sends the user to the wrong bet. (Props **are** supported — see below.)
+
+4. **A missing game is normal, not a bug.** Rows exist only for games on our own slate.
+   NFL week N+1 has no links until the Tuesday slate build; hypothetical CFP bracket matchups
+   the books post never get rows at all.
+
+5. **Rows vanish 6 hours after kickoff.** The cron prunes started games on purpose. Handle the
+   empty result rather than caching a link forever.
+
+---
+
+## 5. Delete this code — it is broken
+
+- **`src/utils/betslipLinkGenerator.ts` — delete the whole file.** Its
+  `constructDraftKingsLink` / `constructFanDuelLink` / `constructBetMGMLink` / etc.
+  interpolate *The Odds API's own UUID* into sportsbook URLs
+  (`sportsbook.draftkings.com/event/{oddsApiUuid}`). Those are not DraftKings event ids —
+  every one of those links 404s. Only the API-supplied `link` works. Do not keep them as a
+  fallback.
+
+- **`src/services/theOddsApi.ts` and `src/services/oddsCache.ts` — delete.** They fetch The
+  Odds API *from the browser* using `VITE_THE_ODDS_API_KEY`, which ships inside the Netlify
+  bundle where any visitor can read and spend it. `SportsbookButtons` is their only consumer.
+
+- **`src/components/SportsbookButtons.tsx` — rewrite** against the table above. Drop the
+  `pickId` / `betslip_links` jsonb write-back entirely; the cron is the cache now.
+
+Once those are gone, `VITE_THE_ODDS_API_KEY` can be removed from the Netlify environment.
+(The `editors_picks.betslip_links` jsonb column goes dead — leave it, don't migrate it.)
+
+---
+
+## 6. Where to mount it
+
+Currently the buttons exist **only** on `EditorPickCard` / `EditorPickListItem` (the retired
+Editor's Picks surface, still routed at `/free-picks`). Extend to:
+
+- `/games` detail pane — `src/features/games/detail/sections/` per-sport widgets, on the
+  spread / total / moneyline rows
+- `/agents` split-view detail — agent pick cards, `src/components/agents/split/`
+- Outliers board rows
+
+Keep one shared component and one shared hook so all surfaces behave identically.
+
+**Gating is your call, but note the rows are readable signed-out** — RLS deliberately does not
+gate them, because the gate belongs in the UI. If betslip buttons should be Pro-only, use the
+existing `ProGate` / `useAccessControl`; if they're a free-tier hook, no extra work.
+
+---
+
+## 7. Acceptance criteria
+
+- [ ] Tapping a button on a live NBA/NCAAB/CFB game opens the book with the right side, line and stake field focused
+- [ ] No button ever opens a URL containing `{`
+- [ ] A `team_total`, `prop`, or `1H` pick renders no button
+- [ ] A game with no rows renders no button and logs nothing scary
+- [ ] The displayed line/price always matches the row, never the pick's stored line
+- [ ] One network request per game, not one per button
+- [ ] `grep -r "the-odds-api\|VITE_THE_ODDS_API_KEY" src/` returns nothing
+
+---
+
+## 8. Background, if you want it
+
+- Feed + schema: **PR #252** (`feat/betslip-links`), `research/betslip/README.md`
+- The links come from The Odds API's `includeLinks=true`, which is free — it is not in the
+  quota cost formula. The cron spends ~43k credits/month of a 5M plan.
+- Orientation was the hard part server-side: The Odds API reports home/away *reversed* from
+  ours on neutral sites (most of bowl season), so `selection` is derived by matching each
+  outcome's own team name, oracle-checked on 18/18 neutral-site bowls. **You can trust
+  `selection` = our home/away.**
+- One thing to eyeball on first run: DraftKings' URL shape
+  (`sportsbook.draftkings.com/?outcomes=0HC87583332P150_1`) returns 403 to `curl`, which is
+  bot-blocking rather than a bad link — FanDuel, Caesars and Fanatics all return 200. Confirm
+  DK opens correctly in a real browser before launch.
+
+---
+
+## 9. Props
+
+Props live in the **same table and the same query** — they are the rows where
+`player !== ''`. NFL, NBA and MLB only (NCAAB and CFB have no prop markets on the board).
+
+Match a prop on **`(market, player, selection)`**:
+
+- `market` is The Odds API key and is **identical to the key our own prop tables use** —
+  `player_points`, `player_rebounds`, `player_pass_yds`, `batter_hits`, `pitcher_outs`. No
+  translation needed; join on it directly.
+- `player` is the name as the book reports it. Match case-insensitively and trim; if your
+  surface keys on a player id, map id → name once.
+- `selection` is `over` / `under`. Anytime-TD style Yes/No markets are already normalised to
+  `over`/`under`, so there is one vocabulary everywhere.
+
+Same rules as game lines apply: show `point`/`price` from the row, and filter
+`link_is_template = false`.
+
+**One line per player/market/side.** Where a book posted two lines for the same selection,
+the collector kept the one priced closest to standard −110 and dropped the rest, so you will
+never get two rows for one key. Alternate ladders are deliberately not available — if a prop
+surface shows a ladder, the button should open the main line only.
+
+Ready prop rows as of 2026-12-28: **FanDuel 1,872 · DraftKings 876 · Fanatics 735 ·
+Caesars 416**. BetMGM and BetRivers are templated on props too, so the same four-book set.
+
+Surfaces to cover: `/props` (`PropsPage.tsx`), the NBA props board
+(`src/features/nbaProps/`), NFL prop matchups (`src/features/nflTools/propMatchups/`), and
+the MLB player-props report (`src/features/mlbTools/playerPropsReport/`).
+
+---
+
+## 10. Parlays — read this before building
+
+The user wants multi-select → one parlay betslip. **Do not start here, and do not promise it
+in the UI until step 1 below is done.**
+
+**The Odds API gives us no parlay link and no parlay price.** Links are per outcome; the
+official deep-links docs define a single-link fallback chain and nothing multi-leg. What we
+do have is `sid` on every row — the bookmaker's own outcome id, which exists expressly so
+integrators can build their own links.
+
+**Step 1 — verify, by hand, before writing code.** Take two `sid` values from two *different*
+games, same book, and open:
+
+```
+https://sportsbook.draftkings.com/?outcomes=<sid1>,<sid2>
+```
+
+If the slip shows two legs, comma-joining works and the rest is easy. The URL shapes are
+encouraging but unproven — DraftKings' param is plural (`outcomes`) and the sid is the whole
+value, Caesars' is plural (`selectionIds`), and BetRivers has an explicit `{pickType}` slot
+for single-vs-parlay. FanDuel's are singular (`marketId`/`selectionId`) and are the least
+likely to accept multiples without repeated params. **This could not be tested from the
+agent environment — Chrome blocks sportsbook domains.**
+
+**Step 2 — the price will not match, and that is the real trap.**
+`src/features/parlayGod/engine.ts` already prices a ticket correctly for *independent* legs
+(`decimalOdds` → product → `combinedOddsText`). But `assemble()` also builds **same-game**
+tickets (`uniqueSubjects: false`), and books reprice correlated same-game legs — normally
+worse than the naive product. So a same-game ticket will show one payout in our UI and a
+different one at the book.
+
+Pick one of these, don't ship neither:
+- restrict parlay hand-off to `onePerGame` tickets, where the product is the right price; or
+- keep same-game tickets but stop displaying a computed price for them.
+
+**Step 3 — build on what exists.** Parlay God already does leg selection, conflict rules
+(opposite totals sides, same-game legs backing different teams) and combined pricing. A
+multi-select parlay builder should reuse `assemble()` and `combinedOddsText` rather than
+reimplementing them; the only new part is collecting `sid`s from the chosen legs and joining
+them per book.
+
+**Fallback if multi-leg URLs turn out not to work:** open the first leg's betslip link and
+show the remaining legs for manual entry, or drop parlay hand-off and keep single-leg
+buttons. Do not fake it by opening several tabs.
