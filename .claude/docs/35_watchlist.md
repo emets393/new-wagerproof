@@ -32,6 +32,12 @@ A saved prop opens its player page. Its checkbox controls the estimate. Android 
 
 The share button and Copy list use the same text (`WatchlistShare`): each bet, its price, matchup and day, then the combined odds, wager, profit and implied chance. Picks outside the estimate are listed separately. Started picks are left out. The text contains no account, agent or saved time.
 
+## Sportsbook bet button
+
+When at least one counted pick has a live betslip link, the footer shows a bet button for the user’s preferred launch book (DraftKings, FanDuel, Caesars, Fanatics). The button keeps that book’s name and, for a single pick, the book’s point and price. The button stays hidden until a pick is counted. Same-game tickets stay out of this handoff.
+
+A Liquid Glass chip under the button shows the selected book’s logo. Tap **Change book** to open the other launch books that can fill the same slip, each with its logo. Choosing one updates the bet button. The chip is omitted when only one of those books can fill the slip.
+
 ## Sportsbook handoff in iOS Debug builds
 
 Open Watchlist and tap the hammer to try two upcoming home moneylines without changing saved picks. With at least two counted picks, tap **Review in a sportsbook (test)** to inspect those picks instead. The sheet uses DraftKings by default unless FanDuel is the only one of those two in the user’s preferences. Switch books to compare prices.
