@@ -36,6 +36,7 @@ struct SecretSettingsView: View {
     @State private var isTieredPurchaseTestPresented = false
     @State private var isVoicePresented = false
     @State private var isWeatherPreviewPresented = false
+    @State private var isUpdatePromptPreviewPresented = false
     #if DEBUG
     @State private var isGenerationPreviewPresented = false
     @AppStorage("tieredOnboardingPreview") private var tieredOnboardingPreview = false
@@ -137,6 +138,17 @@ struct SecretSettingsView: View {
             .fullScreenCover(isPresented: $isVoicePresented) {
                 WagerBotVoiceView()
             }
+            .overlay {
+                if isUpdatePromptPreviewPresented {
+                    // Sample data: the real card reads the App Store's own notes.
+                    AppUpdatePromptView(update: AppUpdate(
+                        version: "9.9.9",
+                        currentVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0",
+                        releaseNotes: "Edge alerts you can open like a present\nFaster game cards\nBug fixes",
+                        storeURL: URL(string: "https://apps.apple.com")!
+                    )) { isUpdatePromptPreviewPresented = false }
+                }
+            }
             .fullScreenCover(isPresented: $isWeatherPreviewPresented) {
                 WeatherPrecipitationPreviewView()
             }
@@ -193,6 +205,18 @@ struct SecretSettingsView: View {
     @ViewBuilder
     private var uiPreviewsSection: some View {
         Section {
+            Button {
+                isUpdatePromptPreviewPresented = true
+            } label: {
+                row(
+                    icon: "arrow.down.circle.fill",
+                    iconColor: Color(hex: 0x22C55E),
+                    iconBackground: Color(hex: 0xE9F8F0),
+                    title: "Update Pop-up Preview",
+                    subtitle: "See the new-version card with sample notes"
+                )
+            }
+            .buttonStyle(.plain)
             Button {
                 isWeatherPreviewPresented = true
             } label: {

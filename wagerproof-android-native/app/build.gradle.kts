@@ -171,6 +171,7 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     implementation(libs.play.review)
     implementation(libs.play.review.ktx)
+    implementation(libs.play.app.update.ktx)
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
