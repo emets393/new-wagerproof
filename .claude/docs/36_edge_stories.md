@@ -96,6 +96,38 @@ name match), system-fired, Parlay God, receipts (needs published stories to grad
 but short team names for `sharp_split` and full names for `agent_consensus`, so those
 two do not yet count toward a stack.
 
+## The standard pick (`facts.pick`)
+
+Triggers key games by whatever their source uses (ESPN id, Action id, a team
+abbreviation), which the app cannot save or open. After scoring, the worker
+(`agents-v3/src/stories/picks.ts`) joins every trigger to the app's own game feed and
+writes one object into its fact sheet:
+
+| Field | Meaning |
+|---|---|
+| `game_id`, `game_key` | The feed's id; `game_key` is `<sport>|<id>`, the key the feed and Watchlist use |
+| `market`, `side`, `line`, `price` | `spread` / `moneyline` / `total` / `prop`; `away` / `home` / `over` / `under`; American odds |
+| `period` | `full` or `h1`. A first-half bet keeps its own line and never borrows the full-game one |
+| `player`, `prop_market` | Props only |
+| `title` | How it reads to a user: `Bucks Spread (+12.5)`, `Hawks Moneyline (-216)`, `Under 226.5 (-109)` |
+| `away`, `home`, `matchup`, `starts_at` | For the page header and the game link |
+
+Two sports-DB functions feed it: `story_slate_games` (the NBA, NCAAB and NFL feeds with
+current spread, total and moneylines) and `story_slate_prices` (Action's consensus spread
+and total with the price per side, matched to feed games by team name).
+
+Rules the code holds to:
+
+- **Nothing is invented.** No game match means no `pick`. A game with no posted line, or a
+  moneyline with no price, gives a `pick` with the game but `market: null`. A spread or
+  total price is quoted only when the pick's line equals the consensus line.
+- A streak or spot is ridden: a run of losses or non-covers points at the other team.
+- Triggers with no bet of their own (birthday, star out) get the game and player only.
+
+On 2026-12-29's live triggers: 65 of 68 found their game, 56 got a full bet, 30 a price.
+The misses were games with no line posted yet and three college games outside the feed.
+CFB agent picks keep their game id and line but have no feed row, so no price.
+
 ## Owner screens (iOS)
 
 Admin-only, reached from Developer settings → Stories → Story triggers. The row is

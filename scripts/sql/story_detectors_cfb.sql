@@ -651,6 +651,65 @@ $$;
 -- Returns ONE jsonb array: a season of flags is ~3,000 rows and PostgREST caps
 -- a table result at 1000. The long trigger text rides only on pending flags.
 -- ---------------------------------------------------------------------------
+-- Slate games — the app's own game feed for every sport a trigger can name,
+-- with the current lines. The worker joins triggers to these rows so each one
+-- carries a pick the app can save and a game card it can open: the triggers
+-- themselves key games by whatever their source uses (ESPN, Action, a team
+-- abbreviation), and only these ids match the feed. One jsonb array, because
+-- PostgREST caps a table result at 1000 rows.
+-- Spread and total prices are null: the feeds carry the number, not the juice.
+-- ---------------------------------------------------------------------------
+create or replace function public.story_slate_games(p_date date, p_days int default 1)
+returns jsonb
+language sql stable security definer set search_path = public set statement_timeout = '25s' as $$
+  select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb) from (
+    select 'nba'::text as sport, v.game_id::text as game_id, v.game_date::date as game_date,
+           v.tipoff_time_et as starts_at, v.away_team, v.home_team, v.away_abbr, v.home_abbr,
+           v.home_spread::numeric as home_spread, v.total_line::numeric as total,
+           v.home_moneyline::numeric as home_ml, v.away_moneyline::numeric as away_ml
+    from nba_input_values_view v
+    where v.game_date::date between p_date and p_date + p_days
+    union all
+    select 'ncaab', c.game_id::text, c.game_date_et::date,
+           -- tipoff is Eastern wall-clock text ("14:00"); TBD games have no instant.
+           case when c.tipoff_time_et ~ '^[0-9]{1,2}:[0-9]{2}' and not coalesce(c.time_tbd, false)
+                then (c.game_date_et::date + c.tipoff_time_et::time) at time zone 'America/New_York' end,
+           c.away_team, c.home_team, null, null,
+           c.spread::numeric, c.over_under::numeric, c."homeMoneyline"::numeric, c."awayMoneyline"::numeric
+    from v_cbb_input_values c
+    where c.game_date_et::date between p_date and p_date + p_days
+    union all
+    -- NFL triggers look a few days ahead (weather, props), so the window is wider.
+    select 'nfl', n.game_id::text, (n.kickoff at time zone 'America/New_York')::date, n.kickoff,
+           n.away_team, n.home_team, n.away_ab, n.home_ab,
+           n.fg_spread_close::numeric, n.fg_total_close::numeric,
+           n.fg_ml_home_close::numeric, n.fg_ml_away_close::numeric
+    from nfl_slate_games n
+    where n.final_home is null
+      and (n.kickoff at time zone 'America/New_York')::date between p_date and p_date + p_days + 6
+  ) g;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Slate prices — the juice on each game's spread and total, which the game
+-- feeds do not carry. Action's consensus line and price per side (away = over
+-- on a total). Keyed by Action's own game id and team names, so the worker
+-- matches these to story_slate_games by name; that match also lets a sharp
+-- money trigger, which only knows Action's id, find its game.
+-- ---------------------------------------------------------------------------
+create or replace function public.story_slate_prices(p_date date, p_days int default 1)
+returns jsonb
+language sql stable security definer set search_path = public set statement_timeout = '25s' as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'sport', l.sport, 'game_id', l.game_id, 'market', l.market, 'away', l.away, 'home', l.home,
+           'away_cons', l.away_cons, 'home_cons', l.home_cons,
+           'away_cons_price', l.away_cons_price, 'home_cons_price', l.home_cons_price)), '[]'::jsonb)
+  from action_public_splits_latest l
+  where l.market in ('spread', 'total') and l.sport in ('nba', 'ncaab', 'nfl')
+    and l.slate_date between p_date and p_date + p_days + 6;
+$$;
+
+-- ---------------------------------------------------------------------------
 create or replace function public.story_signal_sides(p_date date, p_days int default 1, p_back int default 150)
 returns jsonb
 language sql stable security definer set search_path = public set statement_timeout = '25s' as $$
@@ -807,7 +866,7 @@ declare f record;
 begin
   for f in select oid::regprocedure sig from pg_proc
            where pronamespace = 'public'::regnamespace
-             and (proname like 'story\_detect\_%' or proname in ('story_evidence', 'story_team_directory', 'story_signal_sides'))
+             and (proname like 'story\_detect\_%' or proname in ('story_evidence', 'story_team_directory', 'story_signal_sides', 'story_slate_games', 'story_slate_prices'))
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     execute format('grant execute on function %s to service_role', f.sig);
