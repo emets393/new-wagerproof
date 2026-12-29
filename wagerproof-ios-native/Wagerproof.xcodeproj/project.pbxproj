@@ -471,6 +471,8 @@
 		ECF2AA8B2AB87274AB5FE748 /* achievement_Streak25_locked.png in Resources */ = {isa = PBXBuildFile; fileRef = D9863610706FE4AB41D4A3AB /* achievement_Streak25_locked.png */; };
 		ED276E30EE8FC02AEF84BD3D /* SearchMatchupCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758C75E787FBB4C33AEDF2CD /* SearchMatchupCard.swift */; };
 		ED5CCC51E57A86898A3DEE28 /* AgentRowCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D564B5FC7F2303782C3F99 /* AgentRowCard.swift */; };
+		ED5D3C94F58C2E7B37ADC223 /* StoryWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECD822C05B0B950599386F1F /* StoryWebView.swift */; };
+		ED8357FDCA6FCBF67CCB2240 /* StoryWebSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8815AA146B02D9C849EC58D /* StoryWebSample.swift */; };
 		EDE22ED7F73A3D953823918D /* MLBRegressionPicksSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32080C115C670F116DE1F9B /* MLBRegressionPicksSection.swift */; };
 		EE239B5EB44F6D629D8CFA98 /* achievement_AgentSquad.png in Resources */ = {isa = PBXBuildFile; fileRef = 871194316FD8A9A654196659 /* achievement_AgentSquad.png */; };
 		EE8B17F7DC6ED61138433D92 /* RoastMicButtonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2550F7CB3FF677922D29D92 /* RoastMicButtonView.swift */; };
@@ -973,6 +975,7 @@
 		E680632BA8D38AB9C9BB841F /* AgentDetailHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailHero.swift; sourceTree = "<group>"; };
 		E853F2E6DAF54359DB2EAFAB /* ModelAccuracyWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelAccuracyWidget.swift; sourceTree = "<group>"; };
 		E880E7A99187B6F053821C38 /* HistoricalTrendsEntryBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoricalTrendsEntryBanner.swift; sourceTree = "<group>"; };
+		E8815AA146B02D9C849EC58D /* StoryWebSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryWebSample.swift; sourceTree = "<group>"; };
 		E8E424292431036752982C0A /* CFBGameCarousel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CFBGameCarousel.swift; sourceTree = "<group>"; };
 		E8E970A4AA398BB1FA4EB658 /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
 		E9A1DCE3525552CF07590144 /* AgentSwarmSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSwarmSheet.swift; sourceTree = "<group>"; };
@@ -982,6 +985,7 @@
 		EB0D790D42EF9779CD687AB6 /* Slide1_Create247Agent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Slide1_Create247Agent.swift; sourceTree = "<group>"; };
 		EBAD868D351E282132897170 /* GameDetailCarousel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDetailCarousel.swift; sourceTree = "<group>"; };
 		EBBE34DC0FE659C53FC8A973 /* AgentPerformanceCharts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPerformanceCharts.swift; sourceTree = "<group>"; };
+		ECD822C05B0B950599386F1F /* StoryWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryWebView.swift; sourceTree = "<group>"; };
 		ED40AF29E0D31B5667368FE4 /* AgentCreationGenerationIntroView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentCreationGenerationIntroView.swift; sourceTree = "<group>"; };
 		EE532E700BAFC69A1470F92E /* LiveScoreDetailModal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoreDetailModal.swift; sourceTree = "<group>"; };
 		EEE604F67AD1059A0FF92ACC /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -1643,6 +1647,7 @@
 			isa = PBXGroup;
 			children = (
 				D1A49C1051D42E45D3882CFC /* Admin */,
+				FA17B44B3D0A9F3808CC41D8 /* Reader */,
 			);
 			path = Stories;
 			sourceTree = "<group>";
@@ -2196,6 +2201,15 @@
 				32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */,
 			);
 			path = Watchlist;
+			sourceTree = "<group>";
+		};
+		FA17B44B3D0A9F3808CC41D8 /* Reader */ = {
+			isa = PBXGroup;
+			children = (
+				E8815AA146B02D9C849EC58D /* StoryWebSample.swift */,
+				ECD822C05B0B950599386F1F /* StoryWebView.swift */,
+			);
+			path = Reader;
 			sourceTree = "<group>";
 		};
 		FED361355D1C011FC293B906 /* Views */ = {
@@ -2847,6 +2861,8 @@
 				DE1C89A3C9F619C363561540 /* StoryAudienceView.swift in Sources */,
 				FDC0137F0F4CF6E3C7A5F67C /* StoryInboxView.swift in Sources */,
 				438434027119392FCEB7B911 /* StoryTriggerDetailView.swift in Sources */,
+				ED8357FDCA6FCBF67CCB2240 /* StoryWebSample.swift in Sources */,
+				ED5D3C94F58C2E7B37ADC223 /* StoryWebView.swift in Sources */,
 				8931F77511DED6515E936097 /* StoryWriterChatView.swift in Sources */,
 				3C1E91AF659634940CAD63AC /* SubmitFeatureRequestSheet.swift in Sources */,
 				0140E3DA5D66EC189B84A627 /* SwipeableEmojiPicker.swift in Sources */,

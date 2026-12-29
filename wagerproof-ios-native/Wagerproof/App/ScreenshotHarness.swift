@@ -71,6 +71,17 @@ struct ScreenshotHarnessView: View {
         Group {
             primaryClusters
         }
+        .overlay {
+            // `-storyWebPreview` shows a story as its web page inside the app.
+            if ProcessInfo.processInfo.arguments.contains("-storyWebPreview") {
+                StoryWebScreen(
+                    source: .html(StoryWebSample.html, baseURL: URL(string: "https://wagerproof.bet")),
+                    shareURL: URL(string: "https://wagerproof.bet/edge/bucks-agents")!,
+                    pickTitle: "Bucks Spread (+12.5)",
+                    onSavePick: {}, onOpenGame: {}, onClose: {}
+                )
+            }
+        }
         .environment(authStore)
         .environment(achievementsStore)
         .environment(router)

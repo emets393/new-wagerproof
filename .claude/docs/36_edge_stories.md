@@ -164,6 +164,16 @@ and stored on the `stories` row (migration `20261230100000_story_audience.sql`, 
 Not built: the send itself. These settings are saved but nothing reads
 `target_subscription` / `target_platforms` yet.
 
+## Story reader (iOS) — shell only
+
+`Wagerproof/Features/Stories/Reader/StoryWebView.swift` shows a story as its web page
+inside the app (`WKWebView`), so one HTML page serves the app and search. The header
+(close, address, share) and the bottom bar (Save pick, Open game) are native; tapped links
+inside the page are refused so the user cannot wander off. **Not wired to anything yet:**
+there is no published story page to load, Save pick and Open game are callbacks with no
+implementation behind them, and no notification opens it. To see it: launch with
+`-uiScreenshotMode mainTabs -offlineBackend -storyWebPreview` (DEBUG, sample page).
+
 ## Owner screens (iOS)
 
 Admin-only, reached from Developer settings → Stories → Story triggers. The row is
