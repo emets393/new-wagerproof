@@ -1,6 +1,8 @@
 import SwiftUI
 import UIKit
 import WagerproofDesign
+import WagerproofModels
+import WagerproofServices
 import WagerproofStores
 
 extension View {
@@ -38,6 +40,8 @@ struct WatchlistSheet: View {
     @AppStorage("watchlist.wager") private var storedWager = 10
     @State private var copied = 0
     @State private var propRoute: PlayerPropRoute?
+    @State private var linkRows: [String: [BetslipLinkRow]] = [:]
+    @State private var chosenBook: BetslipBook?
     #if DEBUG
     @State private var handoff: WatchlistBookHandoffSheet.Source?
     #endif
@@ -56,6 +60,9 @@ struct WatchlistSheet: View {
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: copied)
         .task(id: feed.revision) { store.sync(feed: feed, games: games, for: user) }
+        .task(id: store.picks(for: user).map(\.gameKey).joined(separator: ",")) {
+            await loadBetslipLinks()
+        }
         #if DEBUG
         .sheet(item: $handoff) { WatchlistBookHandoffSheet(source: $0, sample: .bundled) }
         #endif
@@ -302,6 +309,109 @@ struct WatchlistSheet: View {
         .padding(.vertical, 4)
     }
 
+    // MARK: - Sportsbook
+
+    /// System browser / universal link only. A failed betslip URL falls back to the event page.
+    private func openBetslip(_ url: URL, fallback: String?) {
+        UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
+            if opened { return }
+            UIApplication.shared.open(url) { browserOpened in
+                guard !browserOpened, let fallback, let event = URL(string: fallback), !fallback.contains("{") else { return }
+                UIApplication.shared.open(event)
+            }
+        }
+    }
+
+    private func loadBetslipLinks() async {
+        var next: [String: [BetslipLinkRow]] = [:]
+        for key in Set(store.picks(for: user).map(\.gameKey)) {
+            guard let parts = BetslipLinksService.gameId(fromGameKey: key) else { continue }
+            if let rows = try? await BetslipLinksService.fetch(sport: parts.sport, gameId: parts.gameId) {
+                next[key] = rows
+            }
+        }
+        linkRows = next
+    }
+
+    private func propParts(_ pick: WatchlistPick) -> (player: String, market: String)? {
+        guard let key = pick.propKey else { return nil }
+        let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        return (parts[0], parts[1])
+    }
+
+    private func legs(for picks: [WatchlistPick], book: String) -> [BetslipLinkRow]? {
+        var matched: [BetslipLinkRow] = []
+        for pick in picks {
+            if pick.sameGameTicket != nil || BetslipLinksService.hides(market: pick.market.rawValue, title: pick.title) {
+                return nil
+            }
+            if pick.side == .undecided || pick.hasStarted(now: Date(), today: HomeFeedFormat.dateKey(Date())) {
+                return nil
+            }
+            let rows = linkRows[pick.gameKey] ?? []
+            let prop = propParts(pick)
+            let mapped = pick.market == .prop ? (prop?.market ?? "") : (BetslipLinksService.market(for: pick.market.rawValue) ?? "")
+            let hit = BetslipLinksService.match(
+                rows: rows.filter { $0.bookmakerKey == book },
+                market: pick.market == .prop ? "prop" : mapped,
+                selection: pick.side.rawValue,
+                player: prop?.player,
+                propMarket: prop?.market
+            )
+            guard let row = hit.first else { return nil }
+            matched.append(row)
+        }
+        return matched
+    }
+
+    @ViewBuilder
+    private func betslipBar(estimate: WatchlistEstimate, picks: [WatchlistPick]) -> some View {
+        let counted = picks.filter { estimate.countedIDs.contains($0.id) }
+        if counted.isEmpty {
+            EmptyView()
+        } else {
+            let preferred = SportsbookPreference.selectedBookKeys
+            let order = [chosenBook ?? BetslipBook.preferred(preferred)] + BetslipBook.allCases
+            let book = order.first { legs(for: counted, book: $0.rawValue) != nil } ?? order[0]
+            let matched = legs(for: counted, book: book.rawValue)
+            if let matched, let url = BetslipLinksService.url(book: book.rawValue, legs: matched) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        openBetslip(url, fallback: matched.compactMap(\.eventLink).first)
+                    } label: {
+                        Text(matched.count == 1
+                             ? "Bet this at \(BetslipLinksService.label(for: matched[0]))"
+                             : "Bet \(matched.count) at \(book.title)")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(oddsColor)
+                    .accessibilityIdentifier("watchlist.betslip")
+                    Menu {
+                        ForEach(BetslipBook.allCases, id: \.rawValue) { option in
+                            if legs(for: counted, book: option.rawValue) != nil {
+                                Button(option.title) { chosenBook = option }
+                            }
+                        }
+                    } label: {
+                        Text("Choose another book")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("watchlist.betslip.books")
+                    if matched.count > 1 {
+                        Text("Combined price is an estimate. The sportsbook sets the final price, and same-game legs usually price lower.")
+                            .font(.caption2)
+                            .foregroundStyle(Color.appTextSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Estimate
 
     private func totals(_ estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date) -> some View {
@@ -319,6 +429,7 @@ struct WatchlistSheet: View {
                     .accessibilityIdentifier("watchlist.reviewInBook")
                 }
                 #endif
+                betslipBar(estimate: estimate, picks: picks)
                 Text([ageNote(estimate, picks: picks, now: now),
                       "Estimate from saved prices. Not a sportsbook quote or a prediction. WagerProof doesn’t place bets. Check the price at your sportsbook."]
                     .compactMap { $0 }.joined(separator: " "))
@@ -357,9 +468,9 @@ struct WatchlistSheet: View {
             .accessibilityIdentifier("watchlist.toWin")
             if let odds = estimate.american {
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 2) {
-                    Text(estimate.count == 1 ? "Odds" : "Combined odds")
+                    Text(estimate.count == 1 ? "Odds" : "Est. combined odds")
                         .font(.caption).foregroundStyle(Color.appTextSecondary)
-                    Text(HomeFeedFormat.price(odds))
+                    Text(estimate.count == 1 ? HomeFeedFormat.price(odds) : "Est. \(HomeFeedFormat.price(odds))")
                         .font(.title.weight(.bold)).monospacedDigit().contentTransition(.numericText())
                         .foregroundStyle(oddsColor).lineLimit(1).minimumScaleFactor(0.6)
                 }

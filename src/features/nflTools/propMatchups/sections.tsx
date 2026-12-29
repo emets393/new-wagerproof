@@ -8,6 +8,8 @@ import { LOOK_BUCKET_LABELS } from '@/features/propBreakdown/marketMap';
 import { resolveSchemeCompare } from '@/features/propBreakdown/schemeCompare';
 import { EMPTY_SPOTLIGHT_RANK, sortNflPropPlayers, type NflPropGameFeedItem } from './model';
 import { NflPropPlayerCard } from './NflPropPlayerCard';
+import { BetslipButtons } from '@/features/betslip/BetslipButtons';
+import { bestMarket } from './propLean';
 
 function isMatchup(v: unknown): v is TrendMatchupMarket {
   return Boolean(v) && typeof v === 'object' && 'h' in (v as object) && 'n' in (v as object);
@@ -183,15 +185,30 @@ function TeamPlayersColumn({
         </p>
       ) : (
         <div className="space-y-2">
-          {ordered.map((player) => (
-            <NflPropPlayerCard
-              key={player.player_id}
-              player={player}
-              trends={trendsByPlayer[player.player_id]}
-              spotlight={spotlightIds?.has(player.player_id) ?? false}
-              onSelect={() => onSelectPlayer?.(player.player_id)}
-            />
-          ))}
+          {ordered.map((player) => {
+            const lean = bestMarket(player);
+            const market = lean?.market ?? player.markets[0]?.key;
+            const selection = lean?.direction === 'under' ? 'under' : 'over';
+            return (
+              <div key={player.player_id} className="space-y-1.5">
+                <NflPropPlayerCard
+                  player={player}
+                  trends={trendsByPlayer[player.player_id]}
+                  spotlight={spotlightIds?.has(player.player_id) ?? false}
+                  onSelect={() => onSelectPlayer?.(player.player_id)}
+                />
+                {market && (
+                  <BetslipButtons
+                    sport="nfl"
+                    market={market}
+                    selection={selection}
+                    player={player.player_name}
+                    compact
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

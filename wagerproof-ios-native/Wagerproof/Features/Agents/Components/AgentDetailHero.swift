@@ -197,16 +197,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                     .pickListRow(inset: 0)
                 Section {
                     Color.clear.frame(height: 6).id("agent.panel").pickListRow(inset: 0)
-                    Group {
-                        if panel == .picks && canSeePicks {
-                            // Each ticket must remain a direct row for native swipe actions.
-                            content
-                        } else {
-                            // Short panels still need enough height to keep the tabs pinned.
-                            VStack(alignment: .leading, spacing: 0) { content }
-                                .frame(maxWidth: .infinity, minHeight: max(0, viewport - 60), alignment: .topLeading)
-                        }
-                    }
+                    panelRows
                     .opacity(origin == nil ? 1 : 0)
                     .pickListRow(inset: 20)
                     footer()
@@ -258,11 +249,8 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
                 }
                 // Duo can move the actions to its vertical rail. Keep the avatar
                 // and name together over the list, even with a long agent name.
-                if #available(iOS 27.1, *) {
-                    title.axisBehavior(.horizontalOnly)
-                } else {
-                    title
-                }
+                // axisBehavior is unavailable in the iOS 26.4 SDK.
+                title
             }
         }
         .task(id: agent.id) {
@@ -388,6 +376,17 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
         }
         .background(Color.appSurface)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    @ViewBuilder private var panelRows: some View {
+        if panel == .picks && canSeePicks {
+            // Each ticket must remain a direct row for native swipe actions.
+            content
+        } else {
+            // Short panels still need enough height to keep the tabs pinned.
+            VStack(alignment: .leading, spacing: 0) { content }
+                .frame(maxWidth: .infinity, minHeight: max(0, viewport - 60), alignment: .topLeading)
+        }
     }
 
     @ViewBuilder private var content: some View {

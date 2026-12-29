@@ -504,6 +504,7 @@ export function EditorPickCard({ pick, gameData, onUpdate, onEdit }: EditorPickC
             <div className="pt-2 border-t border-gray-200/60 dark:border-gray-700/60">
               <SportsbookButtons
                 pickId={pick.id}
+                gameId={pick.game_id}
                 gameType={pick.game_type}
                 awayTeam={gameData.away_team}
                 homeTeam={gameData.home_team}
