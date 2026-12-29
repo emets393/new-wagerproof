@@ -54,7 +54,7 @@ public enum StoryAdminService {
     }
 
     private static let storyColumns =
-        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,dramatic_intro,error"
+        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,dramatic_intro,intro_title,error"
 
     private struct AudienceUpdate: Encodable {
         let include_picks: Bool
@@ -62,6 +62,7 @@ public enum StoryAdminService {
         let target_subscription: String
         let target_platforms: [String]
         let dramatic_intro: Bool
+        let intro_title: String
     }
 
     /// Who gets the story and who gets its pick. Saved on the story itself, so
@@ -75,7 +76,10 @@ public enum StoryAdminService {
                 pick_access: story.pickAccess,
                 target_subscription: story.targetSubscription,
                 target_platforms: story.targetPlatforms,
-                dramatic_intro: story.dramaticIntro
+                dramatic_intro: story.dramaticIntro,
+                // The column refuses a blank or a phrase over 24 characters.
+                intro_title: String(story.introTitle.trimmingCharacters(in: .whitespaces).prefix(24)).isEmpty
+                    ? "Big Play" : String(story.introTitle.trimmingCharacters(in: .whitespaces).prefix(24))
             ))
             .eq("id", value: story.id.uuidString.lowercased())
             .execute()

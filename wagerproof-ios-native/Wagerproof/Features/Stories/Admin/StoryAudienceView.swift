@@ -30,6 +30,38 @@ struct StoryAudienceView: View {
                          : "Tapping the alert opens the story straight away.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color.appTextSecondary)
+                    if story.dramaticIntro {
+                        Divider().overlay(Color.appBorder)
+                        Text("WHAT IT SAYS")
+                            .font(.system(size: 11, weight: .bold))
+                            .tracking(0.9)
+                            .foregroundStyle(Color.appTextSecondary)
+                        TextField("Big Play", text: $story.introTitle)
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundStyle(Color.appTextPrimary)
+                            .textInputAutocapitalization(.words)
+                            .padding(12)
+                            .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appBorderStrong))
+                            .onChange(of: story.introTitle) { _, new in
+                                // Set in very large type, so it has to stay short.
+                                if new.count > 24 { story.introTitle = String(new.prefix(24)) }
+                            }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(["Big Play", "Huge Edge", "Major Insight", "Sharp Alert", "Lock In"], id: \.self) { phrase in
+                                    Button(phrase) { story.introTitle = phrase }
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Color.appTextPrimary)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 36)
+                                        .background(story.introTitle == phrase ? Color.appPrimary.opacity(0.16) : .clear, in: Capsule())
+                                        .overlay(Capsule().stroke(story.introTitle == phrase ? Color.appPrimary : Color.appBorderStrong))
+                                        .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
                 }
                 card("WHO GETS THE ALERT") {
                     choice("Everyone", "Subscribers and free users", story.targetSubscription == "all") { story.targetSubscription = "all" }

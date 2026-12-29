@@ -149,6 +149,7 @@ and stored on the `stories` row (migration `20261230100000_story_audience.sql`, 
 | Include the pick | `include_picks` | off = information only |
 | Who sees the pick | `pick_access` | `pro` (default) or `everyone` |
 | Dramatic intro | `dramatic_intro` | off by default; on plays the hold-to-open intro first |
+| What the intro says | `intro_title` | free text, 1-24 characters, default `Big Play` |
 
 - **A story may have no pick.** `stories.picks` is each subject's `facts.pick`, snapshotted
   when the story is first written; a birthday or an owner-written article leaves it empty.
@@ -180,7 +181,10 @@ implementation behind them, and no notification opens it. To see it: launch with
 `Reader/StoryRevealView.swift`. Only for stories the owner switches it on for; every other
 alert opens the story directly. The sequence:
 
-1. **BIG PLAY** slams in while streaks race into the centre.
+1. The owner's phrase slams in while streaks race into the centre. It is `stories.intro_title`
+   (default "Big Play", 24 characters at most), set on the Audience screen with quick picks
+   for Big Play, Huge Edge, Major Insight, Sharp Alert and Lock In. The same phrase is the
+   small label above the prompt and above the pick.
 2. A charging core with **HOLD TO UNLOCK** in large type directly above it. The user
    holds for three seconds: a 3-2-1 count replaces the bolt, the ring fills, rays lengthen,
    streaks accelerate, the screen shakes harder and the haptic ticks tighten, with a thud
@@ -192,8 +196,9 @@ alert opens the story directly. The sequence:
 
 The reveal carries one picture so a glance says what the play is (`StoryRevealView.Art`):
 a spread or moneyline shows the **team logo**, a player prop shows the **player's face**
-with a small over/under arrow, and a total shows a **green up arrow** (over) or a **red
-down arrow** (under). The view takes image addresses; choosing them from a real pick is
+with a small over/under arrow, and a total shows **both teams' logos** (a total names no
+team, so without them nobody knows which game it is) with a **green up arrow** (over) or
+a **red down arrow** (under). The view takes image addresses; choosing them from a real pick is
 part of the notification wiring, which is not built.
 
 The hold is timed against the clock (`holdSeconds = 3`), not counted in timer ticks: a

@@ -168,6 +168,8 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
     public var targetPlatforms: [String]
     /// Plays the hold-to-open intro before the story. For big plays only.
     public var dramaticIntro: Bool
+    /// The owner's words for the intro: "Big Play", "Huge Edge", "Major Insight".
+    public var introTitle: String
 
     enum CodingKeys: String, CodingKey {
         case id, situation, status, title, teaser, error, picks
@@ -179,6 +181,7 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
         case targetSubscription = "target_subscription"
         case targetPlatforms = "target_platforms"
         case dramaticIntro = "dramatic_intro"
+        case introTitle = "intro_title"
     }
 }
 

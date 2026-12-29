@@ -232,7 +232,7 @@ async function applyDraft(db: SupabaseClient, storyId: string, draft: StoryDraft
 
 async function threadResponse(db: SupabaseClient, storyId: string, warnings: string[]) {
   const [{ data: story }, { data: messages }] = await Promise.all([
-    db.from('stories').select('id, candidate_id, situation, status, title, push_title, push_body, teaser, picks, include_picks, pick_access, target_subscription, target_platforms, dramatic_intro, blocks, error').eq('id', storyId).single(),
+    db.from('stories').select('id, candidate_id, situation, status, title, push_title, push_body, teaser, picks, include_picks, pick_access, target_subscription, target_platforms, dramatic_intro, intro_title, blocks, error').eq('id', storyId).single(),
     db.from('story_messages').select('id, role, body, draft, created_at').eq('story_id', storyId).order('created_at'),
   ]);
   // warnings = what the guard still objects to after the repair pass. The

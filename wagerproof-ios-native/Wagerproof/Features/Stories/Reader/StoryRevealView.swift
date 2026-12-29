@@ -9,7 +9,9 @@ import WagerproofDesign
 /// every other notification goes straight to the story.
 /// See `.claude/docs/36_edge_stories.md`.
 struct StoryRevealView: View {
-    let kicker: String          // "MAJOR EDGE"
+    /// The owner's words for this story: "Big Play", "Huge Edge", "Major Insight".
+    /// Slams in first, then rides above the pick as the label.
+    let title: String
     let context: String         // "NBA · Tonight"
     /// The tag line under the pick.
     let headline: String
@@ -28,9 +30,9 @@ struct StoryRevealView: View {
         case team(logo: URL?)
         /// Player prop: the player's face, with which way the bet goes.
         case player(headshot: URL?, over: Bool?)
-        /// A total: green arrow up for the over, red arrow down for the under.
-        case over
-        case under
+        /// A total: both teams, so it is clear which game, with a green arrow
+        /// up for the over or a red arrow down for the under.
+        case total(over: Bool, awayLogo: URL?, homeLogo: URL?)
         case none
     }
 
@@ -88,10 +90,14 @@ struct StoryRevealView: View {
     // MARK: Arrival — the words slam in before anything can be touched
 
     private var arriving: some View {
-        VStack(spacing: 6) {
-            Text("BIG")
-            Text("PLAY")
+        // One word per line, so two short words fill the screen and a long
+        // one ("INSIGHT") shrinks to fit instead of clipping.
+        VStack(spacing: 2) {
+            ForEach(Array(title.uppercased().split(separator: " ").enumerated()), id: \.offset) { _, word in
+                Text(String(word)).lineLimit(1).minimumScaleFactor(0.4)
+            }
         }
+        .padding(.horizontal, 20)
         .font(.system(size: 92, weight: .black))
         .italic()
         .foregroundStyle(.white)
@@ -107,7 +113,7 @@ struct StoryRevealView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
 
-            Text(kicker)
+            Text(title.uppercased())
                 .font(.system(size: 15, weight: .heavy))
                 .tracking(6)
                 .foregroundStyle(green)
@@ -216,16 +222,19 @@ struct StoryRevealView: View {
                 .overlay(alignment: .bottomTrailing) {
                     if let over { arrowBadge(over: over, size: 54).offset(x: 6, y: 6) }
                 }
-        case .over:
-            arrowBadge(over: true, size: 168)
-        case .under:
-            arrowBadge(over: false, size: 168)
+        case .total(let over, let awayLogo, let homeLogo):
+            HStack(spacing: -22) {
+                portrait(awayLogo, fit: .fit, inset: 22, plate: Color.white, ring: over ? green : Color.appAccentRed, size: 138)
+                portrait(homeLogo, fit: .fit, inset: 22, plate: Color.white, ring: over ? green : Color.appAccentRed, size: 138)
+            }
+            .overlay(alignment: .bottom) { arrowBadge(over: over, size: 66).offset(y: 26) }
+            .padding(.bottom, 22)
         case .none:
             EmptyView()
         }
     }
 
-    private func portrait(_ url: URL?, fit: ContentMode, inset: CGFloat, plate: Color, ring: Color) -> some View {
+    private func portrait(_ url: URL?, fit: ContentMode, inset: CGFloat, plate: Color, ring: Color, size: CGFloat = 168) -> some View {
         ZStack {
             Circle().fill(plate)
             AsyncImage(url: url) { phase in
@@ -239,7 +248,7 @@ struct StoryRevealView: View {
             .padding(inset)
             .clipShape(Circle())
         }
-        .frame(width: 168, height: 168)
+        .frame(width: size, height: size)
         .overlay(Circle().stroke(ring, lineWidth: 4))
         .shadow(color: ring.opacity(0.9), radius: breathe ? 34 : 20)
     }
@@ -248,15 +257,15 @@ struct StoryRevealView: View {
     private func arrowBadge(over: Bool, size: CGFloat) -> some View {
         let tint = over ? green : Color.appAccentRed
         return ZStack {
-            Circle().fill(tint.opacity(size > 100 ? 0.18 : 1))
-            Circle().stroke(tint, lineWidth: size > 100 ? 4 : 0)
+            Circle().fill(tint)
+            Circle().stroke(Color.black, lineWidth: 4)
             Image(systemName: over ? "arrow.up" : "arrow.down")
                 .font(.system(size: size * 0.5, weight: .black))
-                .foregroundStyle(size > 100 ? tint : .black)
-                .offset(y: size > 100 ? (breathe ? (over ? -5 : 5) : 0) : 0)
+                .foregroundStyle(over ? Color.black : Color.white)
+                .offset(y: size > 60 ? (breathe ? (over ? -3 : 3) : 0) : 0)
         }
         .frame(width: size, height: size)
-        .shadow(color: tint.opacity(0.9), radius: size > 100 ? (breathe ? 34 : 20) : 6)
+        .shadow(color: tint.opacity(0.9), radius: size > 60 ? 16 : 6)
         .accessibilityLabel(over ? "Over" : "Under")
     }
 
@@ -264,7 +273,7 @@ struct StoryRevealView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
 
-            Text(kicker)
+            Text(title.uppercased())
                 .font(.system(size: 14, weight: .heavy))
                 .tracking(6)
                 .foregroundStyle(green)
