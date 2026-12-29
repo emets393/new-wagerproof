@@ -110,3 +110,106 @@ key reads a full game in ~130ms.
 ⚠ `point` and `price` are **the book's current numbers**, not the line the pick was made at.
 A betslip link cannot point at a line the book no longer offers, so surfaces must show the
 number from this row next to the button rather than the pick's stored line.
+
+---
+
+# Player props
+
+Props land in the **same table**, with `player` set (game lines carry `player = ''`).
+The app's prop tables already use The Odds API's own market keys verbatim
+(`player_points`, `batter_hits`, `pitcher_outs`), so there is no mapping layer.
+
+```
+fetch_betslip_prop_links.py  --->  public.betslip_links   (player <> '')
+```
+
+## Only three sports have props
+
+Probed 2026-12-28 through the free `/events` + 1-credit `/markets` endpoints:
+
+| Sport | Player-prop markets on the board |
+|---|---|
+| NFL, NBA, MLB | full boards |
+| **NCAAB** | **zero**, across all 7 US books including DraftKings |
+| **CFB** | `player_anytime_td` only, DraftKings + Bovada |
+
+So props are an NFL/NBA/MLB feature. There is no college prop cost question.
+
+## Cost — this one is not free
+
+Props exist only on `/v4/sports/{sport}/events/{id}/odds`, which bills
+`[unique markets returned] × [regions]` **per event**. `includeLinks`/`includeSids`
+are still free, but the markets are not.
+
+| | measured |
+|---|---|
+| NBA, 10-game board | **90 credits/run** |
+| NFL | **9 credits/game** |
+| MLB (11 markets × ~15 games) | ~165/run (unverified, offseason) |
+| Hourly, worst in-season overlap | **~190k/month — ~4% of the 5M plan** |
+
+Hourly rather than `*/15`: per-event billing makes a 15-minute cadence four times
+the cost for no user-visible benefit on a prop button.
+
+## ⚠ Making props free
+
+`live_props.py` (here), `nba_props_live.py` and `mlb_fetch_player_props.py`
+(cfb_automation) **already buy these exact markets every run and discard the
+links**. Adding `includeLinks=true&includeSids=true` to those three calls would
+make prop links cost nothing and make `fetch_betslip_prop_links.py` redundant.
+
+That is the right end state. It is not done yet because it means editing three
+live capture jobs in two repos, where a bad edit costs prop **signals**, not just
+buttons. This script buys the data a second time to keep them untouched.
+
+## One trap: duplicate lines
+
+A book can post the same player/market/side at **more than one line** (FanDuel
+especially). Since `point` is not in the key, one batch then carries two rows for
+one key and PostgREST answers `21000 — ON CONFLICT DO UPDATE command cannot
+affect row a second time`. The collector collapses them to the line priced
+closest to standard −110 juice. On 2026-12-28 that was 48 of 5,163 rows (0.9%).
+
+## Book coverage on props
+
+Identical split to game lines — the same four books are usable:
+
+| Book | Ready prop rows (2026-12-28) |
+|---|---|
+| FanDuel | 1,872 |
+| DraftKings | 876 |
+| Fanatics | 735 |
+| Caesars | 416 |
+| BetMGM, BetRivers | 0 — templated, same `{state}` problem |
+
+---
+
+# Parlays
+
+**The Odds API has no parlay link and no parlay price.** Links are per *outcome*;
+the official deep-links release page documents a single-link fallback chain
+(outcome → market → event → homepage) and nothing multi-leg.
+
+What we do have is `sid` on every row — the bookmaker's own outcome id, which the
+docs say is there "to construct your own links". The single-leg URL shapes suggest
+multi-leg is supported, but **this is unverified**:
+
+| Book | Single-leg shape | Multi-leg outlook |
+|---|---|---|
+| DraftKings | `?outcomes=<sid>` | param is **plural** and the sid is the entire value — comma-joining is the obvious design |
+| Caesars | `?selectionIds=<sid>` | **plural** |
+| BetRivers | `?coupon={pickType}\|<sid>\|{wagerAmount}` | has an explicit **pickType** slot (single vs parlay) |
+| FanDuel | `addToBetslip?marketId=X&selectionId=Y` | **singular** params — least likely without repeats |
+
+⛔ Not verified in a browser: Chrome's safety restrictions block sportsbook
+domains, so this could not be tested from here. Confirm by hand before building
+on it — paste a comma-joined two-leg DraftKings URL into a browser and count the
+legs on the slip.
+
+⚠ **Pricing caveat if parlays ship.** `parlayGod/engine.ts` prices a ticket as the
+product of decimal odds (`combinedOddsText`), which is correct only for
+*independent* legs. `assemble()` supports same-game tickets (`uniqueSubjects:
+false`), and books reprice correlated same-game legs — usually worse. A same-game
+ticket that deep-links to a book will therefore show a different payout at the
+book than in our UI. Either restrict parlay hand-off to `onePerGame` tickets or
+stop displaying a computed price for same-game ones.

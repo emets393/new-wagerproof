@@ -625,3 +625,36 @@ services:
       - fromGroup: wagerproof-model-secrets
       - key: PYTHON_VERSION
         value: "3.11.9"
+
+  # --- PLAYER-PROP betslip deep links (NFL/NBA/MLB) -> betslip_links (player <> '').
+  # Companion to betslip-links, which does game lines. Props exist only on the
+  # PER-EVENT endpoint, which bills [markets] x [regions] PER EVENT, so unlike the
+  # bulk game-line call this one scales with the slate -- hence hourly, not */15.
+  # MEASURED: NBA 10-game board = 90 credits/run; NFL = 9/game. Worst in-season
+  # overlap ~6k/day => ~190k/month, about 4% of the 5M plan.
+  # ⛔ NCAAB and CFB are absent on purpose: probed 2026-12-28, NCAAB returns ZERO
+  # player-prop markets across all 7 US books and CFB returns only anytime-TD on
+  # two books. There is nothing to link to.
+  # ⚠ This buys prop markets a SECOND time. live_props.py / nba_props_live.py /
+  # mlb_fetch_player_props.py already fetch these exact markets every run and
+  # discard the links; adding includeLinks=true there would make this free and
+  # this cron redundant. Not done yet because it means editing three live capture
+  # jobs in two repos, where a bad edit costs prop SIGNALS and not just buttons.
+  - type: cron
+    name: betslip-prop-links
+    buildFilter:
+      paths:
+        - research/betslip/**
+        - research/requirements.txt
+        - render.yaml
+    runtime: python
+    schedule: "0 * * * *"      # hourly: per-event billing makes */15 four times the cost for no user benefit
+    buildCommand: >-
+      pip install requests &&
+      printf 'SUPABASE_SERVICE_KEY=%s\nODDS_API_KEY=%s\n'
+      "$SUPABASE_SERVICE_KEY" "$ODDS_API_KEY" > .env.local
+    startCommand: cd research/betslip && python3 fetch_betslip_prop_links.py --write
+    envVars:
+      - fromGroup: wagerproof-model-secrets
+      - key: PYTHON_VERSION
+        value: "3.11.9"
