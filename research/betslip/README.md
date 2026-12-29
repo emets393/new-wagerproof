@@ -98,11 +98,23 @@ buttons go missing.
 
 ## What the clients read
 
+**`public.betslip_links_live`, never the base table.**
+
 ```sql
 select bookmaker_key, bookmaker_title, market, selection, point, price, link
-from betslip_links
-where sport = $1 and game_id = $2 and link_is_template = false;
+from betslip_links_live
+where sport = $1 and game_id = $2;
 ```
+
+The view pins down the two rules a caller would otherwise have to remember:
+`commence_time > now()` and `link_is_template = false`.
+
+⛔ **Freshness is a READ-time guarantee, not a cron one.** A betslip sid dies at
+kickoff -- the book retires the pre-game market and answers a stale link with
+"one or more of your picks are not available", which users read as *our* bug. A
+pruner only runs when the cron runs, so between runs the table always holds
+started games; on 2026-12-29T01:38Z that was 1,824 rows across 11 games, the
+oldest 3h25m past kickoff. The pruner is hygiene. The view is the guarantee.
 
 Indexed by the primary key `(sport, game_id, bookmaker_key, market, selection)`; the anon
 key reads a full game in ~130ms.
