@@ -595,3 +595,33 @@ services:
       # set on the service itself.
       - key: RENDER_API_KEY
         sync: false
+
+  # --- Betslip deep links (all 5 sports) -> betslip_links on the CFB project.
+  # Powers the "Bet this at <book>" buttons on web + both native apps. One cron
+  # holds the only Odds API key; clients read (sport, game_id) from Postgres.
+  # ⛔ NOT client-side: the web bundle's VITE_THE_ODDS_API_KEY is downloadable by
+  # every visitor, and neither native app has an Odds API client at all.
+  # COST: bulk /odds = [markets] x [regions] = 3 credits per sport, and
+  # includeLinks/includeSids are FREE (verified 2026-12-28: a call with both
+  # returned x-requests-last: 3). Sports with no slate are skipped BEFORE the
+  # API call, so the off-season costs nothing. Worst case 15/run = ~43k/month,
+  # ~0.9% of the 5M plan. ⛔ Do not switch to the per-event endpoint for extra
+  # markets — that one bills per EVENT and would multiply this by the slate size.
+  - type: cron
+    name: betslip-links
+    buildFilter:
+      paths:
+        - research/betslip/**
+        - research/requirements.txt
+        - render.yaml
+    runtime: python
+    schedule: "*/15 * * * *"   # year-round: the script no-ops for out-of-season sports at zero credits
+    buildCommand: >-
+      pip install requests &&
+      printf 'SUPABASE_SERVICE_KEY=%s\nODDS_API_KEY=%s\n'
+      "$SUPABASE_SERVICE_KEY" "$ODDS_API_KEY" > .env.local
+    startCommand: cd research/betslip && python3 fetch_betslip_links.py --write
+    envVars:
+      - fromGroup: wagerproof-model-secrets
+      - key: PYTHON_VERSION
+        value: "3.11.9"
