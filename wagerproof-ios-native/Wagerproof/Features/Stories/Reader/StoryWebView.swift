@@ -21,12 +21,18 @@ struct StoryWebScreen: View {
     let shareURL: URL
     /// nil for an information-only story: no bet, so no Save pick button.
     let pickTitle: String?
+    var saveLabel = "Save pick"
+    /// Whether the Watchlist already holds it. The store owns this, so the
+    /// button is right even when the pick was saved from its game card.
+    let isSaved: Bool
     let onSavePick: () -> Void
+    var openLabel = "Open game"
     let onOpenGame: (() -> Void)?
+    /// Set when the pick is for subscribers and this reader is not one.
+    var onUnlock: (() -> Void)? = nil
     let onClose: () -> Void
 
     @State private var progress = 0.0
-    @State private var saved = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,19 +86,30 @@ struct StoryWebScreen: View {
 
     @ViewBuilder
     private var actionBar: some View {
-        if pickTitle != nil || onOpenGame != nil {
+        if pickTitle != nil || onOpenGame != nil || onUnlock != nil {
             HStack(spacing: 10) {
+                if let onUnlock {
+                    Button(action: onUnlock) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "lock.fill").font(.system(size: 14, weight: .bold))
+                            Text("Unlock the pick").font(.system(size: 15, weight: .heavy))
+                        }
+                        .foregroundStyle(Color(hex: 0x052E16))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Color.appPrimary, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
                 if let pickTitle {
                     Button {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        saved = true
                         onSavePick()
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: saved ? "bookmark.fill" : "bookmark")
+                            Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
                                 .font(.system(size: 15, weight: .bold))
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(saved ? "Saved" : "Save pick").font(.system(size: 15, weight: .heavy))
+                                Text(isSaved ? "Saved" : saveLabel).font(.system(size: 15, weight: .heavy))
                                 Text(pickTitle).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                             }
                         }
@@ -105,11 +122,11 @@ struct StoryWebScreen: View {
                 if let onOpenGame {
                     Button(action: onOpenGame) {
                         HStack(spacing: 6) {
-                            Text("Open game").font(.system(size: 15, weight: .semibold))
+                            Text(openLabel).font(.system(size: 15, weight: .semibold))
                             Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
                         }
                         .foregroundStyle(Color.appTextPrimary)
-                        .frame(maxWidth: pickTitle == nil ? .infinity : 132, minHeight: 52)
+                        .frame(maxWidth: pickTitle == nil && onUnlock == nil ? .infinity : 132, minHeight: 52)
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appBorderStrong))
                     }
                     .buttonStyle(.plain)

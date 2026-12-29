@@ -80,6 +80,7 @@
 		24D8B107CF4A7554EA6D55EF /* achievement_Experience2500_locked.png in Resources */ = {isa = PBXBuildFile; fileRef = 22C2472437A8F79A56224487 /* achievement_Experience2500_locked.png */; };
 		25345702ECD1901E32EEEC1B /* WagerBotMarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18D8799AEA2A3BAE2D733E3 /* WagerBotMarkdownText.swift */; };
 		2582CF98ABDB836D594C9F5D /* AgentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 650D832C56280DC6CA24ECC4 /* AgentsView.swift */; };
+		25EC9C88072A0418E40DB3DD /* StoryFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F550B128890F79C204C5A06 /* StoryFlowView.swift */; };
 		25EFEB1485EA77E183E5B964 /* ModelAccuracyWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E853F2E6DAF54359DB2EAFAB /* ModelAccuracyWidget.swift */; };
 		25F06B67989B9516F143A8C7 /* OnboardingAcquisitionPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 459B9501529CEFCB117ABBE6 /* OnboardingAcquisitionPage.swift */; };
 		2608DC7275CBB99C729C787C /* WatchlistSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */; };
@@ -194,6 +195,7 @@
 		5E5BD5ED39BDDBCDB838D64B /* WatchlistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F19E916FE420D0BFEABCE1 /* WatchlistStore.swift */; };
 		5EACB93606C90957BD791E22 /* Slide1_Create247Agent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0D790D42EF9779CD687AB6 /* Slide1_Create247Agent.swift */; };
 		5EC57B2192F612BB0A37EE94 /* AgentCardGlyphTexture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 671E478C81CC0F0DDCC193BB /* AgentCardGlyphTexture.swift */; };
+		5ECB1B868E9EFFF239518303 /* StoryPickActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 323975E33545685F90BFC879 /* StoryPickActions.swift */; };
 		5F14C48ED29339D251205A67 /* PicksWidgetCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52B002FAC5C80163AEDE240F /* PicksWidgetCard.swift */; };
 		5FE8DF96E12E11F8033654F8 /* SystemsLeaderboardViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560BE5227968AF7815CA797A /* SystemsLeaderboardViews.swift */; };
 		605161080B611D7F65246D3E /* OnboardingPageSlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A2FA5E83EE34AA09998738 /* OnboardingPageSlot.swift */; };
@@ -621,6 +623,7 @@
 		3033F967BC20361036B244DF /* NFLRecentGamesChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NFLRecentGamesChart.swift; sourceTree = "<group>"; };
 		319FA025225D009DC5E095B1 /* achievement_Top100.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = achievement_Top100.png; sourceTree = "<group>"; };
 		31C3A32F17A1F0177B86FBCF /* SubmitFeatureRequestSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubmitFeatureRequestSheet.swift; sourceTree = "<group>"; };
+		323975E33545685F90BFC879 /* StoryPickActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryPickActions.swift; sourceTree = "<group>"; };
 		32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSwipe.swift; sourceTree = "<group>"; };
 		33AD6A44222CB0E75550D979 /* OnboardingBettingPitfallsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingBettingPitfallsPage.swift; sourceTree = "<group>"; };
 		343AB2A5B66879F126B12A96 /* AgentWinAlertsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentWinAlertsRow.swift; sourceTree = "<group>"; };
@@ -708,6 +711,7 @@
 		5C7B86B318D01E5B0CE458EE /* OutlierSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlierSections.swift; sourceTree = "<group>"; };
 		5C923A986E5B85293A3DD8EF /* WagerBotConversationsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WagerBotConversationsSheet.swift; sourceTree = "<group>"; };
 		5D007509A78D378558DD7412 /* AgentHRBottomSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentHRBottomSheet.swift; sourceTree = "<group>"; };
+		5F550B128890F79C204C5A06 /* StoryFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryFlowView.swift; sourceTree = "<group>"; };
 		5F5D472437832BE76291DFEF /* BullpenFatigueCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BullpenFatigueCard.swift; sourceTree = "<group>"; };
 		5F8743FE6234353DDA63EDB5 /* ScoreboardFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreboardFixtures.swift; sourceTree = "<group>"; };
 		60380FB049EEBF28E1F01520 /* AgentNameSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentNameSuggestions.swift; sourceTree = "<group>"; };
@@ -2208,6 +2212,8 @@
 		FA17B44B3D0A9F3808CC41D8 /* Reader */ = {
 			isa = PBXGroup;
 			children = (
+				5F550B128890F79C204C5A06 /* StoryFlowView.swift */,
+				323975E33545685F90BFC879 /* StoryPickActions.swift */,
 				C2A2083AE1B62137861B0C7A /* StoryRevealView.swift */,
 				E8815AA146B02D9C849EC58D /* StoryWebSample.swift */,
 				ECD822C05B0B950599386F1F /* StoryWebView.swift */,
@@ -2862,7 +2868,9 @@
 				40BEDACD7616E3FA82D753E2 /* Step5CustomInsightsView.swift in Sources */,
 				C6E1DB8CC7673F74EB6A8D31 /* Step6ReviewView.swift in Sources */,
 				DE1C89A3C9F619C363561540 /* StoryAudienceView.swift in Sources */,
+				25EC9C88072A0418E40DB3DD /* StoryFlowView.swift in Sources */,
 				FDC0137F0F4CF6E3C7A5F67C /* StoryInboxView.swift in Sources */,
+				5ECB1B868E9EFFF239518303 /* StoryPickActions.swift in Sources */,
 				4D6C69D60FBF038D33E6C06E /* StoryRevealView.swift in Sources */,
 				438434027119392FCEB7B911 /* StoryTriggerDetailView.swift in Sources */,
 				ED8357FDCA6FCBF67CCB2240 /* StoryWebSample.swift in Sources */,

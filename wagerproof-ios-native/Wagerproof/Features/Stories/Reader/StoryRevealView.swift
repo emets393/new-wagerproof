@@ -19,6 +19,8 @@ struct StoryRevealView: View {
     let pickTitle: String?
     /// The picture over the pick: who or what the bet is on.
     var art: Art = .none
+    /// "+2 more picks inside", when the story carries several.
+    var moreNote: String? = nil
     /// Plays the hold by itself. Screenshot and recording runs only.
     var autoplay = false
     /// The user tapped through to the article.
@@ -27,12 +29,12 @@ struct StoryRevealView: View {
     /// One picture per kind of bet, so a glance says what the play is.
     enum Art: Equatable {
         /// Spread or moneyline: the team being bet.
-        case team(logo: URL?)
+        case team(logo: URL?, label: String? = nil)
         /// Player prop: the player's face, with which way the bet goes.
-        case player(headshot: URL?, over: Bool?)
+        case player(headshot: URL?, over: Bool?, initials: String? = nil)
         /// A total: both teams, so it is clear which game, with a green arrow
         /// up for the over or a red arrow down for the under.
-        case total(over: Bool, awayLogo: URL?, homeLogo: URL?)
+        case total(over: Bool, awayLogo: URL?, homeLogo: URL?, awayLabel: String? = nil, homeLabel: String? = nil)
         case none
     }
 
@@ -215,17 +217,17 @@ struct StoryRevealView: View {
     @ViewBuilder
     private var artView: some View {
         switch art {
-        case .team(let logo):
-            portrait(logo, fit: .fit, inset: 26, plate: Color.white, ring: green)
-        case .player(let headshot, let over):
-            portrait(headshot, fit: .fill, inset: 0, plate: Color(hex: 0x1F1F1F), ring: green)
+        case .team(let logo, let label):
+            portrait(logo, fit: .fit, inset: 26, plate: Color.white, ring: green, fallback: label)
+        case .player(let headshot, let over, let initials):
+            portrait(headshot, fit: .fill, inset: 0, plate: Color(hex: 0x1F1F1F), ring: green, fallback: initials)
                 .overlay(alignment: .bottomTrailing) {
                     if let over { arrowBadge(over: over, size: 54).offset(x: 6, y: 6) }
                 }
-        case .total(let over, let awayLogo, let homeLogo):
+        case .total(let over, let awayLogo, let homeLogo, let awayLabel, let homeLabel):
             HStack(spacing: -22) {
-                portrait(awayLogo, fit: .fit, inset: 22, plate: Color.white, ring: over ? green : Color.appAccentRed, size: 138)
-                portrait(homeLogo, fit: .fit, inset: 22, plate: Color.white, ring: over ? green : Color.appAccentRed, size: 138)
+                portrait(awayLogo, fit: .fit, inset: 22, plate: Color.white, ring: over ? green : Color.appAccentRed, size: 138, fallback: awayLabel)
+                portrait(homeLogo, fit: .fit, inset: 22, plate: Color.white, ring: over ? green : Color.appAccentRed, size: 138, fallback: homeLabel)
             }
             .overlay(alignment: .bottom) { arrowBadge(over: over, size: 66).offset(y: 26) }
             .padding(.bottom, 22)
@@ -234,14 +236,21 @@ struct StoryRevealView: View {
         }
     }
 
-    private func portrait(_ url: URL?, fit: ContentMode, inset: CGFloat, plate: Color, ring: Color, size: CGFloat = 168) -> some View {
+    private func portrait(_ url: URL?, fit: ContentMode, inset: CGFloat, plate: Color, ring: Color, size: CGFloat = 168, fallback: String? = nil) -> some View {
         ZStack {
             Circle().fill(plate)
             AsyncImage(url: url) { phase in
                 if let image = phase.image {
                     image.resizable().aspectRatio(contentMode: fit)
+                } else if let fallback, url == nil || phase.error != nil {
+                    // No picture on file (most small schools): the short name stands in.
+                    Text(fallback)
+                        .font(.system(size: size * 0.26, weight: .black))
+                        .minimumScaleFactor(0.5)
+                        .lineLimit(1)
+                        .foregroundStyle(plate == .white ? Color.black : Color.white)
+                        .padding(.horizontal, 10)
                 } else {
-                    // Still loading, or no picture for this one: the plate alone reads fine.
                     Color.clear
                 }
             }
@@ -336,6 +345,14 @@ struct StoryRevealView: View {
                 .foregroundStyle(Color.appTextSecondary)
                 .padding(.top, 14)
                 .opacity(showTagline ? 1 : 0)
+
+            if let moreNote {
+                Text(moreNote)
+                    .font(.system(size: 14, weight: .heavy))
+                    .foregroundStyle(green)
+                    .padding(.top, 10)
+                    .opacity(showTagline ? 1 : 0)
+            }
 
             Spacer(minLength: 0)
 
@@ -433,6 +450,8 @@ struct StoryRevealView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
+            // Recordings cannot tap the button, so they move on by themselves.
+            if autoplay { DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { finish() } }
         }
     }
 

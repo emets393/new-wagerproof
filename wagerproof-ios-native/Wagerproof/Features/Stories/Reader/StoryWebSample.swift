@@ -1,4 +1,7 @@
 #if DEBUG
+import Foundation
+import WagerproofModels
+
 /// One sample story page for the `-storyWebPreview` screenshot target. The real
 /// reader loads the published page by address; nothing ships from this file.
 enum StoryWebSample {
@@ -20,5 +23,23 @@ enum StoryWebSample {
 <div style="font-size: 11px; color: #94A3B8; text-align: center; padding-top: 2px">Agent picks as of 11:40 AM ET</div>
 </div></body></html>
 """#
+
+    /// A sample of what `get_story` returns, one per kind of bet.
+    static func story(_ kind: String) -> StoryPage? {
+        let teams = #""sport":"nba","game_id":"401810412","game_key":"nba|401810412","starts_at":"2026-12-30T01:00:00+00:00","matchup":"MIL @ OKC","away":{"name":"Milwaukee Bucks","abbr":"MIL"},"home":{"name":"Oklahoma City Thunder","abbr":"OKC"},"period":"full""#
+        let (title, pick): (String, String) = switch kind {
+        case "player": ("He has cleared this number in 8 of his last 10",
+                        #""market":"prop","side":"over","line":29.5,"price":-112,"player":"Giannis Antetokounmpo","prop_market":"player_points","title":"Giannis Antetokounmpo Over 29.5 Points (-112)""#)
+        case "over": ("The model and three signals all point up",
+                      #""market":"total","side":"over","line":229.5,"price":-113,"title":"Over 229.5 (-113)""#)
+        case "under": ("This referee crew keeps games low",
+                       #""market":"total","side":"under","line":226.5,"price":-109,"title":"Under 226.5 (-109)""#)
+        default: ("Every agent betting this spread is on the Bucks",
+                  #""market":"spread","side":"away","line":12.5,"price":-110,"title":"Bucks Spread (+12.5)""#)
+        }
+        let intro = UserDefaults.standard.string(forKey: "storyRevealTitle") ?? "Big Play"
+        let json = #"{"id":"7B0B7C1E-5C0B-4F5E-9B43-0D6E6E7B8A11","situation":"agent_consensus","title":"\#(title)","teaser":null,"dramatic_intro":true,"intro_title":"\#(intro)","has_picks":true,"picks_locked":false,"picks":[{\#(teams),\#(pick)}]}"#
+        return try? JSONDecoder().decode(StoryPage.self, from: Data(json.utf8))
+    }
 }
 #endif

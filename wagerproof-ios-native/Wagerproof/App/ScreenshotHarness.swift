@@ -108,7 +108,7 @@ struct ScreenshotHarnessView: View {
                 StoryWebScreen(
                     source: .html(StoryWebSample.html, baseURL: URL(string: "https://wagerproof.bet")),
                     shareURL: URL(string: "https://wagerproof.bet/edge/bucks-agents")!,
-                    pickTitle: "Bucks Spread (+12.5)",
+                    pickTitle: "Bucks Spread (+12.5)", isSaved: false,
                     onSavePick: {}, onOpenGame: {}, onClose: {}
                 )
             }

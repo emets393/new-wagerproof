@@ -166,15 +166,34 @@ and stored on the `stories` row (migration `20261230100000_story_audience.sql`, 
 Not built: the send itself. These settings are saved but nothing reads
 `target_subscription` / `target_platforms` yet.
 
-## Story reader (iOS) — shell only
+## Story reader (iOS)
 
-`Wagerproof/Features/Stories/Reader/StoryWebView.swift` shows a story as its web page
-inside the app (`WKWebView`), so one HTML page serves the app and search. The header
-(close, address, share) and the bottom bar (Save pick, Open game) are native; tapped links
-inside the page are refused so the user cannot wander off. **Not wired to anything yet:**
-there is no published story page to load, Save pick and Open game are callbacks with no
-implementation behind them, and no notification opens it. To see it: launch with
-`-uiScreenshotMode mainTabs -offlineBackend -storyWebPreview` (DEBUG, sample page).
+`Reader/StoryFlowView.swift` is a story from start to finish: the big-play intro when
+`dramatic_intro` is on, then the story page. `StoryPresenter.shared.current` is the one
+story on screen; the tab shell presents it full screen through the `StoryCover` modifier
+(`MainTabView`). The page loads underneath the intro, so it is ready when the intro ends.
+
+The page is a web page shown in the app (`Reader/StoryWebView.swift`, `WKWebView`) under a
+native header (close, address, share) and a native bottom bar. Links inside the page are
+refused so the user cannot wander off. The page never has to know it is in an app,
+because everything that touches the app is a native button:
+
+| Button | What it does |
+|---|---|
+| **Save pick** | `StoryPickActions.watchlistPick` turns the standard pick into a `WatchlistPick` with the same builders the game cards use, so a pick saved here and the same pick saved from its game card are one entry. Tapping again removes it. The button reads Saved from the Watchlist itself. Several picks: "Save all N picks". |
+| **Open game** | Closes the story and opens the game card (`MainTabView.openStoryGame`, matched on `game_key`). A game that is not on the loaded slate lands on that league's feed. |
+| **Open player** | For a prop: closes the story and opens the player's prop page (`tabStore.openProps`). |
+| **Unlock the pick** | Shown instead of Save pick when `get_story` returns `picks_locked`. Closes the story and opens the paywall. |
+
+A story about several games gets "Open games" and a chooser. An information-only story
+has no Save pick button.
+
+`StoryReaderService.fetch(id:)` reads a story through `get_story` into `StoryPage`.
+**Nothing opens a real story yet:** there is no published page address to load and no
+notification route, so the only caller of the flow is the preview. To watch it: launch with
+`-uiScreenshotMode mainTabs -offlineBackend -storyFlowPreview` (add
+`-storyRevealArt team|player|over|under`). The preview plays the intro and saves the pick
+by itself; Open game needs a tap.
 
 ## Big-play intro (iOS)
 
@@ -207,6 +226,11 @@ seconds. Measured at 3.0s in a simulator recording.
 
 An information-only or locked story has no pick, so the headline is the hero. With Reduce
 Motion on, the field, flash and shake are dropped and the count and ring still work.
+The picture is chosen from the pick by `StoryPickActions.art`: team logos from the
+app's own logo tables (a school with no logo on file shows its short name), and the
+player's photo from today's prop boards (initials when the player is not on one). A story
+with several picks leads with the first and adds "+N more picks inside".
+
 **Not wired to a notification yet.** To watch it: launch with
 `-uiScreenshotMode mainTabs -offlineBackend -storyRevealPreview` (holds itself).
 
