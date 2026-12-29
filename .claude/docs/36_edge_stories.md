@@ -478,3 +478,25 @@ are readable by any signed-in user.
 On 2026-12-29 `user_push_tokens` held 394 iOS tokens and 1 Android token. Android is
 not registering devices for push, so a story push would reach almost no Android users
 until that is fixed.
+
+## Android
+
+STATUS: the reader side is ported and compiles; **nothing on Android has been run on a
+device or emulator**, and the owner's screens are not ported.
+
+| Piece | Android | Where |
+|---|---|---|
+| Story notification opens the story | built | `WagerproofMessagingService.pushRoute`, `MainActivity`, `DeepLinkRoute.Story`, `RootHost` |
+| Story page inside the app (WebView, links refused, Share, Save pick, Unlock) | built | `features/stories/StoryFlowScreen.kt` |
+| Big-play intro (3-second hold, owner's phrase, burst, pick, button into the story) | built, plainer than iPhone: no team logo / player face / over-under arrow picture | same file |
+| Stories list from the side menu | built | `features/stories/StoryListScreen.kt` |
+| Open game / Open player from a story | NOT built | |
+| Owner screens (trigger inbox, writer chat, audience, review & send, write a story) | NOT built: the owner sends from an iPhone | |
+
+**Android cannot receive any notification today.** Firebase is skipped when
+`app/google-services.json` is absent, the release workflow has never run, and hand builds
+had no such file: on 2026-12-29 `user_push_tokens` held one Android row (inactive)
+against 394 iOS. A signed release now fails to build without the file
+(`app/build.gradle.kts`). Getting Android users registered needs the file from the
+Firebase console and a new Play release.
+

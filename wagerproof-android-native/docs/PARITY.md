@@ -167,3 +167,10 @@ with the real distribution identity and external dashboards:
 
 These are external release checks; the side-by-side `.debug` build cannot resolve Play products
 registered only for the production application ID.
+
+## Edge Stories (2026-12-29)
+
+Reader side ported, compile-checked only: story notification route, in-app story page,
+big-play intro (no pick picture yet), Stories list. Not ported: Open game / player from a
+story, and every owner screen. Details and the Android push-registration gap:
+`.claude/docs/36_edge_stories.md` § Android.

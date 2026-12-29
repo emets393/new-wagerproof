@@ -140,6 +140,8 @@ fun SideMenuSheet(modifier: Modifier = Modifier) {
         InsetGroupedSection(title = "More", modifier = Modifier.padding(horizontal = Spacing.lg)) {
             MenuRow("Settings", AppIcon.GEARSHAPE_FILL.imageVector) { dismiss(); tabStore.isSettingsPresented = true }
             InsetGroupedDivider()
+            MenuRow("Stories", AppIcon.BOLT_FILL.imageVector) { dismiss(); tabStore.isStoriesPresented = true }
+            InsetGroupedDivider()
             MenuRow("Feature Requests", AppIcon.LIGHTBULB_FILL.imageVector) { dismiss(); tabStore.isFeatureRequestsPresented = true }
             InsetGroupedDivider()
             MenuRow("Roast Mode", AppIcon.FLAME_FILL.imageVector) { dismiss(); tabStore.isRoastPresented = true }

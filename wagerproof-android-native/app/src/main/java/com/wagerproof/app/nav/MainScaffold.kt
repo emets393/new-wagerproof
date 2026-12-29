@@ -343,6 +343,20 @@ fun MainScaffold(modifier: Modifier = Modifier) {
     if (learnStore.activeTopic != null) {
         ShellBottomSheet(onDismiss = { learnStore.closeSheet() }) { LearnWagerProofSheet() }
     }
+    if (tabStore.isStoriesPresented) {
+        ShellBottomSheet(onDismiss = { tabStore.isStoriesPresented = false }) {
+            com.wagerproof.app.features.stories.StoryListScreen(onOpen = { id ->
+                tabStore.isStoriesPresented = false
+                com.wagerproof.app.features.stories.StoryPresenter.show(id)
+            })
+        }
+    }
+    // Last, so a story covers every tab and sheet beneath it.
+    com.wagerproof.app.features.stories.StoryPresenter.current?.let { story ->
+        FullScreenOverlay(onDismiss = { com.wagerproof.app.features.stories.StoryPresenter.close() }) {
+            com.wagerproof.app.features.stories.StoryFlowScreen(story, graph, currentUserId)
+        }
+    }
 }
 
 /**

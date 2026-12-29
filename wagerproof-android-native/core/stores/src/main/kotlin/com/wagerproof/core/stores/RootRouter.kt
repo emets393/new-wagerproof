@@ -128,6 +128,9 @@ sealed interface DeepLinkRoute {
      */
     data class Props(val link: HomePropsLink = HomePropsLink()) : DeepLinkRoute
 
+    /** An Edge Story, opened over whatever tab is showing. `wagerproof://story/<id>`. */
+    data class Story(val id: String) : DeepLinkRoute
+
     companion object {
         fun fromUri(uri: Uri): DeepLinkRoute? {
             if (uri.scheme != "wagerproof") return null
@@ -135,10 +138,15 @@ sealed interface DeepLinkRoute {
             return if (host == "props") {
                 fun value(name: String) = uri.getQueryParameter(name)
                 Props(HomePropsLink.of(value("sport"), value("player"), value("market"), value("prop_id")))
+            } else if (host == "story") {
+                // An id that does not look like one is not worth an error screen: open the feed.
+                uri.lastPathSegment?.lowercase()?.takeIf(STORY_ID::matches)?.let(::Story) ?: Feed
             } else {
                 fromHost(host)
             }
         }
+
+        private val STORY_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
         private fun fromHost(host: String?): DeepLinkRoute = when (host) {
             "agents" -> Agents

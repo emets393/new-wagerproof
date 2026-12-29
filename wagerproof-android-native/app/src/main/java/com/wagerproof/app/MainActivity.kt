@@ -61,8 +61,9 @@ class MainActivity : ComponentActivity() {
         // FCM background notifications arrive as launcher extras. Accept only
         // known in-app destinations here, never an arbitrary URL from a push.
         if (intent?.action == Intent.ACTION_MAIN) {
-            val route = intent.getStringExtra("route")?.trim('/')
-            if (route in setOf("agents", "feed", "outliers")) {
+            val raw = intent.getStringExtra("route")
+            if (raw != null) {
+                val route = WagerproofMessagingService.pushRoute(raw, intent.getStringExtra("story_id"))
                 intent.removeExtra("route")
                 graph.rootRouter.handle(Uri.parse("wagerproof://$route"))
             }

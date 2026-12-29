@@ -26,10 +26,7 @@ class WagerproofMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val title = message.notification?.title ?: message.data["title"] ?: "WagerProof"
         val body = message.notification?.body ?: message.data["body"] ?: return
-        val route = message.data["route"]
-            ?.trim('/')
-            ?.takeIf { it in setOf("agents", "outliers", "feed") }
-            ?: "feed"
+        val route = pushRoute(message.data["route"], message.data["story_id"])
         showNotification(title, body, route, message.messageId)
     }
 
@@ -65,6 +62,19 @@ class WagerproofMessagingService : FirebaseMessagingService() {
         // Shared with the server payload and the manifest default — see
         // NotificationService.REMOTE_CHANNEL_ID for the full contract.
         const val CHANNEL_ID = NotificationService.REMOTE_CHANNEL_ID
+
+        private val STORY_ID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+        /**
+         * The in-app destination a push may open: a known tab, or one story.
+         * Never an arbitrary URL from a payload. A story push without a usable
+         * id opens the feed.
+         */
+        fun pushRoute(route: String?, storyId: String?): String = when (val name = route?.trim('/')) {
+            "agents", "outliers", "feed" -> name
+            "story" -> storyId?.takeIf(STORY_ID::matches)?.let { "story/${it.lowercase()}" } ?: "feed"
+            else -> "feed"
+        }
 
         /** Also called at process launch for FCM's automatic background UI. */
         fun ensureNotificationChannel(context: Context) {
