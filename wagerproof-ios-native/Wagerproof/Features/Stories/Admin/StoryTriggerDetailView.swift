@@ -15,6 +15,10 @@ struct StoryTriggerDetailView: View {
     @State private var subjects: [StoryCandidateSubject] = []
     @State private var isLoading = true
     @State private var errorText: String?
+    @State private var notes = ""
+    @State private var isWriting = false
+    @State private var thread: StoryThread?
+    @State private var showChat = false
 
     private var lead: StoryCandidateSubject? { subjects.first { !$0.removed } ?? subjects.first }
 
@@ -30,6 +34,7 @@ struct StoryTriggerDetailView: View {
                 } else {
                     if let lead { scoreCard(lead) }
                     subjectsCard
+                    notesCard
                 }
             }
             .padding(.horizontal, 18)
@@ -39,6 +44,26 @@ struct StoryTriggerDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { actionBar }
         .task { await load() }
+        .navigationDestination(isPresented: $showChat) {
+            if let thread {
+                StoryWriterChatView(thread: thread)
+            }
+        }
+    }
+
+    private var notesCard: some View {
+        card("YOUR NOTES TO THE WRITER") {
+            TextField("What to lead with, what to mention, the tone…", text: $notes, axis: .vertical)
+                .lineLimit(3...8)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.appTextPrimary)
+                .padding(12)
+                .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appBorderStrong))
+            Text("Nothing is written until you tap Write it up.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.appTextSecondary)
+        }
     }
 
     private var header: some View {
@@ -130,6 +155,22 @@ struct StoryTriggerDetailView: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appBorderStrong))
             }
             .buttonStyle(.plain)
+            .frame(maxWidth: 120)
+
+            Button {
+                Task { await writeItUp() }
+            } label: {
+                HStack(spacing: 8) {
+                    if isWriting { ProgressView().tint(Color.appSurface) }
+                    Text(isWriting ? "Writing…" : (candidate.storyId == nil ? "Write it up" : "Open draft"))
+                        .font(.system(size: 15, weight: .heavy))
+                }
+                .foregroundStyle(Color.appSurface)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Color.appPrimary, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .disabled(isWriting || subjects.allSatisfy(\.removed))
         }
         .padding(.horizontal, 18)
         .padding(.top, 12)
@@ -170,6 +211,25 @@ struct StoryTriggerDetailView: View {
             await onChanged()
         } catch {
             subjects[index].removed = !next
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func writeItUp() async {
+        isWriting = true
+        defer { isWriting = false }
+        do {
+            // A trigger that already has a story opens its thread as-is; only a
+            // first tap, or a tap with new notes, costs a model call.
+            if let storyId = candidate.storyId, notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                thread = try await StoryAdminService.fetchThread(storyId: storyId)
+            } else {
+                thread = try await StoryAdminService.writeStory(candidateId: candidate.id, notes: notes)
+                await onChanged()
+            }
+            errorText = nil
+            showChat = true
+        } catch {
             errorText = error.localizedDescription
         }
     }

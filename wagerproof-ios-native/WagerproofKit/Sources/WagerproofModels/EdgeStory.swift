@@ -109,3 +109,63 @@ public enum StorySituation {
         }
     }
 }
+
+// MARK: - Editor thread
+
+/// What the writer returned: the words only. Every stat and chart on the story
+/// page is drawn by the app from the fact sheet, never from this.
+public struct StoryDraft: Codable, Hashable, Sendable {
+    public let headline: String
+    public let pushTitle: String
+    public let pushBody: String
+    public let read: [String]
+    public let note: String
+
+    enum CodingKeys: String, CodingKey {
+        case headline, read, note
+        case pushTitle = "push_title"
+        case pushBody = "push_body"
+    }
+}
+
+public struct StoryMessage: Codable, Identifiable, Hashable, Sendable {
+    public let id: UUID
+    /// `owner` or `writer`.
+    public let role: String
+    public let body: String?
+    public let draft: StoryDraft?
+
+    public var isOwner: Bool { role == "owner" }
+}
+
+public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let candidateId: UUID?
+    public let situation: String
+    public let status: String
+    public let title: String?
+    public let pushTitle: String?
+    public let pushBody: String?
+    public let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, situation, status, title, error
+        case candidateId = "candidate_id"
+        case pushTitle = "push_title"
+        case pushBody = "push_body"
+    }
+}
+
+/// One round trip with the writer: the story as it now stands, the whole
+/// thread, and anything the number check still objects to in the latest draft.
+public struct StoryThread: Codable, Sendable {
+    public let story: EdgeStory
+    public let messages: [StoryMessage]
+    public let warnings: [String]
+
+    public init(story: EdgeStory, messages: [StoryMessage], warnings: [String]) {
+        self.story = story
+        self.messages = messages
+        self.warnings = warnings
+    }
+}

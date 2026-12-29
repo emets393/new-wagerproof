@@ -75,4 +75,63 @@ public enum StoryAdminService {
             .eq("id", value: candidateId.uuidString.lowercased())
             .execute()
     }
+
+    // MARK: - Writer
+
+    // The writer runs in the `story-writer` edge function, which re-checks the
+    // admin role itself. A story is written only when the owner asks here.
+    private struct WriterRequest: Encodable {
+        let action: String
+        var candidate_id: String?
+        var story_id: String?
+        var message_id: String?
+        var notes: String?
+        var message: String?
+    }
+
+    /// First draft for a trigger, with the owner's notes.
+    public static func writeStory(candidateId: UUID, notes: String) async throws -> StoryThread {
+        try await writer(WriterRequest(action: "start", candidate_id: candidateId.uuidString.lowercased(), notes: notes))
+    }
+
+    /// Another draft after a note from the owner.
+    public static func reply(storyId: UUID, message: String) async throws -> StoryThread {
+        try await writer(WriterRequest(action: "reply", story_id: storyId.uuidString.lowercased(), message: message))
+    }
+
+    /// Make an earlier draft the current one.
+    public static func useDraft(storyId: UUID, messageId: UUID) async throws -> StoryThread {
+        try await writer(WriterRequest(
+            action: "use_draft",
+            story_id: storyId.uuidString.lowercased(),
+            message_id: messageId.uuidString.lowercased()
+        ))
+    }
+
+    /// The thread as it stands, read straight from the tables. Opening a story
+    /// that already has drafts must not cost a model call.
+    public static func fetchThread(storyId: UUID) async throws -> StoryThread {
+        let main = await MainSupabase.shared.client
+        let id = storyId.uuidString.lowercased()
+        let story: EdgeStory = try await main
+            .from("stories")
+            .select("id,candidate_id,situation,status,title,push_title,push_body,error")
+            .eq("id", value: id)
+            .single()
+            .execute()
+            .value
+        let messages: [StoryMessage] = try await main
+            .from("story_messages")
+            .select("id,role,body,draft")
+            .eq("story_id", value: id)
+            .order("created_at")
+            .execute()
+            .value
+        return StoryThread(story: story, messages: messages, warnings: [])
+    }
+
+    private static func writer(_ request: WriterRequest) async throws -> StoryThread {
+        let main = await MainSupabase.shared.client
+        return try await main.functions.invoke("story-writer", options: FunctionInvokeOptions(body: request))
+    }
 }

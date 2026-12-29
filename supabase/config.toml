@@ -113,6 +113,9 @@ verify_jwt = false  # Internal worker, auth via x-internal-secret or service rol
 [functions.admin-push-broadcast]
 verify_jwt = true  # Admin gateway, JWT + has_role check
 
+[functions.story-writer]
+verify_jwt = true  # Owner's story editor loop, JWT + has_role check
+
 [functions.revenuecat-webhook]
 verify_jwt = false  # External webhook from RevenueCat, auth via custom Authorization header
 

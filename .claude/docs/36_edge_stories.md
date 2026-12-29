@@ -1,9 +1,10 @@
 # 36. Edge Stories
 
 > **STATUS: PARTIALLY BUILT.** The detection layer and candidate queue below are written
-> and tested against live data, and the first two owner screens exist on iOS (see
-> "Owner screens"). Story writing (OpenAI), the writer chat, the send screen, the
-> user-facing story page and the push send are **not built** — the sections marked
+> and tested against live data. The owner inbox, trigger and writer-chat screens exist on
+> iOS, and the `story-writer` edge function is written but **not deployed** (see "Owner
+> screens" and "The writer"). The send screen, create-my-own, the user-facing story
+> page and the push send are **not built** — the sections marked
 > PROPOSAL describe intent, not code.
 >
 > **Installed 2026-12-29:** the detector functions (sports DB) and the tables + agent
@@ -108,8 +109,33 @@ hidden unless `AdminModeStore.isAdmin`, and the tables are RLS-gated to admins a
 - `WagerproofServices/StoryAdminService.swift` reads and updates the tables directly;
   there is no RPC in front of them. Models are in `WagerproofModels/EdgeStory.swift`.
 
-Not built: notes to the writer, "Write it up", the chat, send, and create-my-own.
-Android has none of this yet.
+- The trigger screen also has the notes box and **Write it up**, which opens
+  `StoryWriterChatView.swift`: the owner's notes, each draft (headline, the notification
+  as it will arrive, the read), "Use this one" on earlier drafts, and a reply box.
+
+Not built: send, and create-my-own. Android has none of this yet.
+
+## The writer
+
+`supabase/functions/story-writer/` — JWT + `has_role('admin')`. **Written, not deployed**;
+until it is, Write it up fails with a function-not-found error. Needs `OPENAI_API_KEY`
+(already set for other functions); `STORY_WRITER_MODEL` overrides the default
+`gpt-5.6-luna`. It calls `/v1/responses` with a strict JSON schema.
+
+| Action | Body | Does |
+|---|---|---|
+| `start` | `candidate_id`, `notes` | Snapshots the fact sheet into `stories.facts`, writes the first draft. A trigger that already has a story continues its thread instead |
+| `reply` | `story_id`, `message` | Replays the thread and writes a new full draft |
+| `use_draft` | `story_id`, `message_id` | Makes an earlier draft the current one, no model call |
+
+Nothing calls it on a schedule: a story is written only when the owner asks.
+
+The model returns words only: `headline`, `push_title`, `push_body`, `read[]`, `note`.
+`guard.ts` then checks every digit in the draft against the fact sheet and the owner's
+notes (a share may be quoted as a percent from either side, a decimal rounded). A draft
+that fails gets one repair pass; whatever still fails is returned as `warnings` and shown
+to the owner in an amber card rather than hidden. Spelled-out numbers are not checked.
+Tests: `deno test supabase/functions/story-writer/guard.test.ts` (6).
 
 ## Agent combination triggers
 
