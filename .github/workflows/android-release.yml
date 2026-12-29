@@ -53,8 +53,10 @@ jobs:
         run: |
           umask 077
           if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 unset — shipping without FCM; push notifications will not register."
-            exit 0
+            # A release that cannot receive a notification is not a release. The
+            # Gradle build refuses the same thing for hand-built bundles.
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 unset — this build could never receive push notifications."
+            exit 1
           fi
           printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
 

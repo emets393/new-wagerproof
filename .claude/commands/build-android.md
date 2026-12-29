@@ -56,6 +56,14 @@ vars. Supplying **none** produces an unsigned bundle (fine for a compile check, 
 for upload); supplying **some** fails the build deliberately. There is no debug-key
 fallback for release.
 
+### Firebase (push notifications)
+
+A signed release build **fails** unless `wagerproof-android-native/app/google-services.json`
+exists (download it for `com.wagerproof.mobile` from the Firebase console; it is gitignored).
+Without it the app builds and uploads fine but never registers for push: that is how Android
+reached 2026-12-29 with one registered phone against 394 on iOS. Pass
+`-PWAGERPROOF_ALLOW_NO_PUSH=true` only to ship without push on purpose.
+
 ### Meta credentials
 
 Nothing to pass. `app/build.gradle.kts` defaults the Meta app id and client token to the

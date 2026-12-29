@@ -40,6 +40,19 @@ check(releaseSigningCredentials.values.none { it != null } || hasReleaseSigning)
         releaseSigningCredentials.filterValues { it == null }.keys.joinToString()
 }
 
+// A SIGNED release without google-services.json is an uploadable app that can
+// never receive a notification: Firebase is skipped above, no FCM token is ever
+// minted, and nothing fails. That shipped: the release workflow had never run,
+// every Play build was hand-built on a machine without the file, and on
+// 2026-12-29 user_push_tokens held 1 Android row against 394 iOS. Unsigned
+// builds (compile checks, CI on forks) stay credential-free.
+val allowReleaseWithoutPush = providers.gradleProperty("WAGERPROOF_ALLOW_NO_PUSH").orNull.toBoolean()
+check(!hasReleaseSigning || file("google-services.json").isFile || allowReleaseWithoutPush) {
+    "Signed release without app/google-services.json: this build could never receive push " +
+        "notifications. Download the file for com.wagerproof.mobile from the Firebase console " +
+        "into wagerproof-android-native/app/, or pass -PWAGERPROOF_ALLOW_NO_PUSH=true to ship without push on purpose."
+}
+
 fun quotedBuildConfig(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
