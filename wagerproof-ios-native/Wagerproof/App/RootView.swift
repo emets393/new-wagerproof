@@ -33,6 +33,8 @@ struct RootView: View {
     /// signs out so the next sign-in cycle re-presents (handled via
     /// `onChange(of: auth.phase)`).
     @State private var paywallDismissed: Bool = false
+    /// A newer App Store release, when there is one the user has not silenced.
+    @State private var availableUpdate: AppUpdate?
 
     private var shouldPresentPaywall: Bool {
         guard router.phase == .ready, tracking.status != .notDetermined, !tracking.isRequesting else { return false }
@@ -73,6 +75,12 @@ struct RootView: View {
         )
     }
 
+    /// `force` on a cold launch; returning to the app re-checks a few times a day.
+    private func checkForUpdate(force: Bool) async {
+        guard availableUpdate == nil, AppUpdateService.shouldCheck(interval: force ? 0 : 6 * 3600) else { return }
+        availableUpdate = await AppUpdateService.availableUpdate()
+    }
+
     var body: some View {
         Group {
             switch router.phase {
@@ -101,6 +109,14 @@ struct RootView: View {
                                 .environment(revenueCat)
                                 .environment(proAccess)
                         }
+                        // Over the tabs only, and never on top of the paywall:
+                        // two stacked asks is how both get dismissed unread.
+                        .overlay {
+                            if let update = availableUpdate, !shouldPresentPaywall {
+                                AppUpdatePromptView(update: update) { availableUpdate = nil }
+                            }
+                        }
+                        .task { await checkForUpdate(force: true) }
                 }
             }
         }
@@ -138,6 +154,7 @@ struct RootView: View {
             PicksExpiryService.shared.reconcile(isPro: proAccess.hasSubscription)
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active, case .ready = router.phase { Task { await checkForUpdate(force: false) } }
             if phase == .active {
                 Task { await tracking.refresh() }
                 reviewPromptCoordinator.recordAppActive()

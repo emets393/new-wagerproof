@@ -71,6 +71,16 @@ struct ScreenshotHarnessView: View {
         Group {
             primaryClusters
         }
+        .overlay {
+            // `-updatePromptPreview` puts the new-version card over any target.
+            if ProcessInfo.processInfo.arguments.contains("-updatePromptPreview") {
+                AppUpdatePromptView(update: AppUpdate(
+                    version: "3.7.0", currentVersion: "3.6.1",
+                    releaseNotes: "Edge alerts you can open like a present\nFaster game cards\nBug fixes",
+                    storeURL: URL(string: "https://apps.apple.com")!
+                )) {}
+            }
+        }
         .environment(authStore)
         .environment(achievementsStore)
         .environment(router)
