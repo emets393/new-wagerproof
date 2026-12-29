@@ -69,6 +69,7 @@ struct SecretSettingsView: View {
         NavigationStack {
             Form {
                 if ProAccessStore.previewAvailable { entitlementPreviewSection }
+                if adminMode.isAdmin { storiesSection }
                 testingTogglesSection
                 uiPreviewsSection
                 analyticsSection
@@ -258,6 +259,25 @@ struct SecretSettingsView: View {
             Text("Subscription preview")
         } footer: {
             Text("Changes the app's gates and plan labels for this session. Admin access is ignored during preview. Purchases open a non-purchasing preview; your subscription and server permissions stay real. Resets on restart or sign-out.")
+        }
+    }
+
+    // Edge Stories owner tools. Admin role only; the tables behind it are
+    // RLS-gated to admins as well. See .claude/docs/36_edge_stories.md.
+    @ViewBuilder
+    private var storiesSection: some View {
+        Section("Stories") {
+            NavigationLink {
+                StoryInboxView()
+            } label: {
+                rowLabel(
+                    icon: "bolt.badge.clock",
+                    iconColor: Color(hex: 0x22C55E),
+                    iconBackground: Color(hex: 0xE9F8F0),
+                    title: "Story triggers",
+                    subtitle: "Review today's triggers and pick what ships"
+                )
+            }
         }
     }
 
