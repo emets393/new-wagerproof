@@ -13,6 +13,7 @@ const draft = (p: Partial<StoryDraft> = {}): StoryDraft => ({
   push_title: '💰 Denver +14.5 has two things going for it',
   push_body: 'Our 61-48 road-dog signal fires on Denver.',
   read: ['3 teams fit tonight.'],
+  teaser: 'The agents all landed on the same side of tonight\'s Denver game.',
   note: 'First pass.',
   ...p,
 });
@@ -42,4 +43,9 @@ Deno.test('accepts a number the owner typed in their notes', () => {
 
 Deno.test('reports an over-long notification title', () => {
   assertEquals(draftProblems(draft({ push_title: 'x'.repeat(70) }), sheet, '', 3), ['push_title is over 65 characters']);
+});
+
+Deno.test('rejects a teaser that gives away a number', () => {
+  assertEquals(draftProblems(draft({ teaser: 'Take Denver +14.5 tonight.' }), sheet, '', 3),
+    ['teaser must not contain any number']);
 });

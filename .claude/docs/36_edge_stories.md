@@ -137,6 +137,33 @@ On 2026-12-29's live triggers: 65 of 68 found their game, 56 got a full bet, 36 
 The misses were games with no line posted yet and three college games outside the feed.
 CFB agent picks keep their game id and line but have no feed row, so no price.
 
+## Audience and pick access
+
+Set per story on the **Audience** screen (`StoryAudienceView.swift`, from the writer chat)
+and stored on the `stories` row (migration `20261230100000_story_audience.sql`, installed).
+
+| Setting | Column | Values |
+|---|---|---|
+| Who gets the alert | `target_subscription` | `all`, `pro`, `free` |
+| Which phones | `target_platforms` | `ios`, `android` |
+| Include the pick | `include_picks` | off = information only |
+| Who sees the pick | `pick_access` | `pro` (default) or `everyone` |
+
+- **A story may have no pick.** `stories.picks` is each subject's `facts.pick`, snapshotted
+  when the story is first written; a birthday or an owner-written article leaves it empty.
+  Such a story has no Save pick button and nothing to lock.
+- **Locking is enforced by the database, not the app.** The story page is meant to be a
+  public web page too, so the `stories` table is admin-only and every other reader goes
+  through `get_story(id)`, callable signed out. When the pick is locked for the caller it
+  returns the headline and `teaser` only, with `picks_locked: true`: no picks, no fact
+  sheet and no write-up, since the write-up names the bet. Subscribers
+  (`profiles.subscription_active`) and admins get everything.
+- **The teaser** is written by the story writer alongside each draft and shown to the
+  owner in the chat. The guard rejects a teaser containing any number.
+
+Not built: the send itself. These settings are saved but nothing reads
+`target_subscription` / `target_platforms` yet.
+
 ## Owner screens (iOS)
 
 Admin-only, reached from Developer settings → Stories → Story triggers. The row is

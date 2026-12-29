@@ -119,10 +119,13 @@ public struct StoryDraft: Codable, Hashable, Sendable {
     public let pushTitle: String
     public let pushBody: String
     public let read: [String]
+    /// What a non-subscriber sees when the pick is locked. Absent on drafts
+    /// written before teasers existed.
+    public let teaser: String?
     public let note: String
 
     enum CodingKeys: String, CodingKey {
-        case headline, read, note
+        case headline, read, teaser, note
         case pushTitle = "push_title"
         case pushBody = "push_body"
     }
@@ -138,6 +141,12 @@ public struct StoryMessage: Codable, Identifiable, Hashable, Sendable {
     public var isOwner: Bool { role == "owner" }
 }
 
+/// The one bet a story is about, as the worker standardised it (`facts.pick`).
+/// Only the title is needed on the owner side.
+public struct StoryPickSummary: Codable, Hashable, Sendable {
+    public let title: String?
+}
+
 public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
     public let id: UUID
     public let candidateId: UUID?
@@ -146,13 +155,27 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
     public let title: String?
     public let pushTitle: String?
     public let pushBody: String?
+    public let teaser: String?
     public let error: String?
+    /// Empty for an information-only story.
+    public var picks: [StoryPickSummary]
+    /// Owner switch: off publishes the story with no pick, whatever the trigger carried.
+    public var includePicks: Bool
+    /// `everyone` or `pro`.
+    public var pickAccess: String
+    /// Who gets the notification: `all`, `pro` or `free`.
+    public var targetSubscription: String
+    public var targetPlatforms: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id, situation, status, title, error
+        case id, situation, status, title, teaser, error, picks
         case candidateId = "candidate_id"
         case pushTitle = "push_title"
         case pushBody = "push_body"
+        case includePicks = "include_picks"
+        case pickAccess = "pick_access"
+        case targetSubscription = "target_subscription"
+        case targetPlatforms = "target_platforms"
     }
 }
 

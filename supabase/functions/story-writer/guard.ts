@@ -12,6 +12,8 @@ export interface StoryDraft {
   push_body: string;
   /** Two or three short paragraphs for the story page. */
   read: string[];
+  /** Shown to non-subscribers when the pick is locked. Sells the story, never names the bet. */
+  teaser: string;
   /** One line to the owner on what this draft does or changed. */
   note: string;
 }
@@ -68,6 +70,10 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
   if ([...(draft.push_title ?? '')].length > PUSH_TITLE_MAX) problems.push(`push_title is over ${PUSH_TITLE_MAX} characters`);
   if ([...(draft.push_body ?? '')].length > PUSH_BODY_MAX) problems.push(`push_body is over ${PUSH_BODY_MAX} characters`);
   if (!draft.read?.length) problems.push('read has no paragraphs');
+  if (!draft.teaser?.trim()) problems.push('teaser is empty');
+  // The teaser is what a locked-out reader sees. Any number in it is the line,
+  // the price or the record, so the simplest safe rule is: no numbers at all.
+  else if (numbersIn(draft.teaser).length) problems.push('teaser must not contain any number');
   const bad = unsupportedNumbers(draft, factSheet, notes, subjectCount);
   if (bad.length) problems.push(`these numbers are not in the fact sheet or the owner's notes: ${bad.join(', ')}`);
   return problems;

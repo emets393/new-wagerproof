@@ -59,6 +59,15 @@ struct StoryWriterChatView: View {
         .navigationTitle(StorySituation.label(thread.story.situation))
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { composer }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink("Audience") {
+                    StoryAudienceView(story: thread.story)
+                }
+                .font(.system(size: 15, weight: .bold))
+                .tint(Color.appPrimary)
+            }
+        }
     }
 
     private func ownerBubble(_ text: String) -> some View {
@@ -110,6 +119,19 @@ struct StoryWriterChatView: View {
                     .foregroundStyle(Color.appTextPrimary)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let teaser = draft.teaser, !teaser.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("IF THE PICK IS LOCKED, THEY SEE")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(Color.appTextSecondary)
+                    Text(teaser).font(.system(size: 13.5)).foregroundStyle(Color.appTextPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.appBorderStrong, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
             }
             if !draft.note.isEmpty {
                 Text(draft.note).font(.system(size: 12)).foregroundStyle(Color.appTextSecondary)

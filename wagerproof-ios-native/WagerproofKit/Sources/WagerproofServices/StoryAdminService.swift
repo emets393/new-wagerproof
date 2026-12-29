@@ -53,6 +53,32 @@ public enum StoryAdminService {
             .value
     }
 
+    private static let storyColumns =
+        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,error"
+
+    private struct AudienceUpdate: Encodable {
+        let include_picks: Bool
+        let pick_access: String
+        let target_subscription: String
+        let target_platforms: [String]
+    }
+
+    /// Who gets the story and who gets its pick. Saved on the story itself, so
+    /// the choice travels with it to the send step and to the public page.
+    public static func saveAudience(_ story: EdgeStory) async throws {
+        let main = await MainSupabase.shared.client
+        try await main
+            .from("stories")
+            .update(AudienceUpdate(
+                include_picks: story.includePicks,
+                pick_access: story.pickAccess,
+                target_subscription: story.targetSubscription,
+                target_platforms: story.targetPlatforms
+            ))
+            .eq("id", value: story.id.uuidString.lowercased())
+            .execute()
+    }
+
     private struct RemovedUpdate: Encodable { let removed: Bool }
     private struct StatusUpdate: Encodable { let status: String }
 
@@ -115,7 +141,7 @@ public enum StoryAdminService {
         let id = storyId.uuidString.lowercased()
         let story: EdgeStory = try await main
             .from("stories")
-            .select("id,candidate_id,situation,status,title,push_title,push_body,error")
+            .select(storyColumns)
             .eq("id", value: id)
             .single()
             .execute()

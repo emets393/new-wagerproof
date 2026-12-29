@@ -46,6 +46,7 @@ OUTPUT
 - push_title: under ${PUSH_TITLE_MAX} characters, starts with exactly one fitting emoji, makes someone want to open it.
 - push_body: under ${PUSH_BODY_MAX} characters, one or two sentences, includes the single best number.
 - read: 2 or 3 short paragraphs (1-2 sentences each) for the story page. No emojis here.
+- teaser: one or two sentences shown to people who cannot see the pick. Name the game or player and what kind of edge it is, and make them want it. Never say which side or bet it is, and use no numbers at all.
 - note: one plain sentence to the editor on what you did, or what you changed from the last draft.
 
 When the editor replies with changes, make exactly those changes and keep everything else.`;
@@ -53,12 +54,13 @@ When the editor replies with changes, make exactly those changes and keep everyt
 const DRAFT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['headline', 'push_title', 'push_body', 'read', 'note'],
+  required: ['headline', 'push_title', 'push_body', 'read', 'teaser', 'note'],
   properties: {
     headline: { type: 'string' },
     push_title: { type: 'string' },
     push_body: { type: 'string' },
     read: { type: 'array', items: { type: 'string' } },
+    teaser: { type: 'string' },
     note: { type: 'string' },
   },
 };
@@ -142,7 +144,7 @@ async function start(db: SupabaseClient, openaiKey: string, userId: string, cand
   const { data: story, error: stErr } = await db
     .from('stories')
     .insert({ candidate_id: candidateId, situation: candidate.situation, source: 'auto', status: 'generating',
-      facts: sheet, owner_brief: notes, model: MODEL, created_by: userId })
+      facts: sheet, picks: picksOf(subjects as SubjectRow[]), owner_brief: notes, model: MODEL, created_by: userId })
     .select('id').single();
   if (stErr) throw stErr;
   await db.from('story_candidates').update({ story_id: story.id, status: 'drafted' }).eq('id', candidateId);
@@ -222,6 +224,7 @@ async function writeDraft(db: SupabaseClient, openaiKey: string, storyId: string
 async function applyDraft(db: SupabaseClient, storyId: string, draft: StoryDraft) {
   const { error } = await db.from('stories').update({
     status: 'ready', error: null, title: draft.headline, push_title: draft.push_title, push_body: draft.push_body,
+    teaser: draft.teaser ?? null,
     blocks: [{ type: 'read', paragraphs: draft.read }],
   }).eq('id', storyId);
   if (error) throw error;
@@ -229,7 +232,7 @@ async function applyDraft(db: SupabaseClient, storyId: string, draft: StoryDraft
 
 async function threadResponse(db: SupabaseClient, storyId: string, warnings: string[]) {
   const [{ data: story }, { data: messages }] = await Promise.all([
-    db.from('stories').select('id, candidate_id, situation, status, title, push_title, push_body, blocks, error').eq('id', storyId).single(),
+    db.from('stories').select('id, candidate_id, situation, status, title, push_title, push_body, teaser, picks, include_picks, pick_access, target_subscription, target_platforms, blocks, error').eq('id', storyId).single(),
     db.from('story_messages').select('id, role, body, draft, created_at').eq('story_id', storyId).order('created_at'),
   ]);
   // warnings = what the guard still objects to after the repair pass. The
@@ -251,6 +254,15 @@ function factSheet(situation: string, slateDate: string, subjects: SubjectRow[])
       facts: s.facts,
     })),
   };
+}
+
+// The bets this story is about: each subject's standard pick, when it has a
+// full one. Empty is normal — a birthday or an article has no bet — and the
+// page then shows no Save pick button and nothing to lock.
+function picksOf(subjects: SubjectRow[]): unknown[] {
+  return subjects
+    .map((s) => (s.facts as { pick?: { title?: string | null } } | null)?.pick)
+    .filter((p) => p && p.title);
 }
 
 function firstTurn(sheet: unknown, notes: string): string {
