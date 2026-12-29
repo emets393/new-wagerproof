@@ -315,6 +315,13 @@ fun RootHost(modifier: Modifier = Modifier) {
                 graph.mainTab.isSettingsPresented || graph.mainTab.isChatPresented ||
                 graph.mainTab.isSideMenuPresented || graph.mainTab.isFeatureRequestsPresented,
         )
+        // New-version card. Over the tabs only, never stacked on the paywall.
+        // See .claude/docs/37_app_update_prompt.md.
+        if (!shouldPresentPaywall && !requiresSubscriptionResolution && !resetPasswordPresented &&
+            router.phase == RootRouter.Phase.Ready
+        ) {
+            com.wagerproof.app.features.appupdate.AppUpdatePromptHost()
+        }
         if (!shouldPresentPaywall && router.phase == RootRouter.Phase.Ready && !resetPasswordPresented) {
             graph.achievements.pending.firstOrNull()?.let { id ->
                 graph.achievements.achievements.firstOrNull { it.id == id }?.let { item ->
