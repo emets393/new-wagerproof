@@ -1,7 +1,8 @@
 # 36. Edge Stories
 
 > **STATUS: PARTIALLY BUILT.** The detection layer and candidate queue below are written
-> and tested against live data. Story writing (OpenAI), the owner review screen, the
+> and tested against live data, and the first two owner screens exist on iOS (see
+> "Owner screens"). Story writing (OpenAI), the writer chat, the send screen, the
 > user-facing story page and the push send are **not built** — the sections marked
 > PROPOSAL describe intent, not code.
 >
@@ -93,6 +94,22 @@ name match), system-fired, Parlay God, receipts (needs published stories to grad
 `stacked` matches on `game_label`, which is team abbreviations for NBA/NFL detectors
 but short team names for `sharp_split` and full names for `agent_consensus`, so those
 two do not yet count toward a stack.
+
+## Owner screens (iOS)
+
+Admin-only, reached from Developer settings → Stories → Story triggers. The row is
+hidden unless `AdminModeStore.isAdmin`, and the tables are RLS-gated to admins as well.
+
+- `Wagerproof/Features/Stories/Admin/StoryInboxView.swift` — candidates from yesterday
+  onward, best first, with tier, trigger type, lead pick and top three reasons. Filters:
+  All, Major, Agents, Players, Sent.
+- `StoryTriggerDetailView.swift` — the score reasons with their points, the subjects with
+  a checkbox each (writes `removed`), and Dismiss (sets the candidate `dismissed`).
+- `WagerproofServices/StoryAdminService.swift` reads and updates the tables directly;
+  there is no RPC in front of them. Models are in `WagerproofModels/EdgeStory.swift`.
+
+Not built: notes to the writer, "Write it up", the chat, send, and create-my-own.
+Android has none of this yet.
 
 ## Agent combination triggers
 

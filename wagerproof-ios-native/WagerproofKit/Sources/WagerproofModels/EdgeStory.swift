@@ -1,0 +1,111 @@
+import Foundation
+
+// Edge Stories — owner review models. See `.claude/docs/36_edge_stories.md`.
+//
+// A candidate is ONE possible story: every game/player/team that matched the
+// same situation on the same day is a subject of it, so users are never
+// alerted twice about one idea. Rows are admin-only (RLS), so these decode
+// only for an account with the `admin` role.
+
+/// One reason a subject scored the way it did. Written by the worker in plain
+/// words and shown to the owner as-is — never re-phrase it client-side.
+public struct StoryConfluenceItem: Codable, Hashable, Sendable {
+    public let kind: String
+    /// `nil` = related context, neither for nor against the pick.
+    public let agrees: Bool?
+    public let points: Double
+    public let text: String
+}
+
+public struct StoryCandidate: Codable, Identifiable, Hashable, Sendable {
+    public enum Tier: String, Codable, Sendable { case major, strong, standard }
+
+    public let id: UUID
+    public let situation: String
+    public let groupKey: String
+    /// `yyyy-MM-dd` in Eastern time. Kept a string: it is a calendar day, not an instant.
+    public let slateDate: String
+    public var status: String
+    public let subjectCount: Int
+    public let priority: Double
+    public let tier: Tier
+    public let sports: [String]
+    public let firstStartsAt: Date?
+    public let storyId: UUID?
+
+    enum CodingKeys: String, CodingKey {
+        case id, situation, status, priority, tier, sports
+        case groupKey = "group_key"
+        case slateDate = "slate_date"
+        case subjectCount = "subject_count"
+        case firstStartsAt = "first_starts_at"
+        case storyId = "story_id"
+    }
+}
+
+public struct StoryCandidateSubject: Codable, Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let candidateId: UUID
+    public let sport: String
+    public let subjectLabel: String?
+    public let gameLabel: String?
+    public let startsAt: Date?
+    public let priority: Double
+    public let confluence: [StoryConfluenceItem]
+    /// The locked fact sheet. Absent from list queries, which skip the column.
+    public let facts: JSONValue?
+    /// Owner left this one out of the story.
+    public var removed: Bool
+    /// False once a later run no longer finds it (line moved, player ruled out).
+    public let stillFiring: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, sport, priority, confluence, facts, removed
+        case candidateId = "candidate_id"
+        case subjectLabel = "subject_label"
+        case gameLabel = "game_label"
+        case startsAt = "starts_at"
+        case stillFiring = "still_firing"
+    }
+}
+
+/// How a trigger type reads to the owner. Unknown situations fall back to a
+/// title-cased key so a new server-side trigger shows up without an app update.
+public enum StorySituation {
+    public enum Family: Sendable { case player, game, money, agents }
+
+    public static func label(_ situation: String) -> String {
+        switch situation {
+        case "sharp_split": return "Sharp money"
+        case "hot_signal": return "Hot signal"
+        case "prop_signal": return "Prop signal"
+        case "prop_streak": return "Player streak"
+        case "owns_opponent": return "Owns this opponent"
+        case "birthday": return "Birthday"
+        case "star_out": return "Star out"
+        case "book_gap": return "Book gap"
+        case "team_streak": return "Streak"
+        case "team_spot": return "Team spot"
+        case "ref_lean": return "Referee"
+        case "weather": return "Weather"
+        case "agent_consensus": return "Agents"
+        case "hot_agent": return "Hot agent"
+        case "hot_agent_combo": return "Hot agents"
+        case "agents_model": return "Agents + model"
+        case "agents_model_signal": return "Agents + model + signal"
+        case "agent_fade": return "Fade"
+        case "stacked": return "Stacked game"
+        default: return situation.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    public static func family(_ situation: String) -> Family {
+        switch situation {
+        case "prop_signal", "prop_streak", "owns_opponent", "birthday", "star_out": return .player
+        case "sharp_split", "book_gap": return .money
+        case "agent_consensus", "hot_agent", "hot_agent_combo", "agents_model", "agents_model_signal", "agent_fade":
+            return .agents
+        default: return .game
+        }
+    }
+}
