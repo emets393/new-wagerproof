@@ -437,21 +437,36 @@ private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, up
             if (ready != null && matched != null && url != null) {
                 val context = LocalContext.current
                 val available = BetslipLinks.launchBooks.filter { legs(counted, rows, it) != null }
-                Button(
-                    onClick = { openBetslip(context, url, matched.firstOrNull()?.eventLink) },
-                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 48.dp),
+                Row(
+                    Modifier.padding(top = 12.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SportsbookLogoView(ready, null, SportsbookLogoStyle.COMPACT)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}")
+                    Button(
+                        onClick = { openBetslip(context, url, matched.firstOrNull()?.eventLink) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        SportsbookLogoView(ready, null, SportsbookLogoStyle.COMPACT)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}",
+                            maxLines = 1,
+                        )
+                    }
+                    if (available.size > 1) {
+                        WatchlistBookChip(
+                            selected = ready,
+                            expanded = booksOpen,
+                            onToggle = { booksOpen = !booksOpen },
+                        )
+                    }
                 }
                 if (available.size > 1) {
-                    WatchlistBookSelector(
+                    WatchlistBookList(
                         books = available,
                         selected = ready,
                         expanded = booksOpen,
                         detail = { option -> optionDetail(legs(counted, rows, option)) },
-                        onToggle = { booksOpen = !booksOpen },
                         onSelect = { option ->
                             book = option
                             booksOpen = false
@@ -501,67 +516,68 @@ private fun optionDetail(rows: List<BetslipLinkRow>?): String? {
 private fun trimmed(value: Double): String =
     if (value == value.toInt().toDouble()) value.toInt().toString() else value.toString()
 
-/** Glass book chip matching BestBookChip. Tap to reveal the other launch books. */
+/** Compact glass chip beside the bet button. Tap to reveal the other launch books. */
 @Composable
-private fun WatchlistBookSelector(
+private fun WatchlistBookChip(
+    selected: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "bookChevron")
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .liquidGlassCapsule()
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggle()
+            }
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .semantics { contentDescription = if (expanded) "Hide sportsbooks" else "Change sportsbook" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SportsbookLogoView(selected, null, SportsbookLogoStyle.COMPACT)
+        Text("▾", color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.rotate(chevron))
+    }
+}
+
+@Composable
+private fun WatchlistBookList(
     books: List<String>,
     selected: String,
     expanded: Boolean,
     detail: (String) -> String?,
-    onToggle: () -> Unit,
     onSelect: (String) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "bookChevron")
-    Column(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .liquidGlassCapsule()
-                .clickable {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggle()
-                }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SportsbookLogoView(selected, null, SportsbookLogoStyle.COMPACT)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("SPORTSBOOK", color = AppColors.appTextMuted, fontSize = 8.sp, fontWeight = FontWeight.Black)
-                Text(BetslipLinks.title(selected), color = AppColors.appTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Black)
-            }
-            Text(if (expanded) "Hide books" else "Change book", color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text("▾", color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.rotate(chevron))
-        }
-        AnimatedVisibility(visible = expanded, enter = fadeIn(tween(180)) + expandVertically(tween(220)), exit = fadeOut(tween(140)) + shrinkVertically(tween(180))) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                books.forEach { option ->
-                    val on = option == selected
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(CircleShape)
-                            .liquidGlassCapsule()
-                            .then(if (on) Modifier.border(1.dp, AppColors.appPrimary.copy(alpha = 0.55f), CircleShape) else Modifier)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(option)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        SportsbookLogoView(option, null, SportsbookLogoStyle.COMPACT)
-                        Text(BetslipLinks.title(option), Modifier.weight(1f), color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        detail(option)?.let {
-                            Text(it, color = if (on) AppColors.appPrimary else AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+    AnimatedVisibility(visible = expanded, enter = fadeIn(tween(180)) + expandVertically(tween(220)), exit = fadeOut(tween(140)) + shrinkVertically(tween(180))) {
+        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            books.forEach { option ->
+                val on = option == selected
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(CircleShape)
+                        .liquidGlassCapsule()
+                        .then(if (on) Modifier.border(1.dp, AppColors.appPrimary.copy(alpha = 0.55f), CircleShape) else Modifier)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(option)
                         }
-                        if (on) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = AppColors.appPrimary)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SportsbookLogoView(option, null, SportsbookLogoStyle.COMPACT)
+                    Text(BetslipLinks.title(option), Modifier.weight(1f), color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    detail(option)?.let {
+                        Text(it, color = if (on) AppColors.appPrimary else AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
+                    if (on) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = AppColors.appPrimary)
                 }
             }
         }

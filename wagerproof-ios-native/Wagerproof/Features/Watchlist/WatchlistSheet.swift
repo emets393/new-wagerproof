@@ -379,29 +379,36 @@ struct WatchlistSheet: View {
             let available = BetslipBook.allCases.filter { legs(for: counted, book: $0.rawValue) != nil }
             if let matched, let url = BetslipLinksService.url(book: book.rawValue, legs: matched) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Button {
-                        openBetslip(url, fallback: matched.compactMap(\.eventLink).first)
-                    } label: {
-                        HStack(spacing: 8) {
-                            SportsbookLogoView(logoURL: nil, bookKey: book.rawValue, bookName: book.title, style: .compact)
-                            Text(matched.count == 1
-                                 ? "Bet this at \(BetslipLinksService.label(for: matched[0]))"
-                                 : "Bet \(matched.count) at \(book.title)")
-                                .font(.body.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                    HStack(spacing: 8) {
+                        Button {
+                            openBetslip(url, fallback: matched.compactMap(\.eventLink).first)
+                        } label: {
+                            HStack(spacing: 8) {
+                                SportsbookLogoView(logoURL: nil, bookKey: book.rawValue, bookName: book.title, style: .compact)
+                                Text(matched.count == 1
+                                     ? "Bet this at \(BetslipLinksService.label(for: matched[0]))"
+                                     : "Bet \(matched.count) at \(book.title)")
+                                    .font(.body.weight(.semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.65)
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(oddsColor, in: Capsule())
                         }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(oddsColor, in: Capsule())
+                        .buttonStyle(WatchlistBookPressStyle())
+                        .accessibilityIdentifier("watchlist.betslip")
+                        if available.count > 1 {
+                            WatchlistBookChip(
+                                selected: book,
+                                expanded: $booksOpen
+                            )
+                        }
                     }
-                    .buttonStyle(WatchlistBookPressStyle())
-                    .accessibilityIdentifier("watchlist.betslip")
-                    if available.count > 1 {
-                        WatchlistBookSelector(
+                    if available.count > 1, booksOpen {
+                        WatchlistBookList(
                             books: available,
                             selected: book,
-                            expanded: $booksOpen,
                             detail: { option in
                                 legs(for: counted, book: option.rawValue).flatMap { optionDetail($0) }
                             },
@@ -621,63 +628,52 @@ private struct WatchlistTeamPair: View {
     }
 }
 
-/// Liquid Glass book chip, matching BestBookChip. Tap to reveal the other
+/// Compact Liquid Glass chip beside the bet button. Tap to reveal the other
 /// launch books with their logos; tap one to move the bet button onto it.
-private struct WatchlistBookSelector: View {
-    let books: [BetslipBook]
+private struct WatchlistBookChip: View {
     let selected: BetslipBook
     @Binding var expanded: Bool
-    let detail: (BetslipBook) -> String?
-    let onSelect: (BetslipBook) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(reduceMotion ? nil : .snappy) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    SportsbookLogoView(logoURL: nil, bookKey: selected.rawValue, bookName: selected.title, style: .compact)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("SPORTSBOOK")
-                            .font(.system(size: 8, weight: .black))
-                            .tracking(0.5)
-                            .foregroundStyle(Color.appTextMuted)
-                        Text(selected.title)
-                            .font(.system(size: 13, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Color.appTextPrimary)
-                    }
-                    Spacer(minLength: 8)
-                    Text(expanded ? "Hide books" : "Change book")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.appTextSecondary)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .black))
-                        .foregroundStyle(Color.appTextMuted)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .liquidGlassBackground(in: Capsule(), interactive: true)
-                .contentShape(Capsule())
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                SportsbookLogoView(logoURL: nil, bookKey: selected.rawValue, bookName: selected.title, style: .compact)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundStyle(Color.appTextMuted)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
             }
-            .buttonStyle(WatchlistBookPressStyle())
-            .accessibilityLabel(expanded ? "Hide sportsbooks" : "Change sportsbook")
-            .accessibilityValue(selected.title)
-            .accessibilityIdentifier("watchlist.betslip.books")
-            .sensoryFeedback(.selection, trigger: expanded)
+            .padding(.horizontal, 10)
+            .frame(minWidth: 52, minHeight: 48)
+            .liquidGlassBackground(in: Capsule(), interactive: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(WatchlistBookPressStyle())
+        .accessibilityLabel(expanded ? "Hide sportsbooks" : "Change sportsbook")
+        .accessibilityValue(selected.title)
+        .accessibilityIdentifier("watchlist.betslip.books")
+        .sensoryFeedback(.selection, trigger: expanded)
+    }
+}
 
-            if expanded {
-                VStack(spacing: 6) {
-                    ForEach(books, id: \.rawValue) { option in
-                        optionRow(option)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+/// The expanded book list sits under the bet row so the chip can stay compact.
+private struct WatchlistBookList: View {
+    let books: [BetslipBook]
+    let selected: BetslipBook
+    let detail: (BetslipBook) -> String?
+    let onSelect: (BetslipBook) -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(books, id: \.rawValue) { option in
+                optionRow(option)
             }
         }
+        .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
     private func optionRow(_ option: BetslipBook) -> some View {

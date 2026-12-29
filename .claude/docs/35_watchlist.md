@@ -36,7 +36,7 @@ The share button and Copy list use the same text (`WatchlistShare`): each bet, i
 
 When at least one counted pick has a live betslip link, the footer shows a bet button for the user’s preferred launch book (DraftKings, FanDuel, Caesars, Fanatics). The button keeps that book’s name and, for a single pick, the book’s point and price. The button stays hidden until a pick is counted. Same-game tickets stay out of this handoff.
 
-A Liquid Glass chip under the button shows the selected book’s logo. Tap **Change book** to open the other launch books that can fill the same slip, each with its logo. Choosing one updates the bet button. The chip is omitted when only one of those books can fill the slip.
+A smaller Liquid Glass chip sits to the right of the bet button and shows the selected book’s logo. Tap it to open the other launch books that can fill the same slip, each with its logo. Choosing one updates the bet button. The chip is omitted when only one of those books can fill the slip.
 
 ## Sportsbook handoff in iOS Debug builds
 
