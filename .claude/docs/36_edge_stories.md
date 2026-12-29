@@ -481,17 +481,18 @@ until that is fixed.
 
 ## Android
 
-STATUS: the reader side is ported and compiles; **nothing on Android has been run on a
-device or emulator**, and the owner's screens are not ported.
+STATUS: the reader side is ported. The intro was run on an emulator (2026-12-29); the story
+page, Save pick, Open game and the Stories list are compile-checked only. The owner's
+screens are deliberately NOT ported: the owner runs everything from an iPhone.
 
 | Piece | Android | Where |
 |---|---|---|
 | Story notification opens the story | built | `WagerproofMessagingService.pushRoute`, `MainActivity`, `DeepLinkRoute.Story`, `RootHost` |
 | Story page inside the app (WebView, links refused, Share, Save pick, Unlock) | built | `features/stories/StoryFlowScreen.kt` |
-| Big-play intro (3-second hold, owner's phrase, burst, pick, button into the story) | built, plainer than iPhone: no team logo / player face / over-under arrow picture | same file |
+| Big-play intro (3-second hold, owner's phrase, burst, pick, button into the story) | built, with the pick picture (team logo; player face; both teams with a green up / red down arrow on totals). Plainer burst than iPhone | same file |
 | Stories list from the side menu | built | `features/stories/StoryListScreen.kt` |
-| Open game / Open player from a story | NOT built | |
-| Owner screens (trigger inbox, writer chat, audience, review & send, write a story) | NOT built: the owner sends from an iPhone | |
+| Open game / Open player from a story | built | `openPick` in `StoryFlowScreen.kt` |
+| Owner screens (trigger inbox, writer chat, audience, review & send, write a story) | not ported, by the owner's choice | |
 
 **Android cannot receive any notification today.** Firebase is skipped when
 `app/google-services.json` is absent, the release workflow has never run, and hand builds
@@ -500,3 +501,5 @@ against 394 iOS. A signed release now fails to build without the file
 (`app/build.gradle.kts`). Getting Android users registered needs the file from the
 Firebase console and a new Play release.
 
+Debug preview of the intro: launch `MainActivity` with `--es story_preview team|player|over|under`
+and optionally `--es story_title 'Huge Edge'`.

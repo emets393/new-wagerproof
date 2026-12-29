@@ -170,7 +170,7 @@ registered only for the production application ID.
 
 ## Edge Stories (2026-12-29)
 
-Reader side ported, compile-checked only: story notification route, in-app story page,
-big-play intro (no pick picture yet), Stories list. Not ported: Open game / player from a
-story, and every owner screen. Details and the Android push-registration gap:
+Reader side ported: story notification route, in-app story page, big-play intro with the
+pick picture (run on an emulator), Stories list, Open game / player. Owner screens are not
+ported by the owner's choice (he works from an iPhone). Details and the Android push-registration gap:
 `.claude/docs/36_edge_stories.md` § Android.

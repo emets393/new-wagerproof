@@ -35,7 +35,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil3.compose.AsyncImage
 import com.wagerproof.app.AppGraph
+import com.wagerproof.app.features.outliers.OutlierTeamPalette
+import com.wagerproof.core.models.CFBTeamAssets
+import com.wagerproof.core.models.NCAABTeamAssets
+import com.wagerproof.core.models.NFLTeamAssets
+import com.wagerproof.core.models.SportLeague
+import com.wagerproof.core.stores.MainTabStore
+import com.wagerproof.core.stores.homefeed.HomeFeedFormat
+import com.wagerproof.core.stores.homefeed.HomePropsLink
 import com.wagerproof.app.features.paywall.PaywallDialogHost
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.services.EdgeFunctions
@@ -52,7 +61,7 @@ fun StoryFlowScreen(story: StoryPage, graph: AppGraph, userId: String?) {
     var introDone by remember(story.id) { mutableStateOf(!story.dramaticIntro) }
     Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
         if (introDone) StoryReader(story, graph, userId)
-        else StoryIntro(story) { introDone = true }
+        else StoryIntro(story, headshot = { player -> headshot(graph, player) }) { introDone = true }
     }
 }
 
@@ -92,6 +101,10 @@ private fun StoryReader(story: StoryPage, graph: AppGraph, userId: String?) {
                 },
                 filled = !saved,
             ) { watchlist.toggle(saveable) }
+        }
+        // The first pick with a game behind it decides where "Open" goes.
+        if (!story.picksLocked) story.picks.firstOrNull { it.gameId != null }?.let { pick ->
+            BigButton(if (pick.market == "prop") "Open player" else "Open game", filled = false) { openPick(graph, pick) }
         }
     }
 }
@@ -145,6 +158,95 @@ private fun BigButton(text: String, filled: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Close the story and show what its pick is about: the player's props, or the
+ * game's own page. A game that is not on today's slate just lands on Home.
+ */
+private fun openPick(graph: AppGraph, pick: StoryPick) {
+    StoryPresenter.close()
+    val id = pick.gameId ?: return
+    if (pick.market == "prop") {
+        graph.mainTab.openProps(HomePropsLink.of(sport = pick.sport, player = pick.player, market = pick.propMarket))
+        return
+    }
+    val games = graph.games.games
+    when (pick.sport?.lowercase()) {
+        "nfl" -> games.nfl.firstOrNull { it.id == id || it.gameId == id || it.uniqueId == id }?.let(graph.nflGameSheet::openGameSheet)
+        "cfb" -> games.cfb.firstOrNull { it.id == id || it.gameId == id || it.uniqueId == id }?.let(graph.cfbGameSheet::openGameSheet)
+        "nba" -> games.nba.firstOrNull { it.id == id || it.gameId.toString() == id || it.uniqueId == id }?.let(graph.nbaGameSheet::openGameSheet)
+        "ncaab" -> games.ncaab.firstOrNull { it.id == id || it.gameId.toString() == id || it.uniqueId == id }?.let(graph.ncaabGameSheet::openGameSheet)
+        "mlb" -> games.mlb.firstOrNull { it.id == id || it.gamePk.toString() == id }?.let(graph.mlbGameSheet::openGameSheet)
+    }
+    graph.mainTab.select(MainTabStore.Tab.Games)
+}
+
+/** The feed already holds a photo for every player on today's prop boards. */
+private fun headshot(graph: AppGraph, player: String): String? {
+    val name = HomeFeedFormat.fold(player)
+    return graph.homeFeed.picks.firstOrNull { it.prop?.playerName?.let(HomeFeedFormat::fold) == name }?.prop?.headshotUrl
+}
+
+private fun teamLogo(team: StoryPick.Team?, sport: String?): String? {
+    val name = team?.name ?: return null
+    return when (sport?.lowercase()) {
+        "nfl" -> NFLTeamAssets.logo(name)
+        "nba" -> OutlierTeamPalette.logoURL(name, SportLeague.NBA)
+        "mlb" -> OutlierTeamPalette.logoURL(name, SportLeague.MLB)
+        "ncaab" -> NCAABTeamAssets.logo(name)
+        "cfb" -> CFBTeamAssets.logo(name, dark = true)
+        else -> null
+    }
+}
+
+/**
+ * The picture over the pick: the team's logo for a side, the player's face
+ * for a prop, and both teams with a green up or red down arrow for a total,
+ * so nobody has to guess which game an over/under is for.
+ */
+@Composable
+private fun PickPicture(pick: StoryPick, headshot: (String) -> String?) {
+    val over = pick.side == "over"
+    val arrow: @Composable (Int) -> Unit = { size ->
+        Text(if (over) "\u25B2" else "\u25BC", color = if (over) AppColors.appPrimary else AppColors.appAccentRed,
+            fontSize = size.sp, fontWeight = FontWeight.Black)
+    }
+    when (pick.market) {
+        "prop" -> Box(contentAlignment = Alignment.BottomEnd) {
+            val face = pick.player?.let(headshot)
+            if (face != null) {
+                AsyncImage(face, contentDescription = pick.player,
+                    modifier = Modifier.size(132.dp).clip(CircleShape).background(AppColors.appSurfaceMuted).border(3.dp, AppColors.appPrimary, CircleShape))
+            } else {
+                // No photo on today's board: initials keep the slot from looking broken.
+                Box(Modifier.size(132.dp).clip(CircleShape).background(AppColors.appSurfaceMuted).border(3.dp, AppColors.appPrimary, CircleShape), Alignment.Center) {
+                    Text(pick.player.orEmpty().split(" ").mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""),
+                        color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
+                }
+            }
+            if (pick.side == "over" || pick.side == "under") {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF0A0A0A)), Alignment.Center) { arrow(22) }
+            }
+        }
+        "total" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Logo(teamLogo(pick.away, pick.sport), pick.away, 92)
+            arrow(54)
+            Logo(teamLogo(pick.home, pick.sport), pick.home, 92)
+        }
+        "spread", "moneyline" -> {
+            val team = if (pick.side == "home") pick.home else pick.away
+            Logo(teamLogo(team, pick.sport), team, 132)
+        }
+    }
+}
+
+@Composable
+private fun Logo(url: String?, team: StoryPick.Team?, size: Int) {
+    if (url != null) AsyncImage(url, contentDescription = team?.name, modifier = Modifier.size(size.dp))
+    else Box(Modifier.size(size.dp).clip(CircleShape).background(AppColors.appSurfaceMuted), Alignment.Center) {
+        Text((team?.abbr ?: team?.name.orEmpty()).take(4).uppercase(), color = Color.White, fontSize = (size / 4).sp, fontWeight = FontWeight.Black)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Big-play intro
 // ---------------------------------------------------------------------------
@@ -157,7 +259,7 @@ private const val HOLD_MILLIS = 3000L
  * decides when to move on.
  */
 @Composable
-private fun StoryIntro(story: StoryPage, onFinished: () -> Unit) {
+private fun StoryIntro(story: StoryPage, headshot: (String) -> String?, onFinished: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val pick = story.picks.firstOrNull()
     var holding by remember { mutableStateOf(false) }
@@ -235,6 +337,7 @@ private fun StoryIntro(story: StoryPage, onFinished: () -> Unit) {
             Column(Modifier.padding(horizontal = 28.dp).scale(0.7f + 0.3f * burst.value), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (pick?.title != null && !story.picksLocked) {
+                    PickPicture(pick, headshot)
                     Text("THE PLAY", color = Color(0xFF052E16), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp,
                         modifier = Modifier.clip(CircleShape).background(AppColors.appPrimary).padding(horizontal = 14.dp, vertical = 6.dp))
                     Text(pick.title, color = Color.White, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
@@ -248,3 +351,24 @@ private fun StoryIntro(story: StoryPage, onFinished: () -> Unit) {
         }
     }
 }
+
+/**
+ * Debug only: the intro with a sample pick, for `story_preview` launches
+ * (`team`, `player`, `over`, `under`). `revealed` skips the hold.
+ */
+@Composable
+fun StoryIntroPreview(kind: String, title: String?) {
+    val bucks = StoryPick.Team("Milwaukee Bucks", "MIL")
+    val thunder = StoryPick.Team("Oklahoma City Thunder", "OKC")
+    val pick = when (kind) {
+        "player" -> StoryPick("nba", "1", away = bucks, home = thunder, market = "prop", side = "over", line = 27.5,
+            player = "Giannis Antetokounmpo", propMarket = "player_points", title = "Giannis Over 27.5 Points")
+        "over", "under" -> StoryPick("nba", "1", away = bucks, home = thunder, market = "total", side = kind, line = 228.5,
+            title = "${kind.replaceFirstChar { it.uppercase() }} 228.5")
+        else -> StoryPick("nba", "1", away = bucks, home = thunder, market = "spread", side = "away", line = 12.5, title = "Bucks Spread (+12.5)")
+    }
+    val story = StoryPage("preview", title = "Every agent betting this game is on the same side", dramaticIntro = true,
+        introTitle = title ?: "Big Play", hasPicks = true, picks = listOf(pick))
+    StoryIntro(story, headshot = { null }) {}
+}
+
