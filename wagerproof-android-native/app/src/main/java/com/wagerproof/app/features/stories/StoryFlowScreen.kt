@@ -286,14 +286,14 @@ private fun StoryIntro(story: StoryPage, headshot: (String) -> String?, onFinish
     Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF0B2A17), Color(0xFF050505)))), Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2, size.height / 2)
-            val p = if (revealed) burst.value else progress.value
-            // Rays build while holding and fly out on the burst.
-            repeat(28) { i ->
+            // The burst only. While holding, the rays belong to the button and
+            // are drawn there, so they stay centred on it wherever it sits.
+            if (revealed) repeat(28) { i ->
                 val angle = i * (2 * Math.PI / 28)
-                val inner = 150f + 40f * p
-                val outer = inner + (if (revealed) size.maxDimension * burst.value else 220f * p)
+                val inner = 190f
+                val outer = inner + size.maxDimension * burst.value
                 drawLine(
-                    AppColors.appPrimary.copy(alpha = (if (revealed) 1f - burst.value else p) * 0.55f),
+                    AppColors.appPrimary.copy(alpha = (1f - burst.value) * 0.55f),
                     Offset(center.x + (cos(angle) * inner).toFloat(), center.y + (sin(angle) * inner).toFloat()),
                     Offset(center.x + (cos(angle) * outer).toFloat(), center.y + (sin(angle) * outer).toFloat()),
                     strokeWidth = 5f, cap = StrokeCap.Round,
@@ -311,7 +311,7 @@ private fun StoryIntro(story: StoryPage, headshot: (String) -> String?, onFinish
                 Text((story.introTitle ?: "Big Play").uppercase().trim().replace(Regex("\\s+"), "\n"),
                     color = Color.White, fontSize = 56.sp, lineHeight = 56.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
                 Box(
-                    Modifier.size(190.dp).scale(if (holding) 1f + 0.08f * progress.value else pulse)
+                    Modifier.padding(vertical = 34.dp).size(190.dp).scale(if (holding) 1f + 0.08f * progress.value else pulse)
                         .pointerInput(Unit) {
                             detectTapGestures(onPress = {
                                 holding = true
@@ -322,6 +322,22 @@ private fun StoryIntro(story: StoryPage, headshot: (String) -> String?, onFinish
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(Modifier.fillMaxSize()) {
+                        // Rays grow outward from the ring as the hold fills. A Canvas
+                        // does not clip, so they extend past the button's own box.
+                        val radius = size.minDimension / 2
+                        val grown = progress.value
+                        if (grown > 0f) repeat(32) { i ->
+                            val angle = i * (2 * Math.PI / 32)
+                            val inner = radius * 1.16f
+                            // Kept short of the words above and below the button.
+                            val outer = inner + radius * 0.42f * grown
+                            drawLine(
+                                AppColors.appPrimary.copy(alpha = 0.25f + 0.5f * grown),
+                                Offset(center.x + (cos(angle) * inner).toFloat(), center.y + (sin(angle) * inner).toFloat()),
+                                Offset(center.x + (cos(angle) * outer).toFloat(), center.y + (sin(angle) * outer).toFloat()),
+                                strokeWidth = 5f, cap = StrokeCap.Round,
+                            )
+                        }
                         drawCircle(AppColors.appPrimary.copy(alpha = 0.16f))
                         drawCircle(Color.White.copy(alpha = 0.18f), style = Stroke(10f))
                         drawArc(AppColors.appPrimary, -90f, 360f * progress.value, false, style = Stroke(14f, cap = StrokeCap.Round))
