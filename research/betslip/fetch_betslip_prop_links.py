@@ -36,7 +36,7 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fetch_betslip_links import (_env, hdrs, slate, aliases, resolve, norm,
-                                 SUPA, TABLE, BOOKS, SPORTS)
+                                 app_ready, SUPA, TABLE, BOOKS, SPORTS)
 
 WRITE = "--write" in sys.argv
 ONLY  = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--sport=")), None)
@@ -120,7 +120,7 @@ def collect(sport, okey, skey):
                         "bookmaker_key": bk["key"], "bookmaker_title": bk.get("title"),
                         "market": mk["key"], "selection": sel,
                         "point": oc.get("point"), "price": oc.get("price"),
-                        "link": link, "sid": oc.get("sid"),
+                        "link": app_ready(bk["key"], link), "sid": oc.get("sid"),
                         # ⛔ All THREE ids, not just the outcome. An app betslip
                         # payload needs them: Fanatics' legs[] carries eventId +
                         # marketId + selectionId. Parsing these back out of the

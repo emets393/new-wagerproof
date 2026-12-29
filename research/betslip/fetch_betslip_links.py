@@ -178,6 +178,28 @@ def resolve(name, alias, slate_names):
     return None
 
 
+def app_ready(book, link):
+    """Rewrite a book's web link onto a path its APP actually claims.
+
+    ⛔ CAESARS publishes its betslip link at the ROOT path
+    (sportsbook.caesars.com/?selectionIds=...), which matches NO pattern in its
+    apple-app-site-association -- so iOS hands it to Safari instead of the app,
+    while DraftKings/FanDuel/Fanatics all open theirs. Its AASA DOES claim a flat
+    "/betslip" route ("RN Web flat path (CXPT-5248): /betslip landing"), and a
+    query string plays no part in path matching, so simply moving the path makes
+    the same link open the app. Verified by hand 2026-12-29.
+
+    Their one exclude rule is ?dl=retail_mode; ours is dl=betslip, so it stands.
+
+    ⚠ Keep this list SHORT and evidence-based -- each entry is a guess about
+    someone else's app config until a human has clicked it. Do not add a book here
+    on the strength of its AASA alone.
+    """
+    if book == "williamhill_us" and "sportsbook.caesars.com/?" in link:
+        return link.replace("sportsbook.caesars.com/?", "sportsbook.caesars.com/betslip?", 1)
+    return link
+
+
 def collect(sport, cfg, okey, skey):
     games = slate(sport, cfg, skey)
     if not games:
@@ -232,7 +254,7 @@ def collect(sport, cfg, okey, skey):
                         "bookmaker_key": bk["key"], "bookmaker_title": bk.get("title"),
                         "market": mk["key"], "selection": selection,
                         "point": oc.get("point"), "price": oc.get("price"),
-                        "link": link, "sid": oc.get("sid"),
+                        "link": app_ready(bk["key"], link), "sid": oc.get("sid"),
                         # ⛔ All THREE ids, not just the outcome. An app betslip
                         # payload needs them: Fanatics' legs[] carries eventId +
                         # marketId + selectionId. Parsing these back out of the

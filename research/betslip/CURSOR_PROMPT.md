@@ -242,11 +242,13 @@ the MLB player-props report (`src/features/mlbTools/playerPropsReport/`).
 |---|---|---|---|
 | **DraftKings** | ✅ works | ✅ **works** | `?outcomes=<sid1>,<sid2>,...` — comma-joined |
 | **FanDuel** | ✅ works | ✅ **works** | `?marketIds=<m1>,<m2>&selectionIds=<s1>,<s2>` — parallel comma lists |
-| Caesars | web only | untested | app cannot open — see §11 |
-| Fanatics | app opens, slip empty | ❌ | payload correct, cause unknown |
+| **Caesars** | ✅ works | ✅ **works** | `/betslip?selectionIds=<s1>,<s2>&dl=betslip` — comma-joined |
+| **Fanatics** | ✅ works | ✅ **works** | `deep_link_sub1={"legs":[{eventId,marketId,selectionId},…]}` |
 
-So: **ship parlay hand-off for DraftKings and FanDuel. Single-leg buttons for the
-other two.** That covers the two largest US books.
+So: **all four books support single legs AND parlays, and all four open the native
+app.** Verified by hand on a real device 2026-12-29, across four combinations each:
+single game line, single player prop, two-leg parlay, and a cross-sport
+line + prop parlay. There is no book here that needs a reduced experience.
 Do not render a parlay button for a book until its format is in the table above as
 a tick — an unverified multi-leg URL fails as "one or more of your picks are not
 available", which users read as our bug.
@@ -313,6 +315,22 @@ same-game legs backing different teams) and combined pricing. A multi-select
 builder should reuse `assemble()` and `combinedOddsText`. The only new code is
 collecting `sid`s from the chosen legs and joining them.
 
+### ⛔ Percent-encode every sid
+
+DraftKings **prop** sids contain a `#`:
+
+```
+0QA400422762#2418843037_13L42648Q1935105358Q20
+```
+
+In a URL `#` starts the fragment, so everything after it is dropped before the
+request is sent. A naively joined DK prop parlay silently loses that leg **and
+every leg after it** — the slip comes back short rather than empty, which means a
+user could place a parlay they did not choose. Always
+`legs.map(l => encodeURIComponent(l.sid)).join(',')`, never raw concatenation.
+The stored single-leg `link` is already encoded, so only constructed URLs are at
+risk.
+
 ### It is an undocumented contract
 
 The Odds API only promises per-outcome links; multi-leg is a URL shape we inferred
@@ -333,9 +351,12 @@ Read from the books' own published configs:
 
 - **FanDuel** claims `/*` on `sportsbook.fanduel.com`, so `/addToBetslip` opens the
   app. Confirmed working for single legs.
-- ⛔ **Caesars** claims only state-scoped paths (`/us/az/bet/*`, `/us/nj/bet/*`, …).
-  Our root-level `/?selectionIds=…` matches none, so **the Caesars app will never
-  open from our link** — it is web-only until we know the user's state.
+- **Caesars** needed a path fix, now applied server-side. Its AASA does not claim
+  the root path, so `/?selectionIds=…` fell through to Safari — but it does claim a
+  flat `/betslip` route, and a query string plays no part in path matching. The
+  collector now rewrites every Caesars link to
+  `/betslip?selectionIds=…&dl=betslip`, which opens the app. **Verified.** Nothing
+  for a client to do; the `link` column already carries the app-ready path.
 - ⚠ Universal links frequently do not fire from inside an in-app webview. If you
   test by tapping a link in a chat app, a failure may be the webview, not the URL.
 
@@ -347,10 +368,11 @@ game at the right book and taps once. `event_link` is on every row. This degrade
 gracefully for all four books today and does not depend on reverse-engineering
 anyone's app.
 
-### The `{state}` field is the highest-leverage UI in this feature
+### The `{state}` field — now only about BetMGM and BetRivers
 
-One profile setting — *"which state do you bet in?"* — unlocks **BetMGM web + app,
-BetRivers web + app, and the Caesars app**. That is 818 game-line rows and 1,216
-prop rows currently sitting unusable, plus app hand-off for a third book. Pair it
-with a "my sportsbooks" preference so a card shows one or two buttons instead of
-four.
+Caesars no longer needs it (the `/betslip` rewrite solved app hand-off). A
+*"which state do you bet in?"* profile setting would still unlock **BetMGM and
+BetRivers**, whose links are literal `{state}` templates — roughly 800 game-line
+and 1,200 prop rows currently filtered out of `betslip_links_live`. Worth doing,
+no longer urgent, and it should ship alongside a "my sportsbooks" preference so a
+card shows one or two buttons instead of four.

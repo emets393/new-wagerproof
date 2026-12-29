@@ -219,9 +219,19 @@ cannot be deduped.
 `market_sid` -- so the marketId has to be parsed out of `link`. That is the one
 place a client must read a URL rather than a column.
 
-Caesars and Fanatics multi-leg remain untested/failing, so they get single-leg
-buttons. Rendering an unverified multi-leg URL produces "one or more of your picks
-are not available", which users read as *our* bug.
+✅ **Caesars and Fanatics parlays work too.** Caesars takes comma-joined
+`selectionIds`; Fanatics takes additional objects in its `legs` array. All four
+books were verified by hand on a real device 2026-12-29 across four combinations
+each -- single game line, single player prop, two-leg parlay, and a CROSS-SPORT
+line + prop parlay. Every one worked, and all four open the native app.
+
+⛔ **Percent-encode every sid when building a multi-leg URL.** DraftKings prop sids
+contain a `#` (e.g. `0QA400422762#2418843037_...`), which in a URL starts the
+fragment -- everything after it is dropped before the request is sent. A naively
+joined DK prop parlay loses that leg AND every leg after it, so the slip comes
+back SHORT rather than empty and a user could place a parlay they did not choose.
+The stored single-leg `link` is already encoded; only constructed URLs are at
+risk.
 
 ⚠ This is an UNDOCUMENTED contract. The Odds API only promises per-outcome links;
 multi-leg is a URL shape we inferred and confirmed by clicking. A book can change
@@ -267,7 +277,7 @@ public, and checking them beats guessing. Findings 2026-12-29:
 | Book | `apple-app-site-association` paths | Consequence |
 |---|---|---|
 | **FanDuel** | `com.fanduel.sportsbookwrapper` claims **`/*`** | our `/addToBetslip` link SHOULD open the app; if it doesn't, suspect an in-app webview or the app not being installed, not the URL |
-| **Caesars** | only state-scoped: `/us/az/bet/*`, `/us/nj/bet/*`, … and an `exclude` on `?dl=retail_mode` | ⛔ our ROOT-level `/?selectionIds=…` link matches NO path, so the Caesars app will never open from it — Caesars needs the user's state for app hand-off |
+| **Caesars** | no root path, but a flat `/betslip` route ("RN Web flat path CXPT-5248"), plus state-scoped `/us/<st>/bet/*` | ✅ FIXED server-side: the collector rewrites `/?selectionIds=…` to `/betslip?selectionIds=…`, which the app claims. Verified. No state needed after all |
 | **DraftKings** | 403s automated fetches | unread; confirmed working by hand |
 | **Fanatics** | n/a — AppsFlyer OneLink handles routing | app opens reliably; the open question is payload, not routing |
 
@@ -280,12 +290,18 @@ in-app webview, and let the OS hand off to the app. The book's web betslip is th
 the natural fallback when the app isn't installed. Maintaining per-book app
 schemes instead means six integrations that break silently.
 
-## The `{state}` dependency is bigger than it looked
+## The `{state}` dependency — BetMGM and BetRivers only
 
-It is not only BetMGM and BetRivers (whose links are literal `{state}`
-templates). **Caesars needs the state for app hand-off too**, because its
-universal-link paths are state-scoped. One "which state do you bet in?" profile
-field therefore unlocks: BetMGM web + app, BetRivers web + app, and Caesars app.
+Caesars turned out NOT to need it: its AASA claims a flat `/betslip` route, so
+rewriting the path was enough (see the table above). A "which state do you bet
+in?" profile field still unlocks BetMGM and BetRivers, whose links are literal
+`{state}` templates -- about 800 game-line and 1,200 prop rows currently filtered
+out of the live view. Worth doing, no longer blocking.
+
+## Fanatics: resolved
+
+The empty-slip report did not reproduce once retested with a live board -- single
+legs, props and multi-leg all work. The ids were never the problem.
 
 ## Fanatics: the ids were right
 
