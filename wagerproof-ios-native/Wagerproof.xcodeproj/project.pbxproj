@@ -322,6 +322,7 @@
 		9EAE8A656356E574AA6B5940 /* AgentParlayTicket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8788F3D0C354981FAB940110 /* AgentParlayTicket.swift */; };
 		A02534BD00F045F801FDD087 /* OutlierCardShimmer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18E14348458D0C93694179B4 /* OutlierCardShimmer.swift */; };
 		A0B0ACB6AF4A68F67A2789AB /* MySystemsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4169E9CA3924E6848A3E0E42 /* MySystemsSheet.swift */; };
+		A1057A8E456624D57DDC4B75 /* StorySendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AA9B584B4F34ABA250CE168 /* StorySendView.swift */; };
 		A149A8621D6D72A0C0B05375 /* OnboardingAgentHQPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA0AD3AC6E39778BA557FEA /* OnboardingAgentHQPage.swift */; };
 		A19060D7EFC98759309C4617 /* AgentSwarmSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9A1DCE3525552CF07590144 /* AgentSwarmSheet.swift */; };
 		A1EA7C8B4A00B24322C2C7C5 /* NFLProjectionStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56FDC93ECF002B4864E493B /* NFLProjectionStrip.swift */; };
@@ -730,6 +731,7 @@
 		6730B961C8D2DA1E1B568590 /* NflCheatSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NflCheatSheetView.swift; sourceTree = "<group>"; };
 		6872050AEA0E79DAB8FF199A /* WeatherDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherDisplay.swift; sourceTree = "<group>"; };
 		68D94C21A19A9F8A734F051A /* AgentChoreography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChoreography.swift; sourceTree = "<group>"; };
+		6AA9B584B4F34ABA250CE168 /* StorySendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorySendView.swift; sourceTree = "<group>"; };
 		6ACA372DD641549D874EF409 /* achievement_Experience10_locked.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = achievement_Experience10_locked.png; sourceTree = "<group>"; };
 		6AD90887046E4D993D349DF8 /* SaveSystemSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveSystemSheet.swift; sourceTree = "<group>"; };
 		6B1A60D61C9C2DE128CA5134 /* ArchetypeCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchetypeCard.swift; sourceTree = "<group>"; };
@@ -2076,6 +2078,7 @@
 			children = (
 				0B5EEFFB76828E796FA578D6 /* StoryAudienceView.swift */,
 				CCCA96DA6776B48A1DAD2575 /* StoryInboxView.swift */,
+				6AA9B584B4F34ABA250CE168 /* StorySendView.swift */,
 				9BA9135BFBC80890B07048F1 /* StoryTriggerDetailView.swift */,
 				A1D0F619228AECE5E73B9920 /* StoryWriterChatView.swift */,
 			);
@@ -2872,6 +2875,7 @@
 				FDC0137F0F4CF6E3C7A5F67C /* StoryInboxView.swift in Sources */,
 				5ECB1B868E9EFFF239518303 /* StoryPickActions.swift in Sources */,
 				4D6C69D60FBF038D33E6C06E /* StoryRevealView.swift in Sources */,
+				A1057A8E456624D57DDC4B75 /* StorySendView.swift in Sources */,
 				438434027119392FCEB7B911 /* StoryTriggerDetailView.swift in Sources */,
 				ED8357FDCA6FCBF67CCB2240 /* StoryWebSample.swift in Sources */,
 				ED5D3C94F58C2E7B37ADC223 /* StoryWebView.swift in Sources */,

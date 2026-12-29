@@ -61,8 +61,10 @@ struct StoryWriterChatView: View {
         .safeAreaInset(edge: .bottom) { composer }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink("Audience") {
-                    StoryAudienceView(story: thread.story)
+                // Review and send is where the audience settings live now, so
+                // there is one path to sending and it always shows them first.
+                NavigationLink("Review & send") {
+                    StorySendView(storyId: thread.story.id)
                 }
                 .font(.system(size: 15, weight: .bold))
                 .tint(Color.appPrimary)

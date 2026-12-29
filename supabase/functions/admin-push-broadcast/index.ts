@@ -26,7 +26,7 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const ALLOWED_ROUTES = new Set(['feed', 'agents', 'outliers']);
+const ALLOWED_ROUTES = new Set(['feed', 'agents', 'outliers', 'story']);
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -194,6 +194,9 @@ async function handleTestSend(
       type: 'admin_broadcast_test',
       broadcast_id: campaign.id,
       route,
+      // A story's test notification has to open that story, like the real one.
+      ...(route === 'story' && typeof campaign.extra_data?.story_id === 'string'
+        ? { story_id: campaign.extra_data.story_id } : {}),
     },
     collapseId: `test-${campaign.id}`,
     threadId: `broadcast-test-${campaign.id}`,

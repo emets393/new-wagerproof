@@ -166,6 +166,36 @@ and stored on the `stories` row (migration `20261230100000_story_audience.sql`, 
 Not built: the send itself. These settings are saved but nothing reads
 `target_subscription` / `target_platforms` yet.
 
+## Sending a story
+
+Migration `20261230130000_story_publish.sql` (installed in MAIN). A story's notification
+is an ordinary `push_broadcasts` row with `deep_link_route = 'story'` and
+`extra_data.story_id`, so it rides the existing leased sender, cron and kill switch
+(`cancel_push_broadcast`). No second sender exists.
+
+| Function | What it does |
+|---|---|
+| `prepare_story_broadcast(story)` | Admin. Creates or refreshes the story's DRAFT broadcast from its push text and audience. Sends nothing. |
+| `publish_story(story, notify default true)` | Admin. One transaction: story → `published`, trigger → `sent`, and (if `notify`) the broadcast is queued. Refuses a story that is not `ready`, so a second tap cannot send twice. |
+| `get_story(id)` | Now also returns a `ready` story to an admin, for previews and test notifications. |
+| `list_stories(limit)` | Public. Published stories, newest first: title, teaser, time. No picks. |
+
+On iPhone, `Admin/StorySendView.swift` ("Review & send" from the writer chat) shows the
+notification as it will land, who gets it with a live count, the pick's access and how it
+opens, then: Preview the story, Send a test to my phone, Send now (confirmed, with the
+count), or Publish without a notification. A tapped story notification reaches
+`AppDelegate`, becomes `DeepLinkRoute.story(id)` (`wagerproof://story/<id>`), and
+`MainTabView.openDeepLink` hands it to `StoryPresenter.open(id:)`. App builds from before
+stories read the unknown route as `feed` and open the home feed.
+
+**Not live, and not proven end to end.** The database functions were exercised inside
+rolled-back transactions (publish, refuse a second publish, queue for an audience, lock
+for anon). No story has been sent. Still needed before a real send works: the website
+deployed (the page the app loads), `admin-push-broadcast` redeployed for test sends to
+carry the story id, and an app build with this code. There is no stories list in the
+apps yet, so a dismissed notification has no way back to its story. Preview:
+`-uiScreenshotMode mainTabs -offlineBackend -storySendPreview`.
+
 ## The story page
 
 One pure function, `src/features/stories/page/renderStoryPage.ts`, turns what `get_story`

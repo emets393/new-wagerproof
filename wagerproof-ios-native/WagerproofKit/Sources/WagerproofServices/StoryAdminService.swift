@@ -162,6 +162,58 @@ public enum StoryAdminService {
         return StoryThread(story: story, messages: messages, warnings: [])
     }
 
+    // MARK: - Send
+
+    public struct Audience: Decodable, Sendable {
+        public let users: Int
+        public let iosUsers: Int
+        public let androidUsers: Int
+        enum CodingKeys: String, CodingKey { case users; case iosUsers = "ios_users"; case androidUsers = "android_users" }
+    }
+
+    public struct SendResult: Decodable, Sendable {
+        public let notified: Bool
+        public let recipients: Int?
+    }
+
+    private struct StoryParam: Encodable { let p_story_id: String }
+    private struct PublishParams: Encodable { let p_story_id: String; let p_notify: Bool }
+    private struct AudienceParams: Encodable { let p_platforms: [String]; let p_subscription: String }
+    private struct BroadcastRef: Decodable { let id: UUID }
+    private struct TestRequest: Encodable { let action = "test_send"; let broadcast_id: String }
+    public struct TestResult: Decodable, Sendable {
+        public let success: Bool?
+        public let error: String?
+    }
+
+    /// How many people the story's notification would reach right now.
+    public static func audience(for story: EdgeStory) async throws -> Audience {
+        let main = await MainSupabase.shared.client
+        return try await main.rpc("count_push_broadcast_audience",
+                                  params: AudienceParams(p_platforms: story.targetPlatforms, p_subscription: story.targetSubscription))
+            .execute().value
+    }
+
+    /// Sends the story's notification to the owner's own phones only. The
+    /// story stays unpublished; tapping the test opens it because `get_story`
+    /// lets an admin read a story that is ready.
+    public static func sendTest(storyId: UUID) async throws -> TestResult {
+        let main = await MainSupabase.shared.client
+        let draft: BroadcastRef = try await main.rpc("prepare_story_broadcast", params: StoryParam(p_story_id: storyId.uuidString.lowercased()))
+            .execute().value
+        return try await main.functions.invoke("admin-push-broadcast",
+                                               options: FunctionInvokeOptions(body: TestRequest(broadcast_id: draft.id.uuidString.lowercased())))
+    }
+
+    /// Publishes the story and, unless `notify` is false, sends its
+    /// notification to the audience saved on it. Cannot be undone, and the
+    /// database refuses a second call for the same story.
+    public static func publish(storyId: UUID, notify: Bool) async throws -> SendResult {
+        let main = await MainSupabase.shared.client
+        return try await main.rpc("publish_story", params: PublishParams(p_story_id: storyId.uuidString.lowercased(), p_notify: notify))
+            .execute().value
+    }
+
     private static func writer(_ request: WriterRequest) async throws -> StoryThread {
         let main = await MainSupabase.shared.client
         return try await main.functions.invoke("story-writer", options: FunctionInvokeOptions(body: request))

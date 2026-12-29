@@ -149,6 +149,9 @@ public final class MainTabStore {
         case .resetPassword:
             // Not a tab shell concern — auth router handles it.
             return nil
+        case .story:
+            // Presented over the shell by the app target; no tab changes.
+            return nil
         }
     }
 }

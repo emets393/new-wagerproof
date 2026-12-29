@@ -120,6 +120,15 @@ struct MainTabView: View {
         #endif
     }
 
+    private func openDeepLink(_ route: DeepLinkRoute) {
+        // A story opens over the shell; every other route picks a tab.
+        if case .story(let id) = route {
+            Task { await StoryPresenter.shared.open(id: id) }
+            return
+        }
+        tabStore.apply(deepLink: route)
+    }
+
     /// The feed already holds a photo for every player on today's prop boards.
     private func storyHeadshot(_ pick: StoryPick) -> URL? {
         guard let player = pick.player else { return nil }
@@ -338,13 +347,13 @@ struct MainTabView: View {
         .onChange(of: rootRouter.phase, initial: true) { _, newPhase in
             guard newPhase == .ready else { return }
             if let route = rootRouter.consumePendingDeepLink() {
-                tabStore.apply(deepLink: route)
+                openDeepLink(route)
             }
         }
         .onChange(of: rootRouter.pendingDeepLinkRoute) { _, route in
             guard rootRouter.phase == .ready, route != nil else { return }
             if let consumed = rootRouter.consumePendingDeepLink() {
-                tabStore.apply(deepLink: consumed)
+                openDeepLink(consumed)
             }
         }
         .sensoryFeedback(.selection, trigger: tabStore.selected)

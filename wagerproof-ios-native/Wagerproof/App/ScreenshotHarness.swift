@@ -103,6 +103,12 @@ struct ScreenshotHarnessView: View {
             }
         }
         .overlay {
+            // `-storySendPreview` shows the owner's review-and-send screen, filled in.
+            if ProcessInfo.processInfo.arguments.contains("-storySendPreview"), let screen = StorySendView.sample {
+                NavigationStack { screen }
+            }
+        }
+        .overlay {
             // `-storyWebPreview` shows a story as its web page inside the app.
             if ProcessInfo.processInfo.arguments.contains("-storyWebPreview") {
                 StoryWebScreen(
