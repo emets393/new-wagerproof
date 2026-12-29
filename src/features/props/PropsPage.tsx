@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { usePageHeaderActions } from '@/components/pageHeaderActions';
 import { NbaPropsWorkspace } from '@/features/nbaProps/NbaPropsBoard';
 import { usePropsUrlState, type PropsBrowse, type PropsFocus, type PropsPanel, type PropsRail, type PropsSport } from './usePropsUrlState';
+import { BetslipButtons } from '@/features/betslip/BetslipButtons';
 
 interface WorkspaceProps {
   sport: PropsSport;
@@ -210,6 +211,16 @@ function NflPropsWorkspace(props: WorkspaceProps) {
               <SpotlightPickCard pick={pick} />
             </div>
           ))}
+          {activeMarket && (
+            <div className="mb-3">
+              <BetslipButtons
+                sport="nfl"
+                market={activeMarket}
+                selection={bestMarket(playerPage)?.direction === 'under' ? 'under' : 'over'}
+                player={playerPage.player_name}
+              />
+            </div>
+          )}
           <LivePropCard
             page={playerPage}
             marketKey={activeMarket}

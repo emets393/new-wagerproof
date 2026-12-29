@@ -10,6 +10,7 @@ import { sportsbookMarkUrl } from '@/features/games/detail/sportsbooks/marks';
 import { sportsbookName } from '@/features/games/detail/sportsbooks/quotes';
 import { cn } from '@/lib/utils';
 import type { PropsSport } from '@/features/props/usePropsUrlState';
+import { BetslipButtons } from '@/features/betslip/BetslipButtons';
 import {
   betterAmerican,
   clearedCount,
@@ -404,6 +405,18 @@ function NbaPropDetail({
           {out && <p className="text-[12px] font-semibold text-muted-foreground">Out</p>}
         </div>
       </div>
+      {side && row.market && row.player_name && (
+        <div className="mt-3">
+          <BetslipButtons
+            sport="nba"
+            gameId={row.game_id}
+            market={row.market}
+            selection={side}
+            player={row.player_name}
+            compact
+          />
+        </div>
+      )}
 
       {siblings.length > 1 && (
         <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label={`Markets for ${row.player_name ?? 'this player'}`}>

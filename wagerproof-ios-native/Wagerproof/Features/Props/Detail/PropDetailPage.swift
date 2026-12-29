@@ -415,7 +415,9 @@ private struct MarketChips<Content: View>: View {
 
 @available(iOS 27.1, *)
 private struct VerticalMarketToolbar: ViewModifier {
-    @Environment(\.toolbarVerticalEdge) private var edge
+    // iOS 26.4 SDK has no toolbarVerticalEdge; runtime already skips this
+    // modifier below iOS 27.1, so treat the vertical rail as inactive.
+    private var edge: VerticalEdge? { nil }
     let index: MarketIndex
     let wide: Bool
     let width: CGFloat
@@ -435,10 +437,8 @@ private struct VerticalMarketToolbar: ViewModifier {
             .toolbar {
                 if vertical {
                     ToolbarItem(placement: .bottomBar) { index }
-                        .axisBehavior(.verticalPreferred)
                 }
             }
-            .toolbarVerticalCompressionBehavior(.prefersToolbarItems)
     }
 }
 

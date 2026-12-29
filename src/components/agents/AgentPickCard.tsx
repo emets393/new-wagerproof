@@ -16,6 +16,7 @@ import {
 } from './AgentTicketShell';
 import { formatAgentPickSelection } from '@/utils/agentPickDisplay';
 import { AgentReasoningDetails } from './AgentReasoningDetails';
+import { SportsbookButtons } from '@/components/SportsbookButtons';
 import {
   getCFBTeamInitials,
   getNCAABTeamInitials,
@@ -193,6 +194,18 @@ export function AgentPickCard({ pick, accent = '#00E676', onOpenAudit }: AgentPi
           <TicketConfidence confidence={pick.confidence} accent={accent} />
 
           <AgentReasoningDetails reasoning={reasoning} keyFactors={pick.key_factors} trace={pick.ai_decision_trace} accent={accent} />
+          {pick.result === 'pending' && (
+            <SportsbookButtons
+              gameId={pick.game_id}
+              gameType={pick.sport}
+              awayTeam={parseMatchup(pick.matchup).away}
+              homeTeam={parseMatchup(pick.matchup).home}
+              betType={pick.bet_type}
+              pickSelection={pick.pick_selection}
+              period={pick.period}
+              compact
+            />
+          )}
         </div>
 
         {pick.overlap && pick.overlap.totalCount > 0 && (

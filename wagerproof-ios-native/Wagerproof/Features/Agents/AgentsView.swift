@@ -121,6 +121,12 @@ struct AgentsView: View {
     @State private var showCreateAgent = false
     @State private var createdAgentForNavigation: Agent?
     @State private var followingActionError: String?
+    private var followingActionErrorPresented: Binding<Bool> {
+        Binding(
+            get: { followingActionError != nil },
+            set: { if !$0 { followingActionError = nil } }
+        )
+    }
     /// Sort order for the agent list (driven by the bar's filter menu).
     @State private var sortOption: AgentSortOption = .winRate
     /// Bumped on appear (incl. pop-back from a detail page) so the unread-picks
@@ -197,41 +203,39 @@ struct AgentsView: View {
     @ViewBuilder
     private var tierContent: some View {
         NavigationStack(path: $navPath) {
-            tabbedContent
-                .environment(\.rosterMotionEnabled, rosterVisible)
-                .overlay {
-                    if reordering { reorderOverlay(pinOrder) }
-                }
-                .onChange(of: rosterVisible) { if !rosterVisible { reordering = false } }
-                .onChange(of: selectedTab) { old, _ in
-                    reordering = false
-                    searchFocused = false
-                    query = ""
-                    rosterFilter = .all
-                    if old == .topPicks {
-                        topPicksStore.searchText = ""
-                        Task { await topPicksStore.applySearchText("") }
-                    }
-                }
-                .onChange(of: pinOrder.count) { if pinOrder.count < 2 { reordering = false } }
-            .background(Color.appSurface.ignoresSafeArea())
-            .navigationTitle("Agents")
-            .alert("Agent limit reached", isPresented: $creationLimit) {
-                Button("OK", role: .cancel) {}
-            } message: { Text("Your current plan has no open agent slots.") }
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                WagerProofLeadingToolbarItem(isActive: tabStore.selected == .agents)
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if reordering {
-                        Button("Done") { reordering = false }.fontWeight(.semibold)
-                    } else {
-                        WatchlistToolbarButton(auth: auth)
-                        SettingsToolbarButton(tabStore: tabStore)
-                        createAgentToolbarButton
-                    }
-                }
+            rosterRoot
+        }
+        .environment(entitlements)
+        .environment(\.avatarSources, sources)
+        .environment(\.agentArrivals, arrivals)
+        .modifier(rosterTrends)
+        .task(id: currentUserId) {
+            guard !isDemo, currentUserId != nil else { return }
+            savedPins = UserDefaults.standard.string(forKey: pinKey)
+                ?? UserDefaults.standard.string(forKey: "agents-pinned-ids").flatMap { $0.isEmpty ? nil : $0 }
+            store.bind(userId: currentUserId)
+            followedAgentsStore.bind(userId: currentUserId)
+            topPicksStore.bind(viewerUserId: currentUserId)
+            async let discovery: Void = refreshDiscovery(initial: true)
+            await refreshRoster(initial: true)
+            await discovery
+        }
+        .onChange(of: navPath.count) { _, count in
+            guard count == 0 else { return }
+            departure = nil
+            // Edit, generate and public Copy all use separate detail stores.
+            unreadRefreshToken &+= 1
+            Task {
+                await refreshRoster()
+                // A manual run or a deletion can change tickets without
+                // changing the IDs observed by MainTabView.
+                await reloadOwnedPicks()
             }
+        }
+    }
+
+    private var rosterRoot: some View {
+        rosterChrome
             .navigationDestination(for: AgentsRoute.self) { route in
                 routeDestination(route)
                     .environment(\.agentDeparture, departure)
@@ -293,10 +297,7 @@ struct AgentsView: View {
             }
             .alert(
                 "Couldn't complete action",
-                isPresented: Binding(
-                    get: { followingActionError != nil },
-                    set: { if !$0 { followingActionError = nil } }
-                )
+                isPresented: followingActionErrorPresented
             ) {
                 Button("OK", role: .cancel) { followingActionError = nil }
             } message: {
@@ -308,34 +309,44 @@ struct AgentsView: View {
             } message: {
                 Text("You can have up to \(AgentEntitlementsStore.maxConcurrentActiveAgents) agents active at once. Pause one to activate another.")
             }
-        }
-        .environment(entitlements)
-        .environment(\.avatarSources, sources)
-        .environment(\.agentArrivals, arrivals)
-        .modifier(rosterTrends)
-        .task(id: currentUserId) {
-            guard !isDemo, currentUserId != nil else { return }
-            savedPins = UserDefaults.standard.string(forKey: pinKey)
-                ?? UserDefaults.standard.string(forKey: "agents-pinned-ids").flatMap { $0.isEmpty ? nil : $0 }
-            store.bind(userId: currentUserId)
-            followedAgentsStore.bind(userId: currentUserId)
-            topPicksStore.bind(viewerUserId: currentUserId)
-            async let discovery: Void = refreshDiscovery(initial: true)
-            await refreshRoster(initial: true)
-            await discovery
-        }
-        .onChange(of: navPath.count) { _, count in
-            guard count == 0 else { return }
-            departure = nil
-            // Edit, generate and public Copy all use separate detail stores.
-            unreadRefreshToken &+= 1
-            Task {
-                await refreshRoster()
-                // A manual run or a deletion can change tickets without
-                // changing the IDs observed by MainTabView.
-                await reloadOwnedPicks()
+    }
+
+    private var rosterChrome: some View {
+        tabbedContent
+            .environment(\.rosterMotionEnabled, rosterVisible)
+            .overlay {
+                if reordering { reorderOverlay(pinOrder) }
             }
-        }
+            .onChange(of: rosterVisible) { if !rosterVisible { reordering = false } }
+            .onChange(of: selectedTab) { old, _ in
+                reordering = false
+                searchFocused = false
+                query = ""
+                rosterFilter = .all
+                if old == .topPicks {
+                    topPicksStore.searchText = ""
+                    Task { await topPicksStore.applySearchText("") }
+                }
+            }
+            .onChange(of: pinOrder.count) { if pinOrder.count < 2 { reordering = false } }
+            .background(Color.appSurface.ignoresSafeArea())
+            .navigationTitle("Agents")
+            .alert("Agent limit reached", isPresented: $creationLimit) {
+                Button("OK", role: .cancel) {}
+            } message: { Text("Your current plan has no open agent slots.") }
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                WagerProofLeadingToolbarItem(isActive: tabStore.selected == .agents)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if reordering {
+                        Button("Done") { reordering = false }.fontWeight(.semibold)
+                    } else {
+                        WatchlistToolbarButton(auth: auth)
+                        SettingsToolbarButton(tabStore: tabStore)
+                        createAgentToolbarButton
+                    }
+                }
+            }
     }
 
     private func reloadOwnedPicks() async {
