@@ -1,0 +1,197 @@
+# 36. Edge Stories
+
+> **STATUS: PARTIALLY BUILT.** The detection layer and candidate queue below are written
+> and tested against live data. Story writing (OpenAI), the owner review screen, the
+> user-facing story page and the push send are **not built** — the sections marked
+> PROPOSAL describe intent, not code.
+>
+> **Installed 2026-12-29:** the detector functions (sports DB) and the tables + agent
+> functions (MAIN) are live in both databases and verified by direct calls. **Not yet
+> deployed:** the `story-detectors` Trigger.dev task, so nothing runs on a schedule and
+> the candidate tables are empty. It also needs `CFB_SUPABASE_SERVICE_ROLE_KEY` set in
+> the Trigger.dev environment first.
+
+## What it is
+
+Action-Network-style insight alerts. Automated detectors find situations worth telling
+users about ("it's this player's birthday", "the money is against the public", "this
+signal is 9-1"). The owner reviews them and decides which go out. Each one that goes
+out is a push notification that opens a story page.
+
+Two rules shape the design:
+
+- **Nothing reaches users without the owner.** Detectors only fill a queue.
+- **One story per situation per day.** If three players have a birthday, that is one
+  candidate with three subjects — never three alerts. A subject found after the story
+  was sent joins it (`added_after_send`) with no second push.
+
+## Flow
+
+```
+SQL detectors (CFB db + MAIN db)
+        │  one row per matching subject
+        ▼
+agents-v3  story-detectors  (Trigger.dev, every 30 min, 8am–11pm ET)
+        │  story_ingest_detections(rows, situations_that_ran)
+        ▼
+MAIN.story_candidates  ──<  story_candidate_subjects      ← owner reviews (PROPOSAL)
+        │
+        ▼
+MAIN.stories  → push broadcast → story page               ← PROPOSAL
+```
+
+## Detectors
+
+Every detector returns the same shape: `situation, group_key, sport, subject_key,
+subject_label, game_label, starts_at, score, facts`. `facts` is the locked fact sheet:
+the story page renders its numbers from it, and the writer model never supplies a
+number of its own (the retired widget-headline pipeline got sides backwards doing that —
+see `17_widget_headlines.md`).
+
+`group_key` splits a situation into separate stories where one story would be
+incoherent: each signal is its own story, as is each streak kind (ATS / O-U / SU).
+
+Sports database — `scripts/sql/story_detectors_cfb.sql`:
+
+| Situation | Fires when | Sports |
+|---|---|---|
+| `birthday` | A player with a prop on the board plays on his birthday | NBA, NFL |
+| `sharp_split` | ≥65% of bets one side, ≥55% of money the other, line moved toward the money | NFL, CFB, NBA, NCAAB |
+| `hot_signal` | A signal firing today has positive season ROI (5+ bets) or won its last 4+ | NBA, NCAAB, NFL |
+| `prop_signal` | A research flag is on a prop (cold shooter, lineup change, ref matchup…) | NBA |
+| `prop_streak` | Player over/under this kind of line in 8+ of his last 10 | NBA, NFL |
+| `owns_opponent` | Player cleared (or missed) tonight's line in every meeting, 3+ meetings | NBA |
+| `team_streak` | 5+ straight covers / non-covers / overs / unders / wins / losses | NBA, NFL |
+| `team_spot` | Team is 75%+ ATS or O/U in tonight's situation (rest, after loss, road dog…), 8+ games | NBA |
+| `ref_lean` | Tonight's crew chief is ≥55% or ≤45% to the over, 100+ games | NBA |
+| `weather` | Outdoor game with 15+ mph wind | NFL |
+| `star_out` | High-impact player listed Out after playing his team's previous game | NBA |
+| `book_gap` | One book has the over at a lower number than another has the under | NBA |
+
+Main database — `supabase/migrations/20261229120000_edge_stories.sql`:
+
+| Situation | Fires when |
+|---|---|
+| `agent_consensus` | Public agents agree on a side (same rule as `get_game_agent_consensus`); facts carry a record of past consensus sides only when it is winning: the 30-day record, else the 15-, 10- or 5-day one (`record_wins` / `record_losses` / `record_days`, all null when no window is winning, and the story page then shows no record) |
+| `hot_agent_combo` | 3+ hot agents are on the same pick. Hot = 65%+ on at least 6 graded picks in the 7 days before the game. Fires ONLY when past combos have a winning record (30-day, else 15/10/5); facts carry that record and the agents' names |
+| `hot_agent` | A public agent on a 5+ win streak has a pick still to play |
+| `agents_model` | 5+ agents and more than half of a market are on a side AND our model is on it too |
+| `agents_model_signal` | Same, plus a signal on that side. A pick lands in only one of these two: the three-way one when its record is winning, else `agents_model` |
+| `agent_fade` | FADE: an agent majority one way, a basketball signal the other. The story backs the signal's side |
+| `stacked` | Built by the ingest: a game that appears under 3+ situations |
+
+Football detectors look three extra days ahead, because the slate is weekly.
+
+### Not built yet
+
+Steam moves and game-line book disagreement (NBA odds snapshots carry only 2 books),
+Polymarket-vs-book, revenge games (no transactions table — derive former team from box
+scores), milestone watch (no career totals), NBA soft-matchup, MLB anything (birthdates
+and umpire tendencies missing; offseason), agents-vs-public (needs a cross-database
+name match), system-fired, Parlay God, receipts (needs published stories to grade).
+
+`stacked` matches on `game_label`, which is team abbreviations for NBA/NFL detectors
+but short team names for `sharp_split` and full names for `agent_consensus`, so those
+two do not yet count toward a stack.
+
+## Agent combination triggers
+
+`agents_model`, `agents_model_signal` and `agent_fade` are built in the worker
+(`agents-v3/src/stories/agentCombos.ts`), not in SQL, because agent picks are in MAIN
+and models/signals in the sports DB. Two feed functions return one jsonb array each
+(a table result would be cut at PostgREST's 1000 rows): `story_agent_majorities`
+(MAIN) and `story_signal_sides` (sports DB). They are joined by game id. NBA and NCAAB only.
+
+- **Fires only on a winning record.** Each trigger counts how past games like it did:
+  the 30-day record if winning, else 15, 10, then 5 days. No winning window, no trigger.
+- **The record is re-counted every run** from graded picks, so the number on a story is
+  current the day it shows. Facts carry `record_wins` / `record_losses` / `record_days`
+  for users and `season_wins` / `season_losses` for the owner.
+- **Consensus vs majority.** A pick that passes the consensus rule reads the record of
+  past consensus picks first (`record_level`), then falls back to all majorities.
+
+## Priority scoring
+
+`agents-v3/src/stories/scoring.ts` gives every subject a 0–100 **priority** so the
+review screen can sort by usefulness. It is deterministic; the LLM never ranks anything.
+
+- **Base (0–40)** — the trigger's own strength: size of the money/ticket gap, streak
+  length, season ROI of the signal, agents on the side, and so on (`baseScore`).
+- **Confluence** — what else on the slate points the same way. Agreement adds the
+  weight below; a conflict subtracts half of it.
+
+| Supporting evidence | Weight |
+|---|---|
+| Our model on the same side | 25 |
+| A prop flag on the same player and direction | 25 |
+| A hot signal on the same side | 20 |
+| Sharp split on the same side | 20 |
+| Agent consensus on the same side | 15 |
+| Player's last-10 form, same direction | 15 |
+| Player's history vs this opponent / a team spot | 12 |
+| Any other signal firing | 10 |
+| Money lean, team ATS or O/U streak, referee | 8 |
+| Top agents (top 15 on the leaderboard or on a 4+ win streak) | +6 each for (max 24), −3 each against (max 12) |
+
+Each reason is stored as a plain sentence in `story_candidate_subjects.confluence`
+(`[{kind, agrees, points, text}]`) — shown to the owner and handed to the story writer.
+Candidate `priority` is its best subject's; `tier` is `major` (70+), `strong` (45+) or
+`standard`.
+
+Supporting evidence comes from the triggers themselves plus three evidence functions
+that are never stories on their own: `story_evidence` (every signal on the slate hot or
+not, model sides, money leans), `story_evidence_agents` (top agents' pending picks) and
+`story_team_directory` (so "LAC @ IND", "LA Clippers @ Indiana Pacers" and "Clippers @
+Pacers" resolve to one game).
+
+Rules that exist because the first live run got them wrong:
+
+- Two readings of the splits feed (a sharp split on the spread and one on the
+  moneyline) never confirm each other.
+- A straight-up win/loss streak is never evidence for or against a spread.
+- A hot agent's own picks do not confirm the hot agent.
+- A prop and a game bet say nothing about each other.
+
+## Editor loop (PROPOSAL — tables exist, writer not built)
+
+Nothing is written automatically. The owner picks a candidate, adds notes, and asks for
+a draft; the writer gets the fact sheets, the confluence sentences and the notes. The
+owner then replies with changes ("lead with the birthday angle, cut the second player")
+until the draft is right, and publishes. Each note and each returned draft is a row in
+`story_messages`, so earlier drafts can be restored. Manual stories use the same loop
+with `stories.source = 'manual'` and no candidate.
+
+## Tables (MAIN)
+
+- `story_candidates` — one per `(situation, group_key, slate_date)`. Status
+  `new → dismissed | drafted → sent`, or `expired` once the slate day passes unreviewed.
+- `story_candidate_subjects` — the matching players/teams/games. `removed` = owner took
+  it out (detectors will not re-add it). `still_firing = false` = a later run no longer
+  finds it.
+- `story_messages` — the owner↔writer thread for a story (notes and drafts, in order).
+- `stories` — what users open. `blocks` is a server-driven block list so a new story
+  type needs no app release. Admin-only until `status = 'published'`.
+
+All four are admin-only under RLS (`has_role(auth.uid(), 'admin')`); published stories
+are readable by any signed-in user.
+
+## Operating notes
+
+- **The worker needs `CFB_SUPABASE_SERVICE_ROLE_KEY`** in the Trigger.dev environment.
+  Detectors are revoked from `anon` so tomorrow's stories cannot be read off the wire
+  with the key that ships in the apps.
+- **One RPC per detector, not `story_detect_all()`.** PostgREST pins an 8s statement
+  timeout per request; `story_detect_all()` exists for running by hand in the SQL editor.
+- **A failed detector must not empty its candidates.** The worker passes the list of
+  situations whose detector succeeded, and the ingest only marks subjects "stopped
+  firing" within that list.
+- The NBA prop board and referee assignments are empty until mid-morning ET, so the
+  prop and ref detectors return nothing before then. That is expected.
+- The sports-database functions are applied by hand to the CFB project;
+  `supabase/migrations/` is the MAIN project's history.
+
+## Delivery gap
+
+On 2026-12-29 `user_push_tokens` held 394 iOS tokens and 1 Android token. Android is
+not registering devices for push, so a story push would reach almost no Android users
+until that is fixed.

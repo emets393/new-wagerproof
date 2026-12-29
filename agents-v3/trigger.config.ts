@@ -18,6 +18,9 @@ const SYNCED_ENV_VAR_NAMES = [
   "SUPABASE_SERVICE_ROLE_KEY",
   "CFB_SUPABASE_URL",
   "CFB_SUPABASE_ANON_KEY",
+  // Edge Stories detectors are revoked from anon on the CFB project, so the
+  // story-detectors task needs the service role there. See src/stories/runDetectors.ts.
+  "CFB_SUPABASE_SERVICE_ROLE_KEY",
   "REVENUECAT_SECRET_API_KEY",
   "REVENUECAT_ENTITLEMENT_IDENTIFIER",
   "V3_DAILY_SPEND_CAP_USD",
