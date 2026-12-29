@@ -94,6 +94,8 @@ export interface StoryPick {
   market: PickMarket | null;
   side: PickSide | null;
   line: number | null;
+  /** The number the trigger itself saw, when today's line has moved off it. */
+  trigger_line: number | null;
   /** American odds. null when the feed does not carry one — never assumed. */
   price: number | null;
   /** "full" or "h1". A first-half bet is not the same bet as the full game. */
@@ -202,9 +204,9 @@ const propLabel = (market: string) =>
   market.replace(/^player_/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 type Bet = { market: PickMarket | null; side: PickSide | null; line: number | null; price: number | null;
-  period: "full" | "h1"; player: string | null; prop_market: string | null };
+  period: "full" | "h1"; player: string | null; prop_market: string | null; trigger_line: number | null };
 
-const NO_BET: Bet = { market: null, side: null, line: null, price: null, period: "full", player: null, prop_market: null };
+const NO_BET: Bet = { market: null, side: null, line: null, price: null, period: "full", player: null, prop_market: null, trigger_line: null };
 
 function teamBet(g: SlateGame, side: "away" | "home" | null, market: "spread" | "moneyline",
                  line: number | null, period: "full" | "h1" = "full"): Bet {
@@ -215,25 +217,26 @@ function teamBet(g: SlateGame, side: "away" | "home" | null, market: "spread" | 
     // A moneyline with no price is not a bet anyone can read or save.
     return price === null ? NO_BET : { ...NO_BET, market, side, price, period };
   }
-  // Tomorrow's games can be on the slate before the feed has a number; the
-  // consensus line is the same market, so it fills in.
-  const homeSpread = g.home_spread ?? g.priced_home_spread ?? null;
-  const feed = homeSpread === null ? null : side === "home" ? homeSpread : -homeSpread;
-  const use = line ?? (period === "full" ? feed : null);
+  // The pick is today's number, not the number the trigger saw. Agents and
+  // signals stay on their side when a line moves, and a user can only bet what
+  // is posted now. Consensus first (it carries a price), then the feed; the
+  // trigger's own line is used only when neither has the game.
+  const mine = (home: number | null | undefined) => (home == null ? null : side === "home" ? home : -home);
+  const priced = period === "full" ? mine(g.priced_home_spread) : null;
+  const feed = period === "full" ? mine(g.home_spread) : null;
+  const use = priced ?? feed ?? line;
   if (use === null) return NO_BET;
-  const pricedLine = g.priced_home_spread == null ? null : side === "home" ? g.priced_home_spread : -g.priced_home_spread;
-  const price = period === "full" && pricedLine === use
-    ? (side === "home" ? g.spread_home_price : g.spread_away_price) ?? null : null;
-  return { ...NO_BET, market, side, line: use, price, period };
+  const price = priced !== null ? (side === "home" ? g.spread_home_price : g.spread_away_price) ?? null : null;
+  return { ...NO_BET, market, side, line: use, price, period, trigger_line: line !== null && line !== use ? line : null };
 }
 
 function totalBet(g: SlateGame, side: "over" | "under" | null, line: number | null,
                   period: "full" | "h1" = "full"): Bet {
-  const use = line ?? (period === "full" ? g.total ?? g.priced_total ?? null : null);
+  const priced = period === "full" ? g.priced_total ?? null : null;
+  const use = priced ?? (period === "full" ? g.total : null) ?? line;
   if (!side || use === null) return NO_BET;
-  const price = period === "full" && g.priced_total === use
-    ? (side === "over" ? g.over_price : g.under_price) ?? null : null;
-  return { ...NO_BET, market: "total", side, line: use, price, period };
+  const price = priced !== null ? (side === "over" ? g.over_price : g.under_price) ?? null : null;
+  return { ...NO_BET, market: "total", side, line: use, price, period, trigger_line: line !== null && line !== use ? line : null };
 }
 
 const other = (s: "away" | "home" | null) => (s === null ? null : s === "away" ? "home" : "away");
@@ -248,7 +251,7 @@ function betFor(d: Detection, g: SlateGame): Bet {
     if (!player) return NO_BET;
     if (!market || !side || line === null) return { ...NO_BET, player, prop_market: market };
     const price = num(side === "over" ? f.over_price : f.under_price);
-    return { market: "prop", side, line, price, period: "full", player, prop_market: market };
+    return { ...NO_BET, market: "prop", side, line, price, player, prop_market: market };
   }
 
   switch (d.situation) {

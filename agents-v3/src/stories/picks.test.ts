@@ -119,10 +119,9 @@ describe("priceSlate", () => {
     expect(p).toMatchObject({ game_id: "376300", line: 15.5, price: -110 });
   });
 
-  it("prices a total at the consensus number and only at that number", () => {
-    const under = (line: string) => pickFor(det({ situation: "agent_consensus", subject_key: "nba:21718386:2026-12-29",
-      game_label: "Milwaukee Bucks @ Oklahoma City Thunder", facts: { pick: line, bet_type: "total" } }), priced)!;
-    expect(under("Under 226.5")).toMatchObject({ price: -111, title: "Under 226.5 (-111)" });
-    expect(under("Under 228.5").price).toBeNull();
+  it("posts today's line and price even when the agents bet an older number", () => {
+    const p = pickFor(det({ situation: "agent_consensus", subject_key: "nba:21718386:2026-12-29",
+      game_label: "Milwaukee Bucks @ Oklahoma City Thunder", facts: { pick: "Under 228.5", bet_type: "total" } }), priced)!;
+    expect(p).toMatchObject({ line: 226.5, price: -111, trigger_line: 228.5, title: "Under 226.5 (-111)" });
   });
 });

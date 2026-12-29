@@ -118,13 +118,19 @@ and total with the price per side, matched to feed games by team name).
 
 Rules the code holds to:
 
+- **The pick is today's posted line, not the line the trigger saw** (owner call
+  2026-12-29). Agents and signals stay on their side when a line moves, and a user can
+  only bet what is posted now. Full-game spreads and totals take the consensus line and
+  its price, then the feed's line; the trigger's own number is the last resort and is
+  kept in `trigger_line` when it differs.
 - **Nothing is invented.** No game match means no `pick`. A game with no posted line, or a
-  moneyline with no price, gives a `pick` with the game but `market: null`. A spread or
-  total price is quoted only when the pick's line equals the consensus line.
+  moneyline with no price, gives a `pick` with the game but `market: null`.
+- First-half bets keep the trigger's own line and have no price: no feed carries one.
 - A streak or spot is ridden: a run of losses or non-covers points at the other team.
 - Triggers with no bet of their own (birthday, star out) get the game and player only.
 
-On 2026-12-29's live triggers: 65 of 68 found their game, 56 got a full bet, 30 a price.
+On 2026-12-29's live triggers: 65 of 68 found their game, 56 got a full bet, 36 a price
+(the 20 without are 19 college first-half bets and one CFB pick).
 The misses were games with no line posted yet and three college games outside the feed.
 CFB agent picks keep their game id and line but have no feed row, so no price.
 
