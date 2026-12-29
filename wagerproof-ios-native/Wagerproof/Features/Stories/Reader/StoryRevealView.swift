@@ -2,58 +2,64 @@ import SwiftUI
 import UIKit
 import WagerproofDesign
 
-/// The dramatic opening for a big play: a sealed emblem the user holds to
-/// break open, a burst, then the headline and pick before the story itself.
+/// The dramatic opening for a big play. The user holds a charging core for
+/// three seconds while the screen winds up around their thumb; it detonates
+/// into the pick and its tag line, and a button takes them into the full story.
 /// Only stories the owner marks for it get one (`stories.dramatic_intro`);
 /// every other notification goes straight to the story.
 /// See `.claude/docs/36_edge_stories.md`.
 struct StoryRevealView: View {
     let kicker: String          // "MAJOR EDGE"
     let context: String         // "NBA · Tonight"
+    /// The tag line under the pick.
     let headline: String
-    /// nil for an information-only story.
+    /// nil for an information-only story: the headline becomes the hero.
     let pickTitle: String?
     /// Plays the hold by itself. Screenshot and recording runs only.
     var autoplay = false
+    /// The user tapped through to the article.
     let onFinished: () -> Void
 
-    private enum Stage { case arriving, sealed, bursting, revealed }
+    enum Stage { case arriving, sealed, bursting, revealed }
+    static let holdSeconds = 3.0
 
     @State private var stage: Stage = .arriving
     @State private var hold = 0.0            // 0...1 while the user presses
     @State private var holding = false
+    @State private var appearedAt = Date()
     @State private var burstAt: Date?
-    @State private var spin = false
+    @State private var shake = CGSize.zero
     @State private var breathe = false
-    @State private var lineWidth: CGFloat = 0
-    @State private var showKicker = false
-    @State private var showHeadline = false
-    @State private var showPick = false
+    @State private var stamp = false          // "BIG PLAY" slam on arrival
+    @State private var showSealed = false
+    @State private var showHero = false
+    @State private var showTagline = false
+    @State private var showButton = false
     @State private var flash = 0.0
     @State private var ticker: Timer?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let green = Color.appPrimary
+    private var secondsLeft: Int { max(1, Int(ceil(Self.holdSeconds * (1 - hold)))) }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            RadialGradient(colors: [green.opacity(stage == .arriving ? 0 : 0.22 + 0.25 * hold), .clear],
-                           center: .center, startRadius: 0, endRadius: 420)
-                .ignoresSafeArea()
-                .animation(.easeOut(duration: 0.8), value: stage)
 
-            if let burstAt, !reduceMotion {
-                BurstField(start: burstAt, color: green).ignoresSafeArea().allowsHitTesting(false)
+            if !reduceMotion {
+                RevealField(appearedAt: appearedAt, stage: stage, hold: hold, burstAt: burstAt, color: green)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
             }
 
-            VStack(spacing: 0) {
-                Spacer()
-                if stage == .revealed { revealed } else { sealed }
-                Spacer()
-                footer.padding(.bottom, 44)
+            Group {
+                switch stage {
+                case .arriving: arriving
+                case .sealed, .bursting: sealed
+                case .revealed: revealed
+                }
             }
-            .padding(.horizontal, 26)
+            .offset(shake)
 
             Color.white.opacity(flash).ignoresSafeArea().allowsHitTesting(false)
         }
@@ -64,123 +70,206 @@ struct StoryRevealView: View {
         .statusBarHidden()
     }
 
-    // MARK: Sealed
+    // MARK: Arrival — the words slam in before anything can be touched
+
+    private var arriving: some View {
+        VStack(spacing: 6) {
+            Text("BIG")
+            Text("PLAY")
+        }
+        .font(.system(size: 92, weight: .black))
+        .italic()
+        .foregroundStyle(.white)
+        .shadow(color: green, radius: 30)
+        .scaleEffect(stamp ? 1 : 3.2)
+        .opacity(stamp ? 1 : 0)
+        .blur(radius: stamp ? 0 : 18)
+    }
+
+    // MARK: Sealed — the instruction is the biggest thing on screen
 
     private var sealed: some View {
-        VStack(spacing: 30) {
-            // A line of light opens across the screen before anything else shows.
-            Rectangle()
-                .fill(LinearGradient(colors: [.clear, green, .clear], startPoint: .leading, endPoint: .trailing))
-                .frame(width: lineWidth, height: 2)
-                .opacity(stage == .arriving ? 1 : 0)
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
 
-            ZStack {
-                ring(size: 250, dash: [2, 14], speed: 26, reverse: false).opacity(0.5)
-                ring(size: 206, dash: [38, 16], speed: 14, reverse: true).opacity(0.75)
-                ring(size: 164, dash: [4, 7], speed: 9, reverse: false)
+            Text(kicker)
+                .font(.system(size: 15, weight: .heavy))
+                .tracking(6)
+                .foregroundStyle(green)
 
-                // Fills as they hold; the seal breaks when it closes.
-                Circle()
-                    .trim(from: 0, to: hold)
-                    .stroke(green, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 128, height: 128)
-                    .shadow(color: green, radius: 12 * hold)
+            Text(holding ? "KEEP HOLDING" : "HOLD TO UNLOCK")
+                .font(.system(size: 38, weight: .black))
+                .italic()
+                .foregroundStyle(.white)
+                .shadow(color: green.opacity(0.9), radius: 14 + 20 * hold)
+                .padding(.top, 10)
+                .scaleEffect(holding ? 1 + 0.08 * hold : (breathe ? 1.04 : 0.98))
+                .contentTransition(.identity)
 
-                Circle()
-                    .fill(RadialGradient(colors: [green.opacity(0.55), green.opacity(0.08)],
-                                         center: .center, startRadius: 0, endRadius: 60))
-                    .frame(width: 112, height: 112)
-                    .scaleEffect((breathe ? 1.05 : 0.95) + 0.12 * hold)
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 46, weight: .black))
+            Text(holding ? "Don't let go" : "Press the bolt for 3 seconds")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.top, 8)
+
+            core.padding(.top, 34)
+
+            Text(context)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.appTextSecondary)
+                .padding(.top, 34)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .opacity(showSealed && stage == .sealed ? 1 : 0)
+        .scaleEffect(stage == .bursting ? 1.6 : showSealed ? 1 : 0.7)
+    }
+
+    private var core: some View {
+        ZStack {
+            // Touch ripples: "press here", until they do.
+            if !holding {
+                ForEach(0..<2, id: \.self) { i in
+                    Circle()
+                        .stroke(green.opacity(0.7), lineWidth: 2)
+                        .frame(width: 210, height: 210)
+                        .scaleEffect(breathe ? 1.35 : 0.9)
+                        .opacity(breathe ? 0 : 0.9)
+                        .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false).delay(Double(i) * 0.7), value: breathe)
+                }
+            }
+
+            arcs(size: 268, dash: [44, 22], seconds: 11, reverse: false, width: 3).opacity(0.75)
+            arcs(size: 232, dash: [3, 9], seconds: 7, reverse: true, width: 2)
+
+            // The track, and the charge filling it.
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 12).frame(width: 196, height: 196)
+            Circle()
+                .trim(from: 0, to: hold)
+                .stroke(AngularGradient(colors: [green, .white, green], center: .center),
+                        style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: 196, height: 196)
+                .shadow(color: green, radius: 10 + 26 * hold)
+
+            Circle()
+                .fill(RadialGradient(colors: [.white.opacity(0.25 + 0.75 * hold), green.opacity(0.75), green.opacity(0.12)],
+                                     center: .center, startRadius: 0, endRadius: 86))
+                .frame(width: 164, height: 164)
+                .scaleEffect((breathe ? 1.04 : 0.96) + 0.1 * hold)
+                .shadow(color: green.opacity(0.9), radius: 30 + 50 * hold)
+
+            if holding {
+                Text("\(secondsLeft)")
+                    .font(.system(size: 96, weight: .black))
                     .foregroundStyle(.white)
-                    .shadow(color: green, radius: 16)
-                    .scaleEffect(1 + 0.25 * hold)
+                    .shadow(color: .black.opacity(0.35), radius: 6)
+                    .id(secondsLeft)
+                    .transition(.asymmetric(insertion: .scale(scale: 1.9).combined(with: .opacity), removal: .opacity))
+            } else {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 78, weight: .black))
+                    .foregroundStyle(.white)
+                    .shadow(color: green, radius: 18)
             }
-            .scaleEffect(stage == .bursting ? 0.2 : stage == .arriving ? 0.6 : 1)
-            .opacity(stage == .sealed ? 1 : 0)
-            .offset(x: holding ? CGFloat.random(in: -2...2) * hold : 0)
+        }
+        .frame(width: 280, height: 280)
+        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: secondsLeft)
+    }
 
-            VStack(spacing: 10) {
-                Text(kicker)
-                    .font(.system(size: 15, weight: .heavy))
-                    .tracking(6)
-                    .foregroundStyle(green)
-                Text(context)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color.appTextSecondary)
-            }
-            .opacity(showKicker && stage == .sealed ? 1 : 0)
-            .offset(y: showKicker ? 0 : 10)
+    private func arcs(size: CGFloat, dash: [CGFloat], seconds: Double, reverse: Bool, width: CGFloat) -> some View {
+        TimelineView(.animation(paused: reduceMotion)) { timeline in
+            // Spins up as the charge builds, so the whole core feels like it is winding.
+            let t = timeline.date.timeIntervalSince(appearedAt)
+            let turns = t / seconds * (1 + 5 * hold)
+            Circle()
+                .stroke(green, style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dash))
+                .frame(width: size, height: size)
+                .rotationEffect(.degrees((reverse ? -360 : 360) * turns))
         }
     }
 
-    private func ring(size: CGFloat, dash: [CGFloat], speed: Double, reverse: Bool) -> some View {
-        Circle()
-            .stroke(green, style: StrokeStyle(lineWidth: 1.5, dash: dash))
-            .frame(width: size, height: size)
-            .rotationEffect(.degrees(spin ? (reverse ? -360 : 360) : 0))
-            .animation(reduceMotion ? nil : .linear(duration: speed / (1 + 3 * hold)).repeatForever(autoreverses: false), value: spin)
-    }
-
-    // MARK: Revealed
+    // MARK: Revealed — the pick is the hero, the tag line sits under it
 
     private var revealed: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
             Text(kicker)
-                .font(.system(size: 13, weight: .heavy))
-                .tracking(5)
+                .font(.system(size: 14, weight: .heavy))
+                .tracking(6)
                 .foregroundStyle(green)
-                .opacity(showHeadline ? 1 : 0)
+                .opacity(showHero ? 1 : 0)
 
-            Text(headline)
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .lineSpacing(2)
-                .minimumScaleFactor(0.7)
-                .scaleEffect(showHeadline ? 1 : 1.5)
-                .opacity(showHeadline ? 1 : 0)
-                .blur(radius: showHeadline ? 0 : 12)
-
-            if let pickTitle {
-                VStack(spacing: 6) {
-                    Text("THE PLAY")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(2)
-                        .foregroundStyle(green)
-                    Text(pickTitle)
-                        .font(.system(size: 22, weight: .heavy))
+            Group {
+                if let pickTitle {
+                    VStack(spacing: 10) {
+                        Text("THE PLAY")
+                            .font(.system(size: 15, weight: .black))
+                            .tracking(4)
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .background(green, in: Capsule())
+                        Text(pickTitle)
+                            .font(.system(size: 46, weight: .black))
+                            .italic()
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .minimumScaleFactor(0.5)
+                            .lineLimit(3)
+                            .shadow(color: green, radius: 26)
+                    }
+                } else {
+                    Text(headline)
+                        .font(.system(size: 38, weight: .black))
                         .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.6)
+                        .shadow(color: green, radius: 22)
                 }
-                .padding(.horizontal, 26)
-                .padding(.vertical, 16)
-                .background(green.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(green, lineWidth: 1.5))
-                .shadow(color: green.opacity(0.5), radius: 22)
-                .offset(y: showPick ? 0 : 40)
-                .opacity(showPick ? 1 : 0)
             }
-        }
-    }
+            .padding(.top, 22)
+            .scaleEffect(showHero ? 1 : 2.6)
+            .opacity(showHero ? 1 : 0)
+            .blur(radius: showHero ? 0 : 16)
 
-    private var footer: some View {
-        Group {
-            if stage == .sealed {
-                Text(holding ? "Keep holding…" : "Press and hold to open")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .opacity(showKicker ? (breathe ? 1 : 0.55) : 0)
-            } else if stage == .revealed {
-                Button("Skip") { finish() }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .frame(minWidth: 88, minHeight: 44)
-                    .opacity(showPick || pickTitle == nil ? 1 : 0)
+            if pickTitle != nil {
+                Text(headline)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .padding(.top, 22)
+                    .offset(y: showTagline ? 0 : 24)
+                    .opacity(showTagline ? 1 : 0)
             }
+
+            Text(context)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.appTextSecondary)
+                .padding(.top, 14)
+                .opacity(showTagline ? 1 : 0)
+
+            Spacer(minLength: 0)
+
+            Button(action: finish) {
+                HStack(spacing: 10) {
+                    Text("Read the full story").font(.system(size: 18, weight: .heavy))
+                    Image(systemName: "arrow.right").font(.system(size: 16, weight: .black))
+                }
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .background(LinearGradient(colors: [Color(hex: 0x4ADE80), green], startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 18))
+                .shadow(color: green.opacity(0.7), radius: breathe ? 26 : 12)
+            }
+            .buttonStyle(.plain)
+            .offset(y: showButton ? 0 : 60)
+            .opacity(showButton ? 1 : 0)
+            .padding(.bottom, 34)
         }
-        .frame(height: 44)
+        .padding(.horizontal, 24)
     }
 
     // MARK: Choreography
@@ -192,29 +281,38 @@ struct StoryRevealView: View {
     }
 
     private func arrive() {
-        UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        withAnimation(.easeOut(duration: 0.55)) { lineWidth = 320 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { stage = .sealed }
-            spin = true
-            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { breathe = true }
-            withAnimation(.easeOut(duration: 0.5).delay(0.25)) { showKicker = true }
-            if autoplay { DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { beginHold() } }
+        appearedAt = Date()
+        UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 1)
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.55)) { stamp = true }
+        jolt(10)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) {
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+            stage = .sealed
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.68)) { showSealed = true }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { breathe = true }
+            if autoplay { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { beginHold() } }
         }
     }
 
     private func beginHold() {
         guard stage == .sealed else { return }
-        holding = true
+        withAnimation(.easeOut(duration: 0.15)) { holding = true }
         let tap = UIImpactFeedbackGenerator(style: .rigid)
+        let thud = UIImpactFeedbackGenerator(style: .heavy)
         var tick = 0
+        var lastSecond = secondsLeft
         ticker?.invalidate()
-        // The haptic ticks tighten as the ring closes, like a spring winding up.
         ticker = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
-            hold = min(1, hold + 1.0 / (60 * 1.35))
+            hold = min(1, hold + 1.0 / (60 * Self.holdSeconds))
             tick += 1
-            let every = max(3, Int(14 - 11 * hold))
-            if tick % every == 0 { tap.impactOccurred(intensity: 0.35 + 0.65 * hold) }
+            // Ticks tighten as the charge builds, with a thud on each count.
+            let every = max(2, Int(13 - 11 * hold))
+            if tick % every == 0 { tap.impactOccurred(intensity: 0.3 + 0.7 * hold) }
+            if secondsLeft != lastSecond { lastSecond = secondsLeft; thud.impactOccurred(intensity: 1) }
+            if !reduceMotion {
+                let amp = 7 * hold * hold
+                shake = CGSize(width: .random(in: -amp...amp), height: .random(in: -amp...amp))
+            }
             if hold >= 1 { timer.invalidate(); burst() }
         }
     }
@@ -222,8 +320,8 @@ struct StoryRevealView: View {
     private func cancelHold() {
         guard holding, hold < 1 else { return }
         ticker?.invalidate()
-        holding = false
-        withAnimation(.easeOut(duration: 0.35)) { hold = 0 }
+        shake = .zero
+        withAnimation(.easeOut(duration: 0.4)) { holding = false; hold = 0 }
     }
 
     private func burst() {
@@ -231,63 +329,139 @@ struct StoryRevealView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 1)
         burstAt = Date()
-        withAnimation(.easeIn(duration: 0.12)) { stage = .bursting; flash = reduceMotion ? 0 : 0.85 }
-        withAnimation(.easeOut(duration: 0.6).delay(0.12)) { flash = 0 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        withAnimation(.easeIn(duration: 0.1)) { stage = .bursting; flash = reduceMotion ? 0 : 1 }
+        withAnimation(.easeOut(duration: 0.75).delay(0.12)) { flash = 0 }
+        jolt(22)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             stage = .revealed
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.62)) { showHeadline = true }
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.75).delay(0.55)) { showPick = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 1)
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.55)) { showHero = true }
+            jolt(12)
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.8).delay(0.7)) { showTagline = true }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.72).delay(1.5)) { showButton = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
-            // Long enough to read the headline, short enough to stay a prelude.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { finish() }
         }
+    }
+
+    /// A screen shake that rings down by itself.
+    private func jolt(_ amount: CGFloat) {
+        guard !reduceMotion else { return }
+        shake = CGSize(width: amount, height: -amount * 0.6)
+        withAnimation(.interpolatingSpring(stiffness: 600, damping: 9)) { shake = .zero }
     }
 
     @State private var finished = false
     private func finish() {
         guard !finished else { return }
         finished = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onFinished()
     }
 }
 
-/// Sparks and a shockwave thrown outward when the seal breaks.
-private struct BurstField: View {
-    let start: Date
+/// Everything that moves behind the words: streaks pulled into the core while
+/// it charges, rays that lengthen with the hold, the detonation, and the
+/// slow sunburst and embers that keep the reveal alive.
+private struct RevealField: View {
+    let appearedAt: Date
+    let stage: StoryRevealView.Stage
+    let hold: Double
+    let burstAt: Date?
     let color: Color
 
-    private struct Spark { let angle: Double; let speed: Double; let size: Double; let life: Double }
-    private let sparks: [Spark] = (0..<90).map { _ in
-        Spark(angle: .random(in: 0..<(2 * .pi)), speed: .random(in: 180...760),
-              size: .random(in: 1.5...5), life: .random(in: 0.7...1.6))
+    private struct Mote { let angle: Double; let phase: Double; let speed: Double; let size: Double; let tint: Int }
+    private static let motes: [Mote] = (0..<260).map { _ in
+        Mote(angle: .random(in: 0..<(2 * .pi)), phase: .random(in: 0..<1), speed: .random(in: 0.55...1.6),
+             size: .random(in: 1.5...5.5), tint: Int.random(in: 0..<6))
+    }
+
+    private func tint(_ m: Mote) -> Color {
+        m.tint == 0 ? .white : m.tint == 1 ? Color(hex: 0xFACC15) : color
     }
 
     var body: some View {
         TimelineView(.animation) { timeline in
             Canvas { ctx, size in
-                let t = timeline.date.timeIntervalSince(start)
-                guard t >= 0, t < 1.8 else { return }
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let t = timeline.date.timeIntervalSince(appearedAt)
+                let c = CGPoint(x: size.width / 2, y: size.height / 2)
+                let reach = max(size.width, size.height) * 0.75
 
-                // Two rings racing outward.
-                for (delay, width) in [(0.0, 3.0), (0.12, 1.5)] {
-                    let p = (t - delay) / 0.9
-                    guard p > 0, p < 1 else { continue }
-                    let r = 40 + 620 * (1 - pow(1 - p, 3))
-                    let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-                    ctx.stroke(Path(ellipseIn: rect), with: .color(color.opacity(1 - p)), lineWidth: width)
+                // Glow that swells with the charge.
+                let glow = stage == .revealed ? 0.5 : stage == .arriving ? 0.15 : 0.2 + 0.6 * hold
+                ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                         with: .radialGradient(Gradient(colors: [color.opacity(glow), .clear]),
+                                               center: c, startRadius: 0, endRadius: reach * (0.6 + 0.4 * hold)))
+
+                // Rays: short spikes when idle, lances at full charge, a slow sunburst after.
+                if stage != .arriving {
+                    let revealed = stage == .revealed
+                    let length = revealed ? reach : 150 + (reach - 150) * hold * hold
+                    let alpha = revealed ? 0.13 : 0.06 + 0.4 * hold
+                    let turn = t * (revealed ? 0.08 : 0.15 + 1.1 * hold)
+                    for i in 0..<18 {
+                        let a = Double(i) / 18 * 2 * .pi + turn
+                        let w = (i % 2 == 0 ? 0.05 : 0.022)
+                        var p = Path()
+                        p.move(to: c)
+                        p.addLine(to: CGPoint(x: c.x + cos(a - w) * length, y: c.y + sin(a - w) * length))
+                        p.addLine(to: CGPoint(x: c.x + cos(a + w) * length, y: c.y + sin(a + w) * length))
+                        p.closeSubpath()
+                        ctx.fill(p, with: .color(color.opacity(alpha)))
+                    }
                 }
-                for s in sparks {
-                    let p = t / s.life
-                    guard p < 1 else { continue }
-                    // Fast out of the gate, then drifting and sinking.
-                    let d = s.speed * (1 - pow(1 - p, 2.4)) * s.life * 0.55
-                    let x = center.x + cos(s.angle) * d
-                    let y = center.y + sin(s.angle) * d + 120 * p * p
-                    let rect = CGRect(x: x - s.size / 2, y: y - s.size / 2, width: s.size, height: s.size)
-                    ctx.fill(Path(ellipseIn: rect), with: .color((p < 0.25 ? Color.white : color).opacity(1 - p)))
+
+                // Streaks falling into the core. They race in on arrival and while holding.
+                if stage == .arriving || stage == .sealed {
+                    let rate = stage == .arriving ? 2.6 : 0.22 + 2.4 * hold
+                    let tail = stage == .arriving ? 90.0 : 10 + 110 * hold
+                    for m in Self.motes.prefix(stage == .arriving ? 120 : 90 + Int(120 * hold)) {
+                        let p = (t * rate * m.speed + m.phase).truncatingRemainder(dividingBy: 1)
+                        let r = reach - (reach - 96) * p * p
+                        var line = Path()
+                        line.move(to: CGPoint(x: c.x + cos(m.angle) * r, y: c.y + sin(m.angle) * r))
+                        line.addLine(to: CGPoint(x: c.x + cos(m.angle) * (r + tail * p), y: c.y + sin(m.angle) * (r + tail * p)))
+                        ctx.stroke(line, with: .color(tint(m).opacity(0.15 + 0.85 * p)), lineWidth: m.size * 0.5)
+                    }
+                }
+
+                // Detonation.
+                if let burstAt {
+                    let b = timeline.date.timeIntervalSince(burstAt)
+                    if b >= 0, b < 2.6 {
+                        for (delay, width) in [(0.0, 10.0), (0.08, 5.0), (0.2, 3.0), (0.36, 1.5)] {
+                            let p = (b - delay) / 0.85
+                            guard p > 0, p < 1 else { continue }
+                            let r = 60 + reach * 1.3 * (1 - pow(1 - p, 3))
+                            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                                       with: .color((delay == 0 ? Color.white : color).opacity(1 - p)), lineWidth: width * (1 - p) + 1)
+                        }
+                        for m in Self.motes {
+                            let life = 0.9 + m.speed
+                            let p = b / life
+                            guard p < 1 else { continue }
+                            let d = (260 + 520 * m.speed) * (1 - pow(1 - p, 2.6))
+                            let head = CGPoint(x: c.x + cos(m.angle) * d, y: c.y + sin(m.angle) * d + 260 * p * p)
+                            // Streaks first, then they slow into falling sparks.
+                            let back = max(0, 70 * (1 - p * 2.2))
+                            var line = Path()
+                            line.move(to: head)
+                            line.addLine(to: CGPoint(x: head.x - cos(m.angle) * back, y: head.y - sin(m.angle) * back))
+                            ctx.stroke(line, with: .color(tint(m).opacity(1 - p)), style: StrokeStyle(lineWidth: m.size, lineCap: .round))
+                        }
+                    }
+                }
+
+                // Embers drifting up behind the reveal.
+                if stage == .revealed {
+                    for m in Self.motes.prefix(60) {
+                        let p = (t * 0.07 * m.speed + m.phase).truncatingRemainder(dividingBy: 1)
+                        let x = (m.angle / (2 * .pi)) * size.width + sin(t * m.speed + m.phase * 9) * 14
+                        let y = size.height * (1.05 - 1.1 * p)
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: m.size, height: m.size)),
+                                 with: .color(tint(m).opacity(0.55 * sin(.pi * p))))
+                    }
                 }
             }
         }

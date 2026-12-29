@@ -178,13 +178,22 @@ implementation behind them, and no notification opens it. To see it: launch with
 ## Big-play intro (iOS)
 
 `Reader/StoryRevealView.swift`. Only for stories the owner switches it on for; every other
-alert opens the story directly. A line of light, then a sealed emblem with spinning rings;
-the user presses and holds, a ring fills while haptic ticks tighten, and at full the seal
-bursts (flash, shockwave, sparks) into the headline and the pick, then hands off to the
-story after three seconds or on Skip. Letting go early resets it. With Reduce Motion on,
-the flash, sparks and spinning are dropped. An information-only or locked story shows the
-headline with no pick. **Not wired to a notification yet.** To watch it: launch with
-`-uiScreenshotMode mainTabs -offlineBackend -storyRevealPreview` (plays itself).
+alert opens the story directly. The sequence:
+
+1. **BIG PLAY** slams in while streaks race into the centre.
+2. A charging core with **HOLD TO UNLOCK** in large type directly above it. The user
+   holds for three seconds: a 3-2-1 count replaces the bolt, the ring fills, rays lengthen,
+   streaks accelerate, the screen shakes harder and the haptic ticks tighten, with a thud
+   on each count. Letting go early resets it.
+3. It detonates: white flash, four shockwaves, 260 streaks.
+4. **The pick is the hero** ("THE PLAY" over the pick title), the headline is the tag line
+   under it, and a **Read the full story** button appears. There is no auto-advance: the
+   button is the only way on, so the pick stays up as long as they want it.
+
+An information-only or locked story has no pick, so the headline is the hero. With Reduce
+Motion on, the field, flash and shake are dropped and the count and ring still work.
+**Not wired to a notification yet.** To watch it: launch with
+`-uiScreenshotMode mainTabs -offlineBackend -storyRevealPreview` (holds itself).
 
 ## Owner screens (iOS)
 
