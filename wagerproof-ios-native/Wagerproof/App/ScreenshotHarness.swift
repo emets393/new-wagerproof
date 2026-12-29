@@ -72,6 +72,14 @@ struct ScreenshotHarnessView: View {
             primaryClusters
         }
         .overlay {
+            // `-storyRevealPreview` plays the big-play intro by itself.
+            if ProcessInfo.processInfo.arguments.contains("-storyRevealPreview") {
+                StoryRevealView(kicker: "MAJOR EDGE", context: "NBA · Tonight",
+                                headline: "Every agent betting this spread is on the Bucks",
+                                pickTitle: "Bucks Spread (+12.5)", autoplay: true, onFinished: {})
+            }
+        }
+        .overlay {
             // `-storyWebPreview` shows a story as its web page inside the app.
             if ProcessInfo.processInfo.arguments.contains("-storyWebPreview") {
                 StoryWebScreen(

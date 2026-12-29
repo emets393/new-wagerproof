@@ -23,6 +23,14 @@ struct StoryAudienceView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 pickCard
+                card("HOW IT OPENS") {
+                    toggleRow("Dramatic intro", isOn: $story.dramaticIntro)
+                    Text(story.dramaticIntro
+                         ? "Tapping the alert plays the hold-to-open animation, then the story. Save it for big plays."
+                         : "Tapping the alert opens the story straight away.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.appTextSecondary)
+                }
                 card("WHO GETS THE ALERT") {
                     choice("Everyone", "Subscribers and free users", story.targetSubscription == "all") { story.targetSubscription = "all" }
                     choice("Subscribers only", "Free users are not notified", story.targetSubscription == "pro") { story.targetSubscription = "pro" }

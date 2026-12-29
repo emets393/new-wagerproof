@@ -148,6 +148,7 @@ and stored on the `stories` row (migration `20261230100000_story_audience.sql`, 
 | Which phones | `target_platforms` | `ios`, `android` |
 | Include the pick | `include_picks` | off = information only |
 | Who sees the pick | `pick_access` | `pro` (default) or `everyone` |
+| Dramatic intro | `dramatic_intro` | off by default; on plays the hold-to-open intro first |
 
 - **A story may have no pick.** `stories.picks` is each subject's `facts.pick`, snapshotted
   when the story is first written; a birthday or an owner-written article leaves it empty.
@@ -173,6 +174,17 @@ inside the page are refused so the user cannot wander off. **Not wired to anythi
 there is no published story page to load, Save pick and Open game are callbacks with no
 implementation behind them, and no notification opens it. To see it: launch with
 `-uiScreenshotMode mainTabs -offlineBackend -storyWebPreview` (DEBUG, sample page).
+
+## Big-play intro (iOS)
+
+`Reader/StoryRevealView.swift`. Only for stories the owner switches it on for; every other
+alert opens the story directly. A line of light, then a sealed emblem with spinning rings;
+the user presses and holds, a ring fills while haptic ticks tighten, and at full the seal
+bursts (flash, shockwave, sparks) into the headline and the pick, then hands off to the
+story after three seconds or on Skip. Letting go early resets it. With Reduce Motion on,
+the flash, sparks and spinning are dropped. An information-only or locked story shows the
+headline with no pick. **Not wired to a notification yet.** To watch it: launch with
+`-uiScreenshotMode mainTabs -offlineBackend -storyRevealPreview` (plays itself).
 
 ## Owner screens (iOS)
 

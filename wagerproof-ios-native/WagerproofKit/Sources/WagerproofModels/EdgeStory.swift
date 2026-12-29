@@ -166,6 +166,8 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
     /// Who gets the notification: `all`, `pro` or `free`.
     public var targetSubscription: String
     public var targetPlatforms: [String]
+    /// Plays the hold-to-open intro before the story. For big plays only.
+    public var dramaticIntro: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, situation, status, title, teaser, error, picks
@@ -176,6 +178,7 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
         case pickAccess = "pick_access"
         case targetSubscription = "target_subscription"
         case targetPlatforms = "target_platforms"
+        case dramaticIntro = "dramatic_intro"
     }
 }
 

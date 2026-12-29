@@ -54,13 +54,14 @@ public enum StoryAdminService {
     }
 
     private static let storyColumns =
-        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,error"
+        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,dramatic_intro,error"
 
     private struct AudienceUpdate: Encodable {
         let include_picks: Bool
         let pick_access: String
         let target_subscription: String
         let target_platforms: [String]
+        let dramatic_intro: Bool
     }
 
     /// Who gets the story and who gets its pick. Saved on the story itself, so
@@ -73,7 +74,8 @@ public enum StoryAdminService {
                 include_picks: story.includePicks,
                 pick_access: story.pickAccess,
                 target_subscription: story.targetSubscription,
-                target_platforms: story.targetPlatforms
+                target_platforms: story.targetPlatforms,
+                dramatic_intro: story.dramaticIntro
             ))
             .eq("id", value: story.id.uuidString.lowercased())
             .execute()
