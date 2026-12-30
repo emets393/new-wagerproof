@@ -213,6 +213,7 @@ struct WatchlistSheet: View {
                     HStack {
                         Text(started.contains { $0.sameGameTicket != nil && $0.startsAt == nil && $0.dateKey == HomeFeedFormat.dateKey(now) }
                              ? "Started or time unknown" : "Started or finished")
+                            .opacity(0.86)
                         Spacer()
                         Button("Clear") { remove(started) }.font(.footnote.weight(.semibold))
                     }
@@ -339,6 +340,10 @@ struct WatchlistSheet: View {
             .fixedSize()
     }
 
+    private func pickTitleColor(_ outcome: WatchlistPick.Outcome?) -> Color {
+        Color.appTextPrimary.opacity(outcome == nil ? 1 : 0.74)
+    }
+
     private func ticketDetails(_ ticket: WatchlistPick.SameGameTicket, pick: WatchlistPick, now: Date, outcome: WatchlistPick.Outcome? = nil) -> some View {
         let time = pick.startsAt.map { HomeFeedFormat.timeLabel($0, now: now) }
             ?? HomeFeedFormat.dayLabel(pick.dateKey, now: now) + " · Time TBD"
@@ -348,6 +353,7 @@ struct WatchlistSheet: View {
                 WatchlistTeamPair(pick: pick)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(pick.title).font(.callout.weight(.semibold))
+                        .foregroundStyle(pickTitleColor(outcome))
                     Text("\(pick.matchup) · \(pick.sportLabel) · \(time)")
                         .font(.caption).foregroundStyle(Color.appTextSecondary)
                 }
@@ -356,7 +362,8 @@ struct WatchlistSheet: View {
             ForEach(ticket.legs.indices, id: \.self) { index in
                 let leg = ticket.legs[index]
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(leg.title).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(leg.title).foregroundStyle(pickTitleColor(outcome))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text(HomeFeedFormat.price(leg.odds)).monospacedDigit().fixedSize()
                 }.font(.subheadline)
             }
@@ -385,7 +392,8 @@ struct WatchlistSheet: View {
         return layout {
             WatchlistTeamPair(pick: pick)
             VStack(alignment: .leading, spacing: 3) {
-                Text(pick.title).font(.callout.weight(.semibold)).foregroundStyle(Color.appTextPrimary)
+                Text(pick.title).font(.callout.weight(.semibold))
+                    .foregroundStyle(pickTitleColor(outcome))
                 Text([pick.matchup, pick.sportLabel, time].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(Color.appTextSecondary)
                 if let issue {
