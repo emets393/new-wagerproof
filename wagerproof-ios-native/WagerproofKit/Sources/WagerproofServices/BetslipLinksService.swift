@@ -1,5 +1,4 @@
 import Foundation
-import Supabase
 
 public struct BetslipLinkRow: Decodable, Hashable, Sendable {
     public let bookmakerKey: String
@@ -58,18 +57,6 @@ public enum BetslipBook: String, CaseIterable, Sendable {
 public enum BetslipLinksService {
     public static let launchBooks = Set(BetslipBook.allCases.map(\.rawValue))
 
-    public static func fetch(sport: String, gameId: String) async throws -> [BetslipLinkRow] {
-        let cfb = await CFBSupabase.shared.client
-        let rows: [BetslipLinkRow] = try await cfb
-            .from("betslip_links_live")
-            .select("bookmaker_key, bookmaker_title, market, selection, player, point, price, link, sid, event_link")
-            .eq("sport", value: sport)
-            .ilike("game_id", pattern: gameId)
-            .execute()
-            .value
-        return rows.filter { launchBooks.contains($0.bookmakerKey) && !$0.link.contains("{") }
-    }
-
     public static func gameId(fromGameKey key: String) -> (sport: String, gameId: String)? {
         let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return nil }
@@ -127,6 +114,26 @@ public enum BetslipLinksService {
         return parts.joined(separator: " ")
     }
 
+    private static func marketID(_ row: BetslipLinkRow) -> String? {
+        URLComponents(string: row.link)?.queryItems?.first(where: { $0.name == "marketId" && $0.value?.isEmpty == false })?.value
+    }
+
+    private static func fanaticsLegs(_ row: BetslipLinkRow) -> [[String: String]]? {
+        guard let raw = URLComponents(string: row.link)?.queryItems?.first(where: { $0.name == "deep_link_sub1" })?.value,
+              let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let legs = json["legs"] as? [[String: String]], legs.count == 1, legs.first?.isEmpty == false else { return nil }
+        return legs
+    }
+
+    public static func canCombine(_ row: BetslipLinkRow) -> Bool {
+        switch BetslipBook(rawValue: row.bookmakerKey) {
+        case .fanduel: marketID(row) != nil
+        case .fanatics: fanaticsLegs(row) != nil
+        case .draftkings, .williamhill_us: !row.sid.isEmpty
+        case nil: false
+        }
+    }
+
     public static func url(book: String, legs: [BetslipLinkRow]) -> URL? {
         guard BetslipBook(rawValue: book) != nil, !legs.isEmpty else { return nil }
         guard legs.allSatisfy({ $0.bookmakerKey == book && !$0.sid.isEmpty && !$0.link.contains("{") }) else { return nil }
@@ -137,7 +144,7 @@ public enum BetslipLinksService {
             let outcomes = legs.map { $0.sid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0.sid }.joined(separator: ",")
             return URL(string: "https://sportsbook.draftkings.com/?outcomes=\(outcomes)")
         case "fanduel":
-            let marketIds = legs.compactMap { URLComponents(string: $0.link)?.queryItems?.first(where: { $0.name == "marketId" })?.value }
+            let marketIds = legs.compactMap(marketID)
             guard marketIds.count == legs.count else { return nil }
             let markets = marketIds.map { $0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0 }.joined(separator: ",")
             let sids = legs.map { $0.sid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0.sid }.joined(separator: ",")
@@ -148,10 +155,7 @@ public enum BetslipLinksService {
         case "fanatics":
             var combined: [[String: String]] = []
             for leg in legs {
-                guard let raw = URLComponents(string: leg.link)?.queryItems?.first(where: { $0.name == "deep_link_sub1" })?.value,
-                      let data = raw.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let parsed = json["legs"] as? [[String: String]] else { return nil }
+                guard let parsed = fanaticsLegs(leg) else { return nil }
                 combined.append(contentsOf: parsed)
             }
             guard var components = URLComponents(string: legs[0].link),

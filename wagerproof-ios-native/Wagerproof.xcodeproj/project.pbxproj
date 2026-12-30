@@ -384,6 +384,7 @@
 		C19105B48887F1B51200D7D5 /* ReviewRequestModal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF8809586D12A5FE97C9927E /* ReviewRequestModal.swift */; };
 		C192BA514705BB3339196C6A /* ArchetypeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B1A60D61C9C2DE128CA5134 /* ArchetypeCard.swift */; };
 		C1ACE57B88C1B5E9202731E7 /* achievement_SystemBuilder.png in Resources */ = {isa = PBXBuildFile; fileRef = 889AF61D0A0F61825B4ACCE7 /* achievement_SystemBuilder.png */; };
+		BB744E3BC95A440D9010417B /* WatchlistCoverage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FFB01F4ECC4DA283FCAD27 /* WatchlistCoverage.swift */; };
 		C2128EF86A8812AB6DCF344A /* WatchlistSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */; };
 		C2392ECA0411B7F60EBDCF52 /* ToggleInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = B225665B5320C290CC3810DE /* ToggleInput.swift */; };
 		C27026A52AF4E3A60E08F1DE /* PickSignalPills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B3AE536DB18E0CDA95D7E7F /* PickSignalPills.swift */; };
@@ -789,6 +790,7 @@
 		80C25E8564FE5833EA4E07C7 /* DeleteAccountBottomSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteAccountBottomSheet.swift; sourceTree = "<group>"; };
 		80D058BEE919B5F2E3A3B870 /* LearnWagerProofView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnWagerProofView.swift; sourceTree = "<group>"; };
 		815F52C76A6CFCA770CFA30E /* GameDateGrouping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDateGrouping.swift; sourceTree = "<group>"; };
+		81FFB01F4ECC4DA283FCAD27 /* WatchlistCoverage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistCoverage.swift; sourceTree = "<group>"; };
 		82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSheet.swift; sourceTree = "<group>"; };
 		82C4B8B60BB25EF5DC118C54 /* AgentPickTicket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPickTicket.swift; sourceTree = "<group>"; };
 		82DAC11BB7DBE90426F579E4 /* PolymarketWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketWidget.swift; sourceTree = "<group>"; };
@@ -2221,6 +2223,7 @@
 				A4C21A13709A67503AD7900B /* WatchlistBookHandoffSheet.swift */,
 				A5205E152BB117F126A2745A /* WatchlistPick.swift */,
 				D14E37E7C55B08C7DB66071F /* WatchlistPickSources.swift */,
+				81FFB01F4ECC4DA283FCAD27 /* WatchlistCoverage.swift */,
 				82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */,
 				E5F19E916FE420D0BFEABCE1 /* WatchlistStore.swift */,
 				32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */,
@@ -2942,6 +2945,7 @@
 				D1E8F086466D893810052D27 /* WatchlistBookHandoffSheet.swift in Sources */,
 				534141F654B9BC384EE11154 /* WatchlistPick.swift in Sources */,
 				35817C3B4682A5A68496F466 /* WatchlistPickSources.swift in Sources */,
+				BB744E3BC95A440D9010417B /* WatchlistCoverage.swift in Sources */,
 				C2128EF86A8812AB6DCF344A /* WatchlistSheet.swift in Sources */,
 				5E5BD5ED39BDDBCDB838D64B /* WatchlistStore.swift in Sources */,
 				2608DC7275CBB99C729C787C /* WatchlistSwipe.swift in Sources */,

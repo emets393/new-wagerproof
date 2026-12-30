@@ -247,6 +247,69 @@ private func checkPropAndTicketResults() throws {
     try equal(ticket.outcome(WatchlistFinal(home: 21, away: 24, stats: [other])), .ungraded, "other player id")
 }
 
+private func checkCoverage() throws {
+    func link(_ book: BetslipBook, _ id: String, point: Double? = nil, market: String = "h2h",
+              selection: String = "home", player: String = "", valid: Bool = true) throws -> BetslipLinkRow {
+        var data: [String: Any] = ["bookmaker_key": book.rawValue, "selection": selection, "market": market,
+                                  "player": player, "link": "https://example.org/?marketId=1&selectionId=\(id)", "sid": valid ? id : ""]
+        if let point { data["point"] = point }
+        return try JSONDecoder().decode(BetslipLinkRow.self, from: JSONSerialization.data(withJSONObject: data))
+    }
+    let full = (1...4).map { pick("ML \($0)", game: "g\($0)", price: -110) }
+    let half = pick("Over 21.5 1H", game: "g5", price: -110, market: .custom, side: .over)
+    let picks = full + [half]
+    var links: [String: [BetslipLinkRow]] = [:]
+    for (i, saved) in full.enumerated() {
+        links[saved.gameKey] = try [link(.draftkings, "dk\(i)"), link(.fanduel, "fd\(i)")]
+        if i != 3 { links[saved.gameKey]?.append(try link(.williamhill_us, "cz\(i)")) }
+    }
+    links["g5"] = [try link(.draftkings, "wrong", point: 21.5, market: "totals", selection: "over")]
+    func coverage(_ chosen: BetslipBook? = nil, _ failed: Set<String> = []) -> WatchlistCoverage {
+        WatchlistCoverage(picks: picks, links: links, failed: failed, chosen: chosen, preferred: .williamhill_us)
+    }
+    let offer = coverage().selected
+    try equal(offer.book, .draftkings, "choose greatest coverage before preference")
+    try equal(offer.count, 4, "four available")
+    try equal(offer.total, 5, "all five counted")
+    try equal(offer.omitted, [half], "first half stays out of full game")
+    try equal(offer.issues[half.id], .unsupported, "unsupported badge")
+    try equal(offer.url?.query, "outcomes=dk0,dk1,dk2,dk3", "only listed legs go into URL")
+    try equal(coverage(.williamhill_us).selected.count, 3, "explicit book respected")
+    try equal(coverage(.fanduel).selected.book, .fanduel, "switch book")
+    try equal(coverage().offers.map(\.count), [4, 4, 3, 0], "counts for every book")
+    try equal(coverage(nil, ["g1"]).selected.issues[full[0].id], .failed, "failed request distinct from missing")
+    let zero = WatchlistCoverage(picks: [half], links: links, failed: [], chosen: nil, preferred: .draftkings).selected
+    try equal(zero.url, nil, "no link at zero")
+    try equal(zero.total, 1, "unsupported still counted")
+    let total = pick("Over 21.5", game: "g5", price: -110, market: .total, side: .over, line: 21.5)
+    func single() -> WatchlistCoverage.Offer {
+        .init(book: .draftkings, picks: [total], links: links, failed: [])
+    }
+    try equal(single().count, 1, "exact line")
+    links["g5"] = [try link(.draftkings, "moved", point: 22.5, market: "totals", selection: "over")]
+    try equal(single().issues[total.id], .moved, "changed line is not the saved pick")
+    links["g5"] = [try link(.draftkings, "bad", point: 21.5, market: "totals", selection: "over", valid: false)]
+    try equal(single().url, nil, "missing id")
+    let all = WatchlistCoverage(picks: full, links: links, failed: [], chosen: nil, preferred: .fanduel).selected
+    try expect(!all.partial && all.count == 4 && all.url != nil, "complete slip")
+    try equal(WatchlistEstimate(picks).count, 5, "estimate unchanged")
+    let player = WatchlistPick(id: "prop", sport: "nba", sportLabel: "NBA", gameKey: "pg", market: .prop,
+        side: .under, line: 3.5, propKey: "marcus smart|player_assists", title: "Smart Under 3.5 assists",
+        matchup: "", away: nil, home: nil, price: -105, savedPrice: -105, priceAt: nil,
+        startsAt: nil, dateKey: "2026-12-30", savedAt: Date())
+    links["pg"] = [try link(.draftkings, "ast", point: 3.5, market: "player_assists", selection: "under", player: "Marcus Smart")]
+    let partial = WatchlistCoverage.Offer(book: .draftkings, picks: [player, half], links: links, failed: [])
+    try equal(partial.rows.first?.sid, "ast", "player market matches")
+    try equal(partial.url?.absoluteString, partial.rows.first?.link, "one remaining leg uses single URL")
+    try expect(partial.partial, "one of two still requires review")
+    let malformed = try JSONDecoder().decode(BetslipLinkRow.self, from: Data(#"{"bookmaker_key":"fanduel","market":"h2h","selection":"home","sid":"broken","link":"https://example.org/"}"#.utf8))
+    links["g1"] = [malformed]
+    let combo = WatchlistCoverage.Offer(book: .fanduel, picks: full, links: links, failed: [])
+    try equal(combo.issues[full[0].id], .incompatible, "missing FanDuel market ID")
+    try equal(combo.count, 3, "other legs remain available")
+    try expect(combo.url != nil && combo.url?.absoluteString.contains("broken") == false, "invalid leg absent")
+}
+
 @main
 private enum WatchlistTests {
     static func main() {
@@ -254,6 +317,7 @@ private enum WatchlistTests {
         func test(_ name: String, _ body: () throws -> Void) {
             do { try body(); passed += 1 } catch { failed += 1; print("FAIL \(name): \(error)") }
         }
+        test("sportsbook coverage", checkCoverage)
         test("game grades", checkFinals)
         test("prop and ticket grades", checkPropAndTicketResults)
         test("profit", checkProfit)
