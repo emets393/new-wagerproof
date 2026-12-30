@@ -24,6 +24,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from odds_write import insert_snapshot  # noqa: E402
+from watchlist_links import publish_halves  # noqa: E402
 
 # Transient gateway errors (Supabase/Odds API 502/503/504) must not fail an idempotent
 # hourly capture — a single 503 at 5am paged the owner (2026-08-14). Retries happen at
@@ -152,12 +153,16 @@ def main():
 
     # 3) per-event odds -> book-rows
     snap_iso = now.astimezone(dt.timezone.utc).isoformat()
+    events_with_links = []
     rows, remaining = [], None
     for ev in todo:
         r = get(f"{ODDS_BASE}/events/{ev['id']}/odds",
-                {"apiKey": ok, "markets": MARKETS, "regions": "us", "oddsFormat": "american"})
+                {"apiKey": ok, "markets": MARKETS, "regions": "us", "oddsFormat": "american",
+                 "includeLinks": "true", "includeSids": "true"})
+        event = r.json()
+        events_with_links.append(event)
         remaining = r.headers.get("x-requests-remaining")
-        rows += parse_event(r.json(), snap_iso, season)
+        rows += parse_event(event, snap_iso, season)
     print(f"[parse] {len(rows)} book-rows from {len(todo)} games | quota remaining={remaining}")
 
     if not WRITE:
@@ -184,6 +189,8 @@ def main():
         _sharp(now.astimezone(dt.timezone.utc))
     except Exception as e:
         print(f"[sharp-action] skipped: {e}")
+
+    publish_halves(SUPA, hdr, "nfl", events_with_links, snap_iso)
 
 
 if __name__ == "__main__":

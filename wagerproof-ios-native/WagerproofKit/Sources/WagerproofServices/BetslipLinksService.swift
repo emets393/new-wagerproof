@@ -11,12 +11,14 @@ public struct BetslipLinkRow: Decodable, Hashable, Sendable {
     public let link: String
     public let sid: String
     public let eventLink: String?
+    public let updatedAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case market, selection, player, point, price, link, sid
         case bookmakerKey = "bookmaker_key"
         case bookmakerTitle = "bookmaker_title"
         case eventLink = "event_link"
+        case updatedAt = "updated_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -31,6 +33,10 @@ public struct BetslipLinkRow: Decodable, Hashable, Sendable {
         link = try c.decode(String.self, forKey: .link)
         sid = (try? c.decode(String.self, forKey: .sid)) ?? ""
         eventLink = try? c.decode(String.self, forKey: .eventLink)
+        let timestamp = try? c.decode(String.self, forKey: .updatedAt)
+        updatedAt = timestamp.flatMap { value in
+            (try? Date(value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(value, strategy: .iso8601))
+        }
     }
 }
 

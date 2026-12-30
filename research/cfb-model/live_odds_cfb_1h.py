@@ -22,6 +22,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from odds_write import insert_snapshot  # noqa: E402
+from watchlist_links import publish_halves  # noqa: E402
 
 # Transient gateway errors (Supabase/Odds API 502/503/504) must not fail an idempotent
 # hourly capture — a single 503 at 5am paged the owner (2026-08-14). Retries happen at
@@ -123,12 +124,16 @@ def main():
         todo = todo[:2]
 
     snap_iso = now_utc.isoformat()
+    events_with_links = []
     rows, remaining = [], None
     for eid, gid, h, a, comm in todo:
         r = get(f"{BASE}/events/{eid}/odds",
-                {"apiKey": ok, "regions": "us", "markets": MARKETS, "oddsFormat": "american"})
+                {"apiKey": ok, "regions": "us", "markets": MARKETS, "oddsFormat": "american",
+                 "includeLinks": "true", "includeSids": "true"})
+        event = r.json()
+        events_with_links.append(event)
         remaining = r.headers.get("x-requests-remaining", remaining)
-        for bk in r.json().get("bookmakers", []):
+        for bk in event.get("bookmakers", []):
             for mkt in bk.get("markets", []):
                 for o in mkt.get("outcomes", []):
                     rows.append({"season": season, "snap_ts": snap_iso, "commence_time": comm,
@@ -152,6 +157,8 @@ def main():
            "Content-Type": "application/json", "Prefer": "return=minimal"}
     insert_snapshot(hdr, rows, snap_iso, SUPA, TABLE, "snap_ts")
     print(f"[write] inserted {len(rows)} rows -> {TABLE} at snap_ts={snap_iso}")
+
+    publish_halves(SUPA, hdr, "cfb", events_with_links, snap_iso)
 
 
 if __name__ == "__main__":

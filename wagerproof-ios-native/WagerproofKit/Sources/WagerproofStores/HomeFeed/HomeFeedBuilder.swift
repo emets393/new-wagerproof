@@ -876,7 +876,7 @@ public struct HomeFeedBuilder {
         selection: String, betType: String?, away: HomePick.Team, home: HomePick.Team, sport: GamesStore.Sport
     ) -> Selection? {
         let text = HomeFeedFormat.fold(selection.replacingOccurrences(of: "−", with: "-"))
-        if text.range(of: #"\b(f5|1h|h1)\b"#, options: .regularExpression) != nil { return nil }
+        if text.range(of: #"\b(f5|1h|h1|1st half|first half)\b"#, options: .regularExpression) != nil { return nil }
         if let match = text.range(of: #"^(over|under)\s*\d+(\.\d+)?"#, options: .regularExpression) {
             let part = text[match]
             guard betType == nil || betType == "total",
@@ -977,8 +977,8 @@ public struct HomeFeedBuilder {
             // First-half, first-five and team totals keep the agent's own words.
             guard let market = parsed?.market ?? (pick.betType == "team_total" ? .total : HomePick.Market(rawValue: pick.betType)),
                   let side = parsed?.side ?? Self.looseSide(pick.pickSelection, game), !pick.pickSelection.isEmpty else { continue }
-            let suffix = parsed == nil ? "|\(HomeFeedFormat.fold(pick.pickSelection))" : ""
-            let title = parsed.map { Self.title($0, game) } ?? pick.pickSelection
+            let title = parsed.map { Self.title($0, game) } ?? HomeFeedFormat.periodTitle(pick.pickSelection, period: pick.period)
+            let suffix = parsed == nil ? "|\(HomeFeedFormat.fold(title))" : ""
             let row = gamePick(
                 game, market, side, line: parsed?.line, title: title, price: odds, strength: Scale.minimum,
                 reasons: [confidence], idSuffix: suffix

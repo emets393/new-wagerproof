@@ -67,12 +67,12 @@ extension WatchlistPick {
         switch item {
         case .pick(let p):
             legs = [Leg(gameId: p.gameId, sport: p.sport, matchup: p.matchup, gameDate: p.gameDate, betType: p.betType,
-                        period: p.period, selection: p.pickSelection, odds: p.odds, player: p.propPlayer, propMarket: p.propMarket,
+                        period: p.period, selection: HomeFeedFormat.periodTitle(p.pickSelection, period: p.period), odds: p.odds, player: p.propPlayer, propMarket: p.propMarket,
                         propLine: p.propLine, direction: p.propDirection, result: p.result, createdAt: p.createdAt)]
         case .parlay(let ticket):
             legs = ticket.legs.map { p in
                 Leg(gameId: p.gameId, sport: p.sport, matchup: p.matchup, gameDate: p.gameDate, betType: p.betType,
-                    period: p.period, selection: p.pickSelection, odds: p.odds, player: p.propPlayer, propMarket: p.propMarket,
+                    period: p.period, selection: HomeFeedFormat.periodTitle(p.pickSelection, period: p.period), odds: p.odds, player: p.propPlayer, propMarket: p.propMarket,
                     propLine: p.propLine, direction: p.propDirection, result: p.legResult, createdAt: ticket.createdAt)
             }
         }
@@ -121,7 +121,14 @@ extension WatchlistPick {
         /// rather than being guessed into a market it may not be.
         private func read(gameKey: String, away: Team?, home: Team?)
             -> (id: String, market: Market, side: Side, line: Double?, propKey: String?) {
-            let custom = (id: customID(gameKey, selection), market: Market.custom, side: Side.home, line: Double?.none, propKey: String?.none)
+            let text = HomeFeedFormat.fold(selection.replacingOccurrences(of: "−", with: "-"))
+            var customSide = Side.home
+            if text.range(of: #"\b(1h|h1|1st half|first half)\b"#, options: .regularExpression) != nil {
+                if text.contains("over") { customSide = .over }
+                else if text.contains("under") { customSide = .under }
+                else if let away, let home, mentions(away, unlike: home, in: text) { customSide = .away }
+            }
+            let custom = (id: customID(gameKey, selection), market: Market.custom, side: customSide, line: Double?.none, propKey: String?.none)
             let kind = betType.lowercased().replacingOccurrences(of: "_", with: " ")
             if let player, let propMarket {
                 let text = (direction ?? "").lowercased()
@@ -133,9 +140,8 @@ extension WatchlistPick {
                 let side: Side = text.contains("under") ? .under : .over
                 return (propID(gameKey, key, side, propLine), .prop, side, propLine, key)
             }
-            let text = HomeFeedFormat.fold(selection.replacingOccurrences(of: "−", with: "-"))
             guard ["", "full"].contains((period ?? "").lowercased()),
-                  text.range(of: #"\b(f5|1h|h1)\b"#, options: .regularExpression) == nil else { return custom }
+                  text.range(of: #"\b(f5|1h|h1|1st half|first half)\b"#, options: .regularExpression) == nil else { return custom }
             if let match = text.range(of: #"^(over|under)\s*\d+(\.\d+)?"#, options: .regularExpression) {
                 guard kind == "total", let line = Double(text[match].drop { !$0.isNumber }) else { return custom }
                 let side: Side = text.hasPrefix("over") ? .over : .under

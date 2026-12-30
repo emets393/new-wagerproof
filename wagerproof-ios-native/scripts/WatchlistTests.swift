@@ -272,7 +272,21 @@ private func checkCoverage() throws {
     try equal(offer.count, 4, "four available")
     try equal(offer.total, 5, "all five counted")
     try equal(offer.omitted, [half], "first half stays out of full game")
-    try equal(offer.issues[half.id], .unsupported, "unsupported badge")
+    try equal(offer.issues[half.id], .missing, "first half links are separate")
+    let period = try link(.draftkings, "period", point: 21.5, market: "totals_h1", selection: "over")
+    let changed = try link(.fanduel, "moved", point: 22.5, market: "totals_h1", selection: "over")
+    links["g5"]?.append(contentsOf: [period, changed])
+    try equal(coverage().selected.rows.last?.sid, "period", "recover exact legacy first half")
+    try equal(coverage(.fanduel).selected.issues[half.id], .moved, "do not chase moved half line")
+    try equal(coverage(.fanduel).selected.warning(for: half), "FanDuel now 22.5 · Estimate only", "explain missing leg")
+    try equal(coverage(.draftkings).selected.warning(for: half), nil, "only the changed book gets a warning")
+    try equal(pick("KC Over 21.5 1H", game: "g5", price: -110, market: .custom, side: .over).linkTarget?.market,
+              nil, "team total must not become game total")
+    try equal(pick("Under 21.5 1H", game: "g5", price: -110, market: .custom, side: .over).linkTarget?.market,
+              nil, "contradictory side")
+    try equal(pick("1st Half Over 22.5", game: "g5", price: -110, market: .custom, side: .over, line: 21.5).linkTarget?.market,
+              nil, "contradictory line")
+    links["g5"] = [try link(.draftkings, "full", point: 21.5, market: "totals", selection: "over")]
     try equal(offer.url?.query, "outcomes=dk0,dk1,dk2,dk3", "only listed legs go into URL")
     try equal(coverage(.williamhill_us).selected.count, 3, "explicit book respected")
     try equal(coverage(.fanduel).selected.book, .fanduel, "switch book")

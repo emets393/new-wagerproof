@@ -330,6 +330,14 @@ public enum HomeFeedRanking {
 }
 
 public enum HomeFeedFormat {
+    /// Keep an agent's structured half in both the displayed selection and its Watchlist identity.
+    public static func periodTitle(_ title: String, period: String?) -> String {
+        guard ["1h", "h1"].contains(period?.lowercased() ?? ""),
+              title.range(of: #"\b(1h|h1|first half|1st half)\b"#, options: [.regularExpression, .caseInsensitive]) == nil
+        else { return title }
+        return title + " 1H"
+    }
+
     /// Keep the agent's units and qualifiers. A historical rate is not a
     /// forecast, and the projection may actually disagree with the selection.
     public static func ticketReasons(factors: [String]?, summary: String, trace: JSONValue?) -> [HomePick.Reason] {
