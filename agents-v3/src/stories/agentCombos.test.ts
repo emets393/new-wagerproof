@@ -9,7 +9,7 @@ const maj = (p: Partial<AgentMajority>): AgentMajority => ({
 const flag = (p: Partial<SignalSide>): SignalSide => ({
   sport: "nba", game_id: "1", game_date: TODAY, market: "spread", bet_team: "Boston Celtics", bet_direction: null,
   side: "BOS -9.5", signal_key: "nba_home_rest_edge", is_model: false, signal_name: "Home rest edge", season_record: null,
-  trigger: null, result: null, ...p,
+  season_wins: 20, season_losses: 10, trigger: null, result: null, ...p,
 });
 const CLE = { bet_team: "Cleveland Cavaliers", side: "CLE +9.5" };
 const model = (p: Partial<SignalSide> = {}) => flag({ ...CLE, signal_key: "nba_originator_spread", is_model: true, ...p });
@@ -69,6 +69,15 @@ describe("buildAgentCombos", () => {
     expect(out).toHaveLength(1);
     expect(out[0].situation).toBe("agent_fade");
     expect(out[0].facts).toMatchObject({ fade_pick: "BOS -9.5", agents_pick: "Cleveland Cavaliers +9.5", record_wins: 3, record_losses: 1 });
+  });
+
+  it("never fades on a losing signal, or against a winning signal that backs the agents", () => {
+    const h = history(1, 3, [{}]);
+    expect(run([flag({ season_wins: 12, season_losses: 29 })], [h])).toHaveLength(0);
+    const backing = flag({ ...CLE, signal_key: "nba_tv_close", season_wins: 22, season_losses: 15 });
+    expect(run([flag({}), backing], [h])).toHaveLength(0);
+    // A losing signal on the agents' side does not protect them.
+    expect(run([flag({}), { ...backing, season_wins: 3, season_losses: 9 }], [h])[0].situation).toBe("agent_fade");
   });
 
   it("falls back to a shorter window when the 30-day record is not winning", () => {

@@ -79,7 +79,7 @@ Main database — `supabase/migrations/20261229120000_edge_stories.sql`:
 | `hot_agent` | A public agent on a 5+ win streak has a pick still to play |
 | `agents_model` | 5+ agents and more than half of a market are on a side AND our model is on it too |
 | `agents_model_signal` | Same, plus a signal on that side. A pick lands in only one of these two: the three-way one when its record is winning, else `agents_model` |
-| `agent_fade` | FADE: an agent majority one way, a basketball signal the other. The story backs the signal's side |
+| `agent_fade` | FADE: an agent majority one way, a basketball signal with a winning season record the other, and neither our model nor a winning signal on the agents' side. The story backs the signal's side |
 | `stacked` | Built by the ingest: a game that appears under 3+ situations |
 
 Football detectors look three extra days ahead, because the slate is weekly.
@@ -112,8 +112,9 @@ writes one object into its fact sheet:
 | `title` | How it reads to a user: `Bucks Spread (+12.5)`, `Hawks Moneyline (-216)`, `Under 226.5 (-109)` |
 | `away`, `home`, `matchup`, `starts_at` | For the page header and the game link |
 
-Two sports-DB functions feed it: `story_slate_games` (the NBA, NCAAB and NFL feeds with
-current spread, total and moneylines) and `story_slate_prices` (Action's consensus spread
+Two sports-DB functions feed it: `story_slate_games` (the NBA, NCAAB, NFL and CFB games
+with current spread, total and moneylines; CFB reads `cfb_slate_games`, not the feed
+view, which drops a game six hours after kickoff) and `story_slate_prices` (Action's consensus spread
 and total with the price per side, matched to feed games by team name).
 
 Rules the code holds to:
@@ -390,6 +391,10 @@ and models/signals in the sports DB. Two feed functions return one jsonb array e
 - **The record is re-counted every run** from graded picks, so the number on a story is
   current the day it shows. Facts carry `record_wins` / `record_losses` / `record_days`
   for users and `season_wins` / `season_losses` for the owner.
+- **A fade needs a winning signal.** `story_signal_sides` carries each signal's
+  `season_wins` / `season_losses`. A fade fires only on a signal that is winning this
+  season, and not when our model or a winning signal backs the agents. The same rule
+  is applied to past games, so the fade record counts only fades that would have fired.
 - **Consensus vs majority.** A pick that passes the consensus rule reads the record of
   past consensus picks first (`record_level`), then falls back to all majorities.
 
@@ -459,6 +464,19 @@ All four are admin-only under RLS (`has_role(auth.uid(), 'admin')`); published s
 are readable by any signed-in user.
 
 ## Operating notes
+
+- **Runs 32 times a day**: every 30 minutes from 8:00am to 11:30pm ET. Each run
+  re-detects everything; the ingest only adds or retires subjects, so re-checking
+  never creates a second candidate for the same situation and day.
+- **Look-ahead is on purpose.** Basketball triggers cover today and tomorrow, football
+  the next several days, and each subject is filed under its own game day, so a story
+  can go out a day or more before the game. A game with no line posted yet carries a
+  pick with the game but no bet; the next run fills it in when the line appears.
+- **Started games are dropped** (`dropStarted` in `picks.ts`) once the feed's real start
+  time has passed. A start that is only a placeholder (`start_time_known: false`)
+  never drops a row.
+- **The headline follows today's line.** For signal and agent triggers `subject_label`
+  is replaced by the pick's title, so it cannot disagree with the pick under it.
 
 - **The worker needs `CFB_SUPABASE_SERVICE_ROLE_KEY`** in the Trigger.dev environment.
   Detectors are revoked from `anon` so tomorrow's stories cannot be read off the wire

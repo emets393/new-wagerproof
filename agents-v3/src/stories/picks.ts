@@ -114,6 +114,8 @@ const ANYTIME_TD = "player_anytime_td";
 const AGENT_SITUATIONS = new Set([
   "agent_consensus", "hot_agent_combo", "hot_agent", "agents_model", "agents_model_signal", "agent_fade",
 ]);
+// Triggers whose label IS the bet, so the label follows today's line.
+const BET_LABEL_SITUATIONS = new Set(["hot_signal", "agent_consensus", "hot_agent_combo", "agents_model", "agents_model_signal"]);
 const PROP_SITUATIONS = new Set(["prop_signal", "prop_streak", "owns_opponent", "book_gap", "birthday", "star_out"]);
 
 const norm = (s: string | null | undefined) =>
@@ -355,6 +357,28 @@ export function attachPicks<T extends Detection>(rows: T[], slate: SlateGame[]):
     if (d.situation.startsWith("ev:")) return d;
     const pick = pickFor(d, slate);
     if (!pick) return d;
-    return { ...d, starts_at: d.starts_at ?? pick.starts_at, facts: { ...d.facts, pick } };
+    // The feed's start beats the trigger's own: signal and agent triggers only
+    // carry a 7pm placeholder, and the started-game filter needs the real time.
+    const feedStart = findGame(d, slate)?.starts_at ?? null;
+    return {
+      ...d,
+      starts_at: feedStart ?? d.starts_at ?? pick.starts_at,
+      // The headline is the bet a user can make now, not the number the signal
+      // or the agents saw (a flag once read "Dartmouth +4" on a -6.5 favourite).
+      subject_label: BET_LABEL_SITUATIONS.has(d.situation) && pick.title ? pick.title : d.subject_label,
+      facts: { ...d.facts, pick, ...(feedStart ? { start_time_known: true } : {}) },
+    };
+  });
+}
+
+/**
+ * Drops triggers whose game has already started: nobody can bet it, and a run
+ * late in the day would otherwise keep half the slate alive. A start we only
+ * guessed (`start_time_known: false`) is never used to drop a row.
+ */
+export function dropStarted<T extends Detection>(rows: T[], now: Date = new Date()): T[] {
+  return rows.filter((d) => {
+    if (d.situation.startsWith("ev:") || !d.starts_at || d.facts.start_time_known === false) return true;
+    return Date.parse(d.starts_at) > now.getTime();
   });
 }
