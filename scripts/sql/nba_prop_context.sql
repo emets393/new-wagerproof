@@ -106,6 +106,9 @@ group by 1, 2, 3;
 --    rebounds, assists and reb+ast). One row per player: the
 --    market with the most pieces behind it.
 --
+--    A book gap (one book hanging a better number) is attached as context when
+--    there is one; it is not a piece and does not fire a story by itself.
+--
 --    Pieces: defense vs position (allowed), defense vs position (line), defense
 --    vs scorer rank (line), player vs this team, player on this weekday, player
 --    on this rest, player home/away, and a research flag with a winning season.
@@ -232,6 +235,20 @@ language sql stable security definer set search_path = public set statement_time
              'direction', case when v.overs > 0 then 'over' else 'under' end,
              'line', l.line, 'over_price', l.over_price, 'under_price', l.under_price,
              'pieces_count', greatest(v.overs, v.unders), 'pieces', v.pieces,
+             -- A better number at one book than the rest. Context only: it never counts
+             -- toward the bar above, it rides along on a story that already fired.
+             'book_gap', case
+               when l.n_books >= 3 and l.best_under_line - l.best_over_line >= 1
+                    and l.best_over_book is distinct from l.best_under_book
+                    and v.overs > 0 and l.best_over_line < l.line and l.best_over_price >= -150
+                 then jsonb_build_object('book', l.best_over_book, 'line', l.best_over_line,
+                                         'price', l.best_over_price, 'consensus_line', l.line, 'books', l.n_books)
+               when l.n_books >= 3 and l.best_under_line - l.best_over_line >= 1
+                    and l.best_over_book is distinct from l.best_under_book
+                    and v.unders > 0 and l.best_under_line > l.line and l.best_under_price >= -150
+                 then jsonb_build_object('book', l.best_under_book, 'line', l.best_under_line,
+                                         'price', l.best_under_price, 'consensus_line', l.line, 'books', l.n_books)
+             end,
              -- For the writer: the pieces are terse, so say once how to read them.
              'how_to_read', 'Every piece points the same way as the pick. position_allowed: where the opponent ranks in this stat allowed to the player''s position (rank 1 = allows the most). position_line and scorer_rank_line: in hits of games, players at his position / at his scorer rank (1 = top scorer, 3 = role player) went this direction on their own line against this opponent this season. vs_opponent, weekday, rest (days off), venue: his own games graded against tonight''s line.',
              'l10_avg', l.l10_avg, 'szn_avg', l.szn_avg, 'over_rate_l10', l.over_rate_l10,

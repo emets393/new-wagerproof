@@ -45,7 +45,7 @@ const CFB_DETECTORS: Record<string, string> = {
   ref_lean: "story_detect_ref_leans",
   weather: "story_detect_weather",
   star_out: "story_detect_star_out",
-  book_gap: "story_detect_book_gaps",
+  // No book_gap: a better number at one book is context on a prop_context story, not a story.
 };
 
 // story_detect_agents returns both of these in one call.

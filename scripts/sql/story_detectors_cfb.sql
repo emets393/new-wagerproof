@@ -583,6 +583,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 12. Book gap — one book offers the over at a lower number than another
 --     offers the under on the same NBA prop.
+--     NOT a trigger any more: nothing calls this. The gap now rides along as
+--     context on a prop_context story (scripts/sql/nba_prop_context.sql).
 -- ---------------------------------------------------------------------------
 create or replace function public.story_detect_book_gaps(p_date date, p_days int default 1)
 returns table(situation text, group_key text, sport text, subject_key text, subject_label text,
@@ -835,7 +837,7 @@ begin
     'story_detect_birthdays', 'story_detect_sharp_splits', 'story_detect_hot_signals',
     'story_detect_prop_signals', 'story_detect_prop_streaks', 'story_detect_prop_context',
     'story_detect_team_streaks', 'story_detect_team_spots', 'story_detect_ref_leans',
-    'story_detect_weather', 'story_detect_star_out', 'story_detect_book_gaps']
+    'story_detect_weather', 'story_detect_star_out']
   loop
     begin
       return query execute format('select * from public.%I($1, $2)', fn) using d, p_days;

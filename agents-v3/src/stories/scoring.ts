@@ -274,7 +274,8 @@ export function baseScore(d: Detection): number {
     case "owns_opponent":
       return clamp(10 + Number(f.meetings ?? 3) * 6, 18, 36);
     case "prop_context": // three pieces of context is the floor, six is rare
-      return clamp(18 + (Number(f.pieces_count ?? 3) - 3) * 8, 18, 40);
+      // A better number at one book lifts the story a little; it never makes one.
+      return clamp(18 + (Number(f.pieces_count ?? 3) - 3) * 8 + (f.book_gap ? 4 : 0), 18, 40);
     case "team_streak": {
       const raw = 15 + (s - 5) * 4;
       // A straight-up streak says less about a bet than an ATS or O/U streak.

@@ -68,7 +68,6 @@ Sports database — `scripts/sql/story_detectors_cfb.sql`:
 | `ref_lean` | Tonight's crew chief is ≥55% or ≤45% to the over, 100+ games | NBA |
 | `weather` | Outdoor game with 15+ mph wind | NFL |
 | `star_out` | High-impact player listed Out after playing his team's previous game | NBA |
-| `book_gap` | One book has the over at a lower number than another has the under | NBA |
 
 Main database — `supabase/migrations/20261229120000_edge_stories.sql`:
 
@@ -115,6 +114,11 @@ reb+ast. Graded on this season's lines with only prior data: four pieces 53-37;
 three pieces 232-162 in those three markets and about even in the scoring markets.
 One story per player (his best-supported market); lines under 1.5 and prices worse
 than -160 are skipped.
+
+A **book gap** (one book hanging a number a full point better than another, in the
+pick's direction) is attached to the story as `facts.book_gap` and drawn as a "Best
+number" card. It is context only: it does not count toward the bar and no longer
+fires a story by itself (`story_detect_book_gaps` exists but nothing calls it).
 
 This replaced two NBA triggers. "8+ of his last 10" went 1,257-1,266 this season
 and is gone for the NBA (NFL keeps it). "Owns this opponent" is now the
@@ -287,7 +291,7 @@ gauge, wind field. Rules the renderer enforces, each with a test: a record is dr
 when it is winning; an over/under spot record is read from the side being bet; a
 moneyline price change is never called a move in points; an information-only story shows
 no play even though its facts carry one; a locked reader's page contains nothing about
-the bet (the server sent no facts). `star_out` and `book_gap` have no graphic yet and
+the bet (the server sent no facts). `star_out` has no graphic yet and
 render header, reasons and words only.
 
 **Not live:** the route ships with the website, so it exists only after this branch

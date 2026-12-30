@@ -57,7 +57,7 @@ describe('renderStoryPage', () => {
   it('draws one card per piece of matchup context, worded from the side being bet', () => {
     const html = renderStoryPage(story({}, {
       player: 'Bam Adebayo', opponent: 'DAL', position: 'C', market: 'player_rebounds', market_label: 'Rebounds',
-      direction: 'under', line: 8.5, pieces: [
+      direction: 'under', line: 8.5, book_gap: { book: 'FanDuel', line: 9.5, price: -115, consensus_line: 8.5, books: 5 }, pieces: [
         { piece: 'vs_opponent', direction: 'under', hits: 4, games: 5, avg: 7 },
         { piece: 'position_allowed', direction: 'under', rank: 29, teams: 30, allowed: 9.8, league_avg: 11.2 },
         { piece: 'position_line', direction: 'under', hits: 16, games: 26 },
@@ -71,6 +71,8 @@ describe('renderStoryPage', () => {
     expect(html).toContain('second scorers went under their rebounds line against DAL');
     expect(html).toContain('on the second night of a back-to-back');
     expect(html).not.toContain('10-12');
+    expect(html).toContain('>9.5</span><span class="txt">under 9.5 at FanDuel');
+    expect(html).toContain('Most books have 8.5.');
     // The defense comes before his own history.
     expect(html.indexOf('fewest rebounds allowed')).toBeLessThan(html.indexOf('He averages 7 against them.'));
   });

@@ -346,8 +346,12 @@ function propContext(f: Facts): string[] {
           return '';
       }
     });
+  const gap: Facts | null = f.book_gap ?? null;
+  const best = gap && num(gap.line) !== null
+    ? card(kicker('Best number') + big(gap.line, `${went} ${gap.line} at ${gap.book}`, `Most books have ${gap.consensus_line}.`))
+    : '';
   // The last-ten chart is the same picture a streak story uses.
-  return [...cards, propStreak(f)[1] ?? ''];
+  return [...cards, best, propStreak(f)[1] ?? ''];
 }
 
 function refLean(f: Facts): string[] {
