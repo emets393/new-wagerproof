@@ -46,6 +46,8 @@ export interface SignalSide {
   is_model: boolean;
   signal_name: string | null;
   season_record: string | null;
+  season_wins?: number | null;
+  season_losses?: number | null;
   trigger: string | null;
   result: string | null;
 }
@@ -99,12 +101,22 @@ interface Read {
   signalAgainst: SignalSide[];
 }
 
+const winning = (s: SignalSide) => (s.season_wins ?? 0) > (s.season_losses ?? 0);
+
+// Only a signal that is winning this season can be the reason to fade, best record first.
+const fadeSignals = (r: Read) =>
+  r.signalAgainst.filter(winning).sort((a, b) =>
+    ((b.season_wins ?? 0) - (b.season_losses ?? 0)) - ((a.season_wins ?? 0) - (a.season_losses ?? 0)));
+
 /** Which combos a game belongs to. A game can be in more than one. */
 function combosOf(r: Read): Combo[] {
   const out: Combo[] = [];
   if (r.modelFor.length && r.signalFor.length) out.push("agents_model_signal");
   if (r.modelFor.length) out.push("agents_model");
-  if (r.signalAgainst.length) out.push("agent_fade");
+  // Fade only on a winning signal, and never when the model or a winning signal
+  // backs the agents: on 2026-12-29 a 12-29 signal faded agents that a 22-15
+  // signal agreed with.
+  if (fadeSignals(r).length && !r.modelFor.length && !r.signalFor.some(winning)) out.push("agent_fade");
   return out;
 }
 
@@ -220,7 +232,8 @@ function toDetection(combo: Combo, level: Level, r: Read, shown: ComboRecord, se
     start_time_known: false,
   };
   if (combo === "agent_fade") {
-    const sig = r.signalAgainst[0];
+    const against = fadeSignals(r);
+    const sig = against[0];
     return {
       situation: combo,
       group_key: "",
@@ -239,7 +252,7 @@ function toDetection(combo: Combo, level: Level, r: Read, shown: ComboRecord, se
         market: sig.market,
         bet_team: sig.bet_team,
         bet_direction: sig.bet_direction,
-        signals: r.signalAgainst.map(describeFlag),
+        signals: against.map(describeFlag),
         ...record,
       },
     };
