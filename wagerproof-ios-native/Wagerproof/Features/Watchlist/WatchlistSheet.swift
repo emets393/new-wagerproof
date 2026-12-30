@@ -48,6 +48,7 @@ struct WatchlistSheet: View {
     @State private var pendingOffer: WatchlistCoverage.Offer?
     @State private var chosenBook: BetslipBook?
     @State private var booksOpen = false
+    @State private var pendingBetslipScroll = true
     @State private var showingPriceInfo = false
     #if DEBUG
     @State private var handoff: WatchlistBookHandoffSheet.Source?
@@ -95,8 +96,20 @@ struct WatchlistSheet: View {
                 } else {
                     ScrollViewReader { proxy in
                         list(upcoming: upcoming, started: started, estimate: estimate, coverage: coverage, now: now)
+                            // Availability labels change row heights as the list loads.
+                            // Keep the opening target in view until it settles or the user takes over.
+                            .onScrollPhaseChange { _, phase in
+                                if phase == .tracking || phase == .interacting { pendingBetslipScroll = false }
+                            }
+                            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                                geometry.contentSize.height
+                            } action: { _, _ in
+                                guard pendingBetslipScroll, estimate.count > 0 else { return }
+                                proxy.scrollTo("watchlist.estimate", anchor: .center)
+                            }
                             .onChange(of: booksOpen) { _, expanded in
                                 guard expanded else { return }
+                                pendingBetslipScroll = false
                                 withAnimation(reduceMotion ? nil : .snappy) {
                                     proxy.scrollTo("watchlist.estimate", anchor: .top)
                                 }
@@ -683,6 +696,9 @@ struct WatchlistSheet: View {
                 }
                 #endif
                 betslipBar(coverage)
+                    .onScrollVisibilityChange(threshold: 0.99) { visible in
+                        if visible && !loadingLinks { pendingBetslipScroll = false }
+                    }
                 if estimate.decimal != nil {
                     Text([ageNote(estimate, picks: picks, now: now),
                           "Estimate for \(estimate.count) selected \(estimate.count == 1 ? "pick" : "picks") at \(coverage.selected.priceSource). Check final odds at the sportsbook. WagerProof doesn’t place bets."]
