@@ -151,12 +151,12 @@ class AgentDetailActivityTest {
         store.loadActivity()
         assertEquals(30, store.activityRuns.size)
         store.refreshManualBalance(now)
-        assertEquals(1, store.regenerationsRemaining(now = now))
+        assertEquals(3, store.regenerationsRemaining(now = now))
 
         val midnight = now.plusSeconds(1)
         assertNull(store.regenerationsRemaining(now = midnight), "Yesterday's balance expires immediately")
         store.refreshManualBalance(midnight)
-        assertEquals(3, store.regenerationsRemaining(now = midnight))
+        assertEquals(5, store.regenerationsRemaining(now = midnight))
     }
 
     @Test
@@ -165,10 +165,10 @@ class AgentDetailActivityTest {
         val store = server.store()
         val now = Instant.parse("2026-12-23T15:00:00Z")
         store.refreshSnapshot()
-        server.rows = listOf(daily("a", status = "processing"), daily("b", status = "queued"), daily("c", status = "failed_retryable"))
+        server.rows = listOf(daily("a", status = "processing"), daily("b", status = "queued"), daily("c", status = "failed_retryable"), daily("d"), daily("e"))
         store.refreshManualBalance(now)
         assertEquals(0, store.regenerationsRemaining(now = now))
-        server.rows = listOf(daily("a", status = "failed_terminal"), daily("b"), daily("c"))
+        server.rows = listOf(daily("a", status = "failed_terminal"), daily("b"), daily("c"), daily("d"), daily("e"))
         store.refreshManualBalance(now)
         assertEquals(1, store.regenerationsRemaining(now = now))
 

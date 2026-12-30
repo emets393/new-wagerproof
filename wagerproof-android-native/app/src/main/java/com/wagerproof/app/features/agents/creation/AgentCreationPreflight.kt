@@ -55,11 +55,6 @@ internal fun evaluateAgentCreationPreflight(
         "Couldn't verify your available agent slots. Check your connection and try again.",
     )
     isAdmin -> AgentCreationPreflight.Allowed
-    isPro && totalCount >= AgentEntitlementsStore.PRO_MAX_TOTAL_AGENTS ->
-        AgentCreationPreflight.Blocked(
-            "You've reached the ${AgentEntitlementsStore.PRO_MAX_TOTAL_AGENTS}-agent limit. " +
-                "Delete an agent before creating another.",
-        )
     !isPro && activeCount >= AgentEntitlementsStore.FREE_AGENT_LIMIT ->
         AgentCreationPreflight.Blocked(
             "Your plan includes ${AgentEntitlementsStore.FREE_AGENT_LIMIT} active agent. " +

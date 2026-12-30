@@ -383,7 +383,7 @@ public final class AgentDetailStore {
 
     /// An unavailable balance should never display three unused runs or block
     /// an entitled owner. The enqueue RPC still enforces the actual limit.
-    public func regenerationsRemaining(maxDaily: Int = 3, now: Date = Date()) -> Int? {
+    public func regenerationsRemaining(maxDaily: Int = 5, now: Date = Date()) -> Int? {
         let day = HomeFeedFormat.dateKey(now)
         #if DEBUG
         // Screenshot fixtures carry the simulated balance on the agent.

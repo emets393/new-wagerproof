@@ -10,14 +10,13 @@ import Observation
 ///
 /// Limits mirror the RN constants:
 ///   - FREE: 1 active agent
-///   - PRO: 10 active / 30 total
+///   - PRO: 10 active / unlimited saved
 ///   - Admin: unlimited
 @Observable
 @MainActor
 public final class AgentEntitlementsStore {
     public static let freeAgentLimit = 1
     public static let proMaxActiveAgents = 10
-    public static let proMaxTotalAgents = 30
     public static let freeLeaderboardMinRank = 6
     public static let freeLeaderboardMaxRank = 10
     /// Roster and detail activation use the same ceiling as Pro creation.
@@ -47,15 +46,15 @@ public final class AgentEntitlementsStore {
     public var maxTotalAgents: Int? {
         if isAdmin { return nil }
         if proAccess.isTierRestricted(.pro) { return 0 }
-        return isPro ? Self.proMaxTotalAgents : Self.freeAgentLimit
+        return isPro ? nil : Self.freeAgentLimit
     }
 
-    /// Mirrors RN `canCreateAnotherAgent`. Pro users gate on TOTAL count,
+    /// Mirrors RN `canCreateAnotherAgent`. Pro users can save unlimited agents,
     /// free users gate on ACTIVE count.
     public func canCreateAnotherAgent(activeCount: Int, totalCount: Int) -> Bool {
         if isAdmin { return true }
         if proAccess.isTierRestricted(.pro) { return false }
-        if isPro { return totalCount < Self.proMaxTotalAgents }
+        if isPro { return true }
         return activeCount < Self.freeAgentLimit
     }
 

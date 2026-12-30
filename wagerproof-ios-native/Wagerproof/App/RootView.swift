@@ -36,6 +36,14 @@ struct RootView: View {
     /// A newer App Store release, when there is one the user has not silenced.
     @State private var availableUpdate: AppUpdate?
 
+    @State private var paywallOnScreen = false
+    @AppStorage("release_notes.agents_v4") private var seenRelease = false
+
+    private var showRelease: Bool {
+        !seenRelease && !paywallOnScreen && router.phase == .ready && !proAccess.isPreviewing &&
+        revenueCat.hasResolvedActiveUserEntitlement && !proAccess.isLoading && !shouldPresentPaywall
+    }
+
     private var shouldPresentPaywall: Bool {
         guard router.phase == .ready, tracking.status != .notDetermined, !tracking.isRequesting else { return false }
         // Hold the predicate at false until BOTH paths that grant Pro
@@ -95,7 +103,7 @@ struct RootView: View {
                     TrackingPermissionGate()
                 } else {
                     MainTabView()
-                        .fullScreenCover(isPresented: paywallBinding) {
+                        .fullScreenCover(isPresented: paywallBinding, onDismiss: { paywallOnScreen = false }) {
                             PostOnboardingPaywall(onUserDismissed: {
                                 paywallDismissed = true
                                 router.clearTestPaywallOverride()
@@ -104,15 +112,22 @@ struct RootView: View {
                                 // SwiftUI doesn't always propagate `@Observable`
                                 // values through the new presentation host, so the
                                 // paywall needs the same stores as the parent.
+                                .onAppear { paywallOnScreen = true }
                                 .environment(auth)
                                 .environment(onboarding)
                                 .environment(revenueCat)
                                 .environment(proAccess)
                         }
+                        .sheet(isPresented: Binding(
+                            get: { showRelease },
+                            set: { if !$0 && showRelease { seenRelease = true } }
+                        )) {
+                            WhatsNewView { seenRelease = true }
+                        }
                         // Over the tabs only, and never on top of the paywall:
                         // two stacked asks is how both get dismissed unread.
                         .overlay {
-                            if let update = availableUpdate, !shouldPresentPaywall {
+                            if let update = availableUpdate, !showRelease, !shouldPresentPaywall {
                                 AppUpdatePromptView(update: update) { availableUpdate = nil }
                             }
                         }
@@ -176,7 +191,7 @@ struct RootView: View {
                   router.phase == .ready,
                   tracking.status != .notDetermined,
                   !tracking.isRequesting,
-                  !shouldPresentPaywall
+                  !showRelease, !shouldPresentPaywall
             else {
                 reviewPromptCoordinator.cancel(request)
                 return
@@ -295,6 +310,100 @@ private struct SplashProgressBar: View {
                     .frame(width: width)
             }
             .clipShape(Capsule())
+        }
+    }
+}
+
+struct WhatsNewView: View {
+    let done: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
+    @State private var saved = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("What’s New")
+                .font(.largeTitle.bold())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    feature("rectangle.stack.fill", .appPrimary, "One unified feed",
+                            "Find game picks and player props from every sport in one place.")
+                    Divider()
+                    feature("bolt.fill", .appAccentBlue, "Swipe to save",
+                            "Swipe left on a pick to add it to your Watchlist.")
+                    demo
+                    Divider()
+                    feature("sparkles", .purple, "Agents v4",
+                            "Follow your agents’ research as they review picks. With Pro, create unlimited agents and keep up to 10 active each day.")
+                }
+            }
+            Button(action: done) {
+                Text("Got it").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.appPrimary)
+            .foregroundStyle(.black)
+        }
+        .padding(24)
+        .padding(.top, 12)
+        .background(Color.appSurface)
+        .presentationDetents([.height(680), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func feature(_ symbol: String, _ color: Color, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(color)
+                .frame(width: 44, height: 44)
+                .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.title3.bold())
+                Text(detail).foregroundStyle(Color.appTextSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var demo: some View {
+        ZStack(alignment: .trailing) {
+            VStack {
+                Image(systemName: "bolt.fill")
+                Text("Save").font(.caption.bold())
+            }.foregroundStyle(.white).frame(width: 82)
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("BOS  @  NYK").font(.caption.bold()).foregroundStyle(Color.appTextSecondary)
+                    Text(saved ? "Saved to Watchlist" : "Boston +3.5").font(.headline)
+                }
+                .offset(x: revealed || reduceMotion ? 82 : 0)
+                Spacer()
+                Image(systemName: saved ? "checkmark.circle.fill" : "hand.point.up.left.fill")
+                    .font(.title2).foregroundStyle(saved ? Color.appPrimary : Color.appTextSecondary)
+            }
+            .padding().background(Color.appSurfaceElevated)
+            .offset(x: revealed || reduceMotion ? -82 : 0)
+        }
+        .background(Color.appAccentBlue)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .accessibilityHidden(true)
+        .task(id: reduceMotion) {
+            revealed = false
+            saved = false
+            guard !reduceMotion else { return }
+            do {
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .milliseconds(800))
+                    withAnimation(.easeInOut(duration: 0.8)) { revealed = true }
+                    try await Task.sleep(for: .milliseconds(1100))
+                    withAnimation(.easeOut(duration: 0.32)) { revealed = false }
+                    try await Task.sleep(for: .milliseconds(320))
+                    saved = true
+                    try await Task.sleep(for: .milliseconds(1600))
+                    saved = false
+                }
+            } catch { return }
         }
     }
 }

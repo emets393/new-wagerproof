@@ -8,7 +8,7 @@ import androidx.compose.runtime.Stable
  * Freemium/Pro gating for agent creation, pick visibility, and leaderboard
  * ranks. Backed by [ProAccessStore] so RC entitlement changes propagate.
  *
- * Limits: FREE = 1 active agent; PRO = 10 active / 30 total; Admin = unlimited.
+ * Limits: FREE = 1 active agent; PRO = 10 active / unlimited saved; Admin = unlimited.
  */
 @Stable
 class AgentEntitlementsStore(
@@ -17,7 +17,6 @@ class AgentEntitlementsStore(
     companion object {
         const val FREE_AGENT_LIMIT = 1
         const val PRO_MAX_ACTIVE_AGENTS = 10
-        const val PRO_MAX_TOTAL_AGENTS = 30
         const val FREE_LEADERBOARD_MIN_RANK = 6
         const val FREE_LEADERBOARD_MAX_RANK = 10
 
@@ -39,13 +38,13 @@ class AgentEntitlementsStore(
         get() = if (isAdmin) null else if (isTierRestricted) 0 else if (isPro) PRO_MAX_ACTIVE_AGENTS else FREE_AGENT_LIMIT
 
     val maxTotalAgents: Int?
-        get() = if (isAdmin) null else if (isTierRestricted) 0 else if (isPro) PRO_MAX_TOTAL_AGENTS else FREE_AGENT_LIMIT
+        get() = if (isAdmin) null else if (isTierRestricted) 0 else if (isPro) null else FREE_AGENT_LIMIT
 
-    /** Pro users gate on TOTAL count, free users gate on ACTIVE count. */
+    /** Pro users can save unlimited agents, free users gate on ACTIVE count. */
     fun canCreateAnotherAgent(activeCount: Int, totalCount: Int): Boolean {
         if (isTierRestricted) return false
         if (isAdmin) return true
-        if (isPro) return totalCount < PRO_MAX_TOTAL_AGENTS
+        if (isPro) return true
         return activeCount < FREE_AGENT_LIMIT
     }
 

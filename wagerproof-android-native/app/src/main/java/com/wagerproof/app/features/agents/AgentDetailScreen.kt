@@ -583,7 +583,7 @@ private fun AutopilotSheet(
         accent = accent,
         canUseAutopilot = entitlements.canUseAutopilot,
         remaining = runsLeft,
-        maxDaily = 3,
+        maxDaily = 5,
         isPaused = agent?.isActive == false,
         initialAutoOn = agent?.autoGenerate ?: false,
         initialTime = agent?.autoGenerateTime ?: "09:00",

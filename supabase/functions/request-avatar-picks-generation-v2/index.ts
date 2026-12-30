@@ -95,7 +95,7 @@ serve(async (req) => {
         return errorResponse(403, 'Not authorized to generate picks for this agent');
       }
       if (enqueueError.message?.includes('limit reached')) {
-        return errorResponse(429, 'Daily manual generation limit reached (3 per day)');
+        return errorResponse(429, 'Daily manual generation limit reached (5 per day)');
       }
 
       return errorResponse(500, 'Failed to enqueue generation request');

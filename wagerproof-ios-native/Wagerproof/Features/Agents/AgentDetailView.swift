@@ -246,7 +246,7 @@ struct AgentDetailView: View {
                 accent: agentTint,
                 canUseAutopilot: entitlements.canUseAutopilot,
                 remaining: manualRunsLeft,
-                maxDaily: 3,
+                maxDaily: 5,
                 initialAutoOn: agent?.autoGenerate ?? false,
                 initialTime: agent?.autoGenerateTime ?? "09:00",
                 initialTimezone: agent?.autoGenerateTimezone ?? "America/New_York",

@@ -141,12 +141,12 @@ final class AgentDetailActivityTests: XCTestCase {
         await store.loadActivity()
         XCTAssertEqual(store.activityRuns.count, 30)
         await store.refreshManualBalance(now: now)
-        XCTAssertEqual(store.regenerationsRemaining(now: now), 1)
+        XCTAssertEqual(store.regenerationsRemaining(now: now), 3)
 
         let midnight = now.addingTimeInterval(1)
         XCTAssertNil(store.regenerationsRemaining(now: midnight), "Yesterday's balance expires immediately")
         await store.refreshManualBalance(now: midnight)
-        XCTAssertEqual(store.regenerationsRemaining(now: midnight), 3)
+        XCTAssertEqual(store.regenerationsRemaining(now: midnight), 5)
     }
 
     func testManualReservationsReleaseOnTerminalFailureAndHideOnReadFailure() async throws {
@@ -155,10 +155,10 @@ final class AgentDetailActivityTests: XCTestCase {
         let now = try XCTUnwrap(HomeFeedFormat.instant("2026-12-23T15:00:00Z"))
         await store.refreshSnapshot()
         await server.set(rows: try [daily("a", status: "processing"), daily("b", status: "queued"),
-                                    daily("c", status: "failed_retryable")])
+                                    daily("c", status: "failed_retryable"), daily("d"), daily("e")])
         await store.refreshManualBalance(now: now)
         XCTAssertEqual(store.regenerationsRemaining(now: now), 0)
-        await server.set(rows: try [daily("a", status: "failed_terminal"), daily("b"), daily("c")])
+        await server.set(rows: try [daily("a", status: "failed_terminal"), daily("b"), daily("c"), daily("d"), daily("e")])
         await store.refreshManualBalance(now: now)
         XCTAssertEqual(store.regenerationsRemaining(now: now), 1)
 
@@ -183,7 +183,7 @@ final class AgentDetailActivityTests: XCTestCase {
         ))
         await store.refreshSnapshot()
         await store.refreshManualBalance(now: now)
-        XCTAssertEqual(store.regenerationsRemaining(now: now), 3)
+        XCTAssertEqual(store.regenerationsRemaining(now: now), 5)
     }
 
     func testManualResetIsNextEasternMidnightAcrossDST() throws {

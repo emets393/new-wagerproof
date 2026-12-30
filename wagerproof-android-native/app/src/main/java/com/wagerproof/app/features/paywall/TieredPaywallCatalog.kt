@@ -31,7 +31,7 @@ internal object TieredPaywallCatalog {
         Feature("props", "Player Props", "Research player lines, matchup context, and recent performance.", SubscriptionTier.PREMIUM),
         Feature("parlays", "Parlay God", "Explore curated parlay combinations with the research behind every leg.", SubscriptionTier.PREMIUM),
         Feature("cheats", "Cheat Sheets", "Find the strongest trends and prop opportunities in a quick, scannable view.", SubscriptionTier.PREMIUM),
-        Feature("agents", "Personal AI Agents", "Build up to 30 agents around your strategies, with 8 active in your office.", SubscriptionTier.PRO),
+        Feature("agents", "Personal AI Agents", "Build unlimited agents and keep up to 10 active each day.", SubscriptionTier.PRO),
         Feature("picks", "Agent Picks & Autopilot", "Get picks from your agents and let autopilot handle their daily research.", SubscriptionTier.PRO),
         Feature("leaderboard", "Full Agent Leaderboard", "Explore every rank, compare track records, and follow the agents you trust.", SubscriptionTier.PRO),
     )
