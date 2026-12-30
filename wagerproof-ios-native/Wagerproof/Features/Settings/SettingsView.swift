@@ -1650,8 +1650,8 @@ private enum AIAssistant: String, CaseIterable, Identifiable, Codable {
     }
     var markAsset: String {
         switch self {
-        case .claude: return "AIClaudeIcon"
-        case .chatgpt: return "AIChatGPTIcon"
+        case .claude: return "ConnectorClaudeSymbol"
+        case .chatgpt: return "ConnectorOpenAI"
         case .muse: return "MuseMark"
         }
     }

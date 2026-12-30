@@ -35,11 +35,11 @@ private enum class Assistant(
     val title: String, val app: String, val mark: Int, val colors: List<Color>,
     val setup: String, val chat: String, val instructions: String,
 ) {
-    Claude("Claude", "com.anthropic.claude", R.drawable.ai_provider_claude,
+    Claude("Claude", "com.anthropic.claude", R.drawable.connector_claude_symbol,
         listOf(Color(0xFF4D2D27), Color(0xFF9D4C3A), Color(0xFFD97757)),
         "https://claude.ai/settings/connectors", "https://claude.ai/new",
         "On the web, open Connectors → + → Add custom connector. Name it WagerProof and paste the URL."),
-    ChatGPT("ChatGPT", "com.openai.chatgpt", R.drawable.ai_provider_chatgpt,
+    ChatGPT("ChatGPT", "com.openai.chatgpt", R.drawable.connector_openai,
         listOf(Color(0xFF0D0F0E), Color(0xFF1F2321), Color(0xFF3A403D)),
         "https://chatgpt.com/plugins", "https://chatgpt.com/",
         "On the web, enable Developer mode in Settings. Open Plugins, press + and add WagerProof with this URL."),
@@ -154,7 +154,7 @@ internal fun AssistantCards(onGuide: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box {
                         Image(painterResource(a.mark), null, Modifier.size(40.dp)
-                            .background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp))
+                            .background(Color.White.copy(alpha = .96f), RoundedCornerShape(12.dp)).padding(8.dp))
                         if (linked) Text("✓", Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)
                             .background(Color(0xFF2E9E5B), RoundedCornerShape(50)).padding(horizontal = 3.dp), color = Color.White)
                     }
