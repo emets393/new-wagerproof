@@ -1,6 +1,7 @@
 import SwiftUI
 import StoreKit
 import WagerproofDesign
+import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
@@ -348,7 +349,7 @@ struct WhatsNewView: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             ReleaseDemo(item: item, active: item == page)
-                                .aspectRatio(390.0 / 272, contentMode: .fit)
+                                .aspectRatio(390.0 / 298, contentMode: .fit)
                                 .frame(maxWidth: 370)
                             Text(item.title)
                                 .font(.system(.title2, weight: .bold))
@@ -400,16 +401,19 @@ struct WhatsNewView: View {
         .presentationCornerRadius(36)
         #if DEBUG
         .task {
-            guard ScreenshotHarness.isActive, ProcessInfo.processInfo.arguments.contains("-playReleaseDemo") else { return }
+            guard ScreenshotHarness.isActive else { return }
+            if let index = UserDefaults.standard.string(forKey: "releasePage").flatMap(Int.init),
+               let selected = ReleasePage(rawValue: index) { page = selected }
+            guard ProcessInfo.processInfo.arguments.contains("-playReleaseDemo") else { return }
             do {
                 try await Task.sleep(for: .seconds(3))
                 go(to: .watchlist)
-                try await Task.sleep(for: .seconds(4))
+                try await Task.sleep(for: .seconds(4.2))
                 go(to: .agents)
             } catch { return }
         }
         #endif
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(606), .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(636), .large])
     }
 
     private func go(to item: ReleasePage) {
@@ -431,8 +435,8 @@ private enum ReleasePage: Int, CaseIterable {
     var detail: LocalizedStringKey {
         switch self {
         case .feed: "Browse game picks and player props in one feed, or filter by sport."
-        case .watchlist: "Swipe left on a pick to add it to your Watchlist and track the line."
-        case .agents: "See how your agents research picks. With Pro, build unlimited agents and keep up to 10 active each day."
+        case .watchlist: "Swipe left on a pick. When the bolt lights up, it’s in your Watchlist."
+        case .agents: "See the odds and confidence behind each pick. With Pro, create unlimited agents and run up to 10 a day."
         }
     }
 
@@ -455,7 +459,7 @@ private struct ReleaseDemo: View {
                  market: .spread, side: .away, line: -3.5, title: "Celtics −3.5", price: -110,
                  startsAt: nil, dateKey: "", timeLabel: "7:30 PM ET", strength: 0.4,
                  reasons: [.init("Model −7", "3.5 pts gap")],
-                 agents: ["Trend Spotter", "Line Hawk", "Model Maven"].enumerated().map { i, name in
+                 agents: agents.prefix(3).enumerated().map { i, name in
                      .init(id: "tour-\(i)", name: name, color: colors[i], spriteIndex: i)
                  }),
         HomePick(id: "tour-prop", sport: .nfl, gameId: "tour-kc-buf",
@@ -467,24 +471,29 @@ private struct ReleaseDemo: View {
                              marketLabel: "Pass yards", team: bills))
     ]
 
+    // These are local examples. The tour never saves to the user's Watchlist.
+    private static let agents = ["Trend Spotter", "Line Hawk", "Model Maven", "Pace", "Scout"]
+    private static let samples: [AgentPick] = [
+        ("San Francisco 49ers @ Kansas City Chiefs", "spread", "Chiefs +2.5", "-110", 1.5, 4),
+        ("Baltimore Ravens @ Buffalo Bills", "total", "Under 47.5", "-115", 2.0, 5),
+        ("Green Bay Packers @ Detroit Lions", "spread", "Lions −3.5", "+105", 1.0, 4),
+        ("Seattle Seahawks @ Los Angeles Rams", "total", "Over 44.5", "-110", 1.0, 3),
+        ("Dallas Cowboys @ Philadelphia Eagles", "spread", "Eagles −2.5", "-105", 1.5, 4)
+    ].enumerated().map { i, selection in
+        AgentPick(id: "demo-\(i)", avatarId: "tour-\(i)", gameId: "demo-\(i)",
+                  sport: .nfl, matchup: selection.0, gameDate: "", betType: selection.1,
+                  pickSelection: selection.2, odds: selection.3, units: selection.4,
+                  confidence: selection.5, reasoningText: "", keyFactors: nil,
+                  result: .pending, actualResult: nil, gradedAt: nil, createdAt: "")
+    }
+
+    private var charged: Bool { stage >= 3 }
+    private var agentIndex: Int { min(stage, Self.samples.count - 1) }
+
     var body: some View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(item == .agents ? "My Agents" : "Picks").font(.title2.bold())
-                    Spacer()
-                    if item == .agents {
-                        Text("\(count) active").font(.subheadline.bold()).foregroundStyle(Color.appPrimary)
-                    }
-                    Button { replay += 1 } label: {
-                        Image(systemName: "arrow.clockwise").font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Replay demo")
-                    .opacity(stage == 3 && !reduceMotion ? 1 : 0)
-                    .disabled(stage != 3 || reduceMotion)
-                }
-                .padding(.leading, 16).padding(.trailing, 5)
+                demoHeader
                 Group {
                     if item == .agents { roster } else { feed }
                 }
@@ -492,101 +501,174 @@ private struct ReleaseDemo: View {
                 .accessibilityHidden(true)
                 Spacer(minLength: 0)
             }
+            .frame(width: 390, height: 298, alignment: .topLeading)
+            .background(Color.appSurface)
+            .overlay {
+                if active && item == .watchlist && !reduceMotion && (stage == 2 || stage == 3) {
+                    WatchlistLightning(bolt: CGRect(x: 314, y: 12, width: 21, height: 32),
+                                       rowY: 144, count: 3, haptics: false, speed: 0.66)
+                        .transition(.identity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.appBorder))
             .environment(\.dynamicTypeSize, .large)
             .environment(\.layoutDirection, .leftToRight)
             .environment(\.rosterMotionEnabled, active && !reduceMotion)
             .multilineTextAlignment(.leading)
             .foregroundStyle(Color.appTextPrimary)
-            .frame(width: 390, height: 272, alignment: .topLeading)
-            .background(Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.appBorder))
             .scaleEffect(proxy.size.width / 390, anchor: .topLeading)
         }
         .task(id: active && !reduceMotion ? replay : -1) {
-            stage = reduceMotion ? 3 : 0
+            stage = reduceMotion ? (item == .agents ? 0 : 4) : 0
             guard active, !reduceMotion else { return }
-            let pauses: [Int] = switch item {
-            case .feed: [180, 420, 420]
-            case .watchlist: [650, 1250, 400]
-            case .agents: [350, 620, 620]
-            }
-            for (i, pause) in pauses.enumerated() {
-                do { try await Task.sleep(for: .milliseconds(pause)) } catch { return }
-                let timing: Animation = item == .watchlist && i == 0
-                    ? .easeInOut(duration: 0.7) : .snappy(duration: 0.35)
-                withAnimation(timing) { stage = i + 1 }
-            }
+            do {
+                switch item {
+                case .feed:
+                    for i in 1...2 {
+                        try await Task.sleep(for: .milliseconds(i == 1 ? 120 : 340))
+                        withAnimation(.spring(duration: 0.52, bounce: 0.17)) { stage = i }
+                    }
+                case .watchlist:
+                    // Repeat once for people who were reading during the first strike.
+                    for pass in 0...1 {
+                        if pass == 1 {
+                            try await Task.sleep(for: .seconds(2.6))
+                            withAnimation(.easeOut(duration: 0.22)) { stage = 0 }
+                        }
+                        try await Task.sleep(for: .milliseconds(540))
+                        withAnimation(.easeInOut(duration: 0.68)) { stage = 1 }
+                        try await Task.sleep(for: .milliseconds(990))
+                        withAnimation(.spring(duration: 0.35, bounce: 0.12)) { stage = 2 }
+                        try await Task.sleep(for: .milliseconds(455))
+                        withAnimation(.spring(duration: 0.4, bounce: 0.22)) { stage = 3 }
+                        try await Task.sleep(for: .milliseconds(1500))
+                        withAnimation(.easeOut(duration: 0.24)) { stage = 4 }
+                    }
+                case .agents:
+                    for i in 1..<Self.samples.count {
+                        try await Task.sleep(for: .seconds(1.8))
+                        withAnimation(.spring(duration: 0.48, bounce: 0.12)) { stage = i }
+                    }
+                }
+            } catch { return }
         }
     }
 
-    private func pills(_ labels: [String]) -> some View {
+    private var demoHeader: some View {
         HStack(spacing: 6) {
-            ForEach(labels, id: \.self) { title in
-                FeedFilterPill(identifier: "tour.\(title)", title: title, isOn: title == "All", isAll: title == "All") {}
+            Text(item == .agents ? "Agents" : "Picks").font(.title2.bold())
+            Spacer()
+            if !reduceMotion {
+                Button { replay += 1 } label: {
+                    Image(systemName: "arrow.clockwise").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.appTextSecondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Replay demo")
             }
-        }.padding(.horizontal, 14)
+            if item == .agents {
+                Label("Top Picks", systemImage: "crown.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.appPrimary)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color.appPrimary.opacity(0.10), in: Capsule())
+            } else {
+                HStack(spacing: 4) {
+                    let count = item == .watchlist && charged ? 3 : 2
+                    WatchlistBolt(count: count, animated: active)
+                    Text("\(count)").font(.headline.monospacedDigit())
+                        .foregroundStyle(Color.appPrimary)
+                        .contentTransition(.numericText())
+                }
+                .frame(width: 76, height: 40)
+                .liquidGlassBackground(in: Capsule())
+                .accessibilityLabel("Watchlist")
+            }
+        }
+        .padding(.leading, 18).padding(.trailing, 18)
+        .frame(height: 56)
     }
 
     private var feed: some View {
         let swipe = item == .watchlist
         let reveal = swipe && (stage == 1 || reduceMotion)
         return VStack(alignment: .leading, spacing: 0) {
-            pills(["All", "Games", "Props", "My agents", "NFL"])
+            HStack(spacing: 6) {
+                ForEach(["All", "Games", "Props", "My agents", "NFL"], id: \.self) { title in
+                    FeedFilterPill(identifier: "tour.\(title)", title: title, isOn: title == "All", isAll: title == "All") {}
+                }
+            }.padding(.horizontal, 14)
             ForEach(Self.picks.indices, id: \.self) { i in
+                if i == 1 { Divider().padding(.horizontal, 16) }
                 HomePickRow(pick: Self.picks[i], isActive: active && !reduceMotion) {}
                     .padding(.horizontal, 16)
                     .background(Color.appSurface)
-                    .offset(x: reveal && i == 0 ? -68 : 0)
+                    .offset(x: reveal && i == 0 ? -96 : 0)
                     .background(alignment: .trailing) {
                         if swipe && i == 0 {
                             VStack(spacing: 4) {
-                                Image(systemName: "bolt.fill").font(.title3)
-                                Text("Save").font(.caption.bold())
+                                Image(systemName: "bolt.fill").font(.title2)
+                                Text("Save").font(.subheadline.bold())
                             }
-                            .foregroundStyle(.white).frame(width: 68).frame(maxHeight: .infinity)
+                            .foregroundStyle(.white).frame(width: 96).frame(maxHeight: .infinity)
                             .background(Color.appAccentBlue)
                         }
                     }
-                    .offset(y: !swipe && stage <= i ? 25 : 0)
+                    .overlay(alignment: .trailing) {
+                        if swipe && i == 0 && (stage < 2 || reduceMotion) {
+                            Image(systemName: "hand.point.up.left.fill").font(.title2)
+                                .foregroundStyle(Color.appSurface).frame(width: 40, height: 40)
+                                .background(Color.appTextPrimary, in: Circle()).shadow(radius: 4)
+                                .offset(x: reveal ? -125 : -29, y: 16)
+                                .transition(.opacity)
+                        }
+                    }
+                    .offset(y: !swipe && stage <= i ? 20 : 0)
                     .opacity(swipe || stage > i ? 1 : 0)
             }
         }
-        .overlay(alignment: .topLeading) {
-            if swipe && stage < 2 {
-                Image(systemName: "hand.point.up.left.fill").font(.title2)
-                    .foregroundStyle(Color.appSurface).frame(width: 40, height: 40)
-                    .background(Color.appTextPrimary, in: Circle()).shadow(radius: 4)
-                    .offset(x: reveal ? 203 : 291, y: 86)
-            }
-        }
         .overlay(alignment: .bottom) {
-            if swipe && stage >= 2 { WatchlistToast().padding(.bottom, 12).transition(.scale.combined(with: .opacity)) }
+            if swipe && stage == 3 {
+                WatchlistToast().padding(.bottom, 12).transition(.scale(scale: 0.90).combined(with: .opacity))
+            }
         }
     }
 
-    private var count: Int { [0, 5, 8, 10][stage] }
-
     private var roster: some View {
-        VStack(spacing: 12) {
-            pills(["All", "Active", "Paused", "Following"]).frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(0..<2, id: \.self) { row in
-                HStack(spacing: 12) {
-                    ForEach(0..<5, id: \.self) { col in
-                        let i = row * 5 + col
-                        AgentMascot(index: i % 8, color: AgentColorPalette.primary(for: Self.colors[i]),
-                                    size: 58, mode: .featured, identity: "tour-\(i)",
-                                    activity: i < count ? .idle : .sleeping)
-                            .overlay(alignment: .topTrailing) {
-                                if i < count {
-                                    Circle().fill(Color.appPrimary).frame(width: 10, height: 10)
-                                        .overlay(Circle().stroke(Color.appSurface, lineWidth: 2))
-                                }
-                            }
-                            .opacity(i < count ? 1 : 0.45)
-                    }
+        let selection = agentIndex
+        let tint = AgentColorPalette.primary(for: Self.colors[selection])
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ForEach(Self.agents.indices, id: \.self) { i in
+                    let color = AgentColorPalette.primary(for: Self.colors[i])
+                    AgentMascot(index: i, color: color, size: 46, mode: .featured,
+                                identity: "tour-\(i)", activity: i == selection ? .happy : .idle,
+                                continuous: i == selection)
+                        .frame(width: 52, height: 52)
+                        .background(Circle().fill(color.opacity(i == selection ? 0.18 : 0)))
+                        .overlay(Circle().strokeBorder(color.opacity(i == selection ? 0.85 : 0), lineWidth: 2))
+                        .scaleEffect(i == selection ? 1.06 : 0.9)
+                        .frame(maxWidth: .infinity)
                 }
             }
+            .padding(.horizontal, 12)
+            HStack(spacing: 7) {
+                Circle().fill(tint).frame(width: 8, height: 8)
+                Text(Self.agents[selection]).font(.subheadline.weight(.semibold))
+                Text("· NFL").font(.subheadline).foregroundStyle(Color.appTextSecondary)
+            }.padding(.horizontal, 18)
+            HStack(spacing: 10) {
+                ForEach(Self.samples.indices, id: \.self) { i in
+                    AgentSlateCard(pick: Self.samples[i], accent: AgentColorPalette.primary(for: Self.colors[i]),
+                                   timeLabel: ["3:25 PM", "7:20 PM", "12:00 PM", "3:05 PM", "7:15 PM"][i])
+                        .frame(width: 274, height: 134)
+                }
+            }
+            // Stop at the trailing inset on the last pick, as the live scroller does.
+            .offset(x: 18 - CGFloat(selection) * 284 + (selection == Self.samples.count - 1 ? 80 : 0))
         }
+        .frame(width: 390, alignment: .leading)
     }
 }

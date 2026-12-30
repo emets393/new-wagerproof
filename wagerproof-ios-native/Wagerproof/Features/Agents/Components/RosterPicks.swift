@@ -85,16 +85,33 @@ private struct RosterPickPreview: View {
     let item: AgentBetItem
     let accent: Color
     @State private var visible = false
+    @Environment(\.rosterMotionEnabled) private var animateReasons
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption) private var reasonSize: CGFloat = 13
     @ScaledMetric(relativeTo: .callout) private var minimumHeight: CGFloat = 104
 
     var body: some View {
-        AgentTicketSummary(item: item, accent: accent, day: AgentDay.slate.today, isActive: visible)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: minimumHeight, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 16))
-            .contentShape(Rectangle())
-            // Off-screen cards must not keep running reason animations.
+        if case .pick(let pick) = item {
+            VStack(alignment: .leading, spacing: 6) {
+                AgentSlateCard(pick: pick, accent: accent)
+                let reasons = item.rowReasons
+                if !reasons.isEmpty {
+                    HomeReasonLine(reasons: reasons, seed: item.id, size: reasonSize,
+                                   isActive: animateReasons && visible, maxLines: typeSize.isAccessibilitySize ? 4 : 2)
+                        .padding(.horizontal, 8)
+                        .accessibilityLabel(reasons.map(\.spoken).joined(separator: ". "))
+                }
+            }
             .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+        } else {
+            AgentTicketSummary(item: item, accent: accent, day: AgentDay.slate.today, isActive: visible)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: minimumHeight, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 16))
+                .contentShape(Rectangle())
+                // Off-screen cards must not keep running reason animations.
+                .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+        }
     }
 }
