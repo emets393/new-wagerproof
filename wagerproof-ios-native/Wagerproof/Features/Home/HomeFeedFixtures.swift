@@ -59,6 +59,8 @@ enum HomeFeedFixtures {
             nba: [
                 nba(1, "Boston Celtics", "BOS", "Miami Heat", "MIA", hours: 4, spread: 3.5, fair: args.contains("-homeFire") ? 10.5 : 7, total: 218.5, fairTotal: 219, awayML: -165, homeML: 140, homeProb: 0.38),
                 nba(2, "New York Knicks", "NYK", "Cleveland Cavaliers", "CLE", hours: 5, spread: -2.5, fair: -1.5, total: 221, fairTotal: 222, awayML: 125, homeML: -145, homeProb: args.contains("-homeFire") ? 0.41 : 0.47),
+                nba(4, "Phoenix Suns", "PHX", "Dallas Mavericks", "DAL", hours: 10, spread: 2.5, fair: 7, total: 225, fairTotal: 231, awayML: -140, homeML: 125, homeProb: 0.41),
+                nba(5, "Chicago Bulls", "CHI", "Indiana Pacers", "IND", hours: 11, spread: -3, fair: -6, total: 221, fairTotal: 215, awayML: 140, homeML: -165, homeProb: 0.62),
                 nba(3, "Denver Nuggets", "DEN", "Los Angeles Lakers", "LAL", hours: 8, spread: 1.5, fair: 2, total: 229.5, fairTotal: 224, awayML: -120, homeML: 100, homeProb: 0.48),
             ],
             sport: .nfl

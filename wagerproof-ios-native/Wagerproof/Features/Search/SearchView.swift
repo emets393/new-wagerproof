@@ -294,7 +294,7 @@ struct SearchView: View {
         if let f5 = mlbF5Env {
             Task { await f5.refreshIfStale() }
         }
-        if !tierAccess.isTierRestricted(.premium) {
+        if tierAccess.hasAccess(to: .premium) {
             Task { await propsEnv?.refreshMLB() }
             Task { await propsEnv?.refreshNFL() }
             Task { await nba?.refreshIfNeeded() }
@@ -596,12 +596,12 @@ struct SearchView: View {
 
     @ViewBuilder
     private var activeSearchSections: some View {
-        let premium = !tierAccess.isLoading && !tierAccess.isTierRestricted(.premium)
+        let premium = !tierAccess.isLoading && tierAccess.hasAccess(to: .premium)
         let trendsLoading = premium && showsScope(.outliers) && (trendsEnv?.isLoadingSearchIndex ?? false)
         let lines = matchingMarkets
         let games = showsScope(.games) ? store.gameResults : []
         let players = premium && showsScope(.players) ? store.playerResults : []
-        let agents = showsScope(.agents) && !tierAccess.isTierRestricted(.pro) ? store.agentResults : []
+        let agents = showsScope(.agents) ? store.agentResults : []
         let trends = premium && showsScope(.outliers) ? store.trendResults : []
         let empty = lines.isEmpty && games.isEmpty && players.isEmpty && agents.isEmpty && trends.isEmpty
         if empty && (store.isDebouncing || (showsScope(.players) && marketsLoading)) {
@@ -632,7 +632,7 @@ struct SearchView: View {
                 }
             }
             if !lines.isEmpty { marketRows(lines) }
-            if showsScope(.players) && !tierAccess.isTierRestricted(.premium) {
+            if showsScope(.players) && tierAccess.hasAccess(to: .premium) {
                 if !players.isEmpty {
                     Section(header: sectionHeader("Props", icon: "figure.run", count: players.count)) {
                         ForEach(players) { player in
@@ -641,7 +641,7 @@ struct SearchView: View {
                     }
                 }
             }
-            if !tierAccess.isTierRestricted(.pro) && showsScope(.agents) && !agents.isEmpty {
+            if showsScope(.agents) && !agents.isEmpty {
                 Section(header: sectionHeader("Agents", icon: "brain.head.profile", count: agents.count)) {
                     ForEach(agents) { result in
                         AgentRowCard(
@@ -655,7 +655,7 @@ struct SearchView: View {
                     }
                 }
             }
-            if showsScope(.outliers) && !tierAccess.isTierRestricted(.premium) {
+            if showsScope(.outliers) && tierAccess.hasAccess(to: .premium) {
                 if !trends.isEmpty {
                     Section(header: sectionHeader("Outliers", icon: "chart.line.uptrend.xyaxis", count: trends.count)) {
                         outliersRail(trends)
@@ -739,9 +739,7 @@ struct SearchView: View {
     /// empty state when nothing is available.
     @ViewBuilder
     private func browseSections(_ scope: SearchStore.SearchScope) -> some View {
-        if scope == .agents && tierAccess.isTierRestricted(.pro) {
-            ProContentSection(title: "Agents", minimumTier: .pro) { Color.clear.frame(height: 210) }
-        } else if (scope == .players || scope == .outliers) && tierAccess.isTierRestricted(.premium) {
+        if (scope == .players || scope == .outliers) && !tierAccess.hasAccess(to: .premium) {
             ProContentSection(title: "Advanced Research", minimumTier: .premium) { Color.clear.frame(height: 210) }
         } else {
             allowedBrowseSections(scope)
@@ -865,13 +863,13 @@ struct SearchView: View {
     }
 
     private var marketsLoading: Bool {
-        tierAccess.isLoading || (!tierAccess.isTierRestricted(.premium) &&
+        tierAccess.isLoading || (tierAccess.hasAccess(to: .premium) &&
             (marketVersions != indexedVersions || propsEnv?.isLoadingMLB == true ||
              propsEnv?.isLoadingNFL == true || nba?.isLoading == true))
     }
 
     private var marketVersions: [Int] {
-        guard !tierAccess.isLoading, !tierAccess.isTierRestricted(.premium),
+        guard !tierAccess.isLoading, tierAccess.hasAccess(to: .premium),
               !store.debouncedQuery.isEmpty || store.browseScope == .players else { return [] }
         return [propsEnv?.matchupsVersion ?? 0, propsEnv?.nflPlayersVersion ?? 0, nba?.revision ?? 0, gamesEnv?.games.nba.count ?? 0]
     }
@@ -888,7 +886,7 @@ struct SearchView: View {
     }
 
     private var matchingMarkets: [SearchMarket] {
-        guard showsScope(.players), !tierAccess.isLoading, !tierAccess.isTierRestricted(.premium), store.debouncedQuery.count >= 2 else { return [] }
+        guard showsScope(.players), !tierAccess.isLoading, tierAccess.hasAccess(to: .premium), store.debouncedQuery.count >= 2 else { return [] }
         return SearchMarket.results(markets, query: store.debouncedQuery, limit: 24)
     }
 
@@ -922,7 +920,7 @@ struct SearchView: View {
     }
 
     private func openMarket(_ line: SearchMarket) {
-        guard !tierAccess.isTierRestricted(.premium) else { return }
+        guard tierAccess.hasAccess(to: .premium) else { return }
         switch line.source {
         case .nba(let id):
             selectedMarket = nba?.rows.first { $0.id == id && $0.line == line.line && !$0.isOut }.map(MarketDestination.nba)

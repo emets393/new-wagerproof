@@ -391,8 +391,7 @@ struct AgentProfilePage<Status: View, Controls: View, Today: View, Feedback: Vie
 
     @ViewBuilder private var content: some View {
         if !canSeePicks {
-            ContentUnavailableView("Unlock agent \(panel.rawValue.lowercased())", systemImage: "lock",
-                                   description: Text("Upgrade to see this agent’s picks and results."))
+            AgentPicksUpgrade()
         } else {
             switch panel {
             case .picks:

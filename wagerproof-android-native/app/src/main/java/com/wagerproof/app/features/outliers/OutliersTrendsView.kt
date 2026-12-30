@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.outliers
 
+import com.wagerproof.app.features.paywall.TierUpgradePrompt
 import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.core.models.SubscriptionTier
@@ -120,7 +121,38 @@ fun OutliersTrendsView(
     store: OutliersTrendsStore,
     modifier: Modifier = Modifier,
 ) {
-    TieredAccessGate(SubscriptionTier.PREMIUM, "Betting Trends") { OutliersTrendsViewContent(store, modifier) }
+    val access = appGraph().proAccess
+    if (!LocalFeatureGatePreview.current && !access.isLoading && !access.hasAccess(SubscriptionTier.PREMIUM)) FreeOutliers(modifier)
+    else TieredAccessGate(SubscriptionTier.PREMIUM, "Betting Trends", includesLegacyFree = true) { OutliersTrendsViewContent(store, modifier) }
+}
+
+/** Below Premium: Parlay God stays open, and the filters and trends are behind one gate. */
+@Composable
+private fun FreeOutliers(modifier: Modifier = Modifier) {
+    val parlayGod = appGraph().parlayGod
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf<ParlayTicket?>(null) }
+    LaunchedEffect(Unit) { parlayGod.refreshIfNeeded() }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        item(key = "parlay-god") {
+            ParlayGodRail(
+                title = "Parlay God",
+                tickets = parlayGod.slateTickets,
+                isLoading = parlayGod.isLoading,
+                sports = parlayGod.slateSports,
+                emptyMessage = "No parlays are available yet. Check back when more lines post.",
+                errorMessage = parlayGod.errorMessage,
+                onRetry = { scope.launch { parlayGod.refreshIfNeeded(force = true) } },
+                onTicketClick = { selected = it },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(0.dp),
+            )
+        }
+        item(key = "trends-gate") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TierUpgradePrompt(SubscriptionTier.PREMIUM, "Outlier trends") }
+        }
+    }
+    selected?.let { ParlayGodDetailSheet(ticket = it, onDismiss = { selected = null }) }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)

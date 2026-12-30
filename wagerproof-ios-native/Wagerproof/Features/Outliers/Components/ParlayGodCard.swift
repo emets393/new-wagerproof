@@ -318,6 +318,7 @@ struct ParlayGodRail: View {
     /// manage their own margins).
     var bleedInset: CGFloat? = Spacing.lg
     /// Search hosts the rail inside a List `Section` that supplies its own header.
+    var freeOnOutliers = false
     var showsHeader: Bool = true
     /// When set, an empty (loaded) rail shows this note instead of vanishing —
     /// for hosts where props post each morning and the overnight
@@ -329,7 +330,9 @@ struct ParlayGodRail: View {
     private let cardWidth: CGFloat = 300
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Parlay God") { railContent }
+        if freeOnOutliers { railContent } else {
+            TieredAccessGate(minimum: .premium, title: "Parlay God") { railContent }
+        }
     }
 
     @ViewBuilder
@@ -365,8 +368,10 @@ struct ParlayGodRail: View {
                 if showsHeader {
                     sectionHeader
                 }
-                ProContentSection(title: title, minHeight: 236, minimumTier: .premium) {
+                if freeOnOutliers {
                     carousel
+                } else {
+                    ProContentSection(title: title, minHeight: 236, minimumTier: .premium) { carousel }
                 }
             }
             .sheet(item: $selectedTicket) { ticket in

@@ -14,7 +14,7 @@ struct FeedConsensusRow: View {
     @Environment(ProAccessStore.self) private var access: ProAccessStore?
 
     var body: some View {
-        if let phase, access?.isTierRestricted(.pro) != true {
+        if let phase, access?.isPro == true {
             HStack(spacing: 4) {
                 if let consensus, consensus.agents > 0 {
                     AgentConsensusStrip(consensus: consensus)
@@ -70,7 +70,7 @@ struct AgentConsensusStrip: View {
     @Environment(ProAccessStore.self) private var tierAccess: ProAccessStore?
 
     var body: some View {
-        if tierAccess?.isTierRestricted(.pro) != true { consensusContent }
+        if tierAccess?.isPro == true { consensusContent }
     }
 
     @ViewBuilder

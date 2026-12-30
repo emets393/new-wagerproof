@@ -189,7 +189,7 @@ struct AgentsView: View {
     }
 
     var body: some View {
-        TieredAccessGate(minimum: .pro, title: "Your AI Agents") { tierContent }
+        tierContent
             .onChange(of: currentUserId) { _, _ in resetAccountState() }
     }
 
@@ -350,7 +350,7 @@ struct AgentsView: View {
     }
 
     private func reloadOwnedPicks() async {
-        guard !isDemo, let viewer = currentUserId, store.userId == viewer,
+        guard entitlements.canViewAgentPicks, !isDemo, let viewer = currentUserId, store.userId == viewer,
               !Task.isCancelled, !store.agents.isEmpty else { return }
         await feed?.refreshAgentPicks(userId: viewer, agentIds: store.agents.map(\.id))
     }
@@ -377,7 +377,7 @@ struct AgentsView: View {
     private func refreshDiscovery(initial: Bool = false) async {
         guard !isDemo else { return }
         async let board: Void = refreshLeaderboard(initial: initial)
-        if !topPicksStore.isLoading && (!initial || topPicksStore.loadState == .idle) {
+        if proAccess.isPro && !topPicksStore.isLoading && (!initial || topPicksStore.loadState == .idle) {
             await topPicksStore.refresh()
         }
         await board
@@ -603,7 +603,7 @@ struct AgentsView: View {
         // Share one pin list and one pass over the feed across the lazy rows.
         let pins = pinOrder
         let featured = overview && showsFeatured ? pins : []
-        let upcoming = RosterSelections(picks: feed?.agentPicks ?? [], parlays: rosterParlays)
+        let upcoming = RosterSelections(picks: proAccess.isPro ? feed?.agentPicks ?? [] : [], parlays: proAccess.isPro ? rosterParlays : [])
         let latest = upcoming.latest
         let pinnedOwners = featured.compactMap { id in store.agents.first { $0.id == id } }
         let mine = sortedAgents.filter { entry in
@@ -720,7 +720,7 @@ struct AgentsView: View {
     }
 
     private var parlayRequest: ParlayRequest? {
-        guard !isDemo, rosterVisible, let viewer = currentUserId, viewer == store.userId else { return nil }
+        guard entitlements.canViewAgentPicks, !isDemo, rosterVisible, let viewer = currentUserId, viewer == store.userId else { return nil }
         let ids = store.agents.filter {
             let p = $0.agent.personalityParams
             return p.parlayAppetite > 1 || p.parlaysOnly || p.weeklyParlayEnabled == true
@@ -761,7 +761,9 @@ struct AgentsView: View {
         }
 
         discoveryHeader(.topPicks, detail: topPicksStore.filterMode.label)
-        if topPicksStore.items.isEmpty {
+        if !proAccess.isPro {
+            AgentPicksUpgrade().rosterRow()
+        } else if topPicksStore.items.isEmpty {
             discoveryStatus(loading: topPicksStore.isLoading || topPicksStore.loadState == .idle,
                             failed: topPicksStore.lastError != nil, empty: "No picks in this group yet.") {
                 await topPicksStore.refresh()

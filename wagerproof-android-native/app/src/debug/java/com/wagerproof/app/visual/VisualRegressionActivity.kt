@@ -1,5 +1,9 @@
 package com.wagerproof.app.visual
 
+import com.wagerproof.core.models.EntitlementPreview
+import com.wagerproof.core.models.ParlayLeg
+import com.wagerproof.core.models.ParlaySport
+import com.wagerproof.core.models.ParlayGodCategory
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -75,6 +79,9 @@ class VisualRegressionActivity : ComponentActivity() {
         val graph = (application as WagerproofApplication).graph
         VisualFixtureSeeder.seed(graph, scenario, intent.getStringExtra(EXTRA_PROPS))
 
+        intent.getStringExtra("entitlementPreview")?.let { name ->
+            EntitlementPreview.entries.firstOrNull { it.name == name }?.let { graph.proAccess.previewMode = it }
+        }
         setContent {
             CompositionLocalProvider(
                 LocalAppGraph provides graph,
@@ -255,6 +262,18 @@ private object VisualFixtureSeeder {
                 val total = team.copy(id = "total", marketKey = "total", betTypeLabel = "Total", bettingLines = emptyList(),
                     rows = listOf(OutliersTrendsCardRow("3", "Under in 8 of last 10 games", null, 0.8, 10)))
                 graph.outliersTrends.debugSet(listOf(game), listOf(team, player, total))
+                fun leg(teamName: String, code: String, matchup: String) = ParlayLeg(
+                    kind = ParlayLeg.Kind.TEAM, sport = ParlaySport.NFL, category = ParlayGodCategory.RECENT_FORM,
+                    gameKey = matchup, matchupLabel = matchup, gameTimeEt = null, subject = teamName,
+                    teamAbbr = code, playerId = null, betText = "$code ML", odds = -110,
+                    evidence = "Won 5 straight games", streakN = 5, marketKey = "ml", backedTeamAbbr = code,
+                )
+                graph.parlayGod.debugSetPool(listOf(
+                    leg("Detroit Lions", "DET", "DET @ MIN"), leg("Buffalo Bills", "BUF", "KC @ BUF"),
+                    leg("Los Angeles Rams", "LAR", "SF @ LAR").copy(
+                        marketKey = "spread", betText = "LAR −2.5", evidence = "Covered 5 straight games",
+                    ),
+                ))
             }
             VisualSurface.Search -> {
                 graph.games.debugSet(

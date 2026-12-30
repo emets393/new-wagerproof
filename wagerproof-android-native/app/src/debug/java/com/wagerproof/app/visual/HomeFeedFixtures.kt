@@ -39,6 +39,8 @@ internal object HomeFeedFixtures {
             nba = listOf(
                 nba(1, "Boston Celtics", "BOS", "Miami Heat", "MIA", 4, 3.5, if (arrival) 10.5 else 7.0, 218.5, 219.0, -165, 140, 0.38),
                 nba(2, "New York Knicks", "NYK", "Cleveland Cavaliers", "CLE", 5, -2.5, -1.5, 221.0, 222.0, 125, -145, 0.47),
+                nba(4, "Phoenix Suns", "PHX", "Dallas Mavericks", "DAL", 10, 2.5, 7.0, 225.0, 231.0, -140, 125, 0.41),
+                nba(5, "Chicago Bulls", "CHI", "Indiana Pacers", "IND", 11, -3.0, -6.0, 221.0, 215.0, 140, -165, 0.62),
                 nba(3, "Denver Nuggets", "DEN", "Los Angeles Lakers", "LAL", 8, 1.5, 2.0, 229.5, 224.0, -120, 100, 0.48),
             ),
             sport = GamesStore.Sport.nfl,

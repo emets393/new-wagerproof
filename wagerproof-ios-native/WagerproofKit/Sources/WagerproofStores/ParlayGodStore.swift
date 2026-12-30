@@ -38,6 +38,14 @@ public final class ParlayGodStore {
 
     public init() {}
 
+    #if DEBUG
+    public func debugSet(tickets: [ParlayTicket]) {
+        slateTickets = tickets
+        loadState = .loaded
+        lastRefreshedAt = Date()
+    }
+    #endif
+
     public var isLoading: Bool { loadState == .loading }
     public var hasContent: Bool { !slateTickets.isEmpty }
 

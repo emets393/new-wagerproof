@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -225,9 +224,7 @@ internal fun AgentDetailScaffold(
                 }
                 item(PANEL) { Spacer(Modifier.height(6.dp)) }
                 if (!canSeePicks) {
-                    item("locked") {
-                        ProfileEmpty(Icons.Outlined.Lock, "Unlock agent ${tab.name.lowercase()}", "Upgrade to see this agent’s picks and results.")
-                    }
+                    item("locked") { AgentPicksLocked() }
                 } else when (tab) {
                     DetailTab.Picks -> picksTab(
                         store, accent, owner, generating, sortedLive, slateDay, pastWeek, items.size, reviewStatus, checkAgain,

@@ -72,7 +72,7 @@ struct MatchupAgentPicks: View {
     @Environment(HomeFeedStore.self) private var feed: HomeFeedStore?
     @Environment(GamesStore.self) private var games: GamesStore?
 
-    private var enabled: Bool { !access.isLoading && !access.isTierRestricted(.pro) && !gameID.isEmpty }
+    private var enabled: Bool { !access.isLoading && access.isPro && !gameID.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

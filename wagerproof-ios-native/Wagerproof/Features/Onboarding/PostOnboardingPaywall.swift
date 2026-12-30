@@ -8,14 +8,7 @@
 //   - `custom_paywall_enabled` (default true): the fully custom SwiftUI
 //     `CustomPaywallView` — RevenueCat as data layer only. `false` is the
 //     kill switch back to the legacy `RevenueCatUI.PaywallView` template.
-//   - `paywall_close_enabled` (default FALSE = hard): the real onboarding gate
-//     ships HARD — no X on either renderer. Set it `true` to soften the gate
-//     (e.g. App Review builds). The error/timeout "Continue without
-//     subscription" escape survives BOTH modes.
-//
-// The Secret-Settings debug preview (`isDebugPreview: true`) overrides the above
-// and always shows a bright red DEBUG close button, so a tester can escape the
-// otherwise-non-dismissible gate and knows the run is a debug invocation.
+// Every renderer has a close action. The debug preview labels it explicitly.
 //
 // The host owns:
 //   - Gating predicate (auth + onboarding complete + !isPro + !dismissed —
@@ -46,7 +39,7 @@ struct PostOnboardingPaywall: View {
     @Environment(\.scenePhase) private var scenePhase
 
     /// Tells the host (`RootView`) the user is done with the paywall — fires
-    /// after a successful purchase/restore, when the dashboard-configured
+    /// after a successful purchase/restore, when the
     /// close button is tapped, OR when the skip fallback is used. The host
     /// flips its own `paywallDismissed` flag, which drops the
     /// `fullScreenCover` binding to `false` and animates the cover away.
@@ -55,9 +48,7 @@ struct PostOnboardingPaywall: View {
     /// behind a cover the host doesn't know to close.
     let onUserDismissed: () -> Void
 
-    /// True only when presented from Secret Settings for testing. Forces the
-    /// paywall closeable via a red DEBUG button so the real (hard) onboarding
-    /// gate stays non-dismissible while a tester can still escape the preview.
+    /// Secret Settings uses a labeled DEBUG close control.
     var isDebugPreview: Bool = false
 
     @State private var offering: Offering?
@@ -76,10 +67,11 @@ struct PostOnboardingPaywall: View {
             if TieredPaywallConfiguration.onboardingPreviewEnabled {
                 TieredPaywallView(
                     preview: true,
-                    allowClose: false,
+                    allowClose: true,
                     showsPicksExpiry: true,
                     source: "post_onboarding",
-                    placementID: RevenueCatService.Placement.onboarding
+                    placementID: RevenueCatService.Placement.onboarding,
+                    onRequestClose: { dismissWithoutPurchase("preview_close") }
                 )
             } else {
                 paywallSurface
@@ -94,10 +86,7 @@ struct PostOnboardingPaywall: View {
                 guard !TieredPaywallConfiguration.onboardingPreviewEnabled else { return }
                 await startTimeoutWatchdog()
             }
-            // Block the swipe-to-dismiss gesture on the cover sheet so the
-            // paywall stays "non-dismissible" unless the user purchases,
-            // restores, or hits the dashboard X. Matches RN's
-            // `onRequestClose={() => {}}` Modal behavior.
+            // Route dismissal through the explicit close action.
             .interactiveDismissDisabled(true)
             .onChange(of: scenePhase) { _, phase in
                 // Request while the app is still inactive/foreground-capable.
@@ -119,16 +108,6 @@ struct PostOnboardingPaywall: View {
             }
     }
 
-    /// Remote hard/soft switch (offering metadata `paywall_close_enabled`).
-    /// Metadata booleans arrive as NSNumber from the dashboard JSON — the
-    /// `as? Bool` bridge handles true/false and 0/1. Absent key = HARD (no X);
-    /// the real onboarding gate ships hard, a remote `true` softens it. The
-    /// debug preview always allows closing (via the red DEBUG button).
-    private var closeEnabled: Bool {
-        if isDebugPreview { return true }
-        return (offering?.metadata["paywall_close_enabled"] as? Bool) ?? false
-    }
-
     /// Remote renderer switch (offering metadata `custom_paywall_enabled`).
     /// Absent key = custom paywall; explicit `false` = legacy RC template.
     private var customPaywallEnabled: Bool {
@@ -147,7 +126,7 @@ struct PostOnboardingPaywall: View {
             if let offering, !isLoadingOffering, loadError == nil {
                 if offering.identifier == TieredPaywallConfiguration.offeringID {
                     TieredPaywallView(
-                        allowClose: false,
+                        allowClose: true,
                         showsPicksExpiry: true,
                         source: "post_onboarding",
                         placementID: RevenueCatService.Placement.onboarding,
@@ -160,7 +139,7 @@ struct PostOnboardingPaywall: View {
                 } else if customPaywallEnabled {
                     CustomPaywallView(
                         offering: offering,
-                        allowClose: closeEnabled,
+                        allowClose: true,
                         source: "post_onboarding",
                         // Monetization stays on the core WagerProof green so
                         // plan selection and purchase always read as the same
@@ -180,7 +159,7 @@ struct PostOnboardingPaywall: View {
                 } else {
                     // Legacy dashboard-owned template (kill-switch path).
                     // `displayCloseButton` only renders on V1 templates.
-                    PaywallView(offering: offering, displayCloseButton: closeEnabled)
+                    PaywallView(offering: offering, displayCloseButton: false)
                         .onPurchaseCompleted { transaction, customerInfo in
                             Task { await finalize(transaction: transaction, customerInfo: customerInfo) }
                         }
@@ -209,13 +188,8 @@ struct PostOnboardingPaywall: View {
                 errorOverlay
             }
 
-            // Guaranteed X overlay for the LEGACY branch (V2 RC templates
-            // ignore `displayCloseButton` and use whatever the dashboard
-            // configured) and for the loading state. The custom paywall
-            // draws its own metadata-gated X, so the overlay would double
-            // up there. Hidden entirely in hard mode — the error surface's
-            // "Continue without subscription" remains the escape hatch.
-            if closeEnabled && !isShowingCustomPaywall {
+            // Custom and tiered renderers supply their own close control.
+            if !isShowingCustomPaywall && !isFinalizing {
                 closeOverlay
             }
         }

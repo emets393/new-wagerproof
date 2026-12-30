@@ -23,6 +23,10 @@ public final class HomeFeedStore {
     public private(set) var picks: [HomePick] = []
     /// `picks` after the filters, in the chosen order.
     public private(set) var visible: [HomePick] = []
+
+    /// Independent of search, sort, and any filter left behind by a subscription.
+    public static let freePickLimit = 5
+    public private(set) var freeSlate: [HomePick] = []
     /// While browsing props: every other posted prop that fits the filters, each
     /// with its line and record but no side. Empty the rest of the time.
     public private(set) var otherProps: [HomePick] = []
@@ -76,12 +80,15 @@ public final class HomeFeedStore {
 
     public func rebuild(_ input: HomeFeedBuilder.Input) {
         var input = input
-        input.agentPicks = agentPicks
+        input.agentPicks = input.includesAgentPicks ? agentPicks : []
         now = input.now
         let builder = HomeFeedBuilder(input)
         self.builder = builder
         boards = [:]
         picks = builder.build()
+        freeSlate = input.includesAgentPicks ? [] : HomeFeedRanking.sorted(
+            picks.filter { $0.kind == .game && $0.side != .undecided }, by: .forYou, now: now
+        )
         propSlate = builder.propSlate()
         hasBuilt = true
         dropDeadFilters()

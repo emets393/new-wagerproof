@@ -60,7 +60,7 @@ fun OutliersDetailView(
     category: OutliersStore.Category,
     modifier: Modifier = Modifier,
 ) {
-    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers") { OutliersDetailViewContent(category, modifier) }
+    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers", includesLegacyFree = true) { OutliersDetailViewContent(category, modifier) }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)

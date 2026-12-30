@@ -390,8 +390,10 @@ private fun AgentHomeEffects(graph: AppGraph, currentUserId: String?) {
     // leaving no active job to observe on resume.
     val rosterReady = currentUserId == null || (graph.agents.userId == currentUserId &&
         (agentIds.isNotEmpty() || graph.agents.loadState is LoadState.Loaded))
-    LaunchedEffect(owner, currentUserId, agentIds, finishedRuns, rosterReady) {
+    LaunchedEffect(owner, currentUserId, agentIds, finishedRuns, rosterReady, access.isPro) {
         if (graph.homeFeed.isFixture) return@LaunchedEffect
+        // Agent picks need Pro, the owner's included. An empty list also drops loaded ones.
+        if (!access.isPro) return@LaunchedEffect graph.homeFeed.refreshAgentPicks(currentUserId, emptyList())
         // The roster has to be known first: an empty list would read as "no picks".
         if (!rosterReady) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {

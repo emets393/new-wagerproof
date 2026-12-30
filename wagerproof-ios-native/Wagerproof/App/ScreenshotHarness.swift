@@ -592,7 +592,17 @@ struct ScreenshotHarnessView: View {
         let admin = AdminModeStore()
         admin.debugSet(isAdmin: false)
         let trends = OutliersTrendsStore()
+        let parlays = ParlayGodStore()
         if ScreenshotHarness.target == .outliersLoaded {
+            func leg(_ team: String, _ code: String, _ matchup: String) -> ParlayLeg {
+                ParlayLeg(kind: .team, sport: .nfl, category: .recentForm, gameKey: matchup,
+                          matchupLabel: matchup, gameTimeEt: nil, subject: team, teamAbbr: code,
+                          playerId: nil, betText: "\(code) ML", odds: -110, evidence: "Won 5 straight games",
+                          streakN: 5, marketKey: "ml", backedTeamAbbr: code, totalsFamily: nil, totalsSide: nil)
+            }
+            parlays.debugSet(tickets: [ParlayTicket(id: "preview", sports: [.nfl], category: .recentForm,
+                legs: [leg("Detroit Lions", "DET", "DET @ MIN"), leg("Buffalo Bills", "BUF", "KC @ BUF")],
+                combinedOddsText: "+264")])
             let game = OutliersTrendsGame(id: "qa", season: 2026, week: 16, awayAb: "DET", homeAb: "MIN",
                 awayTeam: "Detroit Lions", homeTeam: "Minnesota Vikings", fgSpreadClose: 3.5, fgTotalClose: 47.5,
                 kickoff: "2026-12-28T21:25:00Z", slot: nil, assignedReferee: nil)
@@ -624,7 +634,7 @@ struct ScreenshotHarnessView: View {
         }
         return OutliersView()
             .environment(trends)
-            .environment(ParlayGodStore())
+            .environment(parlays)
             .environment(ProAccessStore(revenueCat: rc, adminMode: admin))
             .environment(MainTabStore())
             // The hub's primitive rails read these from the env (hoisted to

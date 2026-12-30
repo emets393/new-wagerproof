@@ -183,6 +183,7 @@ struct TieredAccessGate<Content: View>: View {
     @State private var showPaywall = false
     let minimum: SubscriptionTier
     let title: String
+    var enforceForLegacyFree = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -190,7 +191,7 @@ struct TieredAccessGate<Content: View>: View {
             content()
         } else if access.isLoading {
             ProgressView("Checking access…").frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if access.isTierRestricted(minimum) {
+        } else if access.isTierRestricted(minimum) || (enforceForLegacyFree && !access.hasAccess(to: minimum)) {
             LockedFeaturePreview(minimum: minimum, title: title, action: { showPaywall = true }) {
                 content()
             }

@@ -101,14 +101,29 @@ fun LockedFeaturePreview(minimum: SubscriptionTier, title: String, onUnlock: () 
     }
 }
 
+/** Opens the plan picker for [minimum]. Use where the page itself stays free. */
 @Composable
-fun TieredAccessGate(minimum: SubscriptionTier, title: String, content: @Composable () -> Unit) {
+fun TierUpgradePrompt(minimum: SubscriptionTier, title: String, modifier: Modifier = Modifier) {
+    if (LocalFeatureGatePreview.current) return
+    var show by remember { mutableStateOf(false) }
+    TierUpgradeCard(minimum, title, modifier.widthIn(max = 360.dp).fillMaxWidth()) { show = true }
+    PaywallDialogHost(show, "tier_upgrade_${minimum.slug}", onDismiss = { show = false }, minimumTier = minimum)
+}
+
+/**
+ * Tiered customers only by default: a legacy free account passes, because it predates tiers.
+ * [includesLegacyFree] locks both free cohorts.
+ */
+@Composable
+fun TieredAccessGate(
+    minimum: SubscriptionTier, title: String, includesLegacyFree: Boolean = false, content: @Composable () -> Unit,
+) {
     val access = appGraph().proAccess
     var show by remember { mutableStateOf(false) }
     when {
         LocalFeatureGatePreview.current -> content()
         access.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AppColors.appPrimary) }
-        access.isTierRestricted(minimum) -> LockedFeaturePreview(minimum, title, { show = true }, content)
+        (if (includesLegacyFree) !access.hasAccess(minimum) else access.isTierRestricted(minimum)) -> LockedFeaturePreview(minimum, title, { show = true }, content)
         else -> content()
     }
     PaywallDialogHost(show, "tier_upgrade_${minimum.slug}", onDismiss = { show = false }, minimumTier = minimum)

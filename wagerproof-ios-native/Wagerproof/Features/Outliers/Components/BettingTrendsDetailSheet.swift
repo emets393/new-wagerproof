@@ -30,7 +30,7 @@ struct BettingTrendsDetailSheet: View {
     var onViewMatchup: (() -> Void)? = nil
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Situational Betting Trends") {
+        TieredAccessGate(minimum: .premium, title: "Situational Betting Trends", enforceForLegacyFree: true) {
             detailContent
         }
         .background(Color.appSurface)

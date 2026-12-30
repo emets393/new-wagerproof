@@ -1,6 +1,7 @@
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
+import WagerproofStores
 
 /// Renders a V2 chat `appComponents` block — the rich, tappable components that
 /// mirror the app's real list items / widgets. Dispatches each component by
@@ -10,6 +11,7 @@ import WagerproofModels
 /// V2 ONLY (wagerbot-agent). The legacy `chatWidgets`/`gameCards` renderers are
 /// untouched.
 struct WagerBotAppComponentsView: View {
+    @Environment(ProAccessStore.self) private var access
     let summary: String?
     let components: [WagerBotAppComponent]
     let ui: WagerBotUiTokens
@@ -30,6 +32,14 @@ struct WagerBotAppComponentsView: View {
     }
 
     var body: some View {
+        if !access.isPro && components.contains(where: { $0.type == "agent_pick" }) {
+            AgentPicksUpgrade()
+        } else {
+            cards
+        }
+    }
+
+    private var cards: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let summary, !summary.isEmpty {
                 // Markdown, not plain Text — summaries arrive with **bold** etc.

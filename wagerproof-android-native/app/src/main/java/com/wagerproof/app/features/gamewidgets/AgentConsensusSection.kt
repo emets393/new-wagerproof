@@ -88,7 +88,7 @@ fun AgentConsensusSection(
     modifier: Modifier = Modifier,
     matchup: Matchup? = null,
 ) {
-    if (com.wagerproof.app.di.appGraph().proAccess.isTierRestricted(com.wagerproof.core.models.SubscriptionTier.PRO)) return
+    if (!com.wagerproof.app.di.appGraph().proAccess.isPro) return
 
     val store = appGraph().agentConsensus
 

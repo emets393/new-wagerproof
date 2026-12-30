@@ -14,8 +14,8 @@ import kotlin.test.assertTrue
  * 1. the annual slot must FAIL CLOSED to a non-trial product — presenting the
  *    trial-backed annual under a card that promises no trial is the exact bug
  *    iOS's `annualPackage` filter exists to prevent;
- * 2. the metadata booleans must default the way iOS defaults them, because
- *    `paywall_close_enabled` absent means the onboarding gate is HARD;
+ * 2. the metadata booleans must honour the caller's default when a key is
+ *    absent (`paywall_close_enabled` no longer gates onboarding, which is soft);
  * 3. the savings badge and "/mo" figure must match iOS's arithmetic to the
  *    rounded value, or the two platforms advertise different discounts.
  */
@@ -170,7 +170,7 @@ class PaywallPlanResolverTest {
     // MARK: - Offering metadata
 
     @Test
-    fun closeEnabledDefaultsToHardWhenTheKeyIsAbsent() {
+    fun metadataBooleanHonoursAFalseDefaultWhenTheKeyIsAbsent() {
         assertFalse(PaywallPlanResolver.metadataBoolean(emptyMap(), "paywall_close_enabled", default = false))
     }
 

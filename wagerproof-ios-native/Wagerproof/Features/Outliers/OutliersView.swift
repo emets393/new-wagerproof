@@ -16,7 +16,7 @@ struct OutliersView: View {
     @Environment(ParlayGodStore.self) private var parlayGodStore
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Outliers") { tierContent }
+        tierContent
     }
 
     @ViewBuilder

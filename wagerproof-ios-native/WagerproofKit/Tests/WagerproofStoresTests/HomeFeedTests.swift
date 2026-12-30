@@ -133,6 +133,28 @@ final class HomeFeedTests: XCTestCase {
 
     // MARK: - The user's own agents
 
+    func testFreeSlateIgnoresFiltersAndCachedOwnerTickets() {
+        let store = HomeFeedStore()
+        store.debugSet(agentPicks: [pick("a", "Boston Celtics -3.5"), pick("a", "Miami Heat +3.5")])
+        var input = HomeFeedBuilder.Input()
+        input.now = now
+        input.games.nba = (1...7).map { nba(id: $0) }
+        input.agents = [agent("a", "Line Hawk")]
+        input.includesAgentPicks = false
+        input.includesInsights = false
+        store.rebuild(input)
+        let preview = store.freeSlate.prefix(HomeFeedStore.freePickLimit).map(\.id)
+        XCTAssertEqual(preview.count, 5)
+        XCTAssertGreaterThan(store.freeSlate.count, 5)
+        XCTAssertTrue(store.freeSlate.allSatisfy { $0.agents.isEmpty })
+        store.filter.query = "no matching team"
+        XCTAssertTrue(store.visible.isEmpty)
+        XCTAssertEqual(store.freeSlate.prefix(5).map(\.id), preview)
+        input.includesAgentPicks = true
+        store.rebuild(input)
+        XCTAssertTrue(store.picks.contains { !$0.agents.isEmpty })
+    }
+
     func testAgentsAttachOnlyToTheExactPick() {
         let agents = [agent("a", "Line Hawk"), agent("b", "Tempo"), agent("c", "Scout"), agent("d", "Atlas")]
         let picks = build([nba()], picks: [
