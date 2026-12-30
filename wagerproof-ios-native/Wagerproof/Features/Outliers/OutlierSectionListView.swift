@@ -20,7 +20,7 @@ struct OutlierSectionListView: View {
     @Environment(MLBF5SplitsStore.self) private var f5Store: MLBF5SplitsStore?
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Outliers") { tierContent }
+        TieredAccessGate(minimum: .premium, title: "Outliers", enforceForLegacyFree: true) { tierContent }
     }
 
     @ViewBuilder

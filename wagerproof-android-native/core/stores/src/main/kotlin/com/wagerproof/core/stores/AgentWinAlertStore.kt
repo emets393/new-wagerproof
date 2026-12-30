@@ -10,7 +10,7 @@ import com.wagerproof.core.services.AgentWinAlertSettings
 import com.wagerproof.core.services.NotificationService
 import com.wagerproof.core.services.runCatchingCancellable
 
-/** Backs the win alert switch in Settings. Off until the user turns it on. */
+/** Backs the win alert switch in Settings. The server preserves explicit choices across device registrations. */
 @Stable
 class AgentWinAlertStore(
     private val service: AgentWinAlertServing = AgentWinAlertService,

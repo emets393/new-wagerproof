@@ -1,3 +1,4 @@
+import { supabase } from '@/services/supabase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -46,6 +47,45 @@ type ActionRowProps = {
   destructive?: boolean;
   last?: boolean;
 };
+
+function WinAlertsRow() {
+  const [enabled, setEnabled] = useState<boolean>();
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const sync = useCallback(async (value?: boolean) => {
+    setBusy(true);
+    try {
+      const { data, error } = value === undefined
+        ? await supabase.rpc('get_agent_win_alerts')
+        : await supabase.rpc('set_agent_win_alerts', {
+            p_enabled: value,
+            p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          });
+      if (error) throw error;
+      setEnabled(data?.available ? data.enabled : undefined);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => { void sync(); }, [sync]);
+  if (!busy && !failed && enabled === undefined) return null;
+  return (
+    <ActionRow
+      icon="trophy-outline"
+      iconColor="#e65100"
+      iconBackground="#fff3e0"
+      title="Win Alerts"
+      subtitle={failed ? 'Couldn’t sync win alerts. Tap to retry.' : 'One grouped alert when your agents win'}
+      onPress={failed && !busy ? () => sync() : undefined}
+      rightContent={busy ? <ActivityIndicator /> : enabled !== undefined ? (
+        <Switch accessibilityLabel="Win Alerts" value={enabled} onValueChange={sync} />
+      ) : null}
+    />
+  );
+}
 
 function ActionRow({
   icon,
@@ -467,6 +507,7 @@ export default function SettingsScreen() {
                 )
               }
             />
+            {user?.id && <WinAlertsRow key={user.id} />}
             {Platform.OS === 'ios' && (
               <ActionRow
                 icon="widgets-outline"

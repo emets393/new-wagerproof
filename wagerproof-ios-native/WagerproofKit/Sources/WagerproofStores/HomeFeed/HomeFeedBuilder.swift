@@ -31,6 +31,7 @@ public struct HomeFeedBuilder {
         public var nflSpotlight: [NflPropSpotlightRow] = []
         public var nbaProps: [NbaSlateProp] = []
         public var nbaPropDefs: [String: NbaPropDef] = [:]
+        public var includesAgentPicks = true
         public var agentPicks: [AgentPick] = []
         public var agents: [AgentWithPerformance] = []
         /// False when the plan does not include the game-insight sections. The

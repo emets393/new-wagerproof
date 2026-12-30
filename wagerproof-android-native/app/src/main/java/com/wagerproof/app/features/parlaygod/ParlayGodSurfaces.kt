@@ -322,7 +322,7 @@ fun ParlayGodDetailSheet(
         containerColor = AppColors.appSurface,
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
-        com.wagerproof.app.features.paywall.TieredAccessGate(com.wagerproof.core.models.SubscriptionTier.PREMIUM, "Parlay God") {
+        // No gate here: tickets are free on Outliers, and every other rail locks before a tap.
         Column(
             modifier
                 .fillMaxWidth()
@@ -364,8 +364,7 @@ fun ParlayGodDetailSheet(
             }
             if (saveTicket != null) SaveTicketButton(saveTicket)
         }
-            }
-}
+    }
 }
 
 /**

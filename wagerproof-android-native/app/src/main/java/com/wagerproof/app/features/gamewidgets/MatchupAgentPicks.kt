@@ -36,7 +36,6 @@ import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPerformance
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentSpriteIndex
-import com.wagerproof.core.models.SubscriptionTier
 import com.wagerproof.core.models.TopAgentPickFeedRow
 import com.wagerproof.core.services.AgentPicksService
 import com.wagerproof.core.stores.AuthStore
@@ -62,7 +61,7 @@ internal fun matchupAgentPicks(rows: List<TopAgentPickFeedRow>, sport: String, g
 @Composable
 fun MatchupAgentPicks(matchup: Matchup, agentGameId: String) {
     val graph = appGraph()
-    if (graph.proAccess.isTierRestricted(SubscriptionTier.PRO)) return
+    if (!graph.proAccess.isPro) return
     val viewer = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId
     var groups by remember(matchup.sport, agentGameId) { mutableStateOf<List<List<TopAgentPickFeedRow>>>(emptyList()) }
     LaunchedEffect(matchup.sport, agentGameId, viewer) {

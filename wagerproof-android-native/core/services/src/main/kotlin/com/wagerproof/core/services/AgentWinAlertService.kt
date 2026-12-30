@@ -9,7 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The account's opt-in for grouped win alerts. The server sends them; see
+ * The account's preference for grouped win alerts. The server sends them; see
  * `.claude/docs/agents/26_RESULTS_RECAP_AND_WIN_ALERTS.md`.
  */
 @Serializable

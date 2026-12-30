@@ -56,7 +56,7 @@ struct AgentDetailView: View {
     }
 
     var body: some View {
-        TieredAccessGate(minimum: .pro, title: "Agent Picks") { tierContent }
+        tierContent
     }
 
     @ViewBuilder
@@ -191,7 +191,7 @@ struct AgentDetailView: View {
             #if DEBUG
             if AgentProfilePreview.enabled { return }
             #endif
-            guard !proAccess.isTierRestricted(.pro) else { return }
+            guard canSeePicks else { return }
             ReviewPromptCoordinator.shared.recordAgentDetailViewed(agentID: agentId)
             guard store.snapshot != nil else { return }
             Task {
@@ -209,7 +209,6 @@ struct AgentDetailView: View {
                 return
             }
             #endif
-            guard !proAccess.isTierRestricted(.pro) else { return }
             if store.snapshot == nil {
                 await store.refreshSnapshot()
             }
@@ -681,7 +680,7 @@ struct AgentDetailView: View {
         if AgentProfilePreview.enabled { return }
         #endif
         while homeCheckRunning, !homeCheckSettled, !Task.isCancelled {
-            if !store.isGenerating, !isRunningGeneration, !proAccess.isTierRestricted(.pro) {
+            if !store.isGenerating, !isRunningGeneration, canSeePicks {
                 await store.refreshSnapshot()
                 if homeCheckPriorIDs == nil, store.snapshot != nil { homeCheckPriorIDs = liveIDs }
                 await followActiveRun()
@@ -773,12 +772,11 @@ struct AgentDetailView: View {
         agent.map { AgentColorPalette.primary(for: $0.avatarColor) } ?? Color(hex: 0x00E676)
     }
     private var canViewPicks: Bool { entitlements.canViewAgentPicks }
-    /// Owners can always view their own agent's picks/charts (web parity).
     private var isOwnAgent: Bool {
         guard let uid = currentUserId, let ownerId = agent?.userId else { return false }
         return uid == ownerId.lowercased()
     }
-    private var canSeePicks: Bool { canViewPicks || isOwnAgent }
+    private var canSeePicks: Bool { canViewPicks }
     private var historyReloadKey: String {
         "\(agentId)-\(canSeePicks)-\(isOwnAgent)-\(currentUserId ?? "")"
     }

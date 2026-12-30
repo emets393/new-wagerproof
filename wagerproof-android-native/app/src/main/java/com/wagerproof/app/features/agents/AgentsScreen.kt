@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.runtime.key
 import com.wagerproof.app.features.navigation.WagerProofWordmark
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -101,10 +103,12 @@ import com.wagerproof.app.features.agents.creation.AgentBuilderScreen
 import com.wagerproof.app.features.agents.creation.AgentCreationPreflight
 import com.wagerproof.app.features.agents.creation.runAgentCreationPreflight
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
-import com.wagerproof.app.features.paywall.TieredAccessGate
+import com.wagerproof.app.features.paywall.PaywallDialogHost
+import com.wagerproof.app.features.paywall.TierUpgradePrompt
 import com.wagerproof.app.nav.LocalAppNavigator
 import com.wagerproof.core.design.components.liquidGlassBackground
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.AgentParlay
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentWithPerformance
 import com.wagerproof.core.models.SubscriptionTier
@@ -160,17 +164,18 @@ internal object AgentCopyBuildPresentation {
     }
 }
 
-/** The shell owns deep links. All three views share the toolbar and the search and filter header. */
+/**
+ * The shell owns deep links. All three views share the toolbar and the search and filter header.
+ * Every plan can explore the roster, leaderboard and profiles. Picks need Pro, the owner's included.
+ */
 @Composable
 fun AgentsScreen(modifier: Modifier = Modifier) {
-    TieredAccessGate(SubscriptionTier.PRO, "AI Agents & Leaderboard") {
-        val graph = appGraph()
-        val visible = graph.mainTab.selected == MainTabStore.Tab.Agents
-        val viewer = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
-        AgentMotionProvider(enabled = visible && !LocalFeatureGatePreview.current) {
-            // Another account starts clean: no search, open menu or ticket carries over.
-            AgentFormProvider { key(viewer) { AgentsScreenContent(viewer, modifier) } }
-        }
+    val graph = appGraph()
+    val visible = graph.mainTab.selected == MainTabStore.Tab.Agents
+    val viewer = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
+    AgentMotionProvider(enabled = visible && !LocalFeatureGatePreview.current) {
+        // Another account starts clean: no search, open menu or ticket carries over.
+        AgentFormProvider { key(viewer) { AgentsScreenContent(viewer, modifier) } }
     }
 }
 
@@ -191,6 +196,8 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
 
     // Per-render facade — reads live ProAccessStore state (matches iOS).
     val entitlements = AgentEntitlementsStore(proAccess)
+    val canSeePicks = entitlements.canViewAgentPicks
+    var showUpgrade by remember { mutableStateOf(false) }
 
     // Shell-scoped (iOS hoisted AgentsStore to MainTabView in 7166b538). A
     // `remember` here died with the composable on every tab switch, so the
@@ -260,7 +267,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
         focus.clearFocus()
         if (store.activeTab == AgentsStore.InnerTab.TopPicks) {
             topPicksStore.searchText = ""
-            if (canLoad) scope.launch { topPicksStore.applySearchText("") }
+            if (canLoad && canSeePicks) scope.launch { topPicksStore.applySearchText("") }
         }
         query = ""
         filter = RosterFilter.All
@@ -270,7 +277,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
 
     /** Singles are shared with the Home feed. It drops them if the account differs. */
     suspend fun reloadOwnedPicks() {
-        if (store.userId == currentUserId && store.agents.isNotEmpty()) {
+        if (canSeePicks && store.userId == currentUserId && store.agents.isNotEmpty()) {
             graph.homeFeed.refreshAgentPicks(currentUserId, store.agents.map { it.id })
         }
     }
@@ -297,10 +304,13 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
         // store coalesces concurrent calls.
         launch { followedAgents.refresh() }
         launch { if (leaderboardStore.loadState.needsInitialLoad) leaderboardStore.refresh() }
-        launch { if (topPicksStore.loadState.needsInitialLoad) topPicksStore.refresh() }
     }
-    LaunchedEffect(store.lastRefreshedAt) {
-        if (canLoad && store.userId == currentUserId && store.lastRefreshedAt != null) store.refreshParlays()
+    // Keyed on the plan, so an upgrade made from this screen loads them.
+    LaunchedEffect(canSeePicks) {
+        if (canLoad && canSeePicks && topPicksStore.loadState.needsInitialLoad) topPicksStore.refresh()
+    }
+    LaunchedEffect(store.lastRefreshedAt, canSeePicks) {
+        if (canLoad && canSeePicks && store.userId == currentUserId && store.lastRefreshedAt != null) store.refreshParlays()
     }
 
     fun refreshAll() {
@@ -312,7 +322,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
                     launch { store.refresh(); reloadOwnedPicks() }
                     launch { followedAgents.refresh() }
                     launch { leaderboardStore.refresh() }
-                    launch { topPicksStore.refresh() }
+                    if (canSeePicks) launch { topPicksStore.refresh() }
                 }
             } finally {
                 isPullRefreshing = false
@@ -340,6 +350,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
 
     fun toggleActive(row: AgentWithPerformance) {
         val willActivate = !row.agent.isActive
+        if (willActivate && entitlements.isTierRestricted) { showUpgrade = true; return }
         if (willActivate && store.activeCount >= AgentEntitlementsStore.MAX_CONCURRENT_ACTIVE_AGENTS) {
             notice = RosterNotice(
                 "Active limit reached",
@@ -429,6 +440,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
     )
 
     fun toggleAutopilot(row: AgentWithPerformance) {
+        if (!row.agent.autoGenerate && !entitlements.canUseAutopilot) { showUpgrade = true; return }
         scope.launch { store.setAutoGenerate(row.id, !row.agent.autoGenerate) }
     }
 
@@ -436,6 +448,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
         RowSwipeAction("delete", "Delete", "trash.fill", AppColors.appLoss) { pendingDeleteId = row.id }
 
     fun createAgent() {
+        if (entitlements.isTierRestricted) { showUpgrade = true; return }
         if (!canCreate) {
             notice = RosterNotice("Agent limit reached", "Your current plan has no open agent slots.")
             return
@@ -497,7 +510,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
                     listOnly = it
                     StorePrefs.standard.edit { putBoolean(LIST_ONLY_KEY, it) }
                 },
-                leaderboard = leaderboardStore, topPicks = topPicksStore,
+                leaderboard = leaderboardStore, topPicks = topPicksStore, picksLocked = !canSeePicks,
                 modifier = Modifier.onFocusChanged { searchFocused = it.hasFocus },
             )
 
@@ -507,7 +520,8 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
                         store = store,
                         follows = followedAgents.follows,
                         followsLoaded = followedAgents.loadState is LoadState.Loaded,
-                        tickets = graph.homeFeed.agentPicks,
+                        tickets = if (canSeePicks) graph.homeFeed.agentPicks else emptyList(),
+                        parlays = if (canSeePicks) store.parlays else emptyList(),
                         sortOption = sortOption, listOnly = listOnly,
                         query = query.trim(), filter = filter,
                         pinnedIds = pinnedIds,
@@ -552,7 +566,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
                         onRowTap = { entry -> openAgent(entry.avatarId, isPublic = true) },
                     )
 
-                    AgentsStore.InnerTab.TopPicks -> TopAgentPicksFeed(
+                    AgentsStore.InnerTab.TopPicks -> if (!canSeePicks) AgentPicksLocked() else TopAgentPicksFeed(
                         store = topPicksStore,
                         favorites = topPicksFavorites,
                         showsFilters = false,
@@ -565,7 +579,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
         }
 
         // Inside this Box for the same reason as the builder below.
-        ticket?.let { RosterTicketDrawer(it) { ticket = null } }
+        ticket?.takeIf { canSeePicks }?.let { RosterTicketDrawer(it) { ticket = null } }
 
         // Copy build renders full-screen over the tab (same treatment as public
         // detail) because the builder owns its own chrome + pixelwave background.
@@ -588,6 +602,8 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
             )
         }
     }
+
+    PaywallDialogHost(showUpgrade, "tier_upgrade_pro", onDismiss = { showUpgrade = false }, minimumTier = SubscriptionTier.PRO)
 
     notice?.let { shown ->
         AlertDialog(
@@ -636,6 +652,16 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
             },
             containerColor = AppColors.appSurfaceElevated,
         )
+    }
+}
+
+/** Stands in for agent picks on a plan without them. */
+@Composable
+internal fun AgentPicksLocked(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().heightIn(min = 160.dp).padding(18.dp), contentAlignment = Alignment.Center) {
+        // The plan is still resolving, so a Pro user must not see the offer flash past.
+        if (appGraph().proAccess.isLoading) CircularProgressIndicator(Modifier.size(22.dp), color = AppColors.appTextSecondary, strokeWidth = 2.dp)
+        else TierUpgradePrompt(SubscriptionTier.PRO, "Agent picks")
     }
 }
 
@@ -701,6 +727,7 @@ private fun MyAgentsBody(
     follows: List<FollowedAgentsStore.FollowedAgent>,
     followsLoaded: Boolean,
     tickets: List<AgentPick>,
+    parlays: List<AgentParlay>,
     sortOption: AgentSortOption,
     listOnly: Boolean,
     query: String,
@@ -765,7 +792,7 @@ private fun MyAgentsBody(
     }
     val slate = HomeFeedFormat.dateKey(Instant.now())
     // Group once here instead of scanning the feed again inside every row.
-    val upcoming = remember(tickets, store.parlays, slate) { RosterSelections(tickets, store.parlays) }
+    val upcoming = remember(tickets, parlays, slate) { RosterSelections(tickets, parlays) }
     val pull = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = isRefreshing,

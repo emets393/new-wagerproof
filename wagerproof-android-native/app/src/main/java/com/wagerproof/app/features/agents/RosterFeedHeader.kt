@@ -71,11 +71,13 @@ internal fun RosterFeedHeader(
     onListOnly: (Boolean) -> Unit,
     leaderboard: LeaderboardStore,
     topPicks: TopAgentPicksFeedStore,
+    /** Top Picks keeps only the view menu, so its hidden feed can't be searched or refetched. */
+    picksLocked: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val picks = tab == AgentsStore.InnerTab.TopPicks
     Column(modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!picks || !picksLocked) Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             QuickFilterField(
                 value = if (picks) topPicks.searchText else query,
                 onValueChange = { if (picks) topPicks.searchText = it else onQuery(it) },
@@ -107,7 +109,7 @@ internal fun RosterFeedHeader(
                         leaderboard.setExcludeUnder10Picks(!leaderboard.excludeUnder10Picks)
                     }
                 }
-                AgentsStore.InnerTab.TopPicks -> TopAgentPicksFeedStore.FilterMode.entries.forEach { mode ->
+                AgentsStore.InnerTab.TopPicks -> TopAgentPicksFeedStore.FilterMode.entries.filter { !picksLocked }.forEach { mode ->
                     Pill(mode.label, topPicks.filterMode == mode, "picks.${mode.raw}", isAll = mode == TopAgentPicksFeedStore.FilterMode.Top10) {
                         topPicks.filterMode = mode
                     }

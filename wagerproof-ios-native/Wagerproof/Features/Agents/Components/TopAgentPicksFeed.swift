@@ -7,6 +7,7 @@ import WagerproofStores
 /// Ranked agents with a horizontal strip of up to four picks apiece.
 /// The last visible section drives cursor-based pagination.
 struct TopAgentPicksFeed<Header: View>: View {
+    @Environment(ProAccessStore.self) private var access
     @Bindable var store: TopAgentPicksFeedStore
     @Environment(FavoriteAgentsStore.self) private var favorites
     /// Hide the inline picker when the parent provides a filter menu.
@@ -31,7 +32,7 @@ struct TopAgentPicksFeed<Header: View>: View {
         ScrollView {
             LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
-                    content
+                    if access.isPro { content } else { AgentPicksUpgrade() }
                 } header: {
                     if showsFilters {
                         filterRow
@@ -46,6 +47,7 @@ struct TopAgentPicksFeed<Header: View>: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .task(id: store.searchText) {
+            guard access.isPro else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return }
             await store.applySearchText(store.searchText)
@@ -377,5 +379,17 @@ extension TopAgentPicksFeedStore.AgentSection {
             wins: row.agentWins, losses: row.agentLosses, pushes: row.agentPushes,
             netUnits: row.agentNetUnits, currentStreak: row.agentCurrentStreak
         )
+    }
+}
+
+struct AgentPicksUpgrade: View {
+    @State private var presenting = false
+
+    var body: some View {
+        TierUpgradeCard(minimum: .pro, title: "Agent picks", action: { presenting = true })
+            .frame(maxWidth: 360).padding()
+            .sheet(isPresented: $presenting) {
+                RevenueCatPaywallView(placementId: "tier_upgrade_pro", minimumTier: .pro)
+            }
     }
 }

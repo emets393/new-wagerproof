@@ -151,8 +151,9 @@ async function getCachedEntitlementState(
   // An unavailable authoritative cache must not promote a new lower tier via
   // profiles. Once rollout starts, deploy this migration before the functions.
   if (tierError) throw new Error(`Subscription tier cache unavailable: ${tierError.message}`);
-  const hasMirrorAccess = data?.subscription_active === true || !!data?.revenuecat_customer_id;
-  const cacheExpired = tierCache?.is_tiered_customer && tierCache.expires_at
+  const hasMirrorAccess = data?.subscription_active === true &&
+    (!data.subscription_expires_at || Date.parse(data.subscription_expires_at) > Date.now());
+  const cacheExpired = tierCache?.expires_at
     && Date.parse(tierCache.expires_at) <= Date.now();
   const tier: SubscriptionTier | null = tierCache
     ? cacheExpired ? null : tierCache.tier

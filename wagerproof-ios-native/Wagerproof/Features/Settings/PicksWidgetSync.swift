@@ -62,8 +62,8 @@ struct PicksWidgetSync: ViewModifier {
         return WidgetAccess(
             isSignedIn: true,
             picks: proAccess.hasAccess(to: .standard),
-            agents: !proAccess.isTierRestricted(.pro),
-            outliers: !proAccess.isTierRestricted(.premium)
+            agents: proAccess.isPro,
+            outliers: proAccess.hasAccess(to: .premium)
         )
     }
 

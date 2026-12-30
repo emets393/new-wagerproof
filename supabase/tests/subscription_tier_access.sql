@@ -21,7 +21,9 @@ begin
   assert not public.can_access_agent_picks('00000000-0000-4000-8000-000000000001'), 'Standard must not inherit paid=true Pro access';
   assert not public.can_access_agent_picks('00000000-0000-4000-8000-000000000002'), 'Premium must not unlock agents';
   assert public.can_access_agent_picks('00000000-0000-4000-8000-000000000003'), 'Pro must unlock agents';
-  assert public.can_access_agent_picks('00000000-0000-4000-8000-000000000004'), 'Legacy fallback must retain access';
+  assert not public.can_access_agent_picks('00000000-0000-4000-8000-000000000004'), 'Customer ID alone is not Pro';
+  update public.profiles set subscription_active = true where user_id = '00000000-0000-4000-8000-000000000004';
+  assert public.can_access_agent_picks('00000000-0000-4000-8000-000000000004'), 'Active legacy Pro retains access';
   assert not public.can_create_agent('00000000-0000-4000-8000-000000000001', true), 'Standard must not inherit the old free agent';
   assert not public.can_use_agent_autopilot('00000000-0000-4000-8000-000000000002'), 'Premium must not enable autopilot';
   assert public.can_create_agent('00000000-0000-4000-8000-000000000003', true), 'Pro can create an agent';

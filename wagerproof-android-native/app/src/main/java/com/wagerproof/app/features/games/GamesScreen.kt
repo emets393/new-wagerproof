@@ -71,6 +71,7 @@ import com.wagerproof.app.features.navigation.WagerProofWordmark
 import com.wagerproof.app.features.nba.NBAGameCard
 import com.wagerproof.app.features.ncaab.NCAABGameCard
 import com.wagerproof.app.features.nfl.NFLGameCard
+import com.wagerproof.app.features.paywall.PaywallDialogHost
 import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.nav.AppNavigator
 import com.wagerproof.app.nav.LocalAppNavigator
@@ -111,6 +112,9 @@ import kotlinx.coroutines.launch
  * already loads, ranked by `HomeFeedRanking`. **Matchups** is the full game list
  * with its cards, tools and sorts. One search field and one row of pills drive
  * both. A game row opens its matchup page and a prop row its player page.
+ *
+ * Without a subscription (either free cohort) Home is `HomeFeedStore.freePicks`
+ * only: no matchups, props or agent picks, and the header opens the plan picker.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +125,10 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     val nav = LocalAppNavigator.current
     val scope = rememberCoroutineScope()
     val access = graph.proAccess
-    val canSeeProps = !access.isLoading && !access.isTierRestricted(SubscriptionTier.PREMIUM)
+    val canSeeProps = !access.isLoading && access.hasAccess(SubscriptionTier.PREMIUM)
+    // Not `isLoading ||`: a paying user's plan stays known while it refreshes.
+    val isLocked = !access.hasSubscription
+    var showUpgrade by remember { mutableStateOf(false) }
     var isPullRefreshing by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
 
@@ -133,9 +140,21 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     val bestPicks = remember { MLBPlayerPropPicksStore() }
     var showBestPicks by remember { mutableStateOf(false) }
 
-    val isMatchups = feed.mode == HomeFeedStore.Mode.MATCHUPS
+    val isMatchups = !isLocked && feed.mode == HomeFeedStore.Mode.MATCHUPS
     val sportsWithGames = GamesStore.Sport.displayOrder().filter { store.games.count(it) > 0 }
     val matchupSports = feed.filter.sport?.let(::listOf) ?: sportsWithGames
+
+    // Links and a lapsed plan can leave a view set that the locked header can't undo.
+    LaunchedEffect(isLocked, access.isLoading, feed.filter, feed.mode) {
+        if (!isLocked || access.isLoading) return@LaunchedEffect
+        if (feed.filter.kind == HomePick.Kind.PROP) showUpgrade = true
+        feed.clearFilters()
+        feed.clearPropLink()
+        feed.mode = HomeFeedStore.Mode.PICKS
+        showSortSheet = false
+        showBestPicks = false
+        selectedTool = null
+    }
 
     // No refreshAll here — MainScaffold hydrates the slate once at the shell
     // (iOS deleted GamesView's duplicate `.task` in 7166b538). Only the sports
@@ -162,7 +181,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     // See .claude/docs/18_agent_consensus.md.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val requests = remember(store.games) { sportsWithGames.associateWith { slateDates(store, it) } }
-    val active = graph.mainTab.selected == MainTabStore.Tab.Games && !feed.isFixture
+    val active = graph.mainTab.selected == MainTabStore.Tab.Games && !feed.isFixture && access.isPro
     LaunchedEffect(requests, lifecycle, active) {
         if (!active || requests.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -218,7 +237,10 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                 SettingsToolbarButton(graph.mainTab)
             }
         }
-        HomeFeedHeader(feed, graph.agents.agents.size, sportsWithGames, onSort = { showSortSheet = true })
+        HomeFeedHeader(
+            feed, if (access.isPro) graph.agents.agents.size else 0, sportsWithGames, onSort = { showSortSheet = true },
+            onLocked = if (isLocked) ({ showUpgrade = true }) else null,
+        )
 
         PullToRefreshBox(
             // Only a gesture-driven refresh should show Material's pull
@@ -243,7 +265,7 @@ fun GamesScreen(modifier: Modifier = Modifier) {
                 if (graph.mainTab.selected == MainTabStore.Tab.Games) (if (isMatchups) matchupsState else picksState).scrollToItem(0)
             }
             LaunchedEffect(feed.filter) { picksState.scrollToItem(0) }
-            HomeMatchMotion(picksState, feed.visible + feed.otherProps, graph.agents.userId,
+            HomeMatchMotion(picksState, if (isLocked) feed.freePicks else feed.visible + feed.otherProps, graph.agents.userId,
                 showing = !isMatchups && !showSortSheet && !showBestPicks && selectedTool == null,
             ) {
                 LazyColumn(
@@ -274,6 +296,8 @@ fun GamesScreen(modifier: Modifier = Modifier) {
         HomeSortSheet(feed, store, onDismiss = { showSortSheet = false })
     }
 
+    PaywallDialogHost(showUpgrade, "home_filters", onDismiss = { showUpgrade = false }, minimumTier = SubscriptionTier.STANDARD)
+
     if (showBestPicks) HomeBestPicks(bestPicks, onBack = { showBestPicks = false })
 
     // Tool leaf page as a full-screen overlay (iOS pushes it onto the stack).
@@ -298,14 +322,16 @@ private fun GamesStore.SportFeed.count(sport: GamesStore.Sport): Int = when (spo
 /** Reads snapshot state, so `snapshotFlow` re-runs it when any slate changes. */
 private fun feedInput(graph: AppGraph): HomeFeedBuilder.Input {
     val access = graph.proAccess
-    val canSeeProps = !access.isLoading && !access.isTierRestricted(SubscriptionTier.PREMIUM)
+    val canSeeProps = !access.isLoading && access.hasAccess(SubscriptionTier.PREMIUM)
     return HomeFeedBuilder.Input(
         games = graph.games.games,
         nbaSignals = { graph.games.nbaSignals(it.gameId, it.gameDate, it.homeAbbr, it.awayAbbr) },
-        consensus = graph.agentConsensus::consensus,
+        // Consensus and the user's own agents both put agent picks on Home rows.
+        consensus = if (access.isPro) graph.agentConsensus::consensus else ({ _, _ -> null }),
         mlbProps = if (canSeeProps) graph.props.matchups else emptyList(),
         nflPropPlayers = if (canSeeProps) graph.props.nflPlayers else emptyList(),
-        agents = graph.agents.agents,
+        agents = if (access.isPro) graph.agents.agents else emptyList(),
+        includesAgentPicks = access.isPro,
         includesInsights = access.hasAccess(SubscriptionTier.STANDARD),
         includesProps = canSeeProps,
         now = Instant.now(),
@@ -342,6 +368,7 @@ private suspend fun refreshEverything(graph: AppGraph, bestPicks: MLBPlayerPropP
         if (canSeeProps) launch { loadProps(graph, bestPicks, force = true) }
         launch { graph.agents.refresh() }
     }
+    if (!graph.proAccess.isPro) return
     graph.homeFeed.refreshAgentPicks(graph.agents.userId, graph.agents.agents.map { it.id })
     // Past the consensus TTL too, with dates from the refreshed slate.
     GamesStore.Sport.entries.forEach { sport ->
@@ -376,6 +403,7 @@ private fun LazyListScope.picks(
     val wantsProps = feed.filter.kind == HomePick.Kind.PROP
     val isLocked = wantsProps && !canSeeProps && !graph.proAccess.isLoading
     item(key = "intro") { PicksIntro(graph) }
+    if (!graph.proAccess.hasSubscription) return freePicks(graph, nav, onRetry)
     when {
         isLocked -> propsGate()
         feed.visible.isNotEmpty() || feed.otherProps.isNotEmpty() -> {
@@ -394,6 +422,25 @@ private fun LazyListScope.picks(
             if (wantsProps) (propsError(graph) ?: unmatchedNote(feed))?.let { note -> item(key = "props-note") { StaleNote(note) } }
         }
         isLoadingPicks(graph, canSeeProps) -> items(6) { HomePickSkeleton() }
+        else -> item(key = "empty") { EmptyPicks(graph, onRetry) }
+    }
+}
+
+/** Five open rows, then the gate. It sits over placeholders: `blur` draws nothing below Android 12, so real rows would show. */
+private fun LazyListScope.freePicks(graph: AppGraph, nav: AppNavigator, onRetry: () -> Unit) {
+    val shown = graph.homeFeed.freePicks
+    when {
+        shown.isNotEmpty() -> {
+            items(shown, key = { it.id }) { pick ->
+                WatchSwipe(pick) { HomePickRow(pick, onTap = { openPick(graph, nav, pick) }) }
+            }
+            item(key = "free-gate") {
+                TieredAccessGate(SubscriptionTier.STANDARD, "See every pick", includesLegacyFree = true) {
+                    Column { repeat(3) { HomePickSkeleton() } }
+                }
+            }
+        }
+        isLoadingPicks(graph, canSeeProps = false) -> items(6) { HomePickSkeleton() }
         else -> item(key = "empty") { EmptyPicks(graph, onRetry) }
     }
 }
@@ -488,7 +535,7 @@ private fun PicksIntro(graph: AppGraph) {
             color = AppColors.appTextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f).padding(vertical = 8.dp).semantics { heading() },
         )
-        agentStatus(graph)?.let { status ->
+        agentStatus(graph).takeIf { graph.proAccess.isPro }?.let { status ->
             Row(
                 Modifier.heightIn(min = 40.dp).testTag("home.agentStatus")
                     .clickable(onClickLabel = "Open your agents", role = Role.Button) { graph.mainTab.select(MainTabStore.Tab.Agents) },
@@ -537,6 +584,7 @@ private fun EmptyPicks(graph: AppGraph, onRetry: () -> Unit) {
         )
         GamesStore.Sport.entries.all { graph.games.errorMessage(it) != null } ->
             Triple("Picks couldn't load. Check your connection and try again.", "Try again", onRetry)
+        !graph.proAccess.hasSubscription -> Triple("Nothing on the board stands out from the market right now.", "Check again", onRetry)
         else -> Triple("Nothing on the board stands out from the market right now.", "Browse matchups") { feed.mode = HomeFeedStore.Mode.MATCHUPS }
     }
     Column(Modifier.fillMaxWidth()) {
@@ -843,7 +891,7 @@ private inline fun <T> androidx.compose.foundation.lazy.LazyListScope.itemsIndex
     list.forEachIndexed { index, item ->
         item(key = key(item)) {
             val graph = appGraph()
-            val state = if (graph.proAccess.isTierRestricted(SubscriptionTier.PRO)) null
+            val state = if (!graph.proAccess.isPro) null
                 else graph.agentConsensus.loadState(sport, date)
             CompositionLocalProvider(LocalConsensusState provides state) { content(index, item) }
         }

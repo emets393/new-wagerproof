@@ -73,6 +73,7 @@ struct OutliersTrendsView: View {
     @Bindable var store: OutliersTrendsStore
     // Shell-hoisted so the Search + Props rails and the matchup widgets share
     // this fetch. The rail hides itself when no perfect streaks qualify today.
+    @Environment(ProAccessStore.self) private var access
     @Environment(ParlayGodStore.self) private var parlayGodStore
 
     @State private var showMatchupPicker = false
@@ -90,7 +91,7 @@ struct OutliersTrendsView: View {
     private let cardWidth: CGFloat = 300
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Outliers") { tierContent }
+        tierContent
     }
 
     @ViewBuilder
@@ -102,24 +103,32 @@ struct OutliersTrendsView: View {
             Section {
                 // Parlay God is the page's top category — perfect-streak parlays
                 // above the per-market trend carousels.
-                if activeQuickFilter.isEmpty && !hasPill {
+                if !access.hasAccess(to: .premium) || (activeQuickFilter.isEmpty && !hasPill) {
                     ParlayGodRail(
                         title: "Parlay God",
                         icon: "bolt.fill",
                         tickets: parlayGodStore.slateTickets,
                         isLoading: parlayGodStore.isLoading,
-                        sports: parlayGodStore.slateSports
+                        sports: parlayGodStore.slateSports,
+                        freeOnOutliers: true,
+                        emptyNote: "No parlays are available yet. Check back when more lines post."
                     )
                     .padding(.horizontal, Spacing.lg)
                     .padding(.top, 4)
                     .padding(.bottom, Spacing.lg)
                 }
-                content
+                ProContentSection(title: "Outlier trends", minimumTier: .premium) {
+                    if access.hasAccess(to: .premium) {
+                        content
+                    } else {
+                        VStack { ForEach(0..<3, id: \.self) { _ in HomePickSkeleton() } }
+                    }
+                }
                     .padding(.horizontal, Spacing.lg)
                     .padding(.top, 4)
                     .padding(.bottom, Spacing.md)
             } header: {
-                outliersHeader
+                if access.hasAccess(to: .premium) { outliersHeader }
             }
         }
         // Attached to the always-rendered container (not the rail, which is

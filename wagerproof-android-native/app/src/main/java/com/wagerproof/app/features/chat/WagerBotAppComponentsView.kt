@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.chat
 
+import com.wagerproof.app.di.appGraph
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -227,6 +228,14 @@ private fun AgentComponent(c: WagerBotAppComponent, ui: WagerBotUiTokens) {
 
 @Composable
 private fun AgentPickComponent(c: WagerBotAppComponent, ui: WagerBotUiTokens) {
+    // Same rule as the Agents tab: the agent is visible, its picks are Pro.
+    if (!appGraph().proAccess.isPro) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ComponentHeader("brain.head.profile", c.string("agent_name") ?: "Agent Pick", ui, trailing = "PRO")
+            Text("Agent picks are included with Pro.", color = ui.mutedText, fontSize = 12.sp)
+        }
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ComponentHeader("brain.head.profile", c.string("agent_name") ?: "Agent Pick", ui, trailing = (c.string("result") ?: "pending").uppercase())
         Text(c.string("selection").orEmpty(), color = ui.primaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold)

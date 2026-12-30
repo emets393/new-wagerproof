@@ -32,9 +32,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +60,8 @@ import com.wagerproof.core.stores.homefeed.HomePick
  * Search, sorting and the single row of pills. The view-mode pill scrolls with
  * the rest of the filters. A pill is offered only when the board has something for
  * it, so none of them can lead to an empty list by itself. iOS `HomeFeedHeader`.
+ *
+ * With [onLocked] set the controls are only shown: one tap target covers them all.
  */
 @Composable
 internal fun HomeFeedHeader(
@@ -65,6 +71,34 @@ internal fun HomeFeedHeader(
     gameSports: List<GamesStore.Sport>,
     onSort: () -> Unit,
     modifier: Modifier = Modifier,
+    onLocked: (() -> Unit)? = null,
+) {
+    if (onLocked == null) return HeaderControls(feed, agentCount, gameSports, onSort, modifier)
+    Box(modifier.fillMaxWidth()) {
+        // The cover stops touches. Focus and semantics need their own stop, or a
+        // keyboard or TalkBack could still reach the field underneath.
+        HeaderControls(
+            feed, agentCount, gameSports, onSort,
+            Modifier.alpha(0.5f).focusProperties { canFocus = false }.clearAndSetSemantics {},
+        )
+        Box(
+            Modifier.matchParentSize().testTag("home.locked")
+                .clickable(onClickLabel = "See plans", role = Role.Button, onClick = onLocked)
+                .semantics { contentDescription = "Search, sorting and filters are locked" },
+            contentAlignment = Alignment.BottomEnd,
+        ) {
+            Box(
+                Modifier.padding(end = 12.dp, bottom = 12.dp).size(32.dp).clip(CircleShape).background(AppColors.appSurfaceElevated)
+                    .border(1.dp, AppColors.appBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(AppIcon.LOCK_FILL.imageVector, contentDescription = null, tint = AppColors.appTextPrimary, modifier = Modifier.size(14.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun HeaderControls(
+    feed: HomeFeedStore, agentCount: Int, gameSports: List<GamesStore.Sport>, onSort: () -> Unit, modifier: Modifier,
 ) {
     Column(modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {

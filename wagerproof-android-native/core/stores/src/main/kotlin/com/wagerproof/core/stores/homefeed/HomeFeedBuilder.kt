@@ -66,6 +66,8 @@ class HomeFeedBuilder(private val input: Input) {
         val nbaProps: List<NbaSlateProp> = emptyList(),
         val nbaPropDefs: Map<String, NbaPropDef> = emptyMap(),
         val agentPicks: List<AgentPick> = emptyList(),
+        /** False drops the store's agent picks, even ones loaded before the plan lapsed. */
+        val includesAgentPicks: Boolean = true,
         val agents: List<AgentWithPerformance> = emptyList(),
         /**
          * False when the plan does not include the game-insight sections. The

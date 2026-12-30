@@ -654,11 +654,7 @@ struct CustomPaywallView: View {
         .frame(height: 44)
     }
 
-    /// Account escape hatch, opposite the wordmark. The real onboarding gate
-    /// ships HARD (no X), so someone signed into the wrong account — or a
-    /// tester who wants a fresh one — would otherwise be trapped here with no
-    /// way back to the login screen.
-    ///
+    /// Account switching is independent of continuing on the free plan.
     /// Deliberately does NOT call `onRequestClose()`: the host's dismiss
     /// closure sets `paywallDismissed = true`, which would suppress the paywall
     /// for whoever signs in next this session. Sign-out alone is enough —

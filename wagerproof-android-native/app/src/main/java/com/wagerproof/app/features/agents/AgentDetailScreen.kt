@@ -57,7 +57,6 @@ import com.wagerproof.app.features.agents.sheets.AgentSharePreview
 import com.wagerproof.app.features.agents.sheets.AgentShareSheet
 import com.wagerproof.app.features.agents.sheets.AutoPilotBottomSheet
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
-import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.nav.LocalAppNavigator
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
@@ -65,7 +64,6 @@ import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentPickAuditPayload
 import com.wagerproof.core.models.AgentSport
-import com.wagerproof.core.models.SubscriptionTier
 import com.wagerproof.core.services.NotificationService
 import com.wagerproof.core.stores.AgentDetailStore
 import com.wagerproof.core.stores.AgentDetailStore.DailyReviewState
@@ -87,10 +85,8 @@ fun AgentDetailScreen(agentId: String, isPublic: Boolean, modifier: Modifier = M
     if (isPublic) {
         PublicAgentDetailScreen(agentId, modifier)
     } else {
-        TieredAccessGate(SubscriptionTier.PRO, "Agent Picks") {
-            AgentMotionProvider(enabled = !LocalFeatureGatePreview.current) {
-                OwnerAgentDetail(agentId, modifier)
-            }
+        AgentMotionProvider(enabled = !LocalFeatureGatePreview.current) {
+            OwnerAgentDetail(agentId, modifier)
         }
     }
 }
@@ -207,7 +203,8 @@ private fun OwnerAgentDetail(agentId: String, modifier: Modifier) {
     }
     val isOwnAgent = store.isVisualFixture || (currentUserId != null && agent?.userId?.lowercase() == currentUserId)
     val canViewPicks = entitlements.canViewAgentPicks
-    val canSeePicks = canViewPicks || isOwnAgent
+    // Owning an agent does not unlock its picks.
+    val canSeePicks = canViewPicks
     val accent = agent?.let { AgentColorPalette.primary(it.avatarColor) } ?: AppColors.brandGreenBright
 
     val homeCheckRunning = agentId.lowercase() in graph.agentActivity.serverActiveIds
@@ -314,6 +311,10 @@ private fun OwnerAgentDetail(agentId: String, modifier: Modifier) {
      */
     fun setActive(value: Boolean) {
         if (offline || store.isUpdatingActive) return
+        if (value && entitlements.isTierRestricted) {
+            notice = AgentNotice("Upgrade to Pro", "Your plan doesn’t include active agents.")
+            return
+        }
         activeOverride = value
         scope.launch {
             if (!store.setActive(value)) {
@@ -332,7 +333,7 @@ private fun OwnerAgentDetail(agentId: String, modifier: Modifier) {
     val latestRefresh by rememberUpdatedState<suspend () -> Unit> { refresh() }
     val latestOwner by rememberUpdatedState(isOwnAgent)
 
-    LaunchedEffect(agentId, offline) { if (!offline) graph.reviewPrompts.recordAgentDetailViewed(agentId) }
+    LaunchedEffect(agentId, offline, canSeePicks) { if (!offline && canSeePicks) graph.reviewPrompts.recordAgentDetailViewed(agentId) }
 
     // The first snapshot changes who can see what, which runs the loader again. It
     // should not fetch that same snapshot twice.
@@ -534,9 +535,9 @@ private fun OwnerAgentDetail(agentId: String, modifier: Modifier) {
 
     // --- Sheets --------------------------------------------------------------
 
-    focus?.let { (items, index) -> AgentTicketFocus(items, index, agent, accent) { focus = null } }
+    focus?.takeIf { canSeePicks }?.let { (items, index) -> AgentTicketFocus(items, index, agent, accent) { focus = null } }
     sharing?.let { AgentShareSheet(it, onDismiss = { sharing = null }) }
-    if (showHistorySheet) {
+    if (showHistorySheet && canSeePicks) {
         PickHistorySheet(AgentTally.items(store), agent, accent, ownerStore = if (isOwnAgent) store else null) { showHistorySheet = false }
     }
     if (showAutoPilotSheet) AutopilotSheet(store, agent, accent, entitlements, runsLeft, currentUserId) { showAutoPilotSheet = false }
@@ -574,7 +575,9 @@ private fun AutopilotSheet(
     }
     LaunchedEffect(Unit) { graph.settings.refreshNotificationPermission(currentUserId) }
 
-    val recentRuns = remember(store.performancePicks, store.todaysPicks, store.todaysGenerationRun) {
+    val recentRuns = remember(store.performancePicks, store.todaysPicks, store.todaysGenerationRun, entitlements.canViewAgentPicks) {
+        // The store outlives the page and may still hold picks from before a plan lapsed.
+        if (!entitlements.canViewAgentPicks) return@remember emptyList()
         val picks = (store.performancePicks + store.todaysPicks).distinctBy { it.id }
         AgentRunSummaryRow.derive(picks = picks, todaysRun = store.todaysGenerationRun, todayStr = AgentRunSummaryRow.todayString())
     }

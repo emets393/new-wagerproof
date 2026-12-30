@@ -68,6 +68,10 @@ internal fun LazyListScope.rosterDiscovery(
     }
 
     item("top-header") { DiscoveryHeader(AgentsStore.InnerTab.TopPicks, topPicks.filterMode.label, onOpenTab) }
+    if (!entitlements.canViewAgentPicks) {
+        item("top-locked") { AgentPicksLocked() }
+        return
+    }
     val sections = topPicks.sections.take(PICKS_PREVIEW)
     if (sections.isEmpty()) {
         item("top-status") { DiscoveryStatus(topPicks.loadState, "No picks in this group yet.", onRetryPicks) }

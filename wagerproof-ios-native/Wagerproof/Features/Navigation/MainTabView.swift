@@ -163,7 +163,7 @@ struct MainTabView: View {
         }
         // Not on the loaded slate (it finished, or that league has not loaded):
         // land them on its feed rather than nowhere.
-        homeFeedStore.filter.sport = sport
+        if access.hasSubscription { homeFeedStore.filter.sport = sport }
     }
 
     var body: some View {
@@ -415,13 +415,17 @@ struct MainTabView: View {
             guard appOpenKey.isForeground else { return }
             await agentActivity.appOpened(userId: checkingUserId)
         }
-        .task(id: AgentPicksKey(userId: currentUserId, agentIds: ownedAgentIds, finishedRuns: agentActivity.finishedRuns, foreground: scenePhase == .active)) {
+        .task(id: AgentPicksKey(userId: currentUserId, agentIds: access.isPro ? ownedAgentIds : [], finishedRuns: agentActivity.finishedRuns, foreground: scenePhase == .active)) {
             #if DEBUG
             // A live roster preview can read existing picks. The separate
             // checkingUserId guard still prevents automatic generation.
             if HomeFeedEnvironment.isFixture && !ScreenshotHarness.liveAgentRoster { return }
             #endif
             guard scenePhase == .active || currentUserId == nil else { return }
+            guard access.isPro else {
+                await homeFeedStore.refreshAgentPicks(userId: nil, agentIds: [])
+                return
+            }
             // The roster has to be known first: an empty list would read as "no picks".
             guard currentUserId == nil || !ownedAgentIds.isEmpty || agentsStore.loadState == .loaded else { return }
             await homeFeedStore.refreshAgentPicks(userId: currentUserId, agentIds: ownedAgentIds)

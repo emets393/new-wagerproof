@@ -172,7 +172,7 @@ struct GamesView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 Group {
-                    if feed.mode == .picks {
+                    if lockedFeed || feed.mode == .picks {
                         List {
                             Section {
                                 picksContent
@@ -184,7 +184,7 @@ struct GamesView: View {
                             }
                         }
                         .pickListStyle()
-                        .modifier(HomeMatchSequence(arrivals: matchArrivals, picks: feed.visible + feed.otherProps,
+                        .modifier(HomeMatchSequence(arrivals: matchArrivals, picks: proAccess.isPro ? feed.visible + feed.otherProps : [],
                                                     owner: agentsStore?.userId,
                                                     active: isOnScreen && pushedProp == nil && openMatchupId == nil && !showSortSheet && !showBestPicks))
                         .onScrollPhaseChange { _, phase in matchArrivals.scrolling = phase.isScrolling }
@@ -347,8 +347,19 @@ struct GamesView: View {
                 showBestPicks = false
                 tabStore.isSettingsPresented = false
                 tabStore.isChatPresented = false
-                feed.open(link)
+                if lockedFeed { showFeedUpgrade = true } else { feed.open(link) }
                 tabStore.pendingPropsLink = nil
+            }
+            .sheet(isPresented: $showFeedUpgrade) {
+                RevenueCatPaywallView(placementId: "home_filters", minimumTier: .standard)
+            }
+            .onChange(of: lockedFeed, initial: true) { _, locked in
+                guard locked else { return }
+                feed.filter = HomeFeedFilter()
+                feed.mode = .picks
+                feed.clearPropLink()
+                showSortSheet = false
+                searchFocused = false
             }
             .onChange(of: feed.linkedProp, initial: true) { _, pick in
                 guard let pick else { return }
@@ -411,7 +422,9 @@ struct GamesView: View {
 
     // MARK: - Data
 
-    private var canSeeProps: Bool { !proAccess.isLoading && !proAccess.isTierRestricted(.premium) }
+    @State private var showFeedUpgrade = false
+    private var lockedFeed: Bool { !proAccess.hasSubscription }
+    private var canSeeProps: Bool { !proAccess.isLoading && proAccess.hasAccess(to: .premium) }
 
     private struct PropLoadKey: Equatable { let isVisible: Bool; let canSee: Bool; let sports: [GamesStore.Sport]; let browses: Bool }
     private var propLoadKey: PropLoadKey {
@@ -458,7 +471,7 @@ struct GamesView: View {
         async let props: () = loadProps(force: true)
         async let agents: () = agentsStore?.refresh() ?? ()
         _ = await (games, props, agents)
-        await feed.refreshAgentPicks(userId: agentsStore?.userId, agentIds: agentsStore?.agents.map(\.id) ?? [])
+        if proAccess.isPro { await feed.refreshAgentPicks(userId: agentsStore?.userId, agentIds: agentsStore?.agents.map(\.id) ?? []) }
         for request in consensusRequests {
             await consensusStore.load(sport: request.sport, dates: request.dates, force: true)
         }
@@ -469,6 +482,7 @@ struct GamesView: View {
         let games: [Int]
         let props: [Int]
         let agents: [Int]
+        let agentAccess: Bool
         let insights: Bool
         let canSeeProps: Bool
         let minute: Int
@@ -485,7 +499,7 @@ struct GamesView: View {
                 nflBoard.revision, nbaBoard.revision,
             ],
             agents: [agentsStore?.agentsVersion ?? 0, feed.agentPicksRevision, consensusStore.revision],
-            insights: proAccess.hasAccess(to: .standard), canSeeProps: canSeeProps, minute: minute
+            agentAccess: proAccess.isPro, insights: proAccess.hasAccess(to: .standard), canSeeProps: canSeeProps, minute: minute
         )
     }
 
@@ -495,8 +509,11 @@ struct GamesView: View {
         input.nbaSignals = { [store] game in
             store.nbaSignals(gameId: game.gameId, date: game.gameDate, home: game.homeAbbr, away: game.awayAbbr)
         }
-        input.consensus = { [consensusStore] sport, id in consensusStore.consensus(for: sport, gameId: id) }
-        input.agents = agentsStore?.agents ?? []
+        if proAccess.isPro {
+            input.consensus = { [consensusStore] sport, id in consensusStore.consensus(for: sport, gameId: id) }
+        }
+        input.agents = proAccess.isPro ? agentsStore?.agents ?? [] : []
+        input.includesAgentPicks = proAccess.isPro
         input.includesInsights = proAccess.hasAccess(to: .standard)
         input.includesProps = canSeeProps
         if canSeeProps {
@@ -520,6 +537,40 @@ struct GamesView: View {
             onSort: { showSortSheet = true },
             searchFocused: $searchFocused
         )
+        .disabled(lockedFeed)
+        .accessibilityHidden(lockedFeed)
+        .overlay {
+            if lockedFeed {
+                Button { showFeedUpgrade = true } label: {
+                    Color.clear.contentShape(Rectangle())
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "lock.fill").font(.caption).padding(8)
+                                .background(.regularMaterial, in: Circle()).padding(.trailing, 10)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Unlock feed filters, search and sorting")
+            }
+        }
+    }
+
+    // Never mount a protected row. Its background button exposes the full
+    // selection to VoiceOver even when the visible label is blurred.
+    private var lockedPicks: some View {
+        Button { showFeedUpgrade = true } label: {
+            ZStack {
+                VStack(spacing: 0) {
+                    HomePickSkeleton()
+                    HomePickSkeleton()
+                }.blur(radius: 4)
+                Label("Unlock all picks", systemImage: "lock.fill")
+                    .font(.subheadline.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Unlock all picks")
     }
 
     private func pickRow(_ pick: HomePick) -> some View {
@@ -537,7 +588,15 @@ struct GamesView: View {
                 .foregroundStyle(Color.appTextSecondary)
                 .padding(.vertical, 6)
         }
-        if feed.filter.kind == .prop, !canSeeProps, !proAccess.isLoading {
+        if lockedFeed, !feed.freeSlate.isEmpty {
+            ForEach(feed.freeSlate.prefix(HomeFeedStore.freePickLimit)) { pickRow($0) }
+            if feed.freeSlate.count > HomeFeedStore.freePickLimit { lockedPicks }
+        } else if lockedFeed && isLoadingPicks {
+            ForEach(0..<5, id: \.self) { _ in HomePickSkeleton() }
+        } else if lockedFeed {
+            Text("No picks available yet. Check back when more lines post.")
+                .foregroundStyle(Color.appTextSecondary).padding(.vertical)
+        } else if feed.filter.kind == .prop, !canSeeProps, !proAccess.isLoading {
             propsGate
         } else if !feed.visible.isEmpty || !feed.otherProps.isEmpty {
             if showsPropTools {

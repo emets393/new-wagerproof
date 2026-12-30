@@ -140,7 +140,7 @@ fun SearchScreen(
     var showParlayPaywall by remember { mutableStateOf(false) }
     var selectedNBA by remember { mutableStateOf<HomePropDestination.Nba?>(null) }
     val hasFullScreenDetail = selectedMlbProp != null || selectedNflProp != null || selectedNBA != null
-    val canSeeMarkets = !graph.proAccess.isLoading && !graph.proAccess.isTierRestricted(SubscriptionTier.PREMIUM)
+    val canSeeMarkets = !graph.proAccess.isLoading && graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)
     val wantsMarkets = canSeeMarkets && (search.debouncedQuery.isNotBlank() || search.browseScope == SearchStore.SearchScope.Players)
     val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
     var expanded by remember(search.debouncedQuery, search.browseScope) { mutableStateOf(false) }
@@ -183,8 +183,7 @@ fun SearchScreen(
             props = graph.props,
             following = graph.followedAgents,
         )
-        if (graph.followedAgents.userId != null && graph.followedAgents.loadState is LoadState.Idle &&
-            (graph.proAccess.isPro || graph.proAccess.isAdmin)) graph.followedAgents.refresh()
+        if (graph.followedAgents.userId != null && graph.followedAgents.loadState is LoadState.Idle) graph.followedAgents.refresh()
         // No games.refreshAll() here: Search spans every league, but the shell
         // already hydrated all five sports at launch. Calling it again just
         // raced the shell's fetch on cold start. Only sports that FAILED that
@@ -490,10 +489,9 @@ private fun SearchBody(
         }
     }
     val graph = appGraph()
-    val premium = !graph.proAccess.isLoading && !graph.proAccess.isTierRestricted(SubscriptionTier.PREMIUM)
-    val pro = !graph.proAccess.isLoading && !graph.proAccess.isTierRestricted(SubscriptionTier.PRO)
+    val premium = !graph.proAccess.isLoading && graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)
+    // Agent profiles are open to every plan; their picks are locked on the profile.
     val agents = when {
-        !pro -> emptyList()
         isActiveSearch && showsScope(store, SearchStore.SearchScope.Agents) -> store.agentResults
         !isActiveSearch && store.browseScope == SearchStore.SearchScope.Agents -> store.browseAgentResults
         else -> emptyList()
@@ -526,11 +524,8 @@ private fun SearchBody(
                     store.browseScope != null -> {
                         exploreRail(store, onBrowse)
                         val agentBrowse = store.browseScope == SearchStore.SearchScope.Agents
-                        if ((agentBrowse && !pro) || (!agentBrowse && !premium)) {
-                            item {
-                                TieredAccessGate(if (agentBrowse) SubscriptionTier.PRO else SubscriptionTier.PREMIUM,
-                                    if (agentBrowse) "Agents" else "Advanced Research") {}
-                            }
+                        if (!agentBrowse && !premium) {
+                            item { TieredAccessGate(SubscriptionTier.PREMIUM, "Advanced Research", includesLegacyFree = true) {} }
                             return@LazyColumn
                         }
                         if (matches.isNotEmpty()) marketLines(matches, expanded, toggle, onLine)
@@ -943,7 +938,7 @@ private fun OutlierRail(
 ) {
     // Search renders these cards directly, without entering the gated Outliers tab.
     // Protect both keyword results and Browse Outliers before any card is opened.
-    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers") {
+    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers", includesLegacyFree = true) {
         LazyRow(
             contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
