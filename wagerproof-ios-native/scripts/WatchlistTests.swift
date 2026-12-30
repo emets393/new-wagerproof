@@ -201,6 +201,52 @@ private func checkShareWithoutOdds() throws {
     try expect(one.contains("\nOdds: +150") && !one.contains("Combined"), "one pick isn’t a combination")
 }
 
+private func checkFinals() throws {
+    let final = WatchlistFinal(home: 24, away: 21, partialHome: 7, partialAway: 14)
+    func result(_ market: WatchlistPick.Market, _ side: WatchlistPick.Side, _ line: Double? = nil) -> WatchlistPick.Outcome {
+        pick("Bet", game: "g", price: nil, market: market, side: side, line: line).outcome(final)
+    }
+    try equal(pick("KC ML", game: "g", price: 120, side: .away).outcome(nil), .pending, "no final")
+    try equal(result(.moneyline, .away), .lost, "away moneyline")
+    try equal(result(.moneyline, .home), .won, "home moneyline without price")
+    try equal(result(.spread, .home, -3.5), .lost, "favorite wins but does not cover")
+    try equal(result(.spread, .away, 3.5), .won, "underdog covers")
+    try equal(result(.spread, .away, 3), .push, "push")
+    try equal(result(.total, .over, 45), .push, "total push")
+    try equal(result(.total, .under, 45.5), .won, "under")
+    try equal(result(.total, .over, 45.5), .lost, "over")
+    try equal(result(.custom, .home), .ungraded, "unknown market")
+    try equal(result(.spread, .away), .ungraded, "missing spread")
+    try equal(result(.moneyline, .undecided), .ungraded, "undecided")
+    let half = pick("1st Half Over 24", game: "g", price: nil, market: .custom, side: .over, line: 24)
+    var halfML = pick("1st Half KC ML", game: "g", price: 100, market: .custom, side: .away)
+    try equal(halfML.outcome(final), .ungraded, "unstructured agent text")
+    halfML.periodMarket = .moneyline
+    try equal(halfML.outcome(final), .won, "structured period moneyline")
+    try equal(half.outcome(final), .lost, "half uses partial scores")
+    try equal(half.outcome(WatchlistFinal(home: 24, away: 21)), .ungraded, "no fallback to full score")
+}
+
+private func checkPropAndTicketResults() throws {
+    let name = "J. Allen", market = "player_pass_yds"
+    let saved = WatchlistPick(id: "prop", sport: "nfl", sportLabel: "NFL", gameKey: "g", market: .prop, side: .over,
+        line: 220.5, propKey: "j. allen|player_pass_yds", title: "Allen", matchup: "KC @ BUF", away: nil, home: nil,
+        price: nil, savedPrice: nil, priceAt: nil, startsAt: nil, dateKey: "2026-12-27", savedAt: Date())
+    let stat = WatchlistFinal.Stat(playerID: "12", name: name, market: market, value: 221)
+    let final = WatchlistFinal(home: 21, away: 24, stats: [stat])
+    try equal(saved.outcome(final), .won, "actual compared to saved prop line")
+    try equal(saved.outcome(WatchlistFinal(home: 21, away: 24)), .ungraded, "no player result")
+    let other = WatchlistFinal.Stat(playerID: "13", name: name, market: market, value: 200)
+    try equal(saved.outcome(WatchlistFinal(home: 21, away: 24, stats: [stat, other])), .ungraded, "ambiguous player")
+    let voided = WatchlistFinal.Stat(playerID: "12", name: name, market: market, value: nil, voided: true)
+    try equal(saved.outcome(WatchlistFinal(home: 21, away: 24, stats: [voided])), .void, "void is not a loss")
+    var ticket = pick("SGP", game: "g", price: nil, market: .custom, side: .undecided)
+    ticket.sameGameTicket = Ticket(gameID: "g", legs: [ml, total, prop], book: nil)
+    try equal(ticket.outcome(final), .won, "all legs won")
+    try equal(ticket.outcome(WatchlistFinal(home: 24, away: 21, stats: [stat])), .lost, "losing leg")
+    try equal(ticket.outcome(WatchlistFinal(home: 21, away: 24, stats: [other])), .ungraded, "other player id")
+}
+
 @main
 private enum WatchlistTests {
     static func main() {
@@ -208,6 +254,8 @@ private enum WatchlistTests {
         func test(_ name: String, _ body: () throws -> Void) {
             do { try body(); passed += 1 } catch { failed += 1; print("FAIL \(name): \(error)") }
         }
+        test("game grades", checkFinals)
+        test("prop and ticket grades", checkPropAndTicketResults)
         test("profit", checkProfit)
         test("combined odds", checkCombined)
         test("unpriced and same-game picks", checkSafety)

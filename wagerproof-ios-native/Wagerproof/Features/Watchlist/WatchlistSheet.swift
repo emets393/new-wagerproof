@@ -38,6 +38,7 @@ struct WatchlistSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("watchlist.wager") private var storedWager = 10
+    @State private var finals: [String: WatchlistFinal] = [:]
     @State private var copied = 0
     @State private var propRoute: PlayerPropRoute?
     @State private var linkRows: [String: [BetslipLinkRow]] = [:]
@@ -85,14 +86,8 @@ struct WatchlistSheet: View {
                 }
             }
             .background(Color.appSurface.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    undoRow
-                    if upcoming.contains(where: { $0.sameGameTicket == nil }) {
-                        totals(estimate, picks: upcoming, now: now)
-                    }
-                }
-            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { undoRow }
+            .task(id: started.map(\.id)) { await refreshResults(started) }
             .navigationDestination(item: $propRoute) { RoutedPlayerProp(route: $0) }
             .navigationTitle("Watchlist")
             .navigationBarTitleDisplayMode(.inline)
@@ -147,6 +142,14 @@ struct WatchlistSheet: View {
     private func list(upcoming: [WatchlistPick], started: [WatchlistPick], estimate: WatchlistEstimate, now: Date) -> some View {
         let crowded = Dictionary(grouping: upcoming.filter(\.canCount), by: \.gameKey).contains { $0.value.count > 1 }
         return List {
+            if upcoming.contains(where: { $0.sameGameTicket == nil }) {
+                Section {
+                    totals(estimate, picks: upcoming, now: now)
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                        .listRowBackground(Color.appSurfaceElevated)
+                }
+            }
             if !upcoming.isEmpty {
                 Section {
                     ForEach(upcoming) { pick in
@@ -154,6 +157,8 @@ struct WatchlistSheet: View {
                             .swipeActions(edge: .leading) { removeAction(pick) }
                             .swipeActions(edge: .trailing) { removeAction(pick) }
                     }
+                } header: {
+                    Text("Upcoming").textCase(nil)
                 } footer: {
                     if crowded {
                         Text("One pick per game counts. Combining picks from the same game needs a sportsbook’s own quote.")
@@ -179,8 +184,9 @@ struct WatchlistSheet: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
         .scrollContentBackground(.hidden)
-        .animation(.snappy, value: upcoming.map(\.id))
+        .animation(reduceMotion ? nil : .snappy, value: upcoming.map(\.id))
     }
 
     @ViewBuilder private func row(_ pick: WatchlistPick, estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date) -> some View {
@@ -237,23 +243,66 @@ struct WatchlistSheet: View {
         .accessibilityIdentifier("watchlist.pick.\(pick.id)")
     }
 
-    private func startedRow(_ pick: WatchlistPick, now: Date) -> some View {
-        Group {
-            if let ticket = pick.sameGameTicket {
-                ticketDetails(ticket, pick: pick, now: now)
-            } else if let route = PlayerPropRoute(pick) {
-                Button { propRoute = route } label: { details(pick, now: now, note: nil) }.buttonStyle(.plain)
-            } else {
-                details(pick, now: now, note: nil)
+    /// Recheck only unsettled games while the sheet is open. Results may arrive
+    /// after the game ends, and player stats can lag the final score.
+    private func refreshResults(_ started: [WatchlistPick]) async {
+        var remaining = started
+        while !remaining.isEmpty && !Task.isCancelled {
+            for (sport, picks) in Dictionary(grouping: remaining, by: \.sport) {
+                let ids = Array(Set(picks.compactMap { BetslipLinksService.gameId(fromGameKey: $0.gameKey)?.gameId }))
+                let props = Set(picks.filter(\.needsPlayerStats).compactMap { BetslipLinksService.gameId(fromGameKey: $0.gameKey)?.gameId })
+                for batch in stride(from: 0, to: ids.count, by: 40) {
+                    guard !Task.isCancelled else { return }
+                    let keys = Set(ids.dropFirst(batch).prefix(40))
+                    guard let results = try? await WatchlistResultsService.finals(sport: sport, ids: keys, includingStats: props),
+                          !Task.isCancelled else { continue }
+                    for (id, final) in results {
+                        let key = "\(sport)|\(id)"
+                        if finals[key]?.stats.isEmpty != false || !final.stats.isEmpty { finals[key] = final }
+                    }
+                }
             }
+            remaining = remaining.filter { pick in
+                let outcome = pick.outcome(finals[pick.gameKey])
+                return outcome == .pending || (outcome == .ungraded && pick.needsPlayerStats)
+            }
+            if !remaining.isEmpty { try? await Task.sleep(for: .seconds(120)) }
         }
-            .opacity(0.6)
-            .listRowBackground(Color.appSurfaceElevated)
-            .accessibilityElement(children: .combine)
-            .accessibilityAction(named: "Remove from Watchlist") { remove([pick]) }
     }
 
-    private func ticketDetails(_ ticket: WatchlistPick.SameGameTicket, pick: WatchlistPick, now: Date) -> some View {
+    private func startedRow(_ pick: WatchlistPick, now: Date) -> some View {
+        let outcome = pick.outcome(finals[pick.gameKey])
+        return Group {
+            if let ticket = pick.sameGameTicket {
+                ticketDetails(ticket, pick: pick, now: now, outcome: outcome)
+            } else if let route = PlayerPropRoute(pick) {
+                Button { propRoute = route } label: {
+                    details(pick, now: now, note: nil, outcome: outcome)
+                }.buttonStyle(.plain)
+            } else {
+                details(pick, now: now, note: nil, outcome: outcome)
+            }
+        }
+        .listRowBackground(Color.appSurfaceElevated)
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Remove from Watchlist") { remove([pick]) }
+    }
+
+    private func resultBadge(_ outcome: WatchlistPick.Outcome) -> some View {
+        let color: Color = switch outcome {
+        case .won: oddsColor
+        case .lost: .appLoss
+        default: .appTextSecondary
+        }
+        return Text(outcome.rawValue)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(color.opacity(0.12), in: Capsule())
+            .fixedSize()
+    }
+
+    private func ticketDetails(_ ticket: WatchlistPick.SameGameTicket, pick: WatchlistPick, now: Date, outcome: WatchlistPick.Outcome? = nil) -> some View {
         let time = pick.startsAt.map { HomeFeedFormat.timeLabel($0, now: now) }
             ?? HomeFeedFormat.dayLabel(pick.dateKey, now: now) + " · Time TBD"
         let source = ticket.book.map { " at \($0)" } ?? ""
@@ -266,6 +315,7 @@ struct WatchlistSheet: View {
                         .font(.caption).foregroundStyle(Color.appTextSecondary)
                 }
             }
+            if let outcome { resultBadge(outcome) }
             ForEach(ticket.legs.indices, id: \.self) { index in
                 let leg = ticket.legs[index]
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -273,8 +323,10 @@ struct WatchlistSheet: View {
                     Text(HomeFeedFormat.price(leg.odds)).monospacedDigit().fixedSize()
                 }.font(.subheadline)
             }
-            Text("Saved leg prices\(source). No combined quote, so this ticket stays out of the estimate.")
-                .font(.caption).foregroundStyle(Color.appTextSecondary)
+            if outcome == nil {
+                Text("Saved leg prices\(source). No combined quote, so this ticket stays out of the estimate.")
+                    .font(.caption).foregroundStyle(Color.appTextSecondary)
+            }
         }
         .foregroundStyle(Color.appTextPrimary)
         .fixedSize(horizontal: false, vertical: true)
@@ -289,7 +341,7 @@ struct WatchlistSheet: View {
         return nil
     }
 
-    private func details(_ pick: WatchlistPick, now: Date, note: String?) -> some View {
+    private func details(_ pick: WatchlistPick, now: Date, note: String?, outcome: WatchlistPick.Outcome? = nil) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         let time = pick.startsAt.map { HomeFeedFormat.timeLabel($0, now: now) } ?? HomeFeedFormat.dayLabel(pick.dateKey, now: now)
@@ -304,8 +356,14 @@ struct WatchlistSheet: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(pick.price.map(HomeFeedFormat.price) ?? "—")
-                .font(.callout.weight(.medium)).monospacedDigit().foregroundStyle(Color.appTextPrimary).fixedSize()
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                if let outcome { resultBadge(outcome) }
+                if pick.price != nil || outcome == nil {
+                    Text(pick.price.map(HomeFeedFormat.price) ?? "—")
+                        .font(outcome == nil ? .callout.weight(.medium) : .caption)
+                        .monospacedDigit().foregroundStyle(outcome == nil ? Color.appTextPrimary : .appTextSecondary).fixedSize()
+                }
+            }
         }
         .padding(.vertical, 4)
     }
@@ -325,7 +383,9 @@ struct WatchlistSheet: View {
 
     private func loadBetslipLinks() async {
         var next: [String: [BetslipLinkRow]] = [:]
-        for key in Set(store.picks(for: user).map(\.gameKey)) {
+        let now = Date(), today = HomeFeedFormat.dateKey(now)
+        let upcoming = store.picks(for: user).filter { !$0.hasStarted(now: now, today: today) }
+        for key in Set(upcoming.map(\.gameKey)) {
             guard let parts = BetslipLinksService.gameId(fromGameKey: key) else { continue }
             if let rows = try? await BetslipLinksService.fetch(sport: parts.sport, gameId: parts.gameId) {
                 next[key] = rows
@@ -434,7 +494,7 @@ struct WatchlistSheet: View {
     // MARK: - Estimate
 
     private func totals(_ estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             if estimate.count > 0 {
                 // Kept off the slider, whose thumb must follow the finger.
                 headline(estimate).animation(reduceMotion ? nil : .snappy, value: wager)
@@ -444,7 +504,7 @@ struct WatchlistSheet: View {
                     Button("Review in a sportsbook (test)", systemImage: "hammer") {
                         handoff = .picks(picks.filter { estimate.countedIDs.contains($0.id) }, leftOut: picks.count - estimate.count)
                     }
-                    .font(.subheadline.weight(.semibold)).tint(oddsColor).frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(oddsColor).frame(maxWidth: .infinity, minHeight: 44)
                     .accessibilityIdentifier("watchlist.reviewInBook")
                 }
                 #endif
@@ -460,12 +520,7 @@ struct WatchlistSheet: View {
             }
         }
         .foregroundStyle(Color.appTextPrimary)
-        .padding(.horizontal, 20).padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
-        // The panel is pinned, so the largest text sizes would hide the list.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .animation(reduceMotion ? nil : .snappy, value: estimate)
     }
 

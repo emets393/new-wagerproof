@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(WagerproofModels)
+import WagerproofModels
+#endif
 
 /// One saved bet. It stores everything its row needs, so the Watchlist still
 /// reads correctly offline or after the pick has left the feed.
@@ -44,6 +47,8 @@ struct WatchlistPick: Codable, Identifiable, Equatable {
     /// An SGP is a single saved item. Its leg prices are historical references,
     /// never a joint quote. Older saves decode with this field absent.
     var sameGameTicket: SameGameTicket?
+    /// Period bets remain custom for identity and sportsbook filtering.
+    var periodMarket: Market?
 
     var canCount: Bool { sameGameTicket == nil && price != nil && side != .undecided }
 
@@ -251,5 +256,86 @@ enum WatchlistShare {
         parts.append(counted.isEmpty ? "Check current prices at your sportsbook."
             : "Worked out from saved prices. Not a sportsbook quote or a prediction. Check current prices at your sportsbook.")
         return parts.joined(separator: "\n\n")
+    }
+}
+
+extension WatchlistPick {
+    enum Outcome: String {
+        case won = "Won", lost = "Lost", push = "Push", void = "Void"
+        case pending = "Pending", ungraded = "Ungraded"
+
+        fileprivate static func compare(_ margin: Double) -> Self {
+            margin > 0 ? .won : margin < 0 ? .lost : .push
+        }
+    }
+
+    var needsPlayerStats: Bool {
+        market == .prop || sameGameTicket?.legs.contains { $0.playerID != nil } == true
+    }
+
+    func outcome(_ final: WatchlistFinal?) -> Outcome {
+        guard let final else { return .pending }
+        func team(_ market: Market, _ side: Side, _ line: Double?, partial: Bool = false) -> Outcome {
+            guard let home = partial ? final.partialHome : final.home,
+                  let away = partial ? final.partialAway : final.away else { return .ungraded }
+            switch market {
+            case .spread, .moneyline:
+                guard side == .home || side == .away, let offset = market == .moneyline ? 0 : line else { return .ungraded }
+                return .compare(Double(side == .home ? home - away : away - home) + offset)
+            case .total:
+                guard let line, side == .over || side == .under else { return .ungraded }
+                return .compare((Double(home + away) - line) * (side == .over ? 1 : -1))
+            default: return .ungraded
+            }
+        }
+
+        func prop(_ market: String, _ side: Side, _ line: Double?, matches: (WatchlistFinal.Stat) -> Bool) -> Outcome {
+            let rows = final.stats.filter { $0.market == market && matches($0) }
+            guard let row = rows.first, side == .over || side == .under,
+                  rows.allSatisfy({ $0.playerID == row.playerID && $0.value == row.value && $0.voided == row.voided })
+            else { return .ungraded }
+            if row.voided { return .void }
+            guard let actual = row.value, let target = market == "player_anytime_td" ? 0.5 : line else { return .ungraded }
+            return .compare((actual - target) * (side == .over ? 1 : -1))
+        }
+
+        if let ticket = sameGameTicket {
+            let legs = ticket.legs.map { leg -> Outcome in
+                if let player = leg.playerID {
+                    return prop(leg.market, leg.side, leg.line) { $0.playerID == player }
+                }
+                let f5 = leg.market.hasPrefix("f5_")
+                guard let market = Market(rawValue: f5 ? String(leg.market.dropFirst(3)) : leg.market) else { return .ungraded }
+                return team(market, leg.side, leg.line, partial: f5)
+            }
+            if legs.contains(.lost) { return .lost }
+            if legs.contains(.ungraded) { return .ungraded }
+            if legs.contains(.won) { return .won }
+            return legs.contains(.push) ? .push : .void
+        }
+        if market == .prop {
+            guard let parts = propKey?.split(separator: "|", maxSplits: 1), parts.count == 2 else { return .ungraded }
+            return prop(String(parts[1]), side, line) {
+                $0.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                    .trimmingCharacters(in: .whitespacesAndNewlines) == parts[0]
+            }
+        }
+        if market == .custom {
+            if let periodMarket { return team(periodMarket, side, line, partial: true) }
+            // Prior matchup saves retain their exact qualifier and line. Agent free text
+            // has no structured line, so never guess its market from the title.
+            guard let line else { return .ungraded }
+            if title.hasPrefix(sport == "mlb" ? "1st 5 " : "1st Half ") {
+                return team(side == .over || side == .under ? .total : .spread, side, line, partial: true)
+            }
+            if side == .over || side == .under, let away, let home, away.abbr != home.abbr {
+                let score: Int
+                if title.hasPrefix("\(home.abbr) total ") { score = final.home }
+                else if title.hasPrefix("\(away.abbr) total ") { score = final.away }
+                else { return .ungraded }
+                return .compare((Double(score) - line) * (side == .over ? 1 : -1))
+            }
+        }
+        return team(market, side, line)
     }
 }

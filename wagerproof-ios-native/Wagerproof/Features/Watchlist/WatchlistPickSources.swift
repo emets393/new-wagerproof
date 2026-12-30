@@ -200,7 +200,8 @@ extension WatchlistPick {
                     away: Team(name: away, abbr: awayCode, logoURL: nil),
                     home: Team(name: home, abbr: homeCode, logoURL: nil),
                     price: price, savedPrice: price, priceAt: price == nil ? nil : now,
-                    startsAt: start, dateKey: start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10)), savedAt: now)
+                    startsAt: start, dateKey: start.map(HomeFeedFormat.dateKey) ?? String(date.prefix(10)), savedAt: now,
+                    periodMarket: qualifier == "1st Half" || qualifier == "1st 5" ? market : nil)
     }
 }
 
