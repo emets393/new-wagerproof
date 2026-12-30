@@ -288,7 +288,10 @@ language sql stable security definer set search_path = public set statement_time
   cross join lateral unnest(p.flags) f
   left join hist h on h.flag = f
   where p.game_date between p_date and p_date + p_days
-    and p.result is null;
+    and p.result is null
+    -- Only a flag that is winning this season is a story. Most of them hover
+    -- around even; a flat flag still counts as evidence elsewhere, never a headline.
+    and h.wins + h.losses >= 20 and h.wins >= 0.55 * (h.wins + h.losses);
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -299,36 +302,9 @@ create or replace function public.story_detect_prop_streaks(p_date date, p_days 
 returns table(situation text, group_key text, sport text, subject_key text, subject_label text,
               game_label text, starts_at timestamptz, score numeric, facts jsonb)
 language sql stable security definer set search_path = public set statement_timeout = '25s' as $$
-  select * from (
-    select distinct on (p.athlete_id)
-           'prop_streak'::text, ''::text, 'nba'::text, 'nba:' || p.athlete_id || ':' || p.market,
-           p.player_name || ' ' || case when p.over_rate_l10 >= 0.8 then 'Over' else 'Under' end || ' ' || p.line || ' ' || p.market_label,
-           p.game, p.commence_time,
-           round(greatest(p.over_rate_l10, 1 - p.over_rate_l10) * 10)::numeric,
-           jsonb_build_object(
-             'player', p.player_name, 'team', p.team, 'opponent', p.opponent,
-             'headshot_url', p.headshot_url, 'market', p.market, 'market_label', p.market_label,
-             'direction', case when p.over_rate_l10 >= 0.8 then 'over' else 'under' end,
-             'line', p.line, 'over_price', p.over_price, 'under_price', p.under_price,
-             'hits_last10', round(greatest(p.over_rate_l10, 1 - p.over_rate_l10) * 10)::int,
-             'over_rate_l5', p.over_rate_l5, 'over_rate_l10', p.over_rate_l10,
-             'over_rate_szn', p.over_rate_szn, 'l5_avg', p.l5_avg, 'l10_avg', p.l10_avg,
-             'szn_avg', p.szn_avg, 'recent_games', p.recent_games)
-    from nba_slate_props p
-    where p.game_date between p_date and p_date + p_days
-      and p.result is null and p.gp_prior >= 10
-      and jsonb_array_length(coalesce(p.recent_games, '[]'::jsonb)) >= 10
-      and (p.over_rate_l10 >= 0.8 or p.over_rate_l10 <= 0.2)
-      and coalesce(p.report_status, '') not in ('Out', 'Doubtful')
-      -- "Under 0.5 blocks" hits 9 of 10 for half the league; it is not a story.
-      and p.market not in ('player_blocks', 'player_steals')
-      and case when p.over_rate_l10 >= 0.8 then p.over_price else p.under_price end >= -160
-    order by p.athlete_id, greatest(p.over_rate_l10, 1 - p.over_rate_l10) desc,
-             greatest(p.over_rate_l5, 1 - p.over_rate_l5) desc nulls last
-  ) nba
-
-  union all
-
+  -- NFL only. The NBA version went 1,257-1,266 this season: "8 of his last 10"
+  -- on its own is a coin flip there, so NBA props fire from story_detect_prop_context
+  -- (scripts/sql/nba_prop_context.sql), where recent form is one fact among several.
   select * from (
     select distinct on (p.player_id)
            'prop_streak'::text, ''::text, 'nfl'::text, 'nfl:' || p.player_id || ':' || p.market,
@@ -607,6 +583,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 12. Book gap — one book offers the over at a lower number than another
 --     offers the under on the same NBA prop.
+--     NOT a trigger any more: nothing calls this. The gap now rides along as
+--     context on a prop_context story (scripts/sql/nba_prop_context.sql).
 -- ---------------------------------------------------------------------------
 create or replace function public.story_detect_book_gaps(p_date date, p_days int default 1)
 returns table(situation text, group_key text, sport text, subject_key text, subject_label text,
@@ -857,9 +835,9 @@ declare
 begin
   foreach fn in array array[
     'story_detect_birthdays', 'story_detect_sharp_splits', 'story_detect_hot_signals',
-    'story_detect_prop_signals', 'story_detect_prop_streaks', 'story_detect_owns_opponent',
+    'story_detect_prop_signals', 'story_detect_prop_streaks', 'story_detect_prop_context',
     'story_detect_team_streaks', 'story_detect_team_spots', 'story_detect_ref_leans',
-    'story_detect_weather', 'story_detect_star_out', 'story_detect_book_gaps']
+    'story_detect_weather', 'story_detect_star_out']
   loop
     begin
       return query execute format('select * from public.%I($1, $2)', fn) using d, p_days;

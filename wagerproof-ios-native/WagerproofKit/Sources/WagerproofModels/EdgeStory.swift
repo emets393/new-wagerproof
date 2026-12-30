@@ -80,6 +80,7 @@ public enum StorySituation {
         case "sharp_split": return "Sharp money"
         case "hot_signal": return "Hot signal"
         case "prop_signal": return "Prop signal"
+        case "prop_context": return "Matchup edge"
         case "prop_streak": return "Player streak"
         case "owns_opponent": return "Owns this opponent"
         case "birthday": return "Birthday"
@@ -102,7 +103,7 @@ public enum StorySituation {
 
     public static func family(_ situation: String) -> Family {
         switch situation {
-        case "prop_signal", "prop_streak", "owns_opponent", "birthday", "star_out": return .player
+        case "prop_signal", "prop_context", "prop_streak", "owns_opponent", "birthday", "star_out": return .player
         case "sharp_split", "book_gap": return .money
         case "agent_consensus", "hot_agent", "hot_agent_combo", "agents_model", "agents_model_signal", "agent_fade":
             return .agents

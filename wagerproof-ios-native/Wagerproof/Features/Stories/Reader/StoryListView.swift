@@ -130,7 +130,7 @@ struct StoryListView: View {
         case "weather": return "wind"
         case "birthday": return "gift.fill"
         case "sharp_split", "book_gap": return "dollarsign.circle.fill"
-        case "prop_streak", "prop_signal", "star_out": return "person.fill"
+        case "prop_streak", "prop_signal", "prop_context", "star_out": return "person.fill"
         case "ref_lean": return "flag.fill"
         case "team_streak", "team_spot", "owns_opponent": return "flame.fill"
         case "hot_signal": return "chart.line.uptrend.xyaxis"
