@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WagerproofDesign
 
 /// The three paywall illustrations represent charge here, independent of plan.
@@ -118,6 +119,8 @@ struct WatchlistToast: View {
     }
 }
 
+private let strikeTime: TimeInterval = 0.30
+
 private struct SaveToast: View {
     let reduced: Bool
     let waitForStrike: Bool
@@ -129,7 +132,7 @@ private struct SaveToast: View {
             .scaleEffect(visible || reduced ? 1 : 0.96)
             .task {
                 do {
-                    if waitForStrike { try await Task.sleep(for: .milliseconds(300)) }
+                    if waitForStrike { try await Task.sleep(for: .seconds(strikeTime)) }
                     withAnimation(.easeOut(duration: 0.14)) { visible = true }
                     try await Task.sleep(for: WatchlistToast.duration)
                     withAnimation(.easeIn(duration: 0.15)) { visible = false }
@@ -156,7 +159,7 @@ private struct WatchlistLightning: View {
                 let height = max(180, bottom - bolt.midY + 84)
                 TimelineView(.animation) { tick in
                     let elapsed = max(0, tick.date.timeIntervalSince(start))
-                    let hit = elapsed - 0.30
+                    let hit = elapsed - strikeTime
                     let kick = hit < 0.205 ? sin(max(0, hit + 0.035) / 0.24 * .pi) : 0
                     ZStack(alignment: .topLeading) {
                         Canvas { context, size in
@@ -176,10 +179,32 @@ private struct WatchlistLightning: View {
                 .offset(x: margin, y: bolt.midY - 64)
             }
             .task {
-                try? await Task.sleep(for: .milliseconds(1050))
-                finished = true
+                do {
+                    try await playZap()
+                    try await waitForFrame(at: 1.05)
+                    finished = true
+                } catch { return } // A new save or dismissal cancels the remaining pulses.
             }
         }
+    }
+
+    private func waitForFrame(at time: TimeInterval) async throws {
+        try await Task.sleep(for: .seconds(max(0, time + start.timeIntervalSinceNow)))
+    }
+
+    // A light charge, a crisp strike at the toolbar, then a softer spark.
+    private func playZap() async throws {
+        let spark = UIImpactFeedbackGenerator(style: .light)
+        let strike = UIImpactFeedbackGenerator(style: .rigid)
+        spark.prepare()
+        try await waitForFrame(at: strikeTime - 0.14)
+        spark.impactOccurred(intensity: 0.45)
+        strike.prepare()
+        try await waitForFrame(at: strikeTime)
+        strike.impactOccurred(intensity: 0.95)
+        spark.prepare()
+        try await waitForFrame(at: strikeTime + 0.08)
+        spark.impactOccurred(intensity: 0.25)
     }
 }
 
@@ -192,7 +217,7 @@ private struct Discharge {
     func draw(size: CGSize, time t: Double) {
         // The leading tip accelerates as it hooks inward under the toolbar.
         if t < 0.44 {
-            let head = min(1, pow(t / 0.3, 1.25))
+            let head = min(1, pow(t / strikeTime, 1.25))
             let tail = max(0, (t - 0.12) / 0.32)
             let length = size.height - target.y - 20
             let span = min(0.84, 112 / length)
@@ -210,7 +235,7 @@ private struct Discharge {
             }
         }
 
-        let hit = t - 0.30
+        let hit = t - strikeTime
         guard hit > 0 else { return }
         let pulse = exp(-hit * 5)
         glow(at: target, radius: 54, power: pulse)
