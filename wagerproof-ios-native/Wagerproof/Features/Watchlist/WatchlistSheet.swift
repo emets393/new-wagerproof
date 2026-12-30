@@ -48,6 +48,7 @@ struct WatchlistSheet: View {
     @State private var pendingOffer: WatchlistCoverage.Offer?
     @State private var chosenBook: BetslipBook?
     @State private var booksOpen = false
+    @State private var showingPriceInfo = false
     #if DEBUG
     @State private var handoff: WatchlistBookHandoffSheet.Source?
     #endif
@@ -105,6 +106,11 @@ struct WatchlistSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { undoRow }
             .task(id: [String(retry)] + upcoming.map { $0.id + (estimate.countedIDs.contains($0.id) ? "+" : "-") }) {
                 await loadBetslipLinks(upcoming.filter { estimate.countedIDs.contains($0.id) })
+            }
+            .alert("Price pending", isPresented: $showingPriceInfo) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("The sportsbook hasn’t published a price yet. Please check back closer to game time.")
             }
             .alert("Open fewer picks?", isPresented: Binding(
                 get: { pendingOffer != nil }, set: { if !$0 { pendingOffer = nil } }
@@ -168,6 +174,7 @@ struct WatchlistSheet: View {
     }
 
     private func list(upcoming: [WatchlistPick], started: [WatchlistPick], estimate: WatchlistEstimate, coverage: WatchlistCoverage, now: Date) -> some View {
+        let pendingPrices = upcoming.filter(coverage.selected.pricePending).count
         let crowded = Dictionary(grouping: upcoming.filter(\.canCount), by: \.gameKey).contains { $0.value.count > 1 }
         return List {
             if !upcoming.isEmpty {
@@ -179,7 +186,22 @@ struct WatchlistSheet: View {
                     }
                 } header: {
                     HStack {
-                        Text("Upcoming")
+                        if pendingPrices > 0 {
+                            Button { showingPriceInfo = true } label: {
+                                HStack(spacing: 5) {
+                                    Text(pendingPrices == 1 ? "1 price pending" : "\(pendingPrices) prices pending")
+                                    Image(systemName: "info.circle")
+                                }
+                                .foregroundStyle(warningColor)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Explains when to check for a price")
+                            .accessibilityIdentifier("watchlist.priceInfo")
+                        } else {
+                            Text("Pregame")
+                        }
                         Spacer()
                         Text("\(estimate.count) selected").font(.caption)
                     }
@@ -383,7 +405,7 @@ struct WatchlistSheet: View {
 
     private func note(_ pick: WatchlistPick, rival: WatchlistPick?) -> String? {
         if pick.side == .undecided { return "No side picked, so it isn’t counted" }
-        if pick.price == nil { return "No price yet, so it isn’t counted" }
+        if pick.price == nil { return "Price pending · Not counted" }
         if let rival { return "Same game as \(rival.title). Tap the circle to swap" }
         if let old = pick.savedPrice, old != pick.price { return "Was \(HomeFeedFormat.price(old)) when saved" }
         return nil
@@ -421,7 +443,11 @@ struct WatchlistSheet: View {
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(Color.appAccentAmber.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
                 }
-                if let note { Text(note).font(.caption).foregroundStyle(Color.appAccentAmber) }
+                if pick.price != nil, offer?.pricePending(for: pick) == true {
+                    Text("Price pending · Using saved odds").font(.caption).foregroundStyle(warningColor)
+                } else if let note {
+                    Text(note).font(.caption).foregroundStyle(warningColor)
+                }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)

@@ -83,6 +83,15 @@ struct WatchlistCoverage {
             return copy
         }
 
+        /// A missing deep link alone says nothing about whether odds are posted.
+        /// A usable link can also arrive without a live price, in which case
+        /// the estimate keeps the saved odds until the book supplies a quote.
+        func pricePending(for pick: WatchlistPick) -> Bool {
+            guard pick.sameGameTicket == nil, pick.side != .undecided else { return false }
+            if let quote = quotes[pick.id] { return WatchlistPick.valid(quote.price) == nil }
+            return pick.price == nil
+        }
+
         var priceSource: String {
             let count = rows.filter { WatchlistPick.valid($0.price) != nil }.count
             if count == 0 { return "saved prices" }
