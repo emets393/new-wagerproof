@@ -12,6 +12,7 @@ struct PickHistorySheet: View {
     var spriteIndex: Int = 0
     var ownerStore: AgentDetailStore?
 
+    @Environment(AuthStore.self) private var auth: AuthStore?
     @Environment(\.dismiss) private var dismiss
     @State private var statusFilter: AgentPick.PickResultStatus? = nil
     @State private var sportFilter: AgentSport? = nil
@@ -74,6 +75,7 @@ struct PickHistorySheet: View {
             }
         }
         .preferredColorScheme(.dark)
+        .overlay { WatchlistSaveFeedback(user: WatchlistStore.user(auth), inHistory: true) }
         .modifier(TicketDeleteFailure(store: ownerStore))
         .sheet(isPresented: Binding(get: { startIndex != nil }, set: { if !$0 { startIndex = nil } })) {
             AgentPickFocusView(items: results, agentName: agentName, accent: agentColor, spriteIndex: spriteIndex,

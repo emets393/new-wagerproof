@@ -476,7 +476,7 @@ struct ParlayGodDetailSheet: View {
                 }
                 ParlayGodCard(ticket: ticket, displayMode: .expanded)
                 if let saveTicket, access?.hasAccess(to: .premium) == true {
-                    Label("Save to wishlist", systemImage: "bookmark")
+                    Label("Save to Watchlist", systemImage: "bolt.fill")
                         .font(.subheadline.bold()).foregroundStyle(Color.appPrimary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .sameGameSave(saveButton: true, pick: saveTicket)

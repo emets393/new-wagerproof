@@ -84,6 +84,7 @@
 		25EFEB1485EA77E183E5B964 /* ModelAccuracyWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E853F2E6DAF54359DB2EAFAB /* ModelAccuracyWidget.swift */; };
 		25F06B67989B9516F143A8C7 /* OnboardingAcquisitionPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 459B9501529CEFCB117ABBE6 /* OnboardingAcquisitionPage.swift */; };
 		2608DC7275CBB99C729C787C /* WatchlistSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */; };
+		1C41482D665F4BB79C8CBA32 /* WatchlistSaveFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B2833290DC4C3292BDF045 /* WatchlistSaveFeedback.swift */; };
 		276FC8537ECC8B2DAB9BD706 /* AgentPickTicket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82C4B8B60BB25EF5DC118C54 /* AgentPickTicket.swift */; };
 		293CB8A87355EF4163D03B82 /* AgentConsensusSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FCBAA22BBC73EEED580343 /* AgentConsensusSection.swift */; };
 		2958AD4AEADD613F2DEB3120 /* ComingSoonBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C761A74423B6086B843F0F5 /* ComingSoonBanner.swift */; };
@@ -630,6 +631,7 @@
 		31C3A32F17A1F0177B86FBCF /* SubmitFeatureRequestSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubmitFeatureRequestSheet.swift; sourceTree = "<group>"; };
 		323975E33545685F90BFC879 /* StoryPickActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryPickActions.swift; sourceTree = "<group>"; };
 		32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSwipe.swift; sourceTree = "<group>"; };
+		E9B2833290DC4C3292BDF045 /* WatchlistSaveFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSaveFeedback.swift; sourceTree = "<group>"; };
 		33AD6A44222CB0E75550D979 /* OnboardingBettingPitfallsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingBettingPitfallsPage.swift; sourceTree = "<group>"; };
 		343AB2A5B66879F126B12A96 /* AgentWinAlertsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentWinAlertsRow.swift; sourceTree = "<group>"; };
 		350108BDB0DDFAECBB1BF88D /* LiveScorePredictionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScorePredictionCard.swift; sourceTree = "<group>"; };
@@ -2227,6 +2229,7 @@
 				82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */,
 				E5F19E916FE420D0BFEABCE1 /* WatchlistStore.swift */,
 				32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */,
+				E9B2833290DC4C3292BDF045 /* WatchlistSaveFeedback.swift */,
 			);
 			path = Watchlist;
 			sourceTree = "<group>";
@@ -2949,6 +2952,7 @@
 				C2128EF86A8812AB6DCF344A /* WatchlistSheet.swift in Sources */,
 				5E5BD5ED39BDDBCDB838D64B /* WatchlistStore.swift in Sources */,
 				2608DC7275CBB99C729C787C /* WatchlistSwipe.swift in Sources */,
+				1C41482D665F4BB79C8CBA32 /* WatchlistSaveFeedback.swift in Sources */,
 				51A253B3FF8B7A518080F32F /* WeatherDisplay.swift in Sources */,
 				4D067416A7B3DD95DFAC8519 /* WeatherParkFlagCard.swift in Sources */,
 				00D83ED8223DC67A88990428 /* WeatherPrecipitationPreviewView.swift in Sources */,

@@ -796,7 +796,7 @@ struct GamesView: View {
     private var mainToolbar: some ToolbarContent {
         WagerProofLeadingToolbarItem(isActive: tabStore.selected == .games)
         ToolbarItemGroup(placement: .topBarTrailing) {
-            WatchlistToolbarButton(auth: auth)
+            WatchlistToolbarButton(auth: auth, anchorsLightning: true)
             SettingsToolbarButton(tabStore: tabStore)
         }
     }

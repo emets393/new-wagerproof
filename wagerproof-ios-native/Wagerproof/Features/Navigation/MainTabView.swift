@@ -239,7 +239,10 @@ struct MainTabView: View {
         .overlay(alignment: .top) {
             OfflineBanner()
         }
-        // Saved picks. Opened by the bookmark on Picks and Agents.
+        // Draw outside the navigation bar so its glass doesn't clip the save effect.
+        .overlay {
+            WatchlistSaveFeedback(user: WatchlistStore.user(auth)).id(tabStore.selected)
+        }
         .watchlistSheet(auth: auth, feed: homeFeedStore, games: gamesStore)
         .environment(tabStore)
         .environment(gamesStore)

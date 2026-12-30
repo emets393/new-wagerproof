@@ -62,7 +62,7 @@ struct AgentTicketSwipe<Content: View>: View {
             WatchlistAction(saved: WatchlistStore.shared.containsAll(bets.map(\.id), for: user)) {
                 // Recheck at commit in case a leg started while the menu was open.
                 bets = WatchlistPick.from(item, feed: feed, games: games)
-                WatchlistAction.apply(bets, user: user)
+                WatchlistAction.apply(bets, user: user, source: inHistory ? .history : .profile)
             }
         }
     }

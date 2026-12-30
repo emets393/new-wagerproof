@@ -6,7 +6,7 @@ import WagerproofServices
 import WagerproofStores
 
 extension View {
-    /// The tab shell owns the sheet, so any bookmark opens the same one and the
+    /// The tab shell owns the sheet, so either bolt opens the same one and the
     /// page underneath keeps its place.
     func watchlistSheet(auth: AuthStore, feed: HomeFeedStore, games: GamesStore) -> some View {
         modifier(WatchlistPresenter(auth: auth, feed: feed, games: games))
@@ -87,7 +87,7 @@ struct WatchlistSheet: View {
         return NavigationStack {
             Group {
                 if saved.isEmpty {
-                    ContentUnavailableView("No saved picks", systemImage: "bookmark",
+                    ContentUnavailableView("No saved picks", systemImage: "bolt.fill",
                                            description: Text("Swipe left on any pick to save it here."))
                 } else {
                     ScrollViewReader { proxy in
@@ -164,7 +164,7 @@ struct WatchlistSheet: View {
     // MARK: - List
 
     private func removeAction(_ pick: WatchlistPick) -> some View {
-        Button("Remove", systemImage: "bookmark.slash", role: .destructive) { remove([pick]) }
+        Button("Remove", systemImage: "bolt.slash.fill", role: .destructive) { remove([pick]) }
     }
 
     private func list(upcoming: [WatchlistPick], started: [WatchlistPick], estimate: WatchlistEstimate, coverage: WatchlistCoverage, now: Date) -> some View {
@@ -803,7 +803,7 @@ private struct WatchlistTeamPair: View {
                 badge(away)
                 badge(home).offset(x: 9, y: 17)
             } else {
-                Image(systemName: "bookmark").foregroundStyle(Color.appTextSecondary).frame(width: 35, height: 43)
+                Image(systemName: "bolt.fill").foregroundStyle(Color.appTextSecondary).frame(width: 35, height: 43)
             }
         }
         .frame(width: 35, height: 43, alignment: .topLeading)

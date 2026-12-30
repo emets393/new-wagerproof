@@ -10,15 +10,16 @@ struct WatchlistAction: View {
 
     var body: some View {
         Button(action: toggle) {
-            Label(saved ? "Unsave" : "Save", systemImage: saved ? "bookmark.slash" : "bookmark.fill")
+            Label(saved ? "Unsave" : "Save", systemImage: saved ? "bolt.slash.fill" : "bolt.fill")
         }
         .tint(Color.appAccentBlue)
         .accessibilityLabel(saved ? "Remove from Watchlist" : "Save to Watchlist")
     }
 
-    @MainActor static func apply(_ picks: [WatchlistPick], user: String) {
+    @MainActor static func apply(_ picks: [WatchlistPick], user: String, source: WatchlistFeedback.Source = .picks) {
         guard !picks.isEmpty else { return }
         let saved = WatchlistStore.shared.toggle(picks, for: user)
+        WatchlistFeedback.shared.save = saved ? .init(user: user, source: source) : nil
         AccessibilityNotification.Announcement(saved ? "Saved to Watchlist" : "Removed from Watchlist").post()
     }
 }
@@ -59,24 +60,28 @@ extension View {
     }
 }
 
-/// Bookmark beside the gear on Picks and Agents. Takes the store explicitly:
+/// Charge indicator beside the gear on Picks and Agents. Takes the store explicitly:
 /// the environment does not reliably reach toolbar content.
 struct WatchlistToolbarButton: View {
     let auth: AuthStore
+    var anchorsLightning = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         let count = WatchlistStore.shared.upcomingCount(for: WatchlistStore.user(auth))
         Button { WatchlistStore.shared.isPresented = true } label: {
             HStack(spacing: 3) {
-                Image(systemName: count > 0 ? "bookmark.fill" : "bookmark")
-                    .symbolEffect(.bounce, value: count)
+                WatchlistBolt(count: count)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        if anchorsLightning { WatchlistFeedback.shared.boltFrame = frame }
+                    }
                 if count > 0 {
                     Text("\(count)").font(.footnote.weight(.bold)).monospacedDigit()
                         .contentTransition(.numericText())
                 }
             }
             .foregroundStyle(count > 0 ? Color.appPrimary : Color.appTextPrimary)
-            .animation(.snappy, value: count)
+            .animation(reduced ? nil : .snappy, value: count)
         }
         .tint(Color.appTextPrimary)
         .accessibilityLabel("Watchlist")
@@ -94,27 +99,33 @@ private struct MatchupSave: ViewModifier {
     @Environment(\.isFeatureGatePreview) private var lockedPreview
     @Environment(AuthStore.self) private var auth: AuthStore?
     @Environment(\.accessibilityReduceMotion) private var reduced
+    private static let savedMessage = "Saved to Watchlist"
     @State private var message: String?
     @State private var revision = 0
 
     func body(content: Content) -> some View {
         interactive(content.contentShape(Rectangle()))
-            .accessibilityAction(named: "Add to wishlist", save)
+            .accessibilityAction(named: "Add to Watchlist", save)
             .overlay {
                 if let message {
-                    Label(message, systemImage: "bookmark.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.vertical, 10).padding(.horizontal, 16)
-                        .background(.regularMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(.primary.opacity(0.16)))
-                        .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
-                        .transition(reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.84)))
-                        .allowsHitTesting(false)
-                        .task(id: revision) {
-                            do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
-                            withAnimation(.easeOut(duration: 0.26)) { self.message = nil }
+                    HStack(spacing: 6) {
+                        if message == Self.savedMessage {
+                            WatchlistBolt(count: 1, animated: false)
                         }
+                        Text(message)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.vertical, 10).padding(.horizontal, 16)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.primary.opacity(0.16)))
+                    .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+                    .transition(reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.84)))
+                    .allowsHitTesting(false)
+                    .task(id: revision) {
+                        do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
+                        withAnimation(.easeOut(duration: 0.26)) { self.message = nil }
+                    }
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: revision)
@@ -150,13 +161,13 @@ private struct MatchupSave: ViewModifier {
         let store = WatchlistStore.shared
         #endif
         let user = WatchlistStore.user(auth)
-        if store.containsAll([selection.id], for: user) { announce("Already on wishlist"); return }
+        if store.containsAll([selection.id], for: user) { announce("Already on Watchlist"); return }
         if selection.hasStarted(now: Date(), today: HomeFeedFormat.dateKey(Date())) {
             announce("Game already started")
             return
         }
         guard store.toggle([selection], for: user) else { announce("Couldn’t save"); return }
-        announce("Added to wishlist")
+        announce(Self.savedMessage)
     }
 
     private func announce(_ text: String) {
