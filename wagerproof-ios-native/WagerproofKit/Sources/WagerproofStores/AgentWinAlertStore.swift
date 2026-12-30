@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import WagerproofServices
 
-/// Backs the win alert switch in Settings. Off until the user turns it on.
+/// Backs the win alert switch in Settings. The server preserves explicit choices across device registrations.
 @Observable @MainActor
 public final class AgentWinAlertStore {
     public enum ChangeResult: Equatable, Sendable { case saved, permissionDenied, failed }

@@ -3,9 +3,9 @@
 Two features built on the same settled results:
 
 - **Return recap** (iOS and Android): when an owner comes back to the app, one sheet shows what their agents won, lost and pushed since the last visit, with net units. Each result opens to show details.
-- **Win alerts** (push, opt-in): one grouped notification when the owner's agents win.
+- **Win alerts** (push, opt-out): one grouped notification when the owner's agents win.
 
-The recap reads settled tickets directly. For new medals it uses the [agent medal backend](27_AGENT_MEDALS_BACKEND.md). The app displays Win Alerts when the server enables the feature. The production job checks every 15 minutes for opted-in owners.
+The recap reads settled tickets directly. For new medals it uses the [agent medal backend](27_AGENT_MEDALS_BACKEND.md). The app displays Win Alerts when the server enables the feature. The production job checks every 15 minutes for owners with alerts enabled.
 
 ## Files
 
@@ -34,11 +34,12 @@ The recap reads settled tickets directly. For new medals it uses the [agent meda
 
 ## Alert rules
 
-- Off by default. Only wins graded after opting in count.
+- Active push registrations enable alerts once, including at rollout. Existing Win Alerts choices and prior push opt-outs are preserved. Only wins graded after activation count. New device registrations never overwrite an existing choice.
+- The initial time zone comes from the most recently updated agent with a valid time zone, falling back to America/New_York. Saving the preference or viewing a native recap can update it.
 - One alert groups all waiting wins across the owner's agents. It waits 10 minutes for a grading pass to finish, then holds later wins for 4 hours.
 - Sends only from 9 AM to 10 PM in the owner's time zone. Grading mostly runs overnight ET, so most alerts arrive in the morning.
 - Each ticket can belong to one alert, ever (`agent_win_alert_items` primary key), even if it's regraded.
-- `prepare_agent_win_alert` rereads the switch, opt-in, access, results and devices just before sending. A win corrected to a loss by then isn't counted.
+- `prepare_agent_win_alert` rereads the switch, preference, access, results and devices just before sending. A win corrected to a loss by then isn't counted.
 - Wins already shown in the recap don't alert (`seen_through`).
 - The lock screen shows a count only: no teams, bets, units or agent names.
 - Uncertain sends aren't retried. Only an explicit 429, 500 or 503 from every device is, up to 3 attempts. A missed alert is better than a repeated one.
@@ -58,10 +59,10 @@ The recap reads settled tickets directly. For new medals it uses the [agent meda
 
 1. Apply the alert migrations in order, starting with `20261224160000_agent_win_alerts.sql`, then `20261224190000_agent_win_alerts_android.sql` and `20261230180000_unified_win_alerts.sql`.
 2. Deploy `send-agent-win-alerts` with JWT verification. Check that a request using the scheduler credentials returns HTTP 200 while the switch is off.
-3. Run `supabase/ops/enable-agent-win-alerts.sql` in production. It enables the setting and schedules the worker without enrolling anyone.
+3. Run `supabase/ops/enable-agent-win-alerts.sql` in production. It enables the setting and schedules the worker. Apply `20261230180500_default_win_alerts.sql` to enroll eligible accounts and handle new registrations.
 4. Check `cron.job_run_details` for the job and `net._http_response` for HTTP results. A successful empty run confirms connectivity only. Verify delivery separately on an opted-in test device.
 
-**To stop:** `UPDATE agent_win_alert_config SET enabled = false;` stops new alerts and hides the setting. Opt-ins are kept. Then run `SELECT cron.unschedule('agent-win-alerts');`.
+**To stop:** `UPDATE agent_win_alert_config SET enabled = false;` stops new alerts and hides the setting. Preferences are kept. Then run `SELECT cron.unschedule('agent-win-alerts');`.
 
 **To watch it:** `SELECT status, reason, count(*) FROM agent_win_alert_batches WHERE created_at > now() - interval '1 day' GROUP BY 1, 2;`
 
