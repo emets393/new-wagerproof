@@ -59,10 +59,30 @@ is unshifted. See `season_shift` below and the note in fetch_nba.py.
 FAILING LOUD, WITHOUT CRYING WOLF
 ---------------------------------
 Games on the board with nothing parseable is the `bookIds` failure above, so it exits
-non-zero and GitHub emails the owner. The one case that is NOT a defect is a date whose
-games are too far out for any book to have posted a market — real on an NCAAB November
-morning. So the hard failure needs a game tipping within 36 hours; anything further out
-prints a warning and moves on. Out of season there are no games at all, and that exits 0.
+non-zero and GitHub emails the owner. Two things are NOT that defect:
+
+  1. A board too far out for any book to have posted a market — real on an NCAAB November
+     morning. A game must tip within 36 hours before the emptiness counts at all.
+  2. ⛔ A HANDFUL of games on one league's board while the others parse. Every league goes
+     through the SAME endpoint, the same `bookIds` list and the same parser, so a
+     query-shape regression cannot hit one and spare three — and a board of one or two
+     games is no evidence either way. Both have to hold. College basketball went dark for
+     the 2026 Christmas break (0 games Dec 24-26, ONE game on the 27th with no book
+     posted) and the job failed ~20 consecutive hourly runs while nfl/cfb/nba wrote
+     normally every time. Rule 1's 36-hour escape had held it quiet until that lone Dec-27
+     game drifted inside the window mid-morning, at which point the alarm fired hourly
+     over nothing.
+
+⛔ BOTH CONDITIONS, NOT EITHER. Siblings-parsed alone is not enough: a full 16-game NFL
+board that suddenly parses nothing IS a defect even while three other leagues are fine, and
+a sibling-only rule downgrades it to a log line nobody reads. So a league is forgiven only
+when the board is also small enough to be a genuine off-day (< EMPTY_BOARD_GAMES). A full
+board that nobody has priced yet is already covered by rule 1's 36 hours.
+
+The unusable leagues are therefore collected and judged ONLY after every league has run.
+Deferring also means one dead league no longer aborts the run before the healthy ones have
+captured — it used to exit on the spot, so a broken NFL leg (first in the loop) cost the
+other three their capture too. Out of season there are no games at all, and that exits 0.
 """
 import argparse
 import datetime as dt
@@ -129,13 +149,28 @@ def consensus(game, market):
             None if market == "ml" else (h or {}).get("odds"))
 
 HARD_FAIL_HOURS = 36        # see FAILING LOUD above
+# A board this small is a real off-day, not evidence of a defect: a dark holiday slate
+# is 0-2 games, while a league whose markets genuinely broke still shows its full board
+# (13-88 games here). ⛔ Not a second clock -- unlike HARD_FAIL_HOURS this cannot lapse
+# as a tip-off approaches, which is the exact way the old guard started crying wolf.
+EMPTY_BOARD_GAMES = 5
 
 
 def supa():
-    url = (os.environ.get("CFB_SUPABASE_URL") or DEFAULT_URL).rstrip("/")
+    """REST base for the CFB project. ⛔ Logs WHICH host it picked, every run.
+
+    The workflow passes `vars.CFB_SUPABASE_URL` and that repo variable is not set, so every
+    run so far has quietly used DEFAULT_URL. That is the right project and nothing is
+    broken — but a silent fallback is how a later tidy-up of DEFAULT_URL sends the writes
+    nowhere with no line in the log to show for it.
+    """
+    env = os.environ.get("CFB_SUPABASE_URL")
+    url = (env or DEFAULT_URL).rstrip("/")
     key = os.environ.get("SUPABASE_SERVICE_KEY")
     if not key:
         sys.exit("SUPABASE_SERVICE_KEY not set")
+    print(f"[snapshot] writing to {url}"
+          + ("" if env else "   (CFB_SUPABASE_URL unset — built-in default)"))
     return f"{url}/rest/v1", {"apikey": key, "Authorization": f"Bearer {key}",
                               "Content-Type": "application/json"}
 
@@ -303,6 +338,9 @@ def main():
     now = dt.datetime.now(dt.timezone.utc)
     snap = now.isoformat(timespec="seconds")
     total_new, total_games = 0, 0
+    # Leagues whose board had games but nothing parseable, and how many leagues DID
+    # parse. Judged against each other after the loop — see the resolution below.
+    unusable, usable = [], 0
 
     for league in leagues:
         cfg = LEAGUES[league]
@@ -310,18 +348,17 @@ def main():
         total_games += games
 
         if games and not fresh:
+            # ⛔ Do NOT exit here. Whether this is a defect depends on the OTHER leagues,
+            # which have not all run yet; exiting mid-loop also robbed the healthy leagues
+            # of their capture. Hold it and resolve below.
             hrs = (soonest - now).total_seconds() / 3600 if soonest else None
-            msg = (f"[{cfg['sport']}] {games} games on the board carried NO usable rows")
-            if hrs is not None and hrs > HARD_FAIL_HOURS:
-                # no book has posted a market yet — normal this far out, not a defect
-                print(f"  WARN {msg}; soonest tips in {hrs:.0f}h, no markets posted yet")
-                continue
-            sys.exit(f"⛔ {msg} — the query is wrong (bookIds?) or the response shape "
-                     f"changed. Writing nothing.")
+            unusable.append((cfg["sport"], games, hrs))
+            continue
         if not fresh:
             print(f"[{cfg['sport']}] nothing on the board — out of season")
             continue
 
+        usable += 1
         have = stored(base, hdr, set(fresh))
         changed = [k for k, v in fresh.items()
                    if have.get(k) != {c: v[c] for c in VAL_COLS}]
@@ -343,6 +380,32 @@ def main():
               f"{len(changed) - len(new)} moved)"
               + (f", {skipped} skipped with no game id" if skipped else "")
               + (" [dry run]" if a.dry_run else ""))
+
+    # ⛔ A SMALL BOARD BESIDE HEALTHY LEAGUES IS AN OFF-DAY. ANYTHING ELSE IS A DEFECT.
+    # The query is shared, so one league parsing nothing while others parse says nothing
+    # about the query -- but only a SMALL board says nothing about the league. Both
+    # conditions, never either: see FAILING LOUD for the holiday slate that made the old
+    # per-league exit fire ~20 times in a row, and for why siblings-parsed alone would let a
+    # broken full board pass as a log line.
+    # ⚠ `--league <one>` leaves no sibling to compare against, so a single-league run still
+    # fails loudly. That is wanted when probing one league by hand; the schedule runs four.
+    fatal = []
+    for sport, games, hrs in unusable:
+        msg = f"[{sport}] {games} games on the board carried NO usable rows"
+        if hrs is not None and hrs > HARD_FAIL_HOURS:
+            # no book has posted a market yet — normal this far out, not a defect
+            print(f"  WARN {msg}; soonest tips in {hrs:.0f}h, no markets posted yet")
+        elif usable and games < EMPTY_BOARD_GAMES:
+            print(f"  WARN {msg}; under {EMPTY_BOARD_GAMES} games and {usable} other "
+                  f"league(s) parsed normally — an off-day board, not a defect")
+        else:
+            fatal.append(msg)
+    if fatal:
+        # ⚠ Other leagues MAY have written by now — the exit is deferred, so say what the
+        # run actually did instead of the old blanket "Writing nothing."
+        sys.exit("⛔ " + "; ".join(fatal) + " — the query is wrong (bookIds?) or the "
+                 f"response shape changed. {total_new} rows written from "
+                 f"{usable} healthy league(s).")
 
     print(f"[snapshot] {total_games} games, {total_new} rows -> {TABLE} @ {snap}")
 
