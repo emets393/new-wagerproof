@@ -19,7 +19,7 @@ extension WatchlistPick {
         let markers = ["1h", "h1", "1st half", "first half"]
         let marker = markers.first { text.hasPrefix($0 + " ") || text.hasSuffix(" " + $0) }
         if let marker {
-            guard sport == "cfb" || sport == "nfl", market != .prop else { return nil }
+            guard ["cfb", "nfl", "nba"].contains(sport), market != .prop else { return nil }
             let selection = text.hasPrefix(marker + " ") ? String(text.dropFirst(marker.count + 1))
                 : String(text.dropLast(marker.count + 1))
             if let periodMarket, title.hasPrefix("1st Half "),
@@ -37,7 +37,10 @@ extension WatchlistPick {
             }
             let team = side == .home ? home : away
             let name = words.dropLast().joined(separator: " ")
-            guard !name.isEmpty, name == team?.name.lowercased() || name == team?.abbr.lowercased() else { return nil }
+            let opponent = side == .home ? away : home
+            let nickname = sport == "nba" && team?.name.lowercased().hasSuffix(" " + name) == true
+                && opponent?.name.lowercased().hasSuffix(" " + name) == false
+            guard !name.isEmpty, name == team?.name.lowercased() || name == team?.abbr.lowercased() || nickname else { return nil }
             if (last == "ml" || last == "moneyline") && line == nil {
                 return LinkTarget(market: "h2h_h1", line: nil, side: side)
             }
@@ -105,7 +108,28 @@ struct WatchlistCoverage {
         var total: Int { included.count + omitted.count }
         var partial: Bool { count > 0 && count < total }
 
-        init(book: BetslipBook, picks: [WatchlistPick], links: [String: [BetslipLinkRow]], failed: Set<String>) {
+        fileprivate static func match(_ pick: WatchlistPick, target: WatchlistPick.LinkTarget,
+                                      book: BetslipBook, rows: [BetslipLinkRow]) -> BetslipLinkRow? {
+            let prop = pick.propKey?.split(separator: "|", maxSplits: 1)
+            let candidates = BetslipLinksService.match(
+                rows: rows.filter { $0.bookmakerKey == book.rawValue },
+                market: pick.market == .prop ? "prop" : target.market, selection: target.side.rawValue,
+                player: prop?.first.map(String.init), propMarket: prop?.last.map(String.init)
+            )
+            // The feed has one main line per book, period, market, player and
+            // side. Prefer an exact line if present. Never guess among alternates.
+            let usable = candidates.filter { row in
+                guard let url = BetslipLinksService.url(book: book.rawValue, legs: [row]) else { return false }
+                return url.scheme == "https" && url.host != nil
+            }
+            let exact = usable.first { target.line == $0.point }
+            let current = usable.count == 1 && target.line != nil && usable.first?.point?.isFinite == true
+                ? usable.first : nil
+            return exact ?? current
+        }
+
+        init(book: BetslipBook, picks: [WatchlistPick], links: [String: [BetslipLinkRow]], failed: Set<String>,
+             displayQuotes: [(WatchlistPick, BetslipLinkRow)] = []) {
             self.book = book
             var matches: [(WatchlistPick, BetslipLinkRow)] = []
             var issues: [String: Issue] = [:]
@@ -118,22 +142,7 @@ struct WatchlistCoverage {
                     issues[pick.id] = .failed
                     continue
                 }
-                let prop = pick.propKey?.split(separator: "|", maxSplits: 1)
-                let candidates = BetslipLinksService.match(
-                    rows: (links[pick.gameKey] ?? []).filter { $0.bookmakerKey == book.rawValue },
-                    market: pick.market == .prop ? "prop" : target.market, selection: target.side.rawValue,
-                    player: prop?.first.map(String.init), propMarket: prop?.last.map(String.init)
-                )
-                // The feed has one main line per book, period, market, player and
-                // side. Prefer an exact line if present. Never guess among alternates.
-                let usable = candidates.filter { row in
-                    guard let url = BetslipLinksService.url(book: book.rawValue, legs: [row]) else { return false }
-                    return url.scheme == "https" && url.host != nil
-                }
-                let exact = usable.first { target.line == $0.point }
-                let current = usable.count == 1 && target.line != nil && usable.first?.point?.isFinite == true
-                    ? usable.first : nil
-                guard let row = exact ?? current else {
+                guard let row = Self.match(pick, target: target, book: book, rows: links[pick.gameKey] ?? []) else {
                     issues[pick.id] = .missing
                     continue
                 }
@@ -153,8 +162,10 @@ struct WatchlistCoverage {
                 for (pick, _) in matches { issues[pick.id] = .incompatible }
                 matches.removeAll()
             }
-            quotes = Dictionary(uniqueKeysWithValues: matches.map { ($0.0.id, $0.1) })
-            lineChanges = Dictionary(uniqueKeysWithValues: matches.compactMap { pick, row -> (String, String)? in
+            // Unchecking a live-only leg keeps its price and moved line visible.
+            let displayed = matches + displayQuotes
+            quotes = Dictionary(displayed.map { ($0.0.id, $0.1) }, uniquingKeysWith: { first, _ in first })
+            lineChanges = Dictionary(uniqueKeysWithValues: displayed.compactMap { pick, row -> (String, String)? in
                 guard let point = row.point, point != pick.linkTarget?.line else { return nil }
                 let sign = point > 0 && row.market.hasPrefix("spreads") ? "+" : ""
                 return (pick.id, sign + point.formatted(.number.precision(.fractionLength(0...3))))
@@ -167,12 +178,33 @@ struct WatchlistCoverage {
         }
     }
 
+    let quotedIDs: Set<String>
     let offers: [Offer]
     let selected: Offer
 
     init(picks: [WatchlistPick], links: [String: [BetslipLinkRow]], failed: Set<String>,
          chosen: BetslipBook?, preferred: BetslipBook) {
-        let all = BetslipBook.allCases.map { Offer(book: $0, picks: picks, links: links, failed: failed) }
+        // Matchup cards can save a spread or total before it has a price.
+        // Look for a quote before selecting legs, keeping the same requested
+        // selections across books so a partial transfer still needs review.
+        var live: [BetslipBook: [(WatchlistPick, BetslipLinkRow)]] = [:]
+        var quoted = Set<String>()
+        for pick in picks where pick.price == nil && !failed.contains(pick.gameKey) {
+            guard let target = pick.linkTarget, let rows = links[pick.gameKey] else { continue }
+            for book in BetslipBook.allCases {
+                guard let row = Offer.match(pick, target: target, book: book, rows: rows),
+                      WatchlistPick.valid(row.price) != nil else { continue }
+                live[book, default: []].append((pick, row))
+                quoted.insert(pick.id)
+            }
+        }
+        quotedIDs = quoted
+        let selectedIDs = WatchlistEstimate(picks, quotedIDs: quoted).countedIDs
+        let selectedPicks = picks.filter { selectedIDs.contains($0.id) }
+        let all = BetslipBook.allCases.map { book in
+            Offer(book: book, picks: selectedPicks, links: links, failed: failed,
+                  displayQuotes: (live[book] ?? []).filter { !selectedIDs.contains($0.0.id) })
+        }
         offers = all
         let best = all.map(\.count).max() ?? 0
         selected = all.first { $0.book == chosen && $0.count > 0 }

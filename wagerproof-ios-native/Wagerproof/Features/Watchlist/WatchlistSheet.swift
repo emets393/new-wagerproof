@@ -77,14 +77,16 @@ struct WatchlistSheet: View {
         let saved = store.picks(for: user)
         let savedUpcoming = grouped(saved.filter { !$0.hasStarted(now: now, today: today) })
         let started = saved.filter { $0.hasStarted(now: now, today: today) }
-        let selectedIDs = WatchlistEstimate(savedUpcoming).countedIDs
+        // A pick with no saved odds can still get a quote from a sportsbook.
+        let savedIDs = WatchlistEstimate(savedUpcoming).countedIDs
+        let requested = savedUpcoming.filter { savedIDs.contains($0.id) || $0.price == nil }
         let coverage = WatchlistCoverage(
-            picks: savedUpcoming.filter { selectedIDs.contains($0.id) },
+            picks: savedUpcoming,
             links: loadingLinks ? [:] : linkRows, failed: failedGames, chosen: chosenBook,
             preferred: BetslipBook.preferred(SportsbookPreference.selectedBookKeys)
         )
         let upcoming = savedUpcoming.map(coverage.selected.priced)
-        let estimate = WatchlistEstimate(upcoming)
+        let estimate = WatchlistEstimate(upcoming, quotedIDs: coverage.quotedIDs)
         return NavigationStack {
             Group {
                 if saved.isEmpty {
@@ -104,8 +106,8 @@ struct WatchlistSheet: View {
             }
             .background(Color.appSurface.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { undoRow }
-            .task(id: [String(retry)] + upcoming.map { $0.id + (estimate.countedIDs.contains($0.id) ? "+" : "-") }) {
-                await loadBetslipLinks(upcoming.filter { estimate.countedIDs.contains($0.id) })
+            .task(id: [String(retry)] + requested.map(\.id)) {
+                await loadBetslipLinks(requested)
             }
             .alert("Price pending", isPresented: $showingPriceInfo) {
                 Button("OK", role: .cancel) {}
@@ -118,7 +120,7 @@ struct WatchlistSheet: View {
                 Button("Open \(offer.count) at \(offer.book.title)") { launch(offer) }
                 Button("Cancel", role: .cancel) {}
             } message: { offer in
-                Text("Only \(offer.count) of \(offer.total) picks will open. Your estimate includes all \(offer.total).\n\nLeft out\n" +
+                Text("Only \(offer.count) of \(offer.total) picks will open. You selected \(offer.total).\n\nLeft out\n" +
                     offer.omitted.map { "• \($0.title) · \($0.matchup)" }.joined(separator: "\n"))
             }
             .task(id: started.map(\.id)) { await refreshResults(started) }
@@ -175,7 +177,6 @@ struct WatchlistSheet: View {
 
     private func list(upcoming: [WatchlistPick], started: [WatchlistPick], estimate: WatchlistEstimate, coverage: WatchlistCoverage, now: Date) -> some View {
         let pendingPrices = upcoming.filter(coverage.selected.pricePending).count
-        let crowded = Dictionary(grouping: upcoming.filter(\.canCount), by: \.gameKey).contains { $0.value.count > 1 }
         return List {
             if !upcoming.isEmpty {
                 Section {
@@ -206,10 +207,6 @@ struct WatchlistSheet: View {
                         Text("\(estimate.count) selected").font(.caption)
                     }
                     .textCase(nil)
-                } footer: {
-                    if crowded {
-                        Text("One pick per game counts. Combining picks from the same game needs a sportsbook’s own quote.")
-                    }
                 }
             }
             if upcoming.contains(where: { $0.sameGameTicket == nil }) {
@@ -221,7 +218,7 @@ struct WatchlistSheet: View {
                         .listRowBackground(Color.appSurfaceElevated)
                 } header: {
                     HStack {
-                        Text("Estimate")
+                        Text(estimate.decimal == nil && estimate.count > 0 ? "Betslip" : "Estimate")
                         Spacer()
                         Text("\(estimate.count) \(estimate.count == 1 ? "pick" : "picks")").font(.caption)
                     }
@@ -255,7 +252,10 @@ struct WatchlistSheet: View {
 
     @ViewBuilder private func row(_ pick: WatchlistPick, estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date, offer: WatchlistCoverage.Offer?) -> some View {
         let isCounted = estimate.countedIDs.contains(pick.id)
-        let rival = isCounted ? nil : picks.first { $0.gameKey == pick.gameKey && estimate.countedIDs.contains($0.id) }
+        let selectable = estimate.selectableIDs.contains(pick.id)
+        let rival = isCounted ? nil : picks.first {
+            $0.selectionGroup == pick.selectionGroup && estimate.countedIDs.contains($0.id)
+        }
         if let ticket = pick.sameGameTicket {
             ticketDetails(ticket, pick: pick, now: now)
                 .listRowBackground(Color.appSurfaceElevated)
@@ -265,14 +265,14 @@ struct WatchlistSheet: View {
         } else if let route = PlayerPropRoute(pick) {
             HStack(spacing: 8) {
                 Button { store.setCounted(pick, !isCounted, for: user) } label: {
-                    Image(systemName: isCounted ? "checkmark.circle.fill" : pick.canCount ? "circle" : "circle.dashed")
+                    Image(systemName: isCounted ? "checkmark.circle.fill" : selectable ? "circle" : "circle.dashed")
                         .font(.title3).foregroundStyle(isCounted ? Color.appPrimary : Color.appTextMuted)
                         .frame(width: 40, height: 44)
                 }
-                .disabled(!pick.canCount)
-                .accessibilityLabel(isCounted ? "Exclude from estimate" : "Count in estimate")
+                .disabled(!selectable)
+                .accessibilityLabel(isCounted ? "Deselect pick" : "Select pick")
                 Button { propRoute = route } label: {
-                    details(pick, now: now, note: note(pick, rival: rival), offer: offer).contentShape(Rectangle())
+                    details(pick, now: now, note: note(pick, rival: rival, selectable: selectable), offer: offer).contentShape(Rectangle())
                 }
             }
             .buttonStyle(.plain)
@@ -281,28 +281,28 @@ struct WatchlistSheet: View {
             .accessibilityAction(named: "Remove from Watchlist") { remove([pick]) }
             .accessibilityIdentifier("watchlist.pick.\(pick.id)")
         } else {
-            gameRow(pick, isCounted: isCounted, rival: rival, now: now, offer: offer)
+            gameRow(pick, isCounted: isCounted, selectable: selectable, rival: rival, now: now, offer: offer)
         }
     }
 
-    private func gameRow(_ pick: WatchlistPick, isCounted: Bool, rival: WatchlistPick?, now: Date, offer: WatchlistCoverage.Offer?) -> some View {
+    private func gameRow(_ pick: WatchlistPick, isCounted: Bool, selectable: Bool, rival: WatchlistPick?, now: Date, offer: WatchlistCoverage.Offer?) -> some View {
         Button { store.setCounted(pick, !isCounted, for: user) } label: {
             HStack(spacing: 12) {
-                Image(systemName: isCounted ? "checkmark.circle.fill" : pick.canCount ? "circle" : "circle.dashed")
+                Image(systemName: isCounted ? "checkmark.circle.fill" : selectable ? "circle" : "circle.dashed")
                     .font(.title3)
                     .foregroundStyle(isCounted ? Color.appPrimary : Color.appTextMuted)
                     .contentTransition(.symbolEffect(.replace))
-                details(pick, now: now, note: note(pick, rival: rival), offer: offer)
+                details(pick, now: now, note: note(pick, rival: rival, selectable: selectable), offer: offer)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!pick.canCount)
+        .disabled(!selectable)
         .listRowBackground(Color.appSurfaceElevated)
         .sensoryFeedback(.selection, trigger: isCounted)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isCounted ? .isSelected : [])
-        .accessibilityHint(!pick.canCount ? "" : isCounted ? "Leaves this pick out of the estimate" : "Counts this pick in the estimate")
+        .accessibilityHint(!selectable ? "" : isCounted ? "Deselects this pick" : "Selects this pick")
         .accessibilityAction(named: "Remove from Watchlist") { remove([pick]) }
         .accessibilityIdentifier("watchlist.pick.\(pick.id)")
     }
@@ -403,10 +403,11 @@ struct WatchlistSheet: View {
         .padding(.vertical, 6)
     }
 
-    private func note(_ pick: WatchlistPick, rival: WatchlistPick?) -> String? {
+    private func note(_ pick: WatchlistPick, rival: WatchlistPick?, selectable: Bool) -> String? {
         if pick.side == .undecided { return "No side picked, so it isn’t counted" }
-        if pick.price == nil { return "Price pending · Not counted" }
-        if let rival { return "Same game as \(rival.title). Tap the circle to swap" }
+        if !selectable { return "Price pending · Not counted" }
+        if let rival { return "Tap to replace \(rival.title)" }
+        if pick.price == nil { return "Check another sportsbook for odds" }
         if let old = pick.savedPrice, old != pick.price { return "Was \(HomeFeedFormat.price(old)) when saved" }
         return nil
     }
@@ -522,13 +523,16 @@ struct WatchlistSheet: View {
                 let fresh = rows.filter { ($0.updatedAt?.timeIntervalSinceNow ?? 0) > -age }
                 let needsLink = BetslipBook.allCases.contains { book in
                     let offer = WatchlistCoverage.Offer(book: book, picks: [pick], links: [key: fresh], failed: [])
-                    return offer.rows.first.map { upcoming.count > 1 && !BetslipLinksService.canCombine($0) } ?? true
+                    guard let row = offer.rows.first else { return true }
+                    return WatchlistPick.valid(row.price) == nil ||
+                        (upcoming.count > 1 && !BetslipLinksService.canCombine(row))
                 }
                 return needsLink ? target.market : nil
             })
             guard !markets.isEmpty else { continue }
+            // One refresh per event. The server accepts up to twelve distinct markets.
             if let updated = try? await BetslipLinksService.refresh(sport: parts.sport, gameId: parts.gameId,
-                                                                 markets: Array(markets)),
+                                                                 markets: Array(markets.sorted().prefix(12))),
                !Task.isCancelled {
                 linkRows[key] = updated
             }
@@ -547,6 +551,9 @@ struct WatchlistSheet: View {
     private func availability(_ offer: WatchlistCoverage.Offer) -> String {
         if loadingLinks { return "Checking availability…" }
         if offer.partial { return "\(offer.count) of \(offer.total) picks will open" }
+        if Set(offer.included.map(\.gameKey)).count < offer.count {
+            return "Review \(offer.count) picks at the sportsbook"
+        }
         if offer.total == 1, let price = optionDetail(offer.rows) { return "1 of 1 available · \(price)" }
         return "\(offer.count) of \(offer.total) \(offer.total == 1 ? "pick" : "picks") available"
     }
@@ -656,9 +663,16 @@ struct WatchlistSheet: View {
     private func totals(_ estimate: WatchlistEstimate, picks: [WatchlistPick], now: Date, coverage: WatchlistCoverage) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if estimate.count > 0 {
-                // Kept off the slider, whose thumb must follow the finger.
-                headline(estimate).animation(reduceMotion ? nil : .snappy, value: wager)
-                wagerSlider(estimate)
+                if let profit = estimate.profit(wager: wager) {
+                    headline(estimate, profit: profit).animation(reduceMotion ? nil : .snappy, value: wager)
+                    wagerSlider(estimate)
+                } else {
+                    Text(estimate.sameGame ? "Same-game parlay" : "Price at sportsbook")
+                        .font(.headline)
+                    Text("The sportsbook confirms which picks can be combined and sets the final odds.")
+                        .font(.subheadline).foregroundStyle(Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 #if DEBUG
                 if estimate.count >= 2, WatchlistBookSample.bundled?.offersLinkTest(now: now) == true {
                     Button("Review in a sportsbook (test)", systemImage: "hammer") {
@@ -669,11 +683,13 @@ struct WatchlistSheet: View {
                 }
                 #endif
                 betslipBar(coverage)
-                Text([ageNote(estimate, picks: picks, now: now),
-                      "Estimate for \(estimate.count) selected \(estimate.count == 1 ? "pick" : "picks") at \(coverage.selected.priceSource). Check final odds at the sportsbook. WagerProof doesn’t place bets."]
-                    .compactMap { $0 }.joined(separator: " "))
-                    .font(.caption2).foregroundStyle(Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if estimate.decimal != nil {
+                    Text([ageNote(estimate, picks: picks, now: now),
+                          "Estimate for \(estimate.count) selected \(estimate.count == 1 ? "pick" : "picks") at \(coverage.selected.priceSource). Check final odds at the sportsbook. WagerProof doesn’t place bets."]
+                        .compactMap { $0 }.joined(separator: " "))
+                        .font(.caption2).foregroundStyle(Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text("No picks counted").font(.headline)
                 Text("Tap a pick with a price to add it.").font(.callout).foregroundStyle(Color.appTextSecondary)
@@ -685,7 +701,7 @@ struct WatchlistSheet: View {
     }
 
     /// The two numbers that matter: what the wager wins and the combined odds.
-    private func headline(_ estimate: WatchlistEstimate) -> some View {
+    private func headline(_ estimate: WatchlistEstimate, profit: Double) -> some View {
         let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: 16))
@@ -693,7 +709,7 @@ struct WatchlistSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(estimate.count == 1 ? "If it wins" : estimate.count == 2 ? "If both win" : "If all \(estimate.count) win")
                     .font(.caption).foregroundStyle(Color.appTextSecondary)
-                Text("\(WatchlistWager.money(Double(wager))) to win \(WatchlistWager.money(estimate.profit(wager: wager)))")
+                Text("\(WatchlistWager.money(Double(wager))) to win \(WatchlistWager.money(profit))")
                     .font(.title2.weight(.bold)).monospacedDigit().contentTransition(.numericText())
                     .lineLimit(1).minimumScaleFactor(0.6)
             }

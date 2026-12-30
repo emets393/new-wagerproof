@@ -224,6 +224,7 @@ struct WatchlistBookLink: Equatable {
 struct WatchlistHandoff: Equatable {
     struct Match: Equatable {
         let eventID: String
+        let marketGroup: String
         let selection: WatchlistBookSelection?
         /// The book's own words for the bet, so a wrong match is easy to spot.
         let wording: String
@@ -286,8 +287,8 @@ struct WatchlistHandoff: Equatable {
             if sample.pricesOnly == true {
                 return "Price preview only. This snapshot has no sportsbook IDs, so it can’t preload a betslip."
             }
-            // Two legs from one game are priced together, never multiplied.
-            if Set(matches.map(\.eventID)).count < matches.count { return "Two legs are from the same game." }
+            let markets = matches.map { [$0.eventID, $0.marketGroup] }
+            if Set(markets).count < matches.count { return "Two legs compete in the same market." }
             return nil
         }
         let blocker = problem()
@@ -410,7 +411,9 @@ struct WatchlistHandoff: Equatable {
         let point = outcome.point.map {
             $0.formatted(.number.precision(.fractionLength(0...2)).sign(strategy: market == "spreads" ? .always(includingZero: false) : .automatic))
         }
-        return Match(eventID: rows[0].id, selection: selection,
+        let group = market == "spreads" || market == "h2h" ? "result" : market
+        return Match(eventID: rows[0].id, marketGroup: group + "|" + (outcome.description ?? "").lowercased(),
+                     selection: selection,
                      wording: [outcome.description, outcome.name, point].compactMap { $0 }.joined(separator: " "), price: price)
     }
 

@@ -41,7 +41,7 @@ struct WatchlistPick: Codable, Identifiable, Equatable {
     let savedAt: Date
     /// The user unticked it. It stays saved.
     var isExcluded = false
-    /// Set when the user chose this over another pick from the same game.
+    /// Set when the user chose this over another pick in this market.
     var chosenAt: Date?
 
     /// An SGP is a single saved item. Its leg prices are historical references,
@@ -57,6 +57,50 @@ struct WatchlistPick: Codable, Identifiable, Equatable {
         // A future ticket without a verified time leaves the active list
         // on game day until the feed can verify a kickoff.
         return sameGameTicket == nil ? dateKey < today : dateKey <= today
+    }
+
+    /// A result (moneyline or spread), a total and each player/stat are
+    /// independent selections. Alternate lines and opposing sides compete
+    /// within that selection, even if the book moves both to the same line.
+    struct SelectionGroup: Hashable {
+        let game: String
+        let period: String
+        let market: String
+    }
+
+    var selectionGroup: SelectionGroup {
+        if market == .prop {
+            return SelectionGroup(game: gameKey, period: "full", market: "prop:" + (propKey?.lowercased() ?? id))
+        }
+        let text = title.lowercased()
+        let half = text.range(of: #"\b(1h|h1|1st half|first half)\b"#, options: .regularExpression) != nil
+        let firstFive = text.range(of: #"\b(f5|1st 5|first 5)\b"#, options: .regularExpression) != nil
+        let period = half ? "half" : firstFive ? "five" : "full"
+        let kind: String
+        switch periodMarket ?? market {
+        case .spread, .moneyline: kind = "result"
+        case .total: kind = "total"
+        default:
+            // Legacy period picks predate periodMarket.
+            kind = half || firstFive ? (side == .over || side == .under ? "total" : "result") : "custom"
+        }
+        return SelectionGroup(game: gameKey, period: period, market: kind)
+    }
+
+    /// Do not silently replace an unticked selection with an alternate.
+    /// Preserve every unrelated market, including those on the same game.
+    static func select(_ pick: Self, counted: Bool, in saved: inout [Self]) {
+        let group = pick.selectionGroup
+        for index in saved.indices where saved[index].gameKey == pick.gameKey &&
+            saved[index].sameGameTicket == nil && saved[index].selectionGroup == group {
+            if !counted {
+                saved[index].isExcluded = true
+                saved[index].chosenAt = nil
+            } else if saved[index].id == pick.id {
+                saved[index].isExcluded = false
+                saved[index].chosenAt = Date()
+            }
+        }
     }
 
     /// True when this bet winning means `other` has also won: Chiefs ML covers
@@ -149,17 +193,23 @@ extension WatchlistPick {
     }
 }
 
-/// The combined estimate. Multiplying prices is only fair for separate games,
-/// so without a sportsbook's joint quote one pick per game counts.
+/// Selection is separate from pricing. The sportsbook must quote correlated legs.
 struct WatchlistEstimate: Equatable {
+    let selectableIDs: Set<String>
     let countedIDs: Set<String>
-    let decimal: Double
+    let sameGame: Bool
+    let decimal: Double?
 
-    init(_ picks: [WatchlistPick]) {
-        let games = Dictionary(grouping: picks.filter { $0.canCount && !$0.isExcluded }, by: \.gameKey)
-        let counted = games.values.compactMap(Self.winner)
+    init(_ picks: [WatchlistPick], quotedIDs: Set<String> = []) {
+        let selectable = picks.filter { $0.canCount || quotedIDs.contains($0.id) }
+        selectableIDs = Set(selectable.map(\.id))
+        let groups = Dictionary(grouping: selectable.filter { !$0.isExcluded }, by: \.selectionGroup)
+        let counted = groups.values.compactMap(Self.winner)
         countedIDs = Set(counted.map(\.id))
-        decimal = counted.reduce(1) { $0 * Self.decimal($1.price ?? 100) }
+        sameGame = Set(counted.map(\.gameKey)).count < counted.count
+        let prices = counted.compactMap(\.price)
+        decimal = !sameGame && prices.count == counted.count && !prices.isEmpty
+            ? prices.reduce(1) { $0 * Self.decimal($1) } : nil
     }
 
     /// The user's own choice wins. Otherwise the pick saved first counts, unless
@@ -177,14 +227,15 @@ struct WatchlistEstimate: Equatable {
     }
 
     var count: Int { countedIDs.count }
-    var impliedChance: Double { 1 / decimal }
+    var impliedChance: Double? { decimal.map { 1 / $0 } }
     /// What the bet would win on top of the wager, which is how a sportsbook
     /// words "to win". The wager itself comes back separately.
-    func profit(wager: Int) -> Double { Double(wager) * (decimal - 1) }
+    func profit(wager: Int) -> Double? { decimal.map { Double(wager) * ($0 - 1) } }
 
     /// What the prices alone imply, with the sportsbook's margin still inside.
     /// Never rounds to a certain win or loss.
     var chanceText: String {
+        guard let impliedChance else { return "—" }
         if impliedChance < 0.001 { return "under 0.1%" }
         if impliedChance > 0.99 { return "over 99%" }
         return impliedChance.formatted(.percent.precision(.fractionLength(impliedChance < 0.1 ? 1 : 0)))
@@ -192,7 +243,7 @@ struct WatchlistEstimate: Equatable {
 
     /// Rounded only here. Capped because a very long list outgrows Int.
     var american: Int? {
-        guard count > 0, decimal > 1 else { return nil }
+        guard let decimal, decimal > 1 else { return nil }
         let value = decimal >= 2 ? (decimal - 1) * 100 : -100 / (decimal - 1)
         return Int(min(max(value.rounded(), -1_000_000_000), 1_000_000_000))
     }
@@ -243,20 +294,24 @@ enum WatchlistShare {
         var parts = ["WagerProof Watchlist"]
         if !counted.isEmpty {
             parts.append(counted.enumerated().map { leg($1, "\($0 + 1).") }.joined(separator: "\n"))
-            if let odds = estimate.american {
+            if let odds = estimate.american, let profit = estimate.profit(wager: wager) {
                 parts.append("""
                 \(counted.count == 1 ? "Odds" : "Combined odds"): \(price(odds)) (estimate)
-                \(WatchlistWager.money(Double(wager))) to win \(WatchlistWager.money(estimate.profit(wager: wager)))
+                \(WatchlistWager.money(Double(wager))) to win \(WatchlistWager.money(profit))
                 Implied chance: \(estimate.chanceText)
                 """)
+            } else {
+                parts.append("Check the sportsbook for eligibility and combined odds.")
             }
         }
         if !others.isEmpty {
-            let heading = counted.isEmpty ? "Saved picks" : "Also saved, not in these odds"
+            let heading = counted.isEmpty ? "Saved picks" : estimate.decimal == nil ? "Also saved" : "Also saved, not in these odds"
             parts.append("\(heading):\n" + others.map { leg($0, "•") }.joined(separator: "\n"))
         }
-        parts.append(counted.isEmpty ? "Check current prices at your sportsbook."
-            : "Worked out from \(priceSource). Not a sportsbook quote or a prediction. Check current prices at your sportsbook.")
+        if estimate.decimal != nil || counted.isEmpty {
+            parts.append(counted.isEmpty ? "Check current prices at your sportsbook."
+                : "Worked out from \(priceSource). Not a sportsbook quote or a prediction. Check current prices at your sportsbook.")
+        }
         return parts.joined(separator: "\n\n")
     }
 }
