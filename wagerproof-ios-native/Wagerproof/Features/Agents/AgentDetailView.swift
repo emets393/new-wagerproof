@@ -397,37 +397,36 @@ struct AgentDetailView: View {
     private func profileMessage(for agent: Agent) -> AgentVoice.Message? {
         guard isOwnAgent, canSeePicks, store.snapshot?.agent != nil else { return nil }
         if case .failed = store.snapshotLoadState { return nil }
-        let tone = AgentVoice.Tone(agent)
-        let log = tone("See my recent reviews in Activity.", professional: "Review the log in Activity.", cheeky: "Want receipts? Check Activity.")
+        let log = "See my recent reviews in Activity."
         if !agent.isActive && reviewMode != .reviewing {
-            return .init(tone("I’m paused.", professional: "Reviews paused.", cheeky: "On the bench for now."),
-                         tone("Use the switch to wake me.", professional: "Turn on Autopilot to resume.", cheeky: "Flip the switch. Put me in."), agent: agent)
+            return .init("I’m paused.",
+                         "Turn on Autopilot to resume.", agent: agent)
         }
         switch reviewMode {
         case .loading, .unavailable: return nil
         case .reviewing:
-            return .init(tone("I’m checking the board.", professional: "Review in progress.", cheeky: "Let’s see what the board’s hiding."),
-                         tone("Follow my progress below.", professional: "Review steps are below.", cheeky: "You can peek below."), agent: agent)
+            return .init("I’m checking the board.",
+                         "Follow my progress below.", agent: agent)
         case .finished(.failed):
-            return .init(tone("I couldn’t finish that review.", professional: "Review incomplete.", cheeky: "Hit a snag mid-review."),
+            return .init("I couldn’t finish that review.",
                          "See what happened below.", agent: agent)
         case .finished(.delayed):
-            return .init(tone("I’m waiting for an update.", professional: "Awaiting an update.", cheeky: "Still waiting. I’ve got time."),
+            return .init("I’m waiting for an update.",
                          "Pull down to check my status.", agent: agent)
         case .finished(.pass):
             let run = hasPassedToday ? store.todaysGenerationRun : nil
             let reason = run?.noGames == true
-                ? tone("No games in my sports.", professional: "No eligible games.", cheeky: "My leagues took the day off.")
+                ? "No games in my sports."
                 : run?.weakSlate == true
-                ? tone("I passed on a weak slate.", professional: "No picks met my criteria.", cheeky: "Even I’m passing on this board.")
-                : tone("No new picks this time.", professional: "No picks added.", cheeky: "Nothing new made the cut.")
+                ? "No picks met my criteria."
+                : "No new picks this time."
             return .init(reason, log, agent: agent)
         case .reviewed:
-            return .init(tone("I checked today’s board.", professional: "Today’s review is complete.", cheeky: "Board checked. Your move."), log, agent: agent)
+            return .init("I checked today’s board.", log, agent: agent)
         case .ready:
             guard canRegenerate else { return nil }
-            return .init(tone("Ready to check the board.", professional: "Ready for review.", cheeky: "Let me at that board."),
-                         tone("Swipe below to start.", professional: "Swipe to begin the review.", cheeky: "One swipe and I’m on it."), agent: agent)
+            return .init("Ready to check the board.",
+                         "Swipe below to start.", agent: agent)
         case .compact, .finished(.picks):
             let streak = store.snapshot?.performance?.currentStreak ?? 0
             if streak >= 3 {
@@ -441,7 +440,7 @@ struct AgentDetailView: View {
                     .prefix(10)
                 let wins = decisions.filter { $0.result == .won }.count
                 if decisions.count == 10, wins >= 7 {
-                    return .init("I won \(wins) of my last 10 singles. Just saying.", log, agent: agent)
+                    return .init("I won \(wins) of my last 10 singles.", log, agent: agent)
                 }
             }
             let items = feedItems
@@ -453,21 +452,20 @@ struct AgentDetailView: View {
                (4...5).contains(strongest.confidence), case .pick(let pick) = strongest,
                !pick.pickSelection.isEmpty, pick.pickSelection.count <= 24 {
                 let name = pick.pickSelection, rating = "\(strongest.confidence)/5"
-                return .init(tone("I rated \(name) \(rating).", professional: "\(name) · \(rating) confidence",
-                                  cheeky: "Oh, hello. \(name) · \(rating)"),
-                             tone("Tap the pick for my reasons.", professional: "Tap to review the evidence.", cheeky: "Tap it. I can explain."), agent: agent)
+                return .init("I rated \(name) \(rating).",
+                             "Tap the pick for my reasons.", agent: agent)
             }
             let count = pending.count
             if count == 0 {
-                return .init(tone("My tickets have settled.", professional: "All tickets settled.", cheeky: "Final whistle. Grades are in."),
+                return .init("My tickets have settled.",
                              "See results in Performance.", agent: agent)
             }
             let sport = pending.first?.sportForFilter.flatMap { league in
                 pending.allSatisfy { $0.sportForFilter == league } ? " \(league.label)" : nil
             } ?? ""
             let tickets = "\(count) open\(sport) \(count == 1 ? "ticket" : "tickets")"
-            return .init(tone("I have \(tickets).", professional: "\(tickets) pending.", cheeky: "\(tickets). Care to peek?"),
-                         tone("Tap for my reasoning.", professional: "Tap to review each pick.", cheeky: "Go on. Check my work."), agent: agent)
+            return .init("I have \(tickets).",
+                         "Tap for my reasoning.", agent: agent)
         }
     }
 

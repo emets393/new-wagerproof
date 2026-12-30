@@ -52,10 +52,11 @@ public struct HomePick: Identifiable, Equatable, Sendable {
         public let spriteIndex: Int?
         public internal(set) var confidence: Int?
         public internal(set) var rationale: String?
+        public internal(set) var insights: [AgentInsight] = []
         public internal(set) var factors: [String] = []
         public internal(set) var explanation = ""
         public internal(set) var streak = 0
-        public internal(set) var opponents: [String] = []
+        public internal(set) var opponents: [Peer] = []
 
         public init(id: String, name: String, color: String, spriteIndex: Int?) {
             self.id = id
@@ -63,6 +64,67 @@ public struct HomePick: Identifiable, Equatable, Sendable {
             self.color = color
             self.spriteIndex = spriteIndex
         }
+    }
+
+    public struct Peer: Hashable, Sendable {
+        public let id: String
+        public let name: String
+        public let color: String
+        public let spriteIndex: Int?
+
+        init(_ agent: AgentRef) {
+            id = agent.id
+            name = agent.name
+            color = agent.color
+            spriteIndex = agent.spriteIndex
+        }
+    }
+
+    public enum TalkingPoint: Hashable, Sendable {
+        case peer(Peer, opposed: Bool)
+        case streak(Int)
+        case insight(AgentInsight)
+    }
+
+    /// Allocate once per lineup, independently of the order in which views load.
+    /// Prefer using the social slot for an agent without much evidence.
+    public var talkingPoints: [String: TalkingPoint] {
+        var result: [String: TalkingPoint] = [:]
+        let seed = id.hashValue.magnitude
+        let candidates = agents.filter { !$0.opponents.isEmpty || agents.count > 1 }
+        // Save unique facts for the agent who can tell them. A peer mention
+        // should never displace the only report of e.g. a ticket/money split.
+        let eligible = candidates.filter { $0.streak < 3 }
+        let counts = agents.flatMap { Set($0.insights.map(\.topic)) }.reduce(into: [String: Int]()) {
+            $0[$1, default: 0] += 1
+        }
+        let spare = eligible.filter { agent in
+            agent.insights.allSatisfy { counts[$0.topic, default: 0] > 1 }
+        }
+        let fewest = spare.map(\.insights.count).min()
+        let pool = agents.count == 1 ? eligible : spare.filter { $0.insights.count == fewest }
+        if !pool.isEmpty, agents.count > 1 || seed % 3 == 0 {
+            let speaker = pool[Int(seed % UInt(pool.count))]
+            let opposed = !speaker.opponents.isEmpty
+            let peers = opposed ? speaker.opponents : agents.filter { $0.id != speaker.id }.map(Peer.init)
+            if !peers.isEmpty {
+                result[speaker.id] = .peer(peers[Int(seed % UInt(peers.count))], opposed: opposed)
+            }
+        }
+        var used = Set<String>()
+        var mentionedStreak = false
+        for agent in agents where result[agent.id] == nil {
+            let options = agents.count > 1 ? agent.insights.sorted {
+                counts[$0.topic, default: 0] < counts[$1.topic, default: 0]
+            } : agent.insights
+            if let angle = AgentInsight.choose(from: options, sharing: agents.count > 1, used: &used) {
+                result[agent.id] = .insight(angle)
+            } else if agent.streak >= 3 && !mentionedStreak {
+                result[agent.id] = .streak(agent.streak)
+                mentionedStreak = true
+            }
+        }
+        return result
     }
 
     public struct Prop: Equatable, Sendable {

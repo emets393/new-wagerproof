@@ -920,6 +920,8 @@ public struct HomeFeedBuilder {
             // Some model rows supply a line without a price. Only an exact
             // match may contribute its ticket odds, never override a live quote.
             if pick.price == nil { pick.price = odds }
+            var agent = agent
+            agent.insights = AgentInsight.options(title: pick.title, factors: agent.factors, reason: agent.explanation)
             pick.agents.append(agent)
             byId[id] = pick
         }
@@ -953,6 +955,7 @@ public struct HomeFeedBuilder {
                     game: game, prop: prop, side: side, line: line, price: odds, strength: Scale.minimum, reasons: [confidence]
                 ) else { continue }
                 if byId[row.id] == nil {
+                    agent.insights = AgentInsight.options(title: row.title, factors: agent.factors, reason: agent.explanation)
                     row.agents = [agent]
                     byId[row.id] = row
                     order.append(row.id)
@@ -1019,7 +1022,7 @@ public struct HomeFeedBuilder {
                   row.market == .moneyline || (row.line != nil && peer.line == (row.market == .spread ? row.line.map { -$0 } : row.line)) else { continue }
             for index in row.agents.indices {
                 let me = row.agents[index].id
-                row.agents[index].opponents = peer.agents.filter { $0.id != me }.map(\.name)
+                row.agents[index].opponents = peer.agents.filter { $0.id != me }.map(HomePick.Peer.init)
             }
             byId[id] = row
         }

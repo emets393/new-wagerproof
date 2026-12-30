@@ -145,12 +145,83 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual(picks[0].agents.map(\.confidence), [4, 2])
         XCTAssertEqual(picks[0].agents.first?.factors, ["Home form"])
         XCTAssertEqual(picks[0].agents.first?.explanation, "Longer explanation")
-        XCTAssertEqual(picks[0].agents.first?.opponents, ["Atlas"])
-        XCTAssertEqual(picks[1].agents.first?.opponents, ["Line Hawk", "Tempo"])
+        XCTAssertEqual(picks[0].agents.first?.opponents.map(\.name), ["Atlas"])
+        XCTAssertEqual(picks[1].agents.first?.opponents.map(\.name), ["Line Hawk", "Tempo"])
         XCTAssertEqual(picks[0].agents.map(\.rationale), ["Home form", "Rest advantage"])
         XCTAssertEqual(picks[0].price, -110)
         XCTAssertTrue(picks[0].reasons.contains(.init("Scout", "took it at −3")))
         XCTAssertEqual(picks[1].agents.map(\.name), ["Atlas"])
+    }
+
+    func testTalkingPointsShareOneSocialSlotAndSkipDuplicateFacts() throws {
+        let roster = ["a", "b", "c", "d", "e"].map { agent($0, $0) }
+        let tickets = roster.map { pick($0.id, "Celtics -3.5", factors: ["Model spread edge: 2.21 points", "Signal season record: 10-2"]) }
+        let row = try XCTUnwrap(build([nba()], picks: tickets, agents: roster).first)
+        let plan = row.talkingPoints
+        XCTAssertEqual(plan, row.talkingPoints)
+        let mentions = plan.compactMap { id, point -> String? in
+            guard case let .peer(peer, opposed) = point else { return nil }
+            XCTAssertNotEqual(peer.id, id)
+            XCTAssertFalse(opposed)
+            return peer.id
+        }
+        XCTAssertEqual(mentions.count, 1)
+        let insights = plan.values.compactMap { point -> String? in
+            if case let .insight(insight) = point { return insight.topic }
+            return nil
+        }
+        XCTAssertEqual(insights.sorted(), ["model", "signal"])
+        XCTAssertEqual(plan.count, 3)
+    }
+
+    func testCommentaryUsesTicketLineAndRejectsModelProse() throws {
+        let insight = try XCTUnwrap(AgentInsight.options(title: "Over 22.5 1H", factors: ["1H model total 26.1 vs 18.5 signal line"], reason: "").first)
+        XCTAssertTrue(insight.resolve("B").contains("22.5"))
+        XCTAssertTrue(insight.resolve("B").contains("halftime"))
+        XCTAssertFalse(insight.resolve("B").contains("18.5"))
+        XCTAssertEqual(insight.resolve("Jets minus 4.5"), insight.lines.first)
+        XCTAssertEqual(insight.resolve(""), insight.lines.first)
+        XCTAssertTrue(AgentInsight.options(title: "Over 22.5 1H", factors: ["Model total 45.8 vs market 37.5"], reason: "").isEmpty)
+    }
+
+    func testDirectSpreadUsesOnlyMatchingTeamAndPeriod() throws {
+        let reason = "The first-half model makes Houston -11.49 versus a market line of -3.5."
+        let options = AgentInsight.options(title: "Houston Rockets 1H -3.5", factors: [], reason: reason)
+        let first = try XCTUnwrap(options.first)
+        XCTAssertTrue(first.lines.allSatisfy { $0.contains("-11.5") && $0.contains("-3.5") })
+        XCTAssertTrue(AgentInsight.options(title: "Houston Rockets -3.5", factors: [], reason: reason).isEmpty)
+        XCTAssertTrue(AgentInsight.options(title: "Boston 1H -3.5", factors: [], reason: reason).isEmpty)
+    }
+
+    func testUsefulComparisonBeatsStreakAndGenericRecord() throws {
+        var row = try XCTUnwrap(build([nba()], picks: [pick("a", "Celtics -3.5", factors: [
+            "Model home cover probability: 67.58%", "Signal season record: 10-2"
+        ])], agents: [agent("a", "One")]).first)
+        row.agents[0].streak = 5
+        guard case let .insight(insight) = row.talkingPoints["a"] else { return XCTFail("Missing pick evidence") }
+        XCTAssertTrue(insight.lines.allSatisfy { $0.contains("67.6%") && $0.contains("3.5") })
+    }
+
+    func testCombinedStatsAndNoInventedROI() throws {
+        let options = AgentInsight.options(title: "Reed Over 23.5 Points + Rebounds + Assists",
+            factors: ["L5 average: 18.4", "Back-test: 55% ROI"], reason: "Season hit rate 60%")
+        XCTAssertEqual(options.count, 1)
+        XCTAssertTrue(options[0].lines.allSatisfy { $0.contains("18.4 PRA") })
+    }
+
+    func testMoneySplitKeepsPercentSignsAndCadenceIgnoresNumbers() throws {
+        let split = try XCTUnwrap(AgentInsight.options(title: "Houston 1H -3.5",
+            factors: ["Public spread money also leans Houston 77% vs 68% of tickets"], reason: "").first)
+        XCTAssertTrue(split.lines.allSatisfy { $0.contains("77%") && $0.contains("68%") })
+        XCTAssertEqual(AgentInsight.cadence("My edge is 2.21."), AgentInsight.cadence("My edge is 7.9."))
+    }
+
+    func testSparseLineupDoesNotRepeatAgreementOrRatings() throws {
+        let roster = ["a", "b", "c", "d"].map { agent($0, $0) }
+        let tickets = roster.map { pick($0.id, "Celtics -3.5") }
+        let row = try XCTUnwrap(build([nba()], picks: tickets, agents: roster).first)
+        XCTAssertEqual(row.talkingPoints.count, 1)
+        XCTAssertEqual(Set(row.talkingPoints.values).count, 1)
     }
 
     func testBanterIgnoresDifferentLinesAndPeriods() {

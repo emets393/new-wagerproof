@@ -116,7 +116,7 @@ struct HomePickRow: View {
                     .opacity(speech == nil ? 1 : 0)
                     .overlay(alignment: .trailing) {
                         if let speech, let lead = pick.agents.first {
-                            AgentSpeechBubble(text: speech, accent: AgentColorPalette.primary(for: lead.color), compact: true)
+                            AgentSpeechBubble(text: speech, accent: AgentColorPalette.primary(for: lead.color), compact: true, peer: AgentVoice.Cue(pick, lead).peer)
                                 .offset(x: 6, y: 2)
                                 .allowsHitTesting(false)
                                 .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
@@ -160,14 +160,19 @@ private struct HomeAgentSummary: View {
                 }
                 ForEach(pick.agents) { agent in
                     Divider()
-                    HStack(spacing: 10) {
-                        AgentPortrait(
-                            index: agent.spriteIndex.flatMap { (0...7).contains($0) ? $0 : nil } ?? AgentSpriteIndex.forSeed(agent.id),
-                            color: AgentColorPalette.primary(for: agent.color), size: 34
-                        )
-                        .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(agent.name).font(.subheadline.bold())
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(agent.name).font(.subheadline.bold())
+                        HStack(spacing: 5) {
+                            AgentPortrait(
+                                index: agent.spriteIndex.flatMap { (0...7).contains($0) ? $0 : nil } ?? AgentSpriteIndex.forSeed(agent.id),
+                                color: AgentColorPalette.primary(for: agent.color), size: 34
+                            )
+                            let cue = AgentVoice.Cue(pick, agent)
+                            if cue.point != nil {
+                                AgentReportComment(cue: cue, accent: AgentColorPalette.primary(for: agent.color))
+                            }
+                        }
+                        HStack(spacing: 8) {
                             if let stats = store?.agents.first(where: { $0.agent.id == agent.id })?.performance {
                                 Text("\(stats.recordLabel) · \(stats.netUnitsLabel)").font(.caption)
                             }
@@ -176,7 +181,6 @@ private struct HomeAgentSummary: View {
                             }
                         }
                     }
-                    AgentReportComment(cue: .init(pick, agent), accent: AgentColorPalette.primary(for: agent.color))
                     if let reason = agent.rationale, !reason.isEmpty {
                         Text(reason).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     }
@@ -198,10 +202,12 @@ private struct AgentReportComment: View {
     @State private var response: (cue: AgentVoice.Cue, text: String)?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "sparkles").foregroundStyle(accent).accessibilityHidden(true)
+        Group {
             if let line = response?.cue == cue ? response?.text : AgentVoice.cached(cue) {
-                Text(line).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                if !line.isEmpty {
+                    AgentLineLabel(text: line, peer: cue.peer)
+                        .font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 7) {
                     Capsule().fill(accent.opacity(0.5)).frame(height: 9)
@@ -212,9 +218,10 @@ private struct AgentReportComment: View {
                 .accessibilityLabel("Generating agent commentary")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12).padding(.vertical, 9).padding(.leading, 7)
+        .background {
+            SpeechShape().fill(accent.opacity(0.18)).scaleEffect(x: -1, y: 1)
+        }
         .task(id: cue) {
             let line = await AgentVoice.pickLine(cue)
             guard !Task.isCancelled else { return }
@@ -370,8 +377,9 @@ final class HomeMatchArrivals {
         let line = await AgentVoice.pickLine(.init(pick, agent))
         try Task.checkCancellation()
         guard visible.contains(pick.id), !scrolling, presenting == nil else { return }
-        lastSpeech = .now
         spoken.insert(pick.id)
+        guard !line.isEmpty else { return }
+        lastSpeech = .now
         withAnimation(reduced ? nil : .spring(duration: 0.3, bounce: 0.15)) {
             speech = (pick.id + "|" + agent.id, line)
         }
