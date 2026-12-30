@@ -54,6 +54,7 @@ beforeAll(async () => {
   `);
   await db.exec(migration);
   await db.exec(readFileSync(new URL('../migrations/20261224190000_agent_win_alerts_android.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../migrations/20261230180000_unified_win_alerts.sql', import.meta.url), 'utf8'));
 }, 30_000);
 afterAll(() => db.close());
 
@@ -170,7 +171,7 @@ describe('win alert safety', () => {
       [id(33), token('b'), owner, id(34), id(35)]);
     expect((await prepare((await claim())[0])).tokens.map((t: any) => t.id)).toEqual([id(33)]);
   });
-  it('sends to native Android, excluding Expo clients and superseded device registrations', async () => {
+  it('prefers native Android and falls back to Expo after a device changes accounts', async () => {
     const fcm = 'native:' + token('x');
     await db.exec('truncate user_push_tokens');
     await db.query(`insert into user_push_tokens values
@@ -183,7 +184,11 @@ describe('win alert safety', () => {
     ]);
     await db.query("insert into user_push_tokens values ($1, $2, $3, 'android', null, false, now() + interval '1 minute')",
       [id(43), other, fcm]);
-    expect((await db.query('select * from agent_win_alert_tokens($1)', [owner])).rows).toHaveLength(0);
+    const devices = async () => (await db.query('select id from agent_win_alert_tokens($1) order by id', [owner])).rows;
+    expect(await devices()).toEqual([{ id: id(41) }, { id: id(42) }]);
+    await db.query("insert into user_push_tokens values ($1,$2,$3,'android',null,false,now()+interval '1 minute')",
+      [id(44), other, 'ExpoPushToken[' + token('a') + ']']);
+    expect(await devices()).toEqual([{ id: id(42) }]);
   });
   it('closes a lost worker’s alert instead of sending it again', async () => {
     await win(101);

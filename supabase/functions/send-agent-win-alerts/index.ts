@@ -5,7 +5,7 @@
 //
 // Auth: x-internal-secret, or Bearer <SUPABASE_SERVICE_ROLE_KEY>.
 // Needs no new secrets. APNs and FCM delivery use ../shared/pushTransport.ts.
-// Not scheduled anywhere yet. To activate it, see
+// For scheduling and rollout, see
 // .claude/docs/agents/26_RESULTS_RECAP_AND_WIN_ALERTS.md.
 // =============================================================================
 

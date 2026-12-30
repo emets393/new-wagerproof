@@ -277,6 +277,7 @@ export function getRouteFromNotificationResponse(
   response: Notifications.NotificationResponse
 ): string | null {
   const data = response.notification.request.content.data;
+  if (data?.type === 'agent_wins') return '/(drawer)/(tabs)/agents';
   if (data?.type === 'auto_pick_ready' && data?.agent_id) {
     return `/(drawer)/(tabs)/agents/${data.agent_id}`;
   }
