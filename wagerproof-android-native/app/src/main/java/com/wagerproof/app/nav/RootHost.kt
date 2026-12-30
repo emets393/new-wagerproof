@@ -83,14 +83,6 @@ fun RootHost(modifier: Modifier = Modifier) {
     var resetPasswordPresented by remember { mutableStateOf(false) }
     var paywallDismissed by remember { mutableStateOf(false) }
 
-    /**
-     * Mirror of the paywall's resolved `paywall_close_enabled` metadata flag
-     * (AND-002). Starts false so back is swallowed while the offering is still
-     * loading — the hard gate is the default, and a soft gate arriving a moment
-     * late is far better than a hard gate that back walks straight through.
-     */
-    var paywallCloseEnabled by remember { mutableStateOf(false) }
-
     // iOS `body.task`: start the Supabase auth listener once. Idempotent.
     LaunchedEffect(Unit) {
         graph.auth.start()
@@ -338,21 +330,12 @@ fun RootHost(modifier: Modifier = Modifier) {
                 paywallDismissed = true
                 router.clearTestPaywallOverride()
             }
-            // Back does exactly what the paywall's own ✕ does — no more, no less,
-            // INCLUDING not existing. The gate hardness is remote-configured
-            // (`paywall_close_enabled`, default false = hard), and the paywall
-            // reports the resolved value up here so the ✕ and back can't disagree:
-            // a hard gate with a working back button is not a gate.
-            //
-            // The handler stays REGISTERED either way. Swallowing back is the
-            // point — letting it fall through reaches MainScaffold's handler,
-            // which is DISABLED at the Games tab root (exactly where a freshly
-            // onboarded user lands), so back would finish the Activity.
-            ModalOverlay(onBack = { if (paywallCloseEnabled) dismissPaywall() }) {
-                PostOnboardingPaywall(
-                    onUserDismissed = dismissPaywall,
-                    onCloseEnabledChanged = { paywallCloseEnabled = it },
-                )
+            // Back does exactly what the paywall's own ✕ does. It must be handled
+            // here: falling through reaches MainScaffold's handler, which is
+            // DISABLED at the Games tab root (exactly where a freshly onboarded
+            // user lands), so back would finish the Activity.
+            ModalOverlay(onBack = dismissPaywall) {
+                PostOnboardingPaywall(onUserDismissed = dismissPaywall)
             }
         }
 

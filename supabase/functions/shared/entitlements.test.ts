@@ -42,6 +42,15 @@ describe('authoritative tier resolver', () => {
     const state = await getVerifiedEntitlementState(client({ subscription_active: true, revenuecat_customer_id: 'old-id' }, { tier: 'premium', is_tiered_customer: true }), 'abc');
     expect(state).toMatchObject({ source: 'cache', tier: 'premium', isActive: false });
   });
+  it('does not unlock Pro for a customer ID or an expired legacy plan during an outage', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    for (const profile of [
+      { revenuecat_customer_id: 'lapsed' },
+      { subscription_active: true, subscription_expires_at: '2020-01-01T00:00:00Z' },
+    ]) {
+      expect((await resolvePremiumAccess(client(profile), 'abc')).hasPremiumAccess).toBe(false);
+    }
+  });
   it('preserves the existing legacy subscription fallback during an outage', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     const state = await getVerifiedEntitlementState(client({ subscription_active: true }), 'abc');

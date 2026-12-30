@@ -134,7 +134,7 @@ internal fun CustomPaywallView(
     onRetryCatalog: () -> Unit,
     /**
      * Secret-Settings debug preview flag. Renders the close control as a loud red
-     * DEBUG pill so a tester can escape the otherwise-hard onboarding paywall and
+     * DEBUG pill so a tester can tell a preview from the real paywall and
      * can never mistake a debug run for the real gate. Requires [allowClose] —
      * the host forces it on in debug.
      */
@@ -702,7 +702,7 @@ private fun PaywallTopBar(
         if (allowClose) {
             if (debugClose) {
                 // Deliberately loud: a tester can never mistake a debug run for
-                // the real hard onboarding gate, which has no close button.
+                // the real onboarding paywall, whose close is a quiet ✕.
                 Row(
                     modifier = Modifier
                         .height(34.dp)

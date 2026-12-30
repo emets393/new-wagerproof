@@ -40,12 +40,10 @@ import com.wagerproof.app.features.agents.creation.runAgentCreationPreflight
 import com.wagerproof.app.features.agents.sheets.AgentSharePreview
 import com.wagerproof.app.features.agents.sheets.AgentShareSheet
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
-import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.nav.LocalAppNavigator
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentBetItem
-import com.wagerproof.core.models.SubscriptionTier
 import com.wagerproof.core.services.AgentChatService
 import com.wagerproof.core.stores.AgentCreationStore
 import com.wagerproof.core.stores.AgentEntitlementsStore
@@ -62,10 +60,8 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun PublicAgentDetailScreen(agentId: String, modifier: Modifier = Modifier) {
-    TieredAccessGate(SubscriptionTier.PRO, "Agent Picks") {
-        AgentMotionProvider(enabled = !LocalFeatureGatePreview.current) {
-            PublicAgentDetail(agentId, modifier)
-        }
+    AgentMotionProvider(enabled = !LocalFeatureGatePreview.current) {
+        PublicAgentDetail(agentId, modifier)
     }
 }
 
@@ -99,7 +95,7 @@ private fun PublicAgentDetail(agentId: String, modifier: Modifier) {
 
     val agent: Agent? = store.snapshot?.agent
     val isOwnAgent = currentUserId != null && agent?.userId?.lowercase() == currentUserId
-    val canSeePicks = entitlements.canViewAgentPicks || isOwnAgent
+    val canSeePicks = entitlements.canViewAgentPicks
     val accent = agent?.let { AgentColorPalette.primary(it.avatarColor) } ?: AppColors.brandGreenBright
     val isFollowing = followOverride
         ?: followedIn(graph.followedAgents, agentId, currentUserId)
@@ -241,9 +237,9 @@ private fun PublicAgentDetail(agentId: String, modifier: Modifier) {
         }
     }
 
-    focus?.let { (items, index) -> AgentTicketFocus(items, index, agent, accent) { focus = null } }
+    focus?.takeIf { canSeePicks }?.let { (items, index) -> AgentTicketFocus(items, index, agent, accent) { focus = null } }
     sharing?.let { AgentShareSheet(it, onDismiss = { sharing = null }) }
-    if (showHistorySheet) PickHistorySheet(AgentTally.items(store), agent, accent, ownerStore = null) { showHistorySheet = false }
+    if (showHistorySheet && canSeePicks) PickHistorySheet(AgentTally.items(store), agent, accent, ownerStore = null) { showHistorySheet = false }
     notice?.let { AgentNoticeDialog(it) { notice = null } }
 }
 

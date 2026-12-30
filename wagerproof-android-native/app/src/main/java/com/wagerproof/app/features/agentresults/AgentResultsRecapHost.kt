@@ -16,7 +16,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.agents.medals.AgentMedalCatalog
-import com.wagerproof.core.models.SubscriptionTier
 import com.wagerproof.core.stores.AgentResultsRecapStore
 import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.RootRouter
@@ -61,8 +60,8 @@ internal fun AgentResultsRecapHost(userId: String?, blocked: Boolean) {
     val checkedUserId = userId?.lowercase()?.takeIf {
         graph.rootRouter.phase == RootRouter.Phase.Ready && !graph.proAccess.isPreviewing && !graph.homeFeed.isFixture
     }
-    // Waits for the plan too, since it decides whether medals can show.
-    val isReady = checkedUserId != null && !graph.proAccess.isLoading &&
+    // Results and medals describe agent picks, so both need Pro.
+    val isReady = checkedUserId != null && !graph.proAccess.isLoading && graph.proAccess.isPro &&
         graph.agents.userId.equals(checkedUserId, ignoreCase = true) && graph.agents.lastRefreshedAt != null
 
     val bound = remember(checkedUserId) { mutableStateOf(false) }
@@ -70,12 +69,11 @@ internal fun AgentResultsRecapHost(userId: String?, blocked: Boolean) {
         store.bind(checkedUserId)
         bound.value = true
         if (!isForeground || !isReady || store.presented != null) return@LaunchedEffect
-        // A plan without agent results can't see what its medals say about them.
-        store.check(graph.agents.agents.map { it.id }, includesMedals = !graph.proAccess.isTierRestricted(SubscriptionTier.PRO))
+        store.check(graph.agents.agents.map { it.id }, includesMedals = true)
     }
 
-    LaunchedEffect(store.pending?.id, isForeground) {
-        if (!isForeground || store.pending == null) return@LaunchedEffect
+    LaunchedEffect(store.pending?.id, isForeground, isReady) {
+        if (!isForeground || !isReady || store.pending == null) return@LaunchedEffect
         // After 30 seconds the recap waits for the next return instead of
         // interrupting whatever the user is doing.
         repeat(50) {

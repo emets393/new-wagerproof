@@ -116,9 +116,7 @@ object PaywallPlanResolver {
      *
      * Deliberately narrow: only real booleans and 0/1 numbers count, matching
      * what iOS's `as? Bool` NSNumber bridge accepts. A metadata value typed as
-     * the STRING `"true"` resolves to [default] on both platforms — for
-     * `paywall_close_enabled` (default false) that keeps the gate hard rather
-     * than softening it off a typo.
+     * the STRING `"true"` resolves to [default] on both platforms.
      */
     fun metadataBoolean(metadata: Map<String, Any?>, key: String, default: Boolean): Boolean =
         when (val raw = metadata[key]) {

@@ -24,8 +24,8 @@ fun SyncFeedWidgets(graph: AppGraph) {
         !owner.equals(graph.agents.userId, ignoreCase = true)) return
     val plan = WidgetAccess(
         picks = access.hasAccess(SubscriptionTier.STANDARD),
-        agents = !access.isTierRestricted(SubscriptionTier.PRO),
-        outliers = !access.isTierRestricted(SubscriptionTier.PREMIUM),
+        agents = access.isPro,
+        outliers = access.hasAccess(SubscriptionTier.PREMIUM),
     )
     val states = graph.games.loadState.values
     val settled = feed.hasBuilt && states.all { it == LoadState.Loaded || it is LoadState.Failed }

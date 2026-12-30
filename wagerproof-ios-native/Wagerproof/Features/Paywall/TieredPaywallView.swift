@@ -147,9 +147,10 @@ struct TieredPaywallView: View {
                     Spacer()
                     if allowClose {
                         Button(action: closeWithoutPurchase) {
-                            Image(systemName: "xmark").font(.system(size: 19, weight: .semibold))
+                            Image(systemName: "xmark").font(.system(size: 15, weight: .medium))
                                 .frame(width: 44, height: 44)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                                .foregroundStyle(.secondary)
+                                .contentShape(Rectangle())
                         }
                         .disabled(busy)
                         .accessibilityLabel("Close tiered paywall")

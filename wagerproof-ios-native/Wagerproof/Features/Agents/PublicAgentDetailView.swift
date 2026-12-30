@@ -69,8 +69,7 @@ struct PublicAgentDetailView: View {
         #endif
         return entitlements.canViewAgentPicks
     }
-    /// Owners can always view their own agent's picks/charts (web parity).
-    private var canSeePicks: Bool { canViewPicks || isOwnAgent }
+    private var canSeePicks: Bool { canViewPicks }
     private var isOwnAgent: Bool {
         guard let uid = currentUserId, let ownerId = agent?.userId else { return false }
         return uid == ownerId.lowercased()
@@ -86,7 +85,7 @@ struct PublicAgentDetailView: View {
     }
 
     var body: some View {
-        TieredAccessGate(minimum: .pro, title: "Agent Picks") { tierContent }
+        tierContent
     }
 
     @ViewBuilder

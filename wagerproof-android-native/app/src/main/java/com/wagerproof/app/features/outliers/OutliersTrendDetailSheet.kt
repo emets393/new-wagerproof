@@ -43,7 +43,7 @@ fun OutliersTrendDetailSheet(
         containerColor = Color.Transparent,
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
-        TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers") {
+        TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers", includesLegacyFree = true) {
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())

@@ -1,6 +1,5 @@
 package com.wagerproof.app.features.outliers
 
-import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.core.models.SubscriptionTier
 import androidx.compose.foundation.background
@@ -38,23 +37,19 @@ import kotlinx.coroutines.launch
  * The store is shell-hoisted (one fetch shared with Search's Outliers rail), so
  * we only kick a refresh from idle.
  *
+ * Parlay God is free here; [OutliersTrendsView] gates everything else.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OutliersScreen(modifier: Modifier = Modifier) {
-    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers") { OutliersScreenContent(modifier) }
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun OutliersScreenContent(modifier: Modifier = Modifier) {
     val featurePreview = LocalFeatureGatePreview.current
     val graph = appGraph()
     val store = graph.outliersTrends
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        if (featurePreview) return@LaunchedEffect
+    val canSeeTrends = graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)
+    LaunchedEffect(canSeeTrends) {
+        if (featurePreview || !canSeeTrends) return@LaunchedEffect
         // Only fetch when nothing has loaded yet — matches iOS `.task { if .idle }`.
         if (store.loadState is LoadState.Idle) store.refresh()
     }
@@ -72,8 +67,8 @@ private fun OutliersScreenContent(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = Spacing.lg, vertical = 2.dp),
         )
         PullToRefreshBox(
-            isRefreshing = store.isLoading,
-            onRefresh = { scope.launch { store.refresh() } },
+            isRefreshing = if (canSeeTrends) store.isLoading else graph.parlayGod.isLoading,
+            onRefresh = { scope.launch { if (canSeeTrends) store.refresh() else graph.parlayGod.refreshIfNeeded(force = true) } },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             OutliersTrendsView(store = store, modifier = Modifier.fillMaxSize())

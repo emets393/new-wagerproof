@@ -128,6 +128,13 @@ class HomeFeedStore(
     /** [picks] after the filters, in the chosen order. */
     val visible: List<HomePick> get() = listed.picks
 
+    /** The rows a free plan sees: the strongest game picks, whatever filters are set. */
+    val freePicks: List<HomePick> by derivedStateOf {
+        HomeFeedRanking.sorted(
+            picks.filter { it.kind == HomePick.Kind.GAME && it.side != HomePick.Side.UNDECIDED }, HomeFeedFilter.Sort.FOR_YOU, now,
+        ).take(FREE_PICKS)
+    }
+
     /**
      * While browsing props: every other posted prop that fits the filters, each with
      * its line and record but no side. Empty the rest of the time.
@@ -194,7 +201,7 @@ class HomeFeedStore(
 
     fun rebuild(input: HomeFeedBuilder.Input) {
         now = input.now
-        val next = HomeFeedBuilder(input.copy(agentPicks = agentPicks, nbaProps = if (input.includesProps) nbaRows else emptyList(), nbaPropDefs = nbaDefs))
+        val next = HomeFeedBuilder(input.copy(agentPicks = if (input.includesAgentPicks) agentPicks else emptyList(), nbaProps = if (input.includesProps) nbaRows else emptyList(), nbaPropDefs = nbaDefs))
         boards.clear()
         builder = next
         picks = next.build()
@@ -263,6 +270,7 @@ class HomeFeedStore(
     }
 
     companion object {
+        const val FREE_PICKS = 5
         private const val NBA_TTL_MS = 5 * 60 * 1000L
         fun gameKey(sport: GamesStore.Sport, gameId: String): String = "${sport.name}|${gameId.lowercase()}"
     }

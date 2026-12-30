@@ -45,12 +45,12 @@ private struct AgentResultsRecapHost: ViewModifier {
             }
             .task(id: CheckKey(userId: checkedUserId, isReady: isReady, foreground: scenePhase != .background)) {
                 store.bind(userId: checkedUserId)
-                guard scenePhase != .background, isReady, presented == nil else { return }
+                guard access.isPro, scenePhase != .background, isReady, presented == nil else { return }
                 // A plan without agent results can't see what its medals say about them.
-                await store.check(agentIDs: agentsStore.agents.map(\.id), includesMedals: !access.isTierRestricted(.pro))
+                await store.check(agentIDs: agentsStore.agents.map(\.id), includesMedals: access.isPro)
             }
             .task(id: PresentKey(recapID: store.pending?.id, foreground: scenePhase != .background)) {
-                guard scenePhase != .background, store.pending != nil else { return }
+                guard access.isPro, scenePhase != .background, store.pending != nil else { return }
                 await presentWhenClear()
             }
             .sheet(item: $presented, onDismiss: openRequestedAgent) { item in

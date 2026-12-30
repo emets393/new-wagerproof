@@ -100,7 +100,10 @@ serve(async (req) => {
     }
 
     const { isAdmin, entitlement: rcEntitlement, hasPremiumAccess } = await resolvePremiumAccess(serviceClient, userId);
-    if (!isAdmin && rcEntitlement?.isTieredCustomer && !hasPremiumAccess) {
+    // A snapshot returns profile metadata to free viewers. The RPC omits
+    // tickets, generation runs and parlays unless the viewer has Pro.
+    if (action !== 'detail_snapshot' && !isAdmin && !hasPremiumAccess &&
+        (rcEntitlement?.isTieredCustomer || action === 'picks_page')) {
       return errorResponse(403, 'Agent access requires WagerProof Pro.', { requiredTier: 'pro' });
     }
 
@@ -127,6 +130,16 @@ serve(async (req) => {
 
         const augmented = {
           ...(data as any),
+          // An older snapshot RPC may still grant owners their own tickets.
+          // Keep the response safe while the function and database roll out.
+          ...(!hasPremiumAccess && !isAdmin ? {
+            can_view_agent_picks: false,
+            todays_picks: [],
+            todays_parlays: [],
+            weekly_parlays: [],
+            todays_generation_run: null,
+            active_generation_run: null,
+          } : {}),
           _debug: {
             server_has_premium: hasPremiumAccess,
             server_is_admin: isAdmin,
