@@ -12,7 +12,7 @@ import UserNotifications
 ///
 /// Reached via the 2-tap shortcut on the App Version row in `SettingsView`.
 /// Surfaces dev-only toggles + diagnostics:
-///   - Simulate Freemium (force `RevenueCatStore.forceFreemiumMode = true`)
+///   - Simulate Freemium (uses the session preview when available)
 ///   - Admin Mode toggle (only shown when `adminMode.canEnableAdminMode`)
 ///   - WagerBot Voice (incubating — moved here from the public Settings page)
 ///   - Push diagnostics / register & test
@@ -35,6 +35,7 @@ struct SecretSettingsView: View {
     @State private var isTieredPaywallPresented = false
     @State private var isTieredPurchaseTestPresented = false
     @State private var isVoicePresented = false
+    @State private var showRelease = false
     @State private var isWeatherPreviewPresented = false
     @State private var isUpdatePromptPreviewPresented = false
     #if DEBUG
@@ -70,6 +71,10 @@ struct SecretSettingsView: View {
         NavigationStack {
             Form {
                 if ProAccessStore.previewAvailable { entitlementPreviewSection }
+                Section("Release tour") {
+                    Button("Replay What’s New") { showRelease = true }
+                        .accessibilityIdentifier("developer.whatsNew")
+                }
                 if adminMode.isAdmin { storiesSection }
                 testingTogglesSection
                 uiPreviewsSection
@@ -106,6 +111,9 @@ struct SecretSettingsView: View {
                         if msg.dismissOnAck { dismiss() }
                     }
                 )
+            }
+            .sheet(isPresented: $showRelease) {
+                WhatsNewView { showRelease = false }
             }
             .sheet(isPresented: $isPaywallPresented) {
                 RevenueCatPaywallView(placementId: RevenueCatService.Placement.genericFeature)
@@ -251,6 +259,12 @@ struct SecretSettingsView: View {
     @ViewBuilder
     private var entitlementPreviewSection: some View {
         Section {
+            Toggle("Simulate Freemium", isOn: Binding(
+                get: { proAccess.previewMode == .legacyFree || proAccess.previewMode == .newFree || revenueCat.forceFreemiumMode },
+                set: { proAccess.previewMode = $0 ? .legacyFree : .actual }
+            ))
+            .tint(Color.appPrimary)
+            .accessibilityIdentifier("developer.simulateFreemium")
             Toggle("Preview subscription access", isOn: Binding(
                 get: { proAccess.isPreviewing },
                 set: { proAccess.previewMode = $0 ? .standard : .actual }

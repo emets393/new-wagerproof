@@ -80,8 +80,10 @@ struct SettingsView: View {
         string: "https://apps.apple.com/app/id6757089957?action=write-review"
     )!
 
+    @State private var showRelease = false
     #if DEBUG
-    @State private var localStoryStatus = "Test Edge Story on this iPhone"
+    @State private var localStoryStatus = "Only this iPhone · latest published story or test draft"
+    @State private var schedulingStory = false
     #endif
     var body: some View {
         // No `NavigationStack` here — Settings is pushed onto the active tab's
@@ -91,32 +93,12 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 0) {
                 #if DEBUG
-                Button(localStoryStatus) {
-                    Task { @MainActor in
-                        localStoryStatus = await AppDelegate.scheduleLocalStory()
-                        try? await Task.sleep(nanoseconds: 9_000_000_000)
-                        localStoryStatus = "Test Edge Story on this iPhone"
-                    }
-                }.buttonStyle(.borderedProminent).padding()
-                #endif
-                AchievementDiscoverySection().padding(.horizontal, Spacing.lg)
-
-                claudeConnectorSection
-
-                // Hero banners (kept) double as the "Plan" affordance.
-                VStack(spacing: 10) {
-                    heroCard
-                    if proAccess.hasSubscription && !proAccess.isPro {
-                        Button("Manage subscription", action: handleManageSubscriptionTap)
-                            .font(AppFont.caption)
-                            .foregroundStyle(Color.appTextSecondary)
-                            .disabled(proAccess.isLoading)
-                    }
-                    discordCard
+                if !ProcessInfo.processInfo.arguments.contains("-notificationSettingsPreview") {
+                    settingsIntro
                 }
-                .padding(.horizontal, Spacing.lg)
-                .padding(.top, Spacing.md)
-
+                #else
+                settingsIntro
+                #endif
                 preferencesSection
                 supportSection
                 legalSection
@@ -168,6 +150,9 @@ struct SettingsView: View {
             set: { if !$0 { modal = nil } }
         )) {
             SecretSettingsView()
+        }
+        .sheet(isPresented: $showRelease) {
+            WhatsNewView { showRelease = false }
         }
         .sheet(isPresented: $isPaywallPresented) {
             RevenueCatPaywallView(placementId: RevenueCatService.Placement.tierUpgradePro)
@@ -269,6 +254,26 @@ struct SettingsView: View {
         )
     }
 
+    @ViewBuilder
+    private var settingsIntro: some View {
+        AchievementDiscoverySection().padding(.horizontal, Spacing.lg)
+        claudeConnectorSection
+
+        // Hero banners (kept) double as the "Plan" affordance.
+        VStack(spacing: 10) {
+            heroCard
+            if proAccess.hasSubscription && !proAccess.isPro {
+                Button("Manage subscription", action: handleManageSubscriptionTap)
+                    .font(AppFont.caption)
+                    .foregroundStyle(Color.appTextSecondary)
+                    .disabled(proAccess.isLoading)
+            }
+            discordCard
+        }
+        .padding(.horizontal, Spacing.lg)
+        .padding(.top, Spacing.md)
+    }
+
     // MARK: - Preferences
     @ViewBuilder
     private var preferencesSection: some View {
@@ -278,6 +283,28 @@ struct SettingsView: View {
             // See ThemeStore (default `.dark`).
             pushNotificationsRow
             rowDivider
+            #if DEBUG
+            ProfileRow(icon: "bell.badge", title: "Trigger Last Article Push",
+                       subtitle: localStoryStatus, accessory: .none) {
+                guard !schedulingStory else { return }
+                schedulingStory = true
+                localStoryStatus = "Looking up the latest article…"
+                Task { @MainActor in
+                    localStoryStatus = await AppDelegate.scheduleLocalStory()
+                    schedulingStory = false
+                    await settings.refreshNotificationPermission(userId: currentUserId)
+                }
+            }
+            .disabled(schedulingStory)
+            .accessibilityIdentifier("notifications.lastArticle")
+            rowDivider
+            ProfileRow(icon: "newspaper", title: "Open Test Article",
+                       subtitle: StoryWebSample.generated?.story.title ?? "Bucks at Thunder") {
+                Task { await StoryPresenter.shared.open(id: StoryWebSample.previewID) }
+            }
+            .accessibilityIdentifier("notifications.openTestArticle")
+            rowDivider
+            #endif
             // Draws its own divider, and nothing at all until alerts are live.
             AgentWinAlertsRow(
                 userId: currentUserId,
@@ -285,6 +312,12 @@ struct SettingsView: View {
                 onPermissionDenied: { notificationDeniedAlert = true },
                 onSaved: { Task { await settings.refreshNotificationPermission(userId: currentUserId) } }
             )
+            ProfileRow(icon: "sparkles", title: "What’s New") { showRelease = true }
+            rowDivider
+            #if DEBUG
+            ProfileRow(icon: "hammer", title: "Developer") { modal = .secretSettings }
+            rowDivider
+            #endif
             preferredSportsbookRow
             rowDivider
             ProfileRow(

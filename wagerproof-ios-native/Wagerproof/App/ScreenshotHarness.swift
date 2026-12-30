@@ -125,6 +125,15 @@ struct ScreenshotHarnessView: View {
             }
         }
         .overlay {
+            if ProcessInfo.processInfo.arguments.contains("-writerArticlePreview"),
+               let preview = StoryWebSample.generated {
+                StoryWebScreen(
+                    source: .html(preview.html, baseURL: URL(string: "https://wagerproof.bet")),
+                    shareURL: StoryLinks.page(preview.story.id),
+                    pickTitle: preview.story.picks.first?.title, isSaved: false,
+                    onSavePick: {}, openLabel: "Open player", onOpenGame: {}, onClose: {}
+                )
+            }
             // `-storyWebPreview` shows a story as its web page inside the app.
             if ProcessInfo.processInfo.arguments.contains("-storyWebPreview") {
                 StoryWebScreen(

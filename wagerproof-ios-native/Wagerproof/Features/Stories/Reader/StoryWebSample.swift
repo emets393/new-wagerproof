@@ -7,6 +7,19 @@ import WagerproofModels
 enum StoryWebSample {
     static let testID = "7B0B7C1E-5C0B-4F5E-9B43-0D6E6E7B8A11"
 
+    struct GeneratedPreview: Decodable {
+        let story: StoryPage
+        let html: String
+        let pushTitle: String
+        let pushBody: String
+    }
+    static let generated: GeneratedPreview? = {
+        guard let url = Bundle.main.url(forResource: "writer-preview", withExtension: "json", subdirectory: "StoryPreview"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(GeneratedPreview.self, from: data)
+    }()
+    static var previewID: UUID { generated?.story.id ?? UUID(uuidString: testID)! }
+
     // The Debug build includes the preview art. Inline it for loadHTMLString so
     // this test works offline and the reader never needs local file permissions.
     static let html: String = {

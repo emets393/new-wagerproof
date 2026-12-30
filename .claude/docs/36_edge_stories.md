@@ -330,9 +330,14 @@ has no Save pick button.
 `StoryReaderService.fetch(id:)` reads a story through `get_story` into `StoryPage`.
 `StoryPresenter.open(id:)` does the same and loads the page from
 `wagerproof.bet/stories/<id>` with the user's token. Notification taps and the
-Stories list both use this presenter. In Debug builds, Settings → Test Edge Story
-on this iPhone schedules a local notification with an offline article fixture.
-This tests the hold, reveal and reader independently of APNs and publication.
+Stories list both use this presenter. In Debug builds, Settings → Preferences → Trigger Last Article Push
+schedules one local notification after eight seconds. It uses the newest published
+story’s title and public teaser. If the archive is empty it uses the writer preview
+bundled in StoryPreview/writer-preview.json, with the Bucks story as a fallback.
+Open Test Article opens the bundled preview directly. These controls do not send
+a broadcast. The bundled preview has sharing disabled and is excluded from Release.
+What’s New replays the tour. Developer → Simulate Freemium selects legacy free
+for the current session. Turning it off restores actual access.
 For an automated preview, launch with
 `-uiScreenshotMode mainTabs -offlineBackend -storyFlowPreview` (add
 `-storyRevealArt team|player|over|under`). The preview plays the intro and saves the pick
@@ -396,13 +401,15 @@ hidden unless `AdminModeStore.isAdmin`, and the tables are RLS-gated to admins a
 
 ## The writer
 
-`supabase/functions/story-writer/` — JWT + `has_role('admin')`. **Written, not deployed**;
-until it is, Write it up fails with a function-not-found error. Needs `OPENAI_API_KEY`
-(already set for other functions); `STORY_WRITER_MODEL` overrides the default
+`supabase/functions/story-writer/` was deployed and previewed on 2026-12-30.
+Editor writes require a user JWT and `has_role('admin')`. Preview reads the
+two admin-only tables with the caller’s credentials under RLS and never switches
+to the service key. Generation needs `OPENAI_API_KEY`. `STORY_WRITER_MODEL` overrides the default
 `gpt-5.6-luna`. It calls `/v1/responses` with a strict JSON schema.
 
 | Action | Body | Does |
 |---|---|---|
+| `preview_candidate` | `candidate_id`, optional `subject_id`, `notes` | Returns a draft, warnings and facts without changing the candidate or creating a story |
 | `start` | `candidate_id`, `notes` | Snapshots the fact sheet into `stories.facts`, writes the first draft. A trigger that already has a story continues its thread instead |
 | `start_manual` | `notes`, optional `pick_title` | Writes from the owner’s own notes without a trigger |
 | `reply` | `story_id`, `message` | Replays the thread and writes a new full draft |
@@ -418,7 +425,9 @@ clients get the first two paragraphs in the `read` block, derived from that same
 
 `guard.ts` checks numeric tokens against the fact sheet and the owner's notes (including
 rounded decimals and shares as percentages). It also flags empty sections, duplicate
-paragraphs, stock setups and generic headings. The writer makes one repair attempt and
+paragraphs, stock setups, generic headings, exposed prop sides and certain inverted
+grading claims. For prop streaks, the writer receives results at both historical and
+current lines. The chart colors the bars against the current line. The writer makes one repair attempt and
 returns outstanding warnings to the editor. These checks cannot verify a number’s meaning
 or catch spelled-out numbers. Run `deno test --no-lock supabase/functions/story-writer`.
 
@@ -489,7 +498,7 @@ Rules that exist because the first live run got them wrong:
 - A hot agent's own picks do not confirm the hot agent.
 - A prop and a game bet say nothing about each other.
 
-## Editor loop (PROPOSAL — tables exist, writer not built)
+## Editor loop
 
 Nothing is written automatically. The owner picks a candidate, adds notes, and asks for
 a draft; the writer gets the fact sheets, the confluence sentences and the notes. The

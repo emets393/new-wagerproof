@@ -266,18 +266,20 @@ function sharpSplit(f: Facts): string[] {
   ];
 }
 
-// `vsTonight`: colour each game against tonight's number (the dashed line) rather
+// Colour each game against tonight's number (the dashed line) rather
 // than the line that game had, so a green bar always clears the marker.
-function propStreak(f: Facts, vsTonight = false): string[] {
+function propStreak(f: Facts): string[] {
   // NFL rows carry the stat as `actual`, the NBA board as `value`.
+  const line = num(f.line);
   const games: Facts[] = (f.recent_games ?? []).map((g: Facts) => ({
-    ...g, actual: g.actual ?? g.value, line: vsTonight ? f.line ?? g.line : g.line ?? f.line,
-  }));
+    ...g, actual: num(g.actual ?? g.value), line: line ?? g.line,
+  })).filter((g: Facts) => g.actual !== null);
   const under = f.direction === 'under';
   const hit = (g: Facts) => (under ? g.actual < g.line : g.actual > g.line);
-  const hits = num(f.hits_last10) ?? games.filter(hit).length;
+  const hits = games.filter(hit).length;
+  const historical = num(f.hits_last10);
+  const direction = under ? 'under' : 'over';
   const top = Math.max(1, ...games.map((g) => Math.max(Number(g.actual) || 0, Number(g.line) || 0)));
-  const line = num(f.line);
   const bars = games.map((g) => {
     const h = Math.max(4, Math.round(((Number(g.actual) || 0) / top) * 96));
     return `<div class="bar"><span class="val ${hit(g) ? '' : 'miss'}">${esc(g.actual)}</span><span class="fill ${hit(g) ? 'on' : ''}" style="height:${h}px"></span><span class="opp">${esc(g.opp)}</span></div>`;
@@ -285,8 +287,10 @@ function propStreak(f: Facts, vsTonight = false): string[] {
   const marker = line !== null ? `<span class="line" style="bottom:${18 + Math.round((line / top) * 96)}px"><em>${esc(line)}</em></span>` : '';
   const label = String(f.market ?? '').replace(/^player_/, '').replace(/_/g, ' ');
   return [
-    card(kicker(`Last ${games.length || 10} games`) + big(`${hits} of ${games.length || 10}`, `${under ? 'under' : 'over'} his number`)),
-    games.length ? card(kicker(`${label}, last ${games.length} games`) + `<div class="bars" role="img" aria-label="${esc(label)} in each of the last ${games.length} games against the line">${bars}${marker}</div>`) : '',
+    historical !== null ? card(kicker('Previous lines') + big(`${historical} of ${f.recent_games?.length || 10}`, `${direction} the line posted for each game`)) : '',
+    games.length ? card(kicker(`${label}, last ${games.length} games`) +
+      (line !== null ? big(`${hits} of ${games.length}`, `${direction} today’s line of ${line}`) : '') +
+      `<div class="bars" role="img" aria-label="${esc(label)} in each of the last ${games.length} games against the line">${bars}${marker}</div>`) : '',
   ];
 }
 
@@ -353,7 +357,7 @@ function propContext(f: Facts): string[] {
     ? card(kicker('Best number') + big(gap.line, `${went} ${gap.line} at ${gap.book}`, `Most books have ${gap.consensus_line}.`))
     : '';
   // The last-ten chart is the same picture a streak story uses.
-  return [...cards, best, propStreak(f, true)[1] ?? ''];
+  return [...cards, best, propStreak(f)[1] ?? ''];
 }
 
 function refLean(f: Facts): string[] {
@@ -450,7 +454,7 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const price = num(pick.price) !== null && !/\([+\-−]?\d{3,}\)/.test(title)
     ? `<span class="price">${(pick.price as number) > 0 ? '+' : '−'}${Math.abs(pick.price as number)}</span>` : '';
   const play = showPlay && title
-    ? `<div class="play"><div><div class="kicker green">The play</div><div class="pick">${esc(title)}</div></div>${price}</div>` : '';
+    ? `<div class="play"><div><div class="kicker green">${pick.market === 'prop' ? 'Player prop' : 'The play'}</div><div class="pick">${esc(title)}</div></div>${price}</div>` : '';
   return card(head + market + play);
 }
 

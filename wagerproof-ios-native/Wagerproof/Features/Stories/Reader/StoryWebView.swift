@@ -54,6 +54,11 @@ struct StoryWebScreen: View {
         .background(Color.appSurface.ignoresSafeArea())
     }
 
+    private var isPreview: Bool {
+        if case .html = source { return true }
+        return false
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
             Button(action: onClose) {
@@ -66,7 +71,7 @@ struct StoryWebScreen: View {
             Spacer(minLength: 0)
             HStack(spacing: 6) {
                 Image(systemName: "lock.fill").font(.system(size: 10, weight: .bold))
-                Text(shareURL.host ?? "wagerproof.bet").font(.system(size: 13, weight: .semibold))
+                Text(isPreview ? "Test article" : (shareURL.host ?? "wagerproof.bet")).font(.system(size: 13, weight: .semibold))
             }
             .foregroundStyle(Color.appTextSecondary)
             .padding(.horizontal, 14)
@@ -80,6 +85,9 @@ struct StoryWebScreen: View {
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel("Share this story")
+            .disabled(isPreview)
+            .opacity(isPreview ? 0 : 1)
+            .accessibilityHidden(isPreview)
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 4)

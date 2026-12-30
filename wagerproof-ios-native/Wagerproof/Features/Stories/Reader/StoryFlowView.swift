@@ -26,6 +26,13 @@ final class StoryPresenter {
     /// Does nothing when the story is gone or not published.
     func open(id: UUID) async {
         #if DEBUG
+        if let preview = StoryWebSample.generated, id == preview.story.id {
+            current = .init(story: preview.story,
+                            page: .html(preview.html, baseURL: URL(string: "https://wagerproof.bet")),
+                            shareURL: StoryLinks.page(id))
+            print("StoryTest opened writer preview")
+            return
+        }
         if id.uuidString == StoryWebSample.testID, let sample = StoryWebSample.story("team") {
             current = .init(story: sample, page: .html(StoryWebSample.html, baseURL: URL(string: "https://wagerproof.bet")), shareURL: StoryLinks.page(id))
             print("StoryTest opened")
