@@ -4,7 +4,7 @@ import WagerproofModels
 import WagerproofServices
 import WagerproofStores
 
-/// Ranked agents with a horizontal strip of up to four picks apiece.
+/// Ranked agents with a horizontal strip of picks apiece.
 /// The last visible section drives cursor-based pagination.
 struct TopAgentPicksFeed<Header: View>: View {
     @Environment(ProAccessStore.self) private var access
@@ -163,7 +163,7 @@ struct TopAgentPicksFeed<Header: View>: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Spacing.md) {
                             ForEach(0..<3, id: \.self) { _ in
-                                AgentPickMiniTicketSkeleton()
+                                SkeletonBlock(width: 270, height: 130)
                             }
                         }
                         .padding(.horizontal, 18)
@@ -292,24 +292,24 @@ struct AgentSectionView: View {
                                 .font(.body.weight(.medium))
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         }
-                        let snapshot = preview.agent
-                        let subtitle = row.archivedPersonality == nil
-                            ? snapshot.preferredSports.rosterSummary(with: "")
-                            : snapshot.strategyTags.prefix(2).map(\.text).joined(separator: " · ")
-                        Text(subtitle)
+                        let sports = Set(section.rows.map { $0.sport.label }).sorted().joined(separator: " · ")
+                        let n = section.rows.count
+                        Text("\(sports) · \(n) \(n == 1 ? "pick" : "picks")")
                             .font(.subheadline)
                             .foregroundStyle(Color.appTextSecondary)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     }
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
+                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
                         Text(performance.currentStreak == 0 ? performance.recordLabel
                             : "\(performance.recordLabel) · \(performance.currentStreakLabel)")
                             .font(.subheadline.weight(.medium))
-                        Text(performance.netUnitsLabel)
-                            .font(.subheadline)
-                            .foregroundStyle(performance.netUnits >= 0 ? Color.appWin : Color.appLoss)
-                        RosterSparkline(trend: trends[row.avatarId])
+                        HStack(spacing: 6) {
+                            RosterSparkline(trend: trends[row.avatarId])
+                            Text(performance.netUnitsLabel)
+                                .font(.subheadline)
+                                .foregroundStyle(performance.netUnits >= 0 ? Color.appWin : Color.appLoss)
+                        }
                     }
                     .fixedSize(horizontal: true, vertical: false)
                 }
@@ -319,33 +319,132 @@ struct AgentSectionView: View {
         }
     }
 
-    /// The section's picks as a horizontal rail of `AgentPickMiniTicket`s — the
-    /// same boarding-pass card the agent detail's Today's Picks rail uses, tinted
-    /// with this agent's brand color so the strip reads as "this agent's slate".
     private var picksRow: some View {
         let accent = AgentColorPalette.primary(for: header?.agentAvatarColor ?? "#6366f1")
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.md) {
-                ForEach(Array(section.rows.prefix(4).enumerated()), id: \.element.id) { index, row in
-                    AgentPickMiniTicket(pick: row.asAgentPick, accent: accent)
-                        // Dim + spinner while the parent presents the pick sheet,
-                        // preserving the tap feedback the outlier card used to give.
-                        .overlay {
-                            if loadingPickId == row.id {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(Color.black.opacity(0.4))
-                                    .overlay { ProgressView().tint(.white) }
+        return ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(section.rows) { row in
+                    Button { onPickTap(row) } label: {
+                        AgentSlateCard(pick: row.asAgentPick, accent: accent)
+                            .overlay {
+                                if loadingPickId == row.id {
+                                    RoundedRectangle(cornerRadius: 19)
+                                        .fill(Color.black.opacity(0.4))
+                                        .overlay { ProgressView().tint(.white) }
+                                }
                             }
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .onTapGesture { onPickTap(row) }
-                        .staggeredAppear(index: index)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Open the pick and reasoning")
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        typeSize >= .xxLarge ? min(380, width - 18) : min(278, width * 0.78)
+                    }
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 4)   // room so the ticket drop-shadows aren't clipped
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollTargetLayout()
         }
-        .scrollClipDisabled()
+        .contentMargins(.horizontal, 18, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollIndicators(.hidden)
+    }
+}
+
+/// Compact pick used both on the roster and under ranked agents. Keep the
+/// actual selection legible even when the market contains a long player name.
+struct AgentSlateCard: View {
+    let pick: AgentPick
+    let accent: Color
+    var timeLabel: String? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+
+    private var ink: Color {
+        scheme == .dark ? accent.mix(with: .white, by: 0.40) : accent.mix(with: .black, by: 0.36)
+    }
+
+    var body: some View {
+        let teams = PickTicketFormat.splitMatchup(pick.matchup)
+        let flexible = typeSize.isAccessibilitySize
+        let line = flexible ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                if teams.count == 2 {
+                    HStack(spacing: -4) {
+                        ForEach(teams.indices, id: \.self) { index in
+                            PickTeamAvatar(visual: PickTicketFormat.teamVisual(teams[index], sport: pick.sport), size: 24)
+                                .background(Circle().fill(Color.appSurfaceMuted).padding(-1))
+                        }
+                    }.accessibilityHidden(true)
+                    Text(teams.map { PickTicketFormat.teamCode($0, sport: pick.sport) }.joined(separator: " @ "))
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    Text(pick.matchup.isEmpty ? pick.sport.label : pick.matchup).font(.subheadline.weight(.semibold))
+                }
+                Spacer(minLength: 0)
+                Text(timeLabel ?? AgentDay.slate.label(pick.gameDate))
+                    .font(.caption).foregroundStyle(Color.appTextSecondary)
+            }
+            .foregroundStyle(Color.appTextPrimary.opacity(0.86))
+            .fixedSize(horizontal: false, vertical: true)
+            line {
+                Text(pick.pickSelection)
+                    .font(.title3.weight(.bold)).tracking(-0.45)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let odds = pick.odds, !odds.isEmpty {
+                    Text(odds.replacingOccurrences(of: "-", with: "−"))
+                        .font(.headline.monospacedDigit()).fixedSize()
+                }
+            }
+            .foregroundStyle(Color.appTextPrimary)
+            Rectangle().fill(Color.appTextSecondary.opacity(0.16)).frame(height: 1)
+            line {
+                Text("\(PickTicketFormat.market(pick)) · \(PickTicketFormat.units(pick.units))")
+                    .foregroundStyle(Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if pick.result != .pending {
+                    Text(pick.ticketStatus.text).foregroundStyle(pick.ticketStatus.color)
+                } else if (1...5).contains(pick.confidence) {
+                    HStack(spacing: 6) {
+                        HStack(spacing: 3) {
+                            ForEach(1...5, id: \.self) { n in
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(n <= pick.confidence ? ink : Color.appTextSecondary.opacity(0.32))
+                                    .frame(width: 5, height: 11)
+                            }
+                        }
+                        Text("\(pick.confidence)/5").fontWeight(.semibold).monospacedDigit()
+                    }
+                    .fixedSize()
+                    .foregroundStyle(ink)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Confidence \(pick.confidence) of 5")
+                }
+            }
+            .font(.subheadline)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 15).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 130, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .fill(Color.appSurfaceMuted)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .fill(LinearGradient(colors: [accent.opacity(0.15), accent.opacity(0.015)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(Color.appTextSecondary.opacity(0.16))
+                }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 19))
+        .accessibilityElement(children: .combine)
     }
 }
 

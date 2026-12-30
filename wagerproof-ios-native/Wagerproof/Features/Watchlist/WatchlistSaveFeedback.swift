@@ -143,10 +143,12 @@ private struct SaveToast: View {
 
 /// A short discharge runs from the saved row to the bolt. Confine the canvas
 /// to the trailing edge and stop drawing as soon as the last sparks die.
-private struct WatchlistLightning: View {
+struct WatchlistLightning: View {
     let bolt: CGRect
     let rowY: CGFloat?
     let count: Int
+    var haptics = true
+    var speed: Double = 1
     @State private var start = Date()
     @State private var finished = false
 
@@ -158,7 +160,7 @@ private struct WatchlistLightning: View {
                 let target = CGPoint(x: bolt.midX - margin, y: 64)
                 let height = max(180, bottom - bolt.midY + 84)
                 TimelineView(.animation) { tick in
-                    let elapsed = max(0, tick.date.timeIntervalSince(start))
+                    let elapsed = max(0, tick.date.timeIntervalSince(start)) * speed
                     let hit = elapsed - strikeTime
                     let kick = hit < 0.205 ? sin(max(0, hit + 0.035) / 0.24 * .pi) : 0
                     ZStack(alignment: .topLeading) {
@@ -180,7 +182,7 @@ private struct WatchlistLightning: View {
             }
             .task {
                 do {
-                    try await playZap()
+                    if haptics { try await playZap() }
                     try await waitForFrame(at: 1.05)
                     finished = true
                 } catch { return } // A new save or dismissal cancels the remaining pulses.
@@ -189,7 +191,7 @@ private struct WatchlistLightning: View {
     }
 
     private func waitForFrame(at time: TimeInterval) async throws {
-        try await Task.sleep(for: .seconds(max(0, time + start.timeIntervalSinceNow)))
+        try await Task.sleep(for: .seconds(max(0, time / speed + start.timeIntervalSinceNow)))
     }
 
     // A light charge, a crisp strike at the toolbar, then a softer spark.
