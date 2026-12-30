@@ -33,11 +33,28 @@ data class SavedPick(
     val chosen: Boolean = false,
     /** Saved as one item. Leg prices are references, never a joint quote. Older saves lack this field. */
     val sameGame: SameGameTicket? = null,
+    val periodMarket: String? = null,
 ) {
     val id: String get() = sameGame?.id(game) ?: when (market) {
         "custom" -> "$game|custom|${HomeFeedFormat.fold(title)}"
         else -> listOfNotNull(game, market, playerMarket, side, line?.let { if (it == 0.0) "0.0" else it.toString() }).joinToString("|")
     }
+    // Alternatives compete within a market and period, not across the entire game.
+    val selectionGroup: String get() {
+        if (market == "prop") return "$game|prop|${playerMarket?.lowercase() ?: id}"
+        val period = when {
+            Regex("""\b(1h|h1|1st half|first half)\b""").containsMatchIn(title.lowercase()) -> "half"
+            Regex("""\b(f5|1st 5|first 5)\b""").containsMatchIn(title.lowercase()) -> "five"
+            else -> "full"
+        }
+        val kind = when (periodMarket ?: market) {
+            "moneyline", "spread" -> "result"
+            "total" -> "total"
+            else -> if (period == "full") "custom" else if (side in listOf("over", "under")) "total" else "result"
+        }
+        return "$game|$period|$kind"
+    }
+
     val eligible get() = sameGame == null && valid(price) != null && side != "undecided"
 
     fun upcoming(now: Instant): Boolean = start?.let { it > now.toEpochMilli() }
@@ -109,6 +126,7 @@ data class SavedPick(
                 HomeFeedStore.gameKey(sport, gameId), sport.label, listOfNotNull(qualifier, title).joinToString(" "), "$away @ $home",
                 if (qualifier == null) market.raw else "custom", side.raw, line.takeUnless { moneyline }, null,
                 day, start?.toEpochMilli(), price, quotedAt = price?.let { System.currentTimeMillis() },
+                periodMarket = market.raw.takeIf { qualifier == "1st Half" || qualifier == "1H" },
             )
         }
 
@@ -293,7 +311,7 @@ fun ParlayTicket.sameGameLegs(gameId: String, sourceId: String, awayCode: String
 
 /** One leg per matchup. Same-game odds require a book's correlated quote. */
 class WatchlistEstimate(val picks: List<SavedPick>) {
-    private val counted = picks.filter { it.eligible && !it.excluded }.groupBy { it.game }.values.map { group ->
+    private val counted = picks.filter { it.eligible && !it.excluded }.groupBy { it.selectionGroup }.values.map { group ->
         group.firstOrNull { it.chosen } ?: group.reduce { a, b -> if (b.covers(a)) b else a }
     }
     val ids = counted.mapTo(mutableSetOf()) { it.id }
@@ -345,7 +363,7 @@ class WatchlistEstimate(val picks: List<SavedPick>) {
 
 fun List<SavedPick>.choose(pick: SavedPick, include: Boolean) = map {
     when {
-        it.game != pick.game || it.sameGame != null -> it
+        it.selectionGroup != pick.selectionGroup || it.sameGame != null -> it
         !include -> it.copy(excluded = true, chosen = false)
         it.id == pick.id -> it.copy(excluded = false, chosen = true)
         else -> it.copy(chosen = false)

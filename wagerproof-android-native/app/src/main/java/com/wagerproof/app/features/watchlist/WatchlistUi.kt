@@ -314,13 +314,16 @@ internal fun WatchlistHost(hidden: Boolean = false, onOpenProp: (PlayerPropRoute
                         pick.sameGame != null -> null
                         pick.side == "undecided" -> "No side selected"
                         pick.price == null -> "No price available"
-                        !checked && grouped.any { it.game == pick.game && it.id in estimate.ids } -> "Same game · choose one"
+                        !checked && grouped.any { it.selectionGroup == pick.selectionGroup && it.id in estimate.ids } -> "Same market · choose one"
                         pick.original != null && pick.original != pick.price -> "Saved at ${HomeFeedFormat.price(requireNotNull(pick.original))}"
                         else -> null
                     }
                     SwipeAction(true, { store.remove(listOf(pick)) }) {
                         SavedRow(pick, checked, note, onOpenProp) { store.choose(pick, !checked) }
                     }
+                }
+                if (upcoming.any { it.sameGame == null }) item(key = "estimate") {
+                    EstimatePanel(store, estimate, upcoming)
                 }
                 if (started.isNotEmpty()) {
                     item {
@@ -337,7 +340,6 @@ internal fun WatchlistHost(hidden: Boolean = false, onOpenProp: (PlayerPropRoute
                 }
             }
             SnackbarHost(snackbar)
-            if (upcoming.any { it.sameGame == null }) EstimatePanel(store, estimate, upcoming)
         }
     }
 }
@@ -389,19 +391,28 @@ private fun TicketRow(pick: SavedPick, ticket: SameGameTicket) {
 }
 
 @Composable
-private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, upcoming: List<SavedPick>) {
+internal fun EstimatePanel(
+    store: WatchlistStore,
+    estimate: WatchlistEstimate,
+    upcoming: List<SavedPick>,
+    loadLinks: suspend (String, String) -> List<BetslipLinkRow> = BetslipLinks::fetch,
+) {
     val stops = WatchlistEstimate.stops
     val counted = upcoming.filter { it.id in estimate.ids }
     var rows by remember { mutableStateOf<Map<String, List<BetslipLinkRow>>>(emptyMap()) }
     var book by remember { mutableStateOf<String?>(null) }
     var booksOpen by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     LaunchedEffect(counted.map { it.game }) {
+        loading = true
+        rows = emptyMap()
         val loaded = mutableMapOf<String, List<BetslipLinkRow>>()
         for (key in counted.map { it.game }.distinct()) {
             val parts = key.split("|", limit = 2)
-            if (parts.size == 2) loaded[key] = BetslipLinks.fetch(parts[0], parts[1])
+            if (parts.size == 2) loaded[key] = loadLinks(parts[0], parts[1])
         }
         rows = loaded
+        loading = false
     }
     Column(Modifier.fillMaxWidth().background(AppColors.appSurfaceElevated).padding(20.dp)) {
         val odds = estimate.odds
@@ -429,27 +440,62 @@ private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, up
             colors = SliderDefaults.colors(thumbColor = AppColors.appPrimary, activeTrackColor = AppColors.appPrimary))
         Text("Estimated from saved prices. Check the current lines at your sportsbook.", fontSize = 12.sp, color = AppColors.appTextSecondary)
         if (counted.isNotEmpty()) {
-            val chosen = book ?: BetslipLinks.preferred(SportsbookPreferenceStore.selectedKeys)
-            val order = listOf(chosen) + BetslipLinks.launchBooks
-            val ready = order.firstOrNull { legs(counted, rows, it) != null }
-            val matched = ready?.let { legs(counted, rows, it) }
-            val url = ready?.let { bookKey -> matched?.let { BetslipLinks.url(bookKey, it) } }
-            if (ready != null && matched != null && url != null) {
+            if (loading) {
+                Text("Checking sportsbook lines…", color = AppColors.appTextSecondary)
+                return@Column
+            }
+            val preferred = BetslipLinks.preferred(SportsbookPreferenceStore.selectedKeys)
+            val offers = BetslipLinks.launchBooks.associateWith { option -> offer(counted, rows, option) }
+            val available = offers.filterValues { it != null }.keys.toList()
+            val ready = book?.takeIf { it in available } ?: available.sortedByDescending { it == preferred }
+                .maxByOrNull { offers[it]?.matches?.size ?: 0 }
+            val active = ready?.let { offers[it] }
+            if (ready == null || active == null) {
+                Text("No sportsbook links available for these picks.", color = AppColors.appTextSecondary)
+            } else {
                 val context = LocalContext.current
-                val available = BetslipLinks.launchBooks.filter { legs(counted, rows, it) != null }
+                val matched = active.matches.values.toList()
+                val omitted = counted.filterNot { it.id in active.matches }
+                val moved = counted.filter { pick -> active.matches[pick.id]?.point?.let { it != pick.line } == true }
+                var review by remember(active, counted) { mutableStateOf(false) }
+                fun launch() {
+                    if (counted.all { it.upcoming(Instant.now()) }) {
+                        openBetslip(context, active.url, matched.singleOrNull()?.eventLink)
+                    } else Toast.makeText(context, "A game has started. Review your picks.", Toast.LENGTH_SHORT).show()
+                }
+                if (omitted.isNotEmpty()) Text("${matched.size} of ${counted.size} picks will open", color = AppColors.appPrimary)
+                moved.forEach { pick ->
+                    Text("${pick.title} → ${optionDetail(listOf(active.matches.getValue(pick.id)))}", color = AppColors.appTextSecondary)
+                }
+                if (review) {
+                    AlertDialog(onDismissRequest = { review = false },
+                        title = { Text("Review ${BetslipLinks.title(ready)} ticket") },
+                        text = {
+                            LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                items(counted, key = { it.id }) { pick ->
+                                    val quote = active.matches[pick.id]
+                                    Text(pick.title, fontWeight = FontWeight.Bold)
+                                    Text(if (quote == null) "Not included" else "Included · ${BetslipLinks.label(quote)}",
+                                        Modifier.padding(bottom = 12.dp))
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton({ review = false; launch() }) { Text("Open ${matched.size} of ${counted.size}") } },
+                        dismissButton = { TextButton({ review = false }) { Text("Cancel") } })
+                }
                 Row(
                     Modifier.padding(top = 12.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
-                        onClick = { openBetslip(context, url, matched.firstOrNull()?.eventLink) },
+                        onClick = { if (omitted.isNotEmpty() || moved.isNotEmpty()) review = true else launch() },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         SportsbookLogoView(ready, null, SportsbookLogoStyle.COMPACT)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}",
+                            if (omitted.isNotEmpty() || moved.isNotEmpty()) "Review at ${BetslipLinks.title(ready)}" else if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}",
                             maxLines = 1,
                         )
                     }
@@ -466,7 +512,10 @@ private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, up
                         books = available,
                         selected = ready,
                         expanded = booksOpen,
-                        detail = { option -> optionDetail(legs(counted, rows, option)) },
+                        detail = { option ->
+                            val quotes = offers[option]?.matches?.values.orEmpty()
+                            if (counted.size > 1) "${quotes.size} of ${counted.size}" else optionDetail(quotes.toList())
+                        },
                         onSelect = { option ->
                             book = option
                             booksOpen = false
@@ -481,31 +530,44 @@ private fun EstimatePanel(store: WatchlistStore, estimate: WatchlistEstimate, up
     }
 }
 
-private fun legs(picks: List<SavedPick>, rows: Map<String, List<BetslipLinkRow>>, book: String): List<BetslipLinkRow>? {
-    val matched = mutableListOf<BetslipLinkRow>()
+internal data class BookOffer(val matches: Map<String, BetslipLinkRow>, val url: String)
+
+internal fun offer(picks: List<SavedPick>, rows: Map<String, List<BetslipLinkRow>>, book: String): BookOffer? {
+    val matches = linkedMapOf<String, BetslipLinkRow>()
     for (pick in picks) {
-        if (pick.sameGame != null || BetslipLinks.hides(pick.market, pick.title) || pick.side == "undecided") return null
+        val text = pick.title.lowercase()
+        if (pick.sameGame != null || pick.side == "undecided" || "team total" in text ||
+            Regex("""\b(f5|1st 5|first 5)\b""").containsMatchIn(text)) continue
+        val half = Regex("""\b(1h|h1|1st half|first half)\b""").containsMatchIn(text)
+        if (half && (pick.market == "prop" || pick.sport.lowercase() !in listOf("nba", "nfl", "cfb"))) continue
         val prop = pick.playerMarket?.split("|", limit = 2)
-        val market = if (pick.market == "prop") "prop" else when (pick.market) {
+        val market = when (if (half) pick.periodMarket ?: pick.market else pick.market) {
+            "prop" -> if (prop?.size == 2) "prop" else continue
             "spread" -> "spreads"
             "moneyline" -> "h2h"
             "total" -> "totals"
-            else -> return null
-        }
-        val hit = BetslipLinks.match(
+            else -> continue
+        } + if (half) "_h1" else ""
+        val candidates = BetslipLinks.match(
             rows[pick.game].orEmpty().filter { it.bookmakerKey == book },
             market, pick.side, prop?.getOrNull(0), prop?.getOrNull(1),
-        ).firstOrNull() ?: return null
-        matched += hit
+        ).filter { row ->
+            row.link.startsWith("https://") && BetslipLinks.url(book, listOf(row)) != null
+        }
+        val hit = candidates.firstOrNull { it.point == pick.line }
+            ?: candidates.singleOrNull()?.takeIf { pick.line != null && it.point?.isFinite() == true }
+            ?: continue
+        matches[pick.id] = hit
     }
-    return matched
+    val url = BetslipLinks.url(book, matches.values.toList()) ?: return null
+    return BookOffer(matches, url)
 }
 
 private fun optionDetail(rows: List<BetslipLinkRow>?): String? {
     val row = rows?.singleOrNull() ?: return null
     val parts = mutableListOf<String>()
     row.point?.takeIf { row.market != "h2h" }?.let { point ->
-        parts += if (row.market == "spreads") {
+        parts += if (row.market.startsWith("spreads")) {
             if (point > 0) "+${trimmed(point)}" else trimmed(point)
         } else "${if (row.selection == "under") "U" else "O"} ${trimmed(point)}"
     }

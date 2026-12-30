@@ -30,7 +30,17 @@ class WatchlistTest {
         assertTrue(estimate.share(30).contains("$30 to win $98.86"))
     }
 
-    @Test fun onePerGameAndExplicitSelection() {
+    @Test fun independentMarketsAndPeriodsStaySelected() {
+        val total = leg.copy(market = "total", side = "over", line = 211.5, title = "Over 211.5")
+        val half = total.copy(title = "1H Over 103", line = 103.0)
+        val prop = total.copy(market = "prop", playerMarket = "A|points")
+        val other = prop.copy(playerMarket = "B|points")
+        val picks = listOf(leg, total, half, prop, other)
+        assertEquals(5, WatchlistEstimate(picks).ids.size)
+        assertEquals(setOf(leg.id, half.id, prop.id, other.id), WatchlistEstimate(picks.choose(total, false)).ids)
+    }
+
+    @Test fun onePerMarketAndExplicitSelection() {
         val easy = leg.copy(line = 2.5, price = -190)
         val picks = listOf(easy, leg)
         assertEquals(setOf(leg.id), WatchlistEstimate(picks).ids)

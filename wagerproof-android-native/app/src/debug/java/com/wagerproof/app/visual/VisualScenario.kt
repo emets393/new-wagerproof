@@ -60,6 +60,8 @@ internal data class VisualScenario(
             add(VisualScenario("agent-create", VisualSurface.AgentCreate))
             add(VisualScenario("agent-settings", VisualSurface.AgentSettings))
             add(VisualScenario("chat", VisualSurface.Chat))
+            add(VisualScenario("watchlist-coverage", VisualSurface.Settings))
+            add(VisualScenario("release-tour", VisualSurface.Settings))
             add(VisualScenario("settings", VisualSurface.Settings))
             add(VisualScenario("widget-gallery", VisualSurface.Settings))
             add(VisualScenario("widget-export", VisualSurface.Settings))
