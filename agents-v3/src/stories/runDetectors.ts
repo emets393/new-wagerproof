@@ -13,7 +13,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildAgentCombos, type AgentMajority, type SignalSide } from "./agentCombos";
-import { attachPicks, priceSlate, type SlateGame, type SlatePriceRow } from "./picks";
+import { attachPicks, dropStarted, priceSlate, type SlateGame, type SlatePriceRow } from "./picks";
 import { scoreDetections, type TeamDirectoryRow } from "./scoring";
 
 export interface Detection {
@@ -176,7 +176,7 @@ export async function runStoryDetectors(opts: { date?: string; days?: number } =
     rows.push(...buildAgentCombos(majorities, signalSides, today));
   }
 
-  const scored = attachPicks(scoreDetections([...rows, ...evidence], directory), priceSlate(slate, slatePrices));
+  const scored = dropStarted(attachPicks(scoreDetections([...rows, ...evidence], directory), priceSlate(slate, slatePrices)));
 
   // ranSituations tells the ingest which situations it may mark "stopped
   // firing". A detector that errored is left out, so its existing candidates

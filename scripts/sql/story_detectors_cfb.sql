@@ -687,6 +687,16 @@ language sql stable security definer set search_path = public set statement_time
     from nfl_slate_games n
     where n.final_home is null
       and (n.kickoff at time zone 'America/New_York')::date between p_date and p_date + p_days + 6
+    union all
+    -- College football. The table, not cfb_slate_feed: the feed drops a game six
+    -- hours after kickoff, and the worker needs the kickoff to know it started.
+    select 'cfb', c.game_id::text, (c.kickoff at time zone 'America/New_York')::date, c.kickoff,
+           c.away_team, c.home_team, null, null,
+           c.fg_spread_close::numeric, c.fg_total_close::numeric,
+           c.fg_ml_home_close::numeric, c.fg_ml_away_close::numeric
+    from cfb_slate_games c
+    where c.final_home is null
+      and (c.kickoff at time zone 'America/New_York')::date between p_date and p_date + p_days + 6
   ) g;
 $$;
 
@@ -705,7 +715,7 @@ language sql stable security definer set search_path = public set statement_time
            'away_cons', l.away_cons, 'home_cons', l.home_cons,
            'away_cons_price', l.away_cons_price, 'home_cons_price', l.home_cons_price)), '[]'::jsonb)
   from action_public_splits_latest l
-  where l.market in ('spread', 'total') and l.sport in ('nba', 'ncaab', 'nfl')
+  where l.market in ('spread', 'total') and l.sport in ('nba', 'ncaab', 'nfl', 'cfb')
     and l.slate_date between p_date and p_date + p_days + 6;
 $$;
 
@@ -718,6 +728,8 @@ language sql stable security definer set search_path = public set statement_time
            'bet_team', f.bet_team, 'bet_direction', f.bet_direction, 'side', f.side,
            'signal_key', f.signal_key, 'is_model', f.signal_key like '%originator%',
            'signal_name', d.display_name, 'season_record', d.season_record_text,
+           -- Counted, not parsed from the text: the fade trigger only trusts a winning signal.
+           'season_wins', d.season_wins, 'season_losses', d.season_losses,
            'trigger', case when f.result is null then f.trigger_text end, 'result', f.result)), '[]'::jsonb)
   from (
     select 'nba' sport, game_id, game_date, market, bet_team, bet_direction, side, signal_key, trigger_text, result
@@ -727,9 +739,9 @@ language sql stable security definer set search_path = public set statement_time
     from ncaab_slate_flags
   ) f
   left join (
-    select 'nba' sport, signal_key, display_name, season_record_text from nba_signal_defs
+    select 'nba' sport, signal_key, display_name, season_record_text, season_wins, season_losses from nba_signal_defs
     union all
-    select 'ncaab', signal_key, display_name, season_record_text from ncaab_signal_defs
+    select 'ncaab', signal_key, display_name, season_record_text, season_wins, season_losses from ncaab_signal_defs
   ) d on d.sport = f.sport and d.signal_key = f.signal_key
   where f.game_date between p_date - p_back and p_date + p_days
     and f.market <> 'team_total'

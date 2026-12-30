@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachPicks, pickFor, priceSlate, shortTeam, type SlateGame } from "./picks";
+import { attachPicks, dropStarted, pickFor, priceSlate, shortTeam, type SlateGame } from "./picks";
 import type { Detection } from "./runDetectors";
 
 const slate: SlateGame[] = [
@@ -102,6 +102,29 @@ describe("attachPicks", () => {
     ], slate);
     expect(out[0].starts_at).toBe("2026-12-30T01:00:00+00:00");
     expect(out[1].facts.pick).toBeUndefined();
+  });
+});
+
+describe("attachPicks headline and start", () => {
+  const rows = attachPicks([
+    det({ sport: "ncaab", subject_label: "Denver +4", game_label: "Denver @ Colorado",
+      starts_at: "2026-12-30T00:00:00+00:00", facts: { market: "spread", bet: "Denver +4", bet_team: "Denver" } }),
+    det({ situation: "team_spot", subject_label: "Atlanta covers 9-3", game_label: "CHI @ ATL",
+      facts: { kind: "ats", team_abbr: "ATL", direction: "cover" } }),
+  ], slate);
+
+  it("headlines a signal with today's line and takes the feed's start over a placeholder", () => {
+    expect(rows[0].subject_label).toBe("Denver Spread (+15.5)");
+    expect(rows[0].starts_at).toBe("2026-12-30T01:00:00+00:00");
+    expect(rows[0].facts.start_time_known).toBe(true);
+    expect(rows[1].subject_label).toBe("Atlanta covers 9-3");
+  });
+
+  it("drops a started game but keeps later ones, evidence, and guessed starts", () => {
+    const now = new Date("2026-12-30T00:30:00+00:00");
+    const guessed = det({ subject_key: "g", starts_at: "2026-12-30T00:00:00+00:00", facts: { start_time_known: false } });
+    const kept = dropStarted([...rows, guessed, det({ situation: "ev:model", starts_at: "2026-12-29T00:00:00+00:00" })], now);
+    expect(kept.map((r) => r.subject_label)).toEqual(["Denver Spread (+15.5)", null, null]);
   });
 });
 
