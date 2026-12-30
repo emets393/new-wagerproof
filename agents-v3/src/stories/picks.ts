@@ -161,7 +161,8 @@ function findGame(d: Detection, slate: SlateGame[]): SlateGame | null {
     const hit = inSport.find((g) => g.action_game_id === d.subject_key.split(":")[1]);
     if (hit) return hit;
   }
-  const [awayText, homeText] = (d.game_label ?? "").split(" @ ");
+  // NFL signal labels come as "DET@CHI" with no spaces; everything else is "A @ B".
+  const [awayText, homeText] = (d.game_label ?? "").split(/\s*@\s*/);
   if (!awayText || !homeText) return null;
   const hits = inSport.filter(
     (g) => sameTeam(awayText, g.away_team, g.away_abbr) && sameTeam(homeText, g.home_team, g.home_abbr)
@@ -178,7 +179,7 @@ function findGame(d: Detection, slate: SlateGame[]): SlateGame | null {
 /** A game the feed does not hold (CFB agent picks): names from the label, no lines. */
 function gameFromLabel(d: Detection): SlateGame | null {
   if (!AGENT_SITUATIONS.has(d.situation)) return null;
-  const [away, home] = (d.game_label ?? "").split(" @ ");
+  const [away, home] = (d.game_label ?? "").split(/\s*@\s*/);
   const id = d.subject_key.split(":")[1];
   if (!away || !home || !id) return null;
   return {
