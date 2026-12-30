@@ -102,7 +102,7 @@ extension AppDelegate {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
         content.title = "🏀 WagerProof test · Big Play"
-        content.body = "Every agent betting this spread is on the Bucks. Tap for the sample story."
+        content.body = "All 28 agents who picked the Bucks–Thunder spread took the same side. 👀"
         content.sound = .default
         content.userInfo = ["route": "story", "story_id": StoryWebSample.testID]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 8, repeats: false)

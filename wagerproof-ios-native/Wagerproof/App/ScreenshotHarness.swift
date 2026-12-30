@@ -99,7 +99,7 @@ struct ScreenshotHarnessView: View {
                                     autoplay: true, onFinished: {})
                 default:
                     StoryRevealView(title: introTitle, context: "Bucks at Thunder · Tonight",
-                                    headline: "Every agent betting this spread is on the Bucks",
+                                    headline: "All 28 agents agreed on the Bucks–Thunder spread",
                                     pickTitle: "Bucks Spread (+12.5)",
                                     art: .team(logo: URL(string: "https://a.espncdn.com/i/teamlogos/nba/500/mil.png")),
                                     autoplay: true, onFinished: {})

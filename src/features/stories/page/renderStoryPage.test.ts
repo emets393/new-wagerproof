@@ -40,6 +40,15 @@ describe('renderStoryPage', () => {
     expect(site).toContain('<link rel="canonical" href="https://wagerproof.bet/stories/x">');
   });
 
+  it('keeps an unheaded column together without rendering an empty heading or excerpt', () => {
+    const html = renderStoryPage(story({ blocks: [
+      { type: 'read', paragraphs: ['Repeated excerpt'] },
+      { type: 'article', sections: [{ heading: ' ', paragraphs: ['Opening.', 'Ending.'] }] },
+    ] }), web).split('<body>')[1];
+    expect(html).toContain('<section class="article"><p class="body">Opening.</p><p class="body">Ending.</p></section>');
+    expect(html).not.toContain('Repeated excerpt');
+  });
+
   it('shows a locked reader the teaser and nothing about the bet', () => {
     const html = renderStoryPage(story({ picks_locked: true, facts: null, blocks: [] }), web);
     expect(html).toContain('Something rare lined up tonight.');

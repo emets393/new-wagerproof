@@ -8,16 +8,16 @@
 //   use_draft { story_id, message_id }     make an earlier draft the current one
 //
 // A story is written ONLY when the owner asks: nothing calls this on a
-// schedule. The model writes the headline, the notification text and the short
-// "read"; every number, chart and list on the story page is drawn by the app
-// from the fact sheet. A draft that quotes a number the sheet does not hold is
+// schedule. The model writes the headline, the notification text and the article.
+// The app draws charts and lists from the fact sheet. A draft that quotes a number the sheet does not hold is
 // sent back to the model once and otherwise returned flagged — see guard.ts.
 // See .claude/docs/36_edge_stories.md.
 // =============================================================================
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
-import { draftProblems, PUSH_BODY_MAX, PUSH_TITLE_MAX, type StoryDraft } from './guard.ts';
+import { PUSH_BODY_MAX, PUSH_TITLE_MAX, type StoryDraft } from './guard.ts';
+import { DRAFT_SCHEMA, SYSTEM_PROMPT, generateDraft, type GeneratedDraft, type Turn } from './writer.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -29,53 +29,6 @@ const corsHeaders = {
 // the writer can move without a redeploy of the agents.
 const MODEL = Deno.env.get('STORY_WRITER_MODEL') ?? 'gpt-5.6-luna';
 
-const SYSTEM_PROMPT = `You write short betting stories for WagerProof, a sports betting app. An editor (the owner) sends you a fact sheet for one story and their notes. You write the words; the app draws every stat and chart from the same fact sheet.
-
-Readers are casual bettors. Write like a sharp friend texting them: plain, direct, confident. No jargon (never "ATS", "ROI", "CLV", "regression", "sample"). Say "against the spread", "return", and so on.
-
-HARD RULES
-- Use ONLY numbers that appear in the fact sheet or the editor's notes. Never estimate, round differently, or do arithmetic to make a new number.
-- Never quote a record that has more losses than wins, or as many. If a record is flat or losing, leave it out.
-- Name a pick with its market and line: "Celtics Moneyline (-250)", "Lakers Spread (+3.5)", "Under 226.5", "Over 17.5 Points (-102)". Never "Celtics to win" or "Lakers with the points".
-- One idea per sentence. One headline number per thought. Never give both sides of a split ("21 on this side and 0 on that side"); say "21 agents are on this pick".
-- Records read from the side being bet, wins first.
-- No promises and no "lock", "guaranteed", "can't lose", "free money".
-- If the story has several games or players, the first one in the fact sheet leads unless the editor says otherwise; mention the others briefly.
-
-OUTPUT
-- headline: one sentence, under 70 characters, states the edge.
-- push_title: the notification's top line, and the most important thing you write. Under ${PUSH_TITLE_MAX} characters. Starts with one emoji that fits the story (🔥 hot streak, 🚨 big alert, 💰 money, 🤖 agents, 🌬️ wind, 🎂 birthday, 📈 over, 📉 under, 👀 something odd). Write it as a tagline that makes a bettor stop and tap: a hook, a tease or a bold claim, never a flat description. "🚨 21 agents. One side. Bucks tonight." beats "Agent consensus on Bucks spread".
-- push_body: under ${PUSH_BODY_MAX} characters, one or two punchy sentences with the single best number, and one or two emojis placed where they add energy (never a row of them). End on a reason to open it, not on the full answer.
-- read: 2 or 3 short paragraphs (1-2 sentences each) for the story page in the app. No emojis here.
-- article: the longer version for the website. 4 to 6 sections, each with a short plain heading (no emojis, no numbers the sheet lacks) and 1 to 3 paragraphs of 2-4 sentences. Cover, in order: what the edge is, the evidence behind it (walk through the fact sheet's numbers one at a time), the matchup or player context from the sheet, what else points the same way, and the play. Explain terms a new bettor would not know. Same hard rules: only the sheet's numbers, no emojis.
-- teaser: one or two sentences shown to people who cannot see the pick. Name the game or player and what kind of edge it is, and make them want it. Never say which side or bet it is, and use no numbers at all.
-- note: one plain sentence to the editor on what you did, or what you changed from the last draft.
-
-When the editor replies with changes, make exactly those changes and keep everything else.`;
-
-const DRAFT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['headline', 'push_title', 'push_body', 'read', 'article', 'teaser', 'note'],
-  properties: {
-    headline: { type: 'string' },
-    push_title: { type: 'string' },
-    push_body: { type: 'string' },
-    read: { type: 'array', items: { type: 'string' } },
-    article: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['heading', 'paragraphs'],
-        properties: { heading: { type: 'string' }, paragraphs: { type: 'array', items: { type: 'string' } } },
-      },
-    },
-    teaser: { type: 'string' },
-    note: { type: 'string' },
-  },
-};
-
 interface SubjectRow {
   subject_label: string | null;
   game_label: string | null;
@@ -85,8 +38,6 @@ interface SubjectRow {
   confluence: unknown;
   facts: unknown;
 }
-
-type Turn = { role: 'user' | 'assistant'; content: string };
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -206,7 +157,8 @@ async function reply(db: SupabaseClient, openaiKey: string, storyId: string, mes
       ownerText += ' ' + (m.body ?? '');
       turns.push({ role: 'user', content: i === 0 ? firstTurn(story.facts, m.body ?? '') : (m.body ?? '') });
     } else if (m.draft) {
-      turns.push({ role: 'assistant', content: JSON.stringify(m.draft) });
+      const { read: _excerpt, ...previous } = m.draft;
+      turns.push({ role: 'assistant', content: JSON.stringify(previous.article?.length ? previous : m.draft) });
     }
   }
   if (!turns.length) turns.push({ role: 'user', content: firstTurn(story.facts, message) });
@@ -226,19 +178,8 @@ async function useDraft(db: SupabaseClient, storyId: string, messageId: string) 
 }
 
 async function writeDraft(db: SupabaseClient, openaiKey: string, storyId: string, sheet: unknown, turns: Turn[], ownerText: string) {
-  const subjectCount = Array.isArray((sheet as { subjects?: unknown[] })?.subjects) ? (sheet as { subjects: unknown[] }).subjects.length : 1;
   try {
-    let draft = await callModel(openaiKey, turns);
-    let problems = draftProblems(draft, sheet, ownerText, subjectCount);
-    if (problems.length) {
-      // One repair pass. More than that and the owner is faster than the loop.
-      draft = await callModel(openaiKey, [
-        ...turns,
-        { role: 'assistant', content: JSON.stringify(draft) },
-        { role: 'user', content: `Fix these problems and return the full draft again. Change nothing else.\n- ${problems.join('\n- ')}` },
-      ]);
-      problems = draftProblems(draft, sheet, ownerText, subjectCount);
-    }
+    const { draft, problems } = await generateDraft(input => callModel(openaiKey, input), turns, sheet, ownerText);
     // Trim rather than fail: the columns have hard length checks.
     draft.push_title = [...draft.push_title].slice(0, PUSH_TITLE_MAX).join('');
     draft.push_body = [...draft.push_body].slice(0, PUSH_BODY_MAX).join('');
@@ -256,7 +197,7 @@ async function applyDraft(db: SupabaseClient, storyId: string, draft: StoryDraft
   const { error } = await db.from('stories').update({
     status: 'ready', error: null, title: draft.headline, push_title: draft.push_title, push_body: draft.push_body,
     teaser: draft.teaser ?? null,
-    // `read` is the short version the app shows; `article` is the long one for the website.
+    // Legacy clients use the excerpt. Both current readers show the full article.
     blocks: [{ type: 'read', paragraphs: draft.read }, ...(draft.article?.length ? [{ type: 'article', sections: draft.article }] : [])],
   }).eq('id', storyId);
   if (error) throw error;
@@ -298,10 +239,10 @@ function picksOf(subjects: SubjectRow[]): unknown[] {
 }
 
 function firstTurn(sheet: unknown, notes: string): string {
-  return `FACT SHEET (the only numbers you may use):\n${JSON.stringify(sheet)}\n\nEDITOR'S NOTES:\n${notes}`;
+  return `FACT SHEET (only quote numbers from here or the editor's notes):\n${JSON.stringify(sheet)}\n\nEDITOR'S NOTES:\n${notes}`;
 }
 
-async function callModel(openaiKey: string, turns: Turn[]): Promise<StoryDraft> {
+async function callModel(openaiKey: string, turns: Turn[]): Promise<GeneratedDraft> {
   const res = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
@@ -322,7 +263,7 @@ async function callModel(openaiKey: string, turns: Turn[]): Promise<StoryDraft> 
     .map((c: { text?: string }) => c.text ?? '')
     .join('');
   if (!text) throw new Error('OpenAI returned no text');
-  return JSON.parse(text) as StoryDraft;
+  return JSON.parse(text);
 }
 
 function json(body: unknown, status = 200) {

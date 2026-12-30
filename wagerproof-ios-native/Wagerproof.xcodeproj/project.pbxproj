@@ -2286,7 +2286,7 @@
 			buildConfigurationList = 72043E467F3A2499DBA00962 /* Build configuration list for PBXNativeTarget "Wagerproof" */;
 			buildPhases = (
 				98D24CB4C41DA88E6F304BD6 /* Sources */,
-				02347507AF13D18A80BCD6C8 /* Include optional Watchlist link sample in Debug only */,
+				02347507AF13D18A80BCD6C8 /* Include offline samples in Debug only */,
 				7F0BB07F24C088D486C93255 /* Keep widget App Group entitlement on sim builds */,
 				BE86DE9D0102E0A7E7841A03 /* Resources */,
 				C40CF4CBDC1D95EBD3AED4FB /* Frameworks */,
@@ -2476,7 +2476,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		02347507AF13D18A80BCD6C8 /* Include optional Watchlist link sample in Debug only */ = {
+		02347507AF13D18A80BCD6C8 /* Include offline samples in Debug only */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -2486,14 +2486,14 @@
 			);
 			inputPaths = (
 			);
-			name = "Include optional Watchlist link sample in Debug only";
+			name = "Include offline samples in Debug only";
 			outputFileListPaths = (
 			);
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "sample=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -n \"${WP_BOOK_SAMPLE_PATH:-}\" ]; then\n  /usr/bin/install -m 644 \"$WP_BOOK_SAMPLE_PATH\" \"$sample\"\nelse\n  # An incremental build must never inherit an older test slate.\n  /bin/rm -f \"$sample\"\nfi\n";
+			shellScript = "preview=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StoryPreview\"\nif [ \"$CONFIGURATION\" = Debug ]; then\n  /usr/bin/ditto \"$SRCROOT/StoryPreview\" \"$preview\"\nelse\n  /bin/rm -rf \"$preview\"\nfi\nsample=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -n \"${WP_BOOK_SAMPLE_PATH:-}\" ]; then\n  /usr/bin/install -m 644 \"$WP_BOOK_SAMPLE_PATH\" \"$sample\"\nelse\n  # An incremental build must never inherit an older test slate.\n  /bin/rm -f \"$sample\"\nfi\n";
 		};
 		285C5BAA5AB6E9F6125872C4 /* Keep widget App Group entitlement on sim builds */ = {
 			isa = PBXShellScriptBuildPhase;

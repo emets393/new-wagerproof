@@ -470,7 +470,7 @@ function words(story: StoryPayload): string[] {
   const read = blocks.find((b) => b.type === 'read')?.paragraphs ?? [];
   const article = blocks.find((b) => b.type === 'article')?.sections ?? [];
   if (article.length) {
-    return article.map((s) => `<section class="article"><h2>${esc(s.heading)}</h2>${(s.paragraphs ?? []).map(para).join('')}</section>`);
+    return article.map((s) => `<section class="article">${s.heading?.trim() ? `<h2>${esc(s.heading)}</h2>` : ''}${(s.paragraphs ?? []).map(para).join('')}</section>`);
   }
   return read.length ? [`<section class="article">${read.map(para).join('')}</section>`] : [];
 }

@@ -55,12 +55,19 @@ Deno.test('a notification without emojis is sent back', () => {
   assertEquals(draftProblems(d, sheet, '', 3), ['push_title must start with an emoji', 'push_body must include at least one emoji']);
 });
 
-Deno.test('the website article is held to the same numbers, needs three sections and no emojis', () => {
+Deno.test('a short article can stand alone and still gets number and emoji checks', () => {
   const section = (heading: string, p: string) => ({ heading, paragraphs: [p] });
-  const good = draft({ article: [section('The signal', 'It is 61-48 this season.'), section('Tonight', '3 teams fit.'), section('The play', 'Denver +14.5.')] });
+  const good = draft({ article: [section('The signal', 'It is 61-48 this season.'), section('Tonight', '3 teams fit.'), section('Denver', 'Denver +14.5.')] });
   assertEquals(draftProblems(good, sheet, '', 3), []);
-  const invented = draft({ article: [section('The signal', 'It is 88-13.'), section('Tonight', 'x'), section('The play', 'y')] });
+  const invented = draft({ article: [section('The signal', 'It is 88-13.'), section('Tonight', 'x'), section('Denver', 'y')] });
   assertEquals(draftProblems(invented, sheet, '', 3), ["these numbers are not in the fact sheet or the owner's notes: 88, 13"]);
   const thin = draft({ article: [section('Only one', 'x 🔥')] });
-  assertEquals(draftProblems(thin, sheet, '', 3), ['article needs at least 3 sections with paragraphs', 'no emojis in read or article']);
+  assertEquals(draftProblems(thin, sheet, '', 3), ['no emojis in read or article']);
+});
+
+Deno.test('a missing body is flagged even if a legacy excerpt is present', () => {
+  for (const article of [[], [{ heading: '', paragraphs: ['  '] }]]) {
+    assertEquals(draftProblems(draft({ article }), sheet, '', 3),
+      ['article needs actual prose in each section; omit empty sections']);
+  }
 });

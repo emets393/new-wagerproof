@@ -10,9 +10,9 @@ export interface StoryDraft {
   headline: string;
   push_title: string;
   push_body: string;
-  /** Two or three short paragraphs for the story page in the app. */
+  /** Excerpt for older clients and search metadata. */
   read: string[];
-  /** The longer version for the website. Absent on drafts written before it existed. */
+  /** Full article for native readers and the website. Absent on drafts written before it existed. */
   article?: ArticleSection[];
   /** Shown to non-subscribers when the pick is locked. Sells the story, never names the bet. */
   teaser: string;
@@ -93,8 +93,21 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
   // it always carries emojis, without him having to ask.
   if (draft.push_title?.trim() && !startsWithEmoji(draft.push_title)) problems.push('push_title must start with an emoji');
   if (draft.push_body?.trim() && !hasEmoji(draft.push_body)) problems.push('push_body must include at least one emoji');
-  if (!draft.read?.length) problems.push('read has no paragraphs');
-  if (draft.article && draft.article.filter((s) => s.paragraphs?.length).length < 3) problems.push('article needs at least 3 sections with paragraphs');
+  if (!draft.article && !draft.read?.length) problems.push('read has no paragraphs');
+  if (draft.article) {
+    const paragraphs = draft.article.flatMap(s => s.paragraphs).map(p => p.trim().toLowerCase());
+    if (!draft.article.length || draft.article.some(s => !s.paragraphs.length || s.paragraphs.some(p => !p.trim()))) {
+      problems.push('article needs actual prose in each section; omit empty sections');
+    }
+    if (new Set(paragraphs).size < paragraphs.length) problems.push('remove the repeated article paragraph');
+    if (draft.article.some(s => /^(the (play|edge|evidence|takeaway|bottom line)|what the (numbers|data) (say|tell us)|why (it|this) matters|what the vote leaves out)[.!?:]?$/i.test(s.heading.trim()))) {
+      problems.push('drop generic report headings; leave the heading empty for a single story');
+    }
+    if (/\b(let['’]s (dive in|break (it|this) down)|here['’]s (what that (means|tells us)|why (it|this) matters)|it['’]s (important|worth) (to note|noting)|only time will tell)\b/i
+      .test([draft.teaser, ...paragraphs].join('\n'))) {
+      problems.push('cut the canned setup and say what happens in this matchup instead');
+    }
+  }
   if (hasEmoji(articleText(draft).join(' ')) || hasEmoji((draft.read ?? []).join(' '))) problems.push('no emojis in read or article');
   if (!draft.teaser?.trim()) problems.push('teaser is empty');
   // The teaser is what a locked-out reader sees. Any number in it is the line,

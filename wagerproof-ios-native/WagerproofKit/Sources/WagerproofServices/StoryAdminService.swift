@@ -54,7 +54,7 @@ public enum StoryAdminService {
     }
 
     private static let storyColumns =
-        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,dramatic_intro,intro_title,error"
+        "id,candidate_id,situation,status,title,push_title,push_body,teaser,picks,include_picks,pick_access,target_subscription,target_platforms,dramatic_intro,intro_title,blocks,error"
 
     private struct AudienceUpdate: Encodable {
         let include_picks: Bool

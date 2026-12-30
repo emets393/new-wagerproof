@@ -121,13 +121,22 @@ public struct StoryDraft: Codable, Hashable, Sendable {
     public let pushTitle: String
     public let pushBody: String
     public let read: [String]
+    public struct Section: Codable, Hashable, Sendable {
+        public let heading: String
+        public let paragraphs: [String]
+    }
+    public let article: [Section]?
+    public var readerSections: [Section] {
+        if let article, !article.isEmpty { return article }
+        return [Section(heading: "", paragraphs: read)]
+    }
     /// What a non-subscriber sees when the pick is locked. Absent on drafts
     /// written before teasers existed.
     public let teaser: String?
     public let note: String
 
     enum CodingKeys: String, CodingKey {
-        case headline, read, teaser, note
+        case headline, read, article, teaser, note
         case pushTitle = "push_title"
         case pushBody = "push_body"
     }
@@ -151,6 +160,12 @@ public struct StoryPickSummary: Codable, Hashable, Sendable {
 
 public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
     public let id: UUID
+    public struct Block: Codable, Hashable, Sendable {
+        public let type: String
+        public let sections: [StoryDraft.Section]?
+        public let paragraphs: [String]?
+    }
+    public let blocks: [Block]?
     public let candidateId: UUID?
     public let situation: String
     public let status: String
@@ -174,7 +189,7 @@ public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
     public var introTitle: String
 
     enum CodingKeys: String, CodingKey {
-        case id, situation, status, title, teaser, error, picks
+        case id, situation, status, title, teaser, error, picks, blocks
         case candidateId = "candidate_id"
         case pushTitle = "push_title"
         case pushBody = "push_body"

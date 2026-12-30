@@ -125,8 +125,14 @@ targets:
         embed: true
         codeSign: true
     postCompileScripts:
-      - name: Include optional Watchlist link sample in Debug only
+      - name: Include offline samples in Debug only
         script: |
+          preview="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StoryPreview"
+          if [ "$CONFIGURATION" = Debug ]; then
+            /usr/bin/ditto "$SRCROOT/StoryPreview" "$preview"
+          else
+            /bin/rm -rf "$preview"
+          fi
           sample="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json"
           if [ "$CONFIGURATION" = Debug ] && [ -n "${WP_BOOK_SAMPLE_PATH:-}" ]; then
             /usr/bin/install -m 644 "$WP_BOOK_SAMPLE_PATH" "$sample"

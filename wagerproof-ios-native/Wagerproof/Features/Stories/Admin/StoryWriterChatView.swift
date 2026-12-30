@@ -21,8 +21,15 @@ struct StoryWriterChatView: View {
     /// the owner picked with "Use this one".
     private var currentDraftId: UUID? {
         let drafts = thread.messages.filter { $0.draft != nil }
-        return drafts.last { $0.draft?.headline == thread.story.title && $0.draft?.pushBody == thread.story.pushBody }?.id
-            ?? drafts.last?.id
+        // Body-only edits can leave both headline and notification unchanged.
+        let saved = thread.story.blocks?.first { $0.type == "article" }?.sections
+        let excerpt = thread.story.blocks?.first { $0.type == "read" }?.paragraphs
+        return drafts.last { message in
+            guard let draft = message.draft, draft.headline == thread.story.title,
+                  draft.pushBody == thread.story.pushBody else { return false }
+            if let saved { return draft.article == saved }
+            return excerpt == nil || draft.read == excerpt
+        }?.id ?? drafts.last?.id
     }
 
     var body: some View {
@@ -115,16 +122,21 @@ struct StoryWriterChatView: View {
             .padding(12)
             .background(Color.appSurfaceMuted, in: RoundedRectangle(cornerRadius: 14))
 
-            ForEach(draft.read, id: \.self) { paragraph in
-                Text(paragraph)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
+            ForEach(Array(draft.readerSections.enumerated()), id: \.offset) { _, section in
+                if !section.heading.isEmpty {
+                    Text(section.heading).font(.headline).foregroundStyle(Color.appTextPrimary)
+                }
+                ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                    Text(paragraph)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.appTextPrimary)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let teaser = draft.teaser, !teaser.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("IF THE PICK IS LOCKED, THEY SEE")
+                    Text("PUBLIC TEASER")
                         .font(.system(size: 10.5, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(Color.appTextSecondary)

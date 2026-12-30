@@ -392,9 +392,7 @@ hidden unless `AdminModeStore.isAdmin`, and the tables are RLS-gated to admins a
 
 - The trigger screen also has the notes box and **Write it up**, which opens
   `StoryWriterChatView.swift`: the owner's notes, each draft (headline, the notification
-  as it will arrive, the read), "Use this one" on earlier drafts, and a reply box.
-
-Not built: send, and create-my-own. Android has none of this yet.
+  as it will arrive, the public teaser and full article), "Use this one" on earlier drafts, and a reply box.
 
 ## The writer
 
@@ -406,26 +404,28 @@ until it is, Write it up fails with a function-not-found error. Needs `OPENAI_AP
 | Action | Body | Does |
 |---|---|---|
 | `start` | `candidate_id`, `notes` | Snapshots the fact sheet into `stories.facts`, writes the first draft. A trigger that already has a story continues its thread instead |
+| `start_manual` | `notes`, optional `pick_title` | Writes from the owner’s own notes without a trigger |
 | `reply` | `story_id`, `message` | Replays the thread and writes a new full draft |
 | `use_draft` | `story_id`, `message_id` | Makes an earlier draft the current one, no model call |
 
 Nothing calls it on a schedule: a story is written only when the owner asks.
 
-The model returns words only: `headline`, `push_title`, `push_body`, `read[]`, `note`.
-`guard.ts` then checks every digit in the draft against the fact sheet and the owner's
-notes (a share may be quoted as a percent from either side, a decimal rounded). A draft
-that fails gets one repair pass; whatever still fails is returned as `warnings` and shown
-to the owner in an amber card rather than hidden. Spelled-out numbers are not checked.
-Tests: `deno test supabase/functions/story-writer/guard.test.ts` (6).
+The model returns `headline`, `push_title`, `push_body`, `teaser`, `article` and `note`.
+The voice guidance in `writer.ts` starts with the editor’s opinion and the game situation.
+One angle can run as a single section with an empty heading. Change sections when the
+subject changes. The iPhone editor and the web reader show the full article. Older
+clients get the first two paragraphs in the `read` block, derived from that same article.
+
+`guard.ts` checks numeric tokens against the fact sheet and the owner's notes (including
+rounded decimals and shares as percentages). It also flags empty sections, duplicate
+paragraphs, stock setups and generic headings. The writer makes one repair attempt and
+returns outstanding warnings to the editor. These checks cannot verify a number’s meaning
+or catch spelled-out numbers. Run `deno test --no-lock supabase/functions/story-writer`.
 
 **Notification text.** The owner's rule is that every notification carries emojis and
 reads as a tagline people want to tap, without him asking. The prompt says so and the
 guard enforces it: `push_title` must start with an emoji and `push_body` must contain
 one, or the draft goes back for its one repair pass. `read` and `article` must have none.
-
-**Two lengths.** Each draft carries `read` (2-3 short paragraphs, used as a fallback) and
-`article` (4-6 headed sections, shown in all readers). Both are held to the fact sheet's
-numbers. They are stored as two entries in `stories.blocks`.
 
 ## Agent combination triggers
 
