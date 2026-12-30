@@ -1,7 +1,7 @@
 import Foundation
 import Supabase
 
-/// The account's opt-in for grouped win alerts. The server sends them; see
+/// The account's preference for grouped win alerts. The server sends them; see
 /// `.claude/docs/agents/26_RESULTS_RECAP_AND_WIN_ALERTS.md`.
 public struct AgentWinAlertSettings: Decodable, Equatable, Sendable {
     /// False until the sender is switched on. The app hides the setting then,

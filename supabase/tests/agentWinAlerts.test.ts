@@ -43,7 +43,8 @@ beforeAll(async () => {
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    create table avatar_profiles (id uuid primary key, user_id uuid);
+    create table avatar_profiles (id uuid primary key, user_id uuid, auto_generate_timezone text, updated_at timestamptz);
+    create table user_notification_preferences (user_id uuid primary key references auth.users, auto_pick_ready boolean default true, broadcast boolean default true);
     create table avatar_picks (id uuid primary key, avatar_id uuid, result text, graded_at timestamptz, game_date date);
     create table avatar_parlays (id uuid primary key, avatar_id uuid, result text, graded_at timestamptz, target_date date);
     create table user_push_tokens (id uuid primary key, user_id uuid, expo_push_token text, platform text, apns_env text,
@@ -54,6 +55,8 @@ beforeAll(async () => {
   `);
   await db.exec(migration);
   await db.exec(readFileSync(new URL('../migrations/20261224190000_agent_win_alerts_android.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../migrations/20261230180000_unified_win_alerts.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../migrations/20261230180500_default_win_alerts.sql', import.meta.url), 'utf8'));
 }, 30_000);
 afterAll(() => db.close());
 
@@ -71,7 +74,27 @@ beforeEach(async () => {
 });
 
 describe('win alert opt-in', () => {
-  it('starts off for everyone and tells the app whether it is live', async () => {
+  it('enrolls active devices once, respecting previous opt-outs and excluding historical wins', async () => {
+    await db.query('update avatar_profiles set auto_generate_timezone=$1 where user_id=$2', [zoneAt(12), other]);
+    await win(105, { agent: id(21) });
+    await db.query("insert into user_push_tokens values ($1,$2,$3,'ios',null,false)", [id(45),other,token('c')]);
+    const enabled = async () => (await as(other,'select get_agent_win_alerts() as r')).r.enabled;
+    expect(await enabled()).toBe(false);
+    await db.query('update user_push_tokens set is_active=true where user_id=$1',[other]);
+    expect(await enabled()).toBe(true);
+    expect((await one('select timezone from agent_win_alert_preferences where user_id=$1',[other])).timezone).toBe(zoneAt(12));
+    expect(await claim()).toEqual([]);
+    await as(other,'select set_agent_win_alerts(false)');
+    await db.query('update user_push_tokens set last_used_at=now() where user_id=$1',[other]);
+    expect(await enabled()).toBe(false);
+    await expect(as(owner,'select default_agent_win_alerts($1)',[other])).rejects.toThrow(/permission denied/);
+  });
+  it('preserves a prior push preference when a new device is registered', async () => {
+    await db.query('insert into user_notification_preferences values ($1,false,true)',[other]);
+    await db.query("insert into user_push_tokens values ($1,$2,$3,'ios')", [id(45),other,token('c')]);
+    expect((await as(other,'select get_agent_win_alerts() as r')).r.enabled).toBe(false);
+  });
+  it('starts off without a device and tells the app whether it is live', async () => {
     expect(migration).not.toMatch(/cron\.schedule|http_post/);
     expect((await as(other, 'select get_agent_win_alerts() as r')).r).toEqual({ available: true, enabled: false, platforms: ['ios', 'android'] });
     await db.exec('update agent_win_alert_config set enabled = false');
@@ -170,7 +193,7 @@ describe('win alert safety', () => {
       [id(33), token('b'), owner, id(34), id(35)]);
     expect((await prepare((await claim())[0])).tokens.map((t: any) => t.id)).toEqual([id(33)]);
   });
-  it('sends to native Android, excluding Expo clients and superseded device registrations', async () => {
+  it('prefers native Android and falls back to Expo after a device changes accounts', async () => {
     const fcm = 'native:' + token('x');
     await db.exec('truncate user_push_tokens');
     await db.query(`insert into user_push_tokens values
@@ -183,7 +206,11 @@ describe('win alert safety', () => {
     ]);
     await db.query("insert into user_push_tokens values ($1, $2, $3, 'android', null, false, now() + interval '1 minute')",
       [id(43), other, fcm]);
-    expect((await db.query('select * from agent_win_alert_tokens($1)', [owner])).rows).toHaveLength(0);
+    const devices = async () => (await db.query('select id from agent_win_alert_tokens($1) order by id', [owner])).rows;
+    expect(await devices()).toEqual([{ id: id(41) }, { id: id(42) }]);
+    await db.query("insert into user_push_tokens values ($1,$2,$3,'android',null,false,now()+interval '1 minute')",
+      [id(44), other, 'ExpoPushToken[' + token('a') + ']']);
+    expect(await devices()).toEqual([{ id: id(42) }]);
   });
   it('closes a lost worker’s alert instead of sending it again', async () => {
     await win(101);
