@@ -55,6 +55,12 @@ describe("pickFor", () => {
     expect(p).toMatchObject({ game_id: "376300", side: "away", line: 15.5, title: "Denver Spread (+15.5)" });
   });
 
+  it("matches an NFL signal whose label has no spaces around the @", () => {
+    const p = pickFor(det({ sport: "nfl", subject_key: "nfl:11543", game_label: "BAL@CIN",
+      facts: { market: "total", bet: "UNDER 54", bet_direction: "under" } }), slate)!;
+    expect(p).toMatchObject({ game_id: "2026_17_BAL_CIN", market: "total", side: "under" });
+  });
+
   it("keeps a first-half signal on its own line, never the full-game one", () => {
     const p = pickFor(det({ sport: "ncaab", game_label: "Denver @ Colorado",
       facts: { market: "h1_spread", bet: "Denver +8.5", bet_team: "Denver" } }), slate)!;
