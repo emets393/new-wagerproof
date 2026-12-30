@@ -269,8 +269,13 @@ function sharpSplit(f: Facts): string[] {
   ];
 }
 
-function propStreak(f: Facts): string[] {
-  const games: Facts[] = f.recent_games ?? [];
+// `vsTonight`: colour each game against tonight's number (the dashed line) rather
+// than the line that game had, so a green bar always clears the marker.
+function propStreak(f: Facts, vsTonight = false): string[] {
+  // NFL rows carry the stat as `actual`, the NBA board as `value`.
+  const games: Facts[] = (f.recent_games ?? []).map((g: Facts) => ({
+    ...g, actual: g.actual ?? g.value, line: vsTonight ? f.line ?? g.line : g.line ?? f.line,
+  }));
   const under = f.direction === 'under';
   const hit = (g: Facts) => (under ? g.actual < g.line : g.actual > g.line);
   const hits = num(f.hits_last10) ?? games.filter(hit).length;
@@ -351,7 +356,7 @@ function propContext(f: Facts): string[] {
     ? card(kicker('Best number') + big(gap.line, `${went} ${gap.line} at ${gap.book}`, `Most books have ${gap.consensus_line}.`))
     : '';
   // The last-ten chart is the same picture a streak story uses.
-  return [...cards, best, propStreak(f)[1] ?? ''];
+  return [...cards, best, propStreak(f, true)[1] ?? ''];
 }
 
 function refLean(f: Facts): string[] {
@@ -453,7 +458,8 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
 }
 
 function reasons(subject: StorySubject): string {
-  const items = (subject.reasons ?? []).filter((r) => r.agrees && r.kind !== 'stacked' && r.text);
+  // 'matchup' reasons are the pieces of a matchup edge, already drawn as its cards.
+  const items = (subject.reasons ?? []).filter((r) => r.agrees && r.kind !== 'stacked' && r.kind !== 'matchup' && r.text);
   if (!items.length) return '';
   const tick = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   return card(kicker('What else points this way') + items.map((r) => {

@@ -273,9 +273,11 @@ export function baseScore(d: Detection): number {
       return clamp(20 + (Number(f.hits_last10 ?? 8) - 8) * 10, 20, 40);
     case "owns_opponent":
       return clamp(10 + Number(f.meetings ?? 3) * 6, 18, 36);
-    case "prop_context": // three pieces of context is the floor, six is rare
-      // A better number at one book lifts the story a little; it never makes one.
-      return clamp(18 + (Number(f.pieces_count ?? 3) - 3) * 8 + (f.book_gap ? 4 : 0), 18, 40);
+    case "prop_context":
+      // The pieces themselves are scored as confluence (matchupPieces), so three
+      // agreeing pieces lands near 65 and five near 90. A better number at one
+      // book lifts the story a little; it never makes one.
+      return f.book_gap ? 40 : 36;
     case "team_streak": {
       const raw = 15 + (s - 5) * 4;
       // A straight-up streak says less about a bet than an ATS or O/U streak.
@@ -430,6 +432,67 @@ function describe(kind: string, d: Detection): string {
   }
 }
 
+const POSITION_NAME: Record<string, string> = { G: "guards", F: "forwards", C: "centers" };
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+
+/**
+ * A matchup edge is confluence by construction: every piece is separate
+ * evidence for the same prop. Game-level items (models, agents, splits) can
+ * never agree with a prop, so without this these stories sat at the bottom of
+ * the owner's list no matter how many pieces lined up.
+ * Each piece is worth 8-12: 8 for clearing the bar, up to 12 for a lopsided one.
+ */
+function matchupPieces(d: Detection): ConfluenceItem[] {
+  const f = (d.facts ?? {}) as Record<string, any>;
+  const pieces: Record<string, any>[] = Array.isArray(f.pieces) ? f.pieces : [];
+  const dir = String(f.direction ?? "");
+  const opp = String(f.opponent ?? "this opponent");
+  const stat = String(f.market_label ?? "").toLowerCase();
+  const pos = POSITION_NAME[String(f.position ?? "")] ?? "his position";
+  const rate = (p: Record<string, any>) => clamp((Number(p.hits) / Math.max(1, Number(p.games)) - 0.6) / 0.3, 0, 1);
+  const record = (p: Record<string, any>) => `${p.hits} of ${p.games}`;
+  return pieces.map((p) => {
+    let strength = 0, text = "";
+    switch (p.piece) {
+      case "position_allowed": {
+        const teams = Number(p.teams ?? 30), rank = Number(p.rank ?? 0);
+        const fromEdge = dir === "over" ? rank : teams - rank + 1; // 1 = most extreme
+        strength = clamp((6 - fromEdge) / 5, 0, 1);
+        text = `${opp} allow the ${fromEdge === 1 ? "" : ordinal(fromEdge) + " "}${dir === "over" ? "most" : "fewest"} ${stat} to ${pos}`;
+        break;
+      }
+      case "position_line":
+        strength = rate(p);
+        text = `${pos} have gone ${dir} their ${stat} line in ${record(p)} games vs ${opp}`;
+        break;
+      case "scorer_rank_line":
+        strength = rate(p);
+        text = `players in his scoring role have gone ${dir} this line in ${record(p)} games vs ${opp}`;
+        break;
+      case "vs_opponent":
+        strength = rate(p);
+        text = `${dir} this line in ${record(p)} games vs ${opp}`;
+        break;
+      case "weekday":
+        strength = rate(p);
+        text = `${dir} this line in ${record(p)} games on ${p.spot ?? "this day"}s`;
+        break;
+      case "rest":
+        strength = rate(p);
+        text = `${dir} this line in ${record(p)} games on this much rest`;
+        break;
+      case "venue":
+        strength = rate(p);
+        text = `${dir} this line in ${record(p)} games ${p.spot === "home" ? "at home" : p.spot === "away" ? "on the road" : "in this spot"}`;
+        break;
+      default:
+        strength = 0;
+        text = "a winning prop flag points the same way";
+    }
+    return { kind: "matchup", agrees: true, points: Math.round(8 + 4 * strength), text: `Agrees: ${text}` };
+  });
+}
+
 export function scoreDetections(all: Detection[], directory: TeamDirectoryRow[]): ScoredDetection[] {
   const resolver = new TeamResolver(directory);
 
@@ -452,7 +515,7 @@ export function scoreDetections(all: Detection[], directory: TeamDirectoryRow[])
     .filter((d) => !d.situation.startsWith("ev:"))
     .map((d) => {
       const myRefs = refsOf(resolver, d);
-      const items: ConfluenceItem[] = [];
+      const items: ConfluenceItem[] = d.situation === "prop_context" ? matchupPieces(d) : [];
       const topFor = new Map<string, string>(); // agent id → name
       const topAgainst = new Map<string, string>();
 

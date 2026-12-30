@@ -77,6 +77,17 @@ describe('renderStoryPage', () => {
     expect(html.indexOf('fewest rebounds allowed')).toBeLessThan(html.indexOf('He averages 7 against them.'));
   });
 
+  it('draws NBA last-10 bars from `value`, coloured against tonight\'s number, and does not repeat the pieces as reasons', () => {
+    const s = story({}, { player: 'Paul George', market: 'player_assists', market_label: 'Assists', direction: 'over', line: 3.5,
+      opponent: 'CHI', position: 'F', pieces: [{ piece: 'vs_opponent', direction: 'over', hits: 3, games: 4, avg: 4.8 }],
+      recent_games: [{ opp: 'CHA', line: 4.5, value: 4 }, { opp: 'DET', line: 3.5, value: 3 }] }, 'prop_context');
+    s.facts!.subjects![0].reasons = [{ kind: 'matchup', text: 'Agrees: over this line in 3 of 4 games vs CHI', agrees: true }];
+    const html = renderStoryPage(s, app);
+    expect(html).toContain('<span class="val ">4</span><span class="fill on"'); // 4 clears tonight's 3.5, not that night's 4.5
+    expect(html).toContain('<span class="val miss">3</span>');
+    expect(html).not.toContain('Over this line in 3 of 4 games vs CHI');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

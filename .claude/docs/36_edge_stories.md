@@ -120,6 +120,13 @@ pick's direction) is attached to the story as `facts.book_gap` and drawn as a "B
 number" card. It is context only: it does not count toward the bar and no longer
 fires a story by itself (`story_detect_book_gaps` exists but nothing calls it).
 
+**Priority.** Game-level evidence (models, agents, splits) can never agree with a
+prop, so a matchup edge scores its own pieces as confluence (`matchupPieces` in
+`agents-v3/src/stories/scoring.ts`): base 36 (40 with a book gap) plus 8-12 per
+piece, more for a lopsided one. Three pieces lands near 65, four near 75, five near
+90. Each piece shows in the owner's "why" list in plain words ("NOP allow the 2nd
+fewest rebounds to guards").
+
 This replaced two NBA triggers. "8+ of his last 10" went 1,257-1,266 this season
 and is gone for the NBA (NFL keeps it). "Owns this opponent" is now the
 `vs_opponent` piece; `story_detect_owns_opponent` still exists but nothing calls it.
