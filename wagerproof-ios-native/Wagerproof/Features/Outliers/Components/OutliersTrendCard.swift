@@ -4,7 +4,7 @@ import WagerproofModels
 import WagerproofServices
 
 struct OutliersTrendCard: View {
-    /// Carousel cards are a fixed-size compact preview; the detail sheet renders
+    /// Carousel cards are a self-sizing compact preview; the detail sheet renders
     /// the same card `.expanded` (all rows, no height cap, no footer).
     enum DisplayMode { case compact, expanded }
 
@@ -18,18 +18,20 @@ struct OutliersTrendCard: View {
     /// The paywall marquee uses the real card at a denser, fixed-height size.
     /// Live compact cards and expanded detail cards keep their existing layout.
     var marqueeStyle = false
+    var linesChanged: (([OutliersTrendsBettingLine]) -> Void)?
     var onExpandPlayers: (() -> Void)?
     /// NFL / CFB Outliers cards carry per-book lines from the same odds capture
     /// as game detail. MLB's feed has one canonical line, so it deliberately
     /// ignores this preference.
     @AppStorage(SportsbookPreference.defaultsKey) private var preferredBookKeysRaw: String = ""
+    @State private var visibleInRail = false
     @State private var liveOdds: SportsbookGameOdds?
 
     /// Compact carousel cards show at most this many trend rows; the rest are
     /// summarized by the "+N more" footer and revealed in the detail sheet.
-    private let compactRowCap = 3
+    private var compactRowCap: Int { marqueeStyle ? 3 : 2 }
     /// The common minimum aligns footers while long play names can grow.
-    private let compactCardHeight: CGFloat = 240
+    private let compactCardHeight: CGFloat = 206
 
     private var avatarSport: String {
         switch sport {
@@ -73,22 +75,6 @@ struct OutliersTrendCard: View {
         isCompact ? Array(card.rows.prefix(compactRowCap)) : card.rows
     }
 
-    /// Trend rows not shown in the compact body — previewed as % chips in the footer.
-    private var hiddenRows: [OutliersTrendsCardRow] {
-        isCompact ? Array(card.rows.dropFirst(compactRowCap)) : []
-    }
-
-    /// Footer shows at most this many hidden-row % chips; the rest roll into "+N".
-    private let footerPreviewCap = 3
-
-    private var footerPreviewRows: [OutliersTrendsCardRow] {
-        Array(hiddenRows.prefix(footerPreviewCap))
-    }
-
-    private var footerOverflowCount: Int {
-        max(0, hiddenRows.count - footerPreviewCap)
-    }
-
     private func strengthText(_ row: OutliersTrendsCardRow) -> String {
         if showsRecordStrength {
             let hits = min(row.sampleN, max(0, Int((row.dominantPct * Double(row.sampleN)).rounded())))
@@ -108,14 +94,20 @@ struct OutliersTrendCard: View {
                 cardContent
             }
         }
-        .task(id: "\(sport.rawValue)-\(card.gameId)") {
+        .onChange(of: linesChanged == nil ? [] : displayedBettingLines, initial: true) { _, lines in
+            linesChanged?(lines)
+        }
+        // The rail measures all its cards. Only request quotes for visible ones.
+        .onScrollVisibilityChange(threshold: 0.01) { visibleInRail = $0 }
+        .task(id: "\(sport.rawValue)-\(card.gameId)-\(visibleInRail || !isCompact)") {
+            guard !isCompact || visibleInRail else { return }
             await loadPreferredOdds()
         }
     }
 
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: marqueeStyle ? 6 : 9) {
-            if isCompact && !marqueeStyle {
+            if !marqueeStyle {
                 compactHeader
             } else {
                 HStack(alignment: .top, spacing: marqueeStyle ? 6 : 8) {
@@ -126,9 +118,12 @@ struct OutliersTrendCard: View {
             }
             let lines = displayedBettingLines
             if !lines.isEmpty {
-                HStack(alignment: .top, spacing: 6) {
+                let layout = lines.count > 2 || !isCompact
+                    ? AnyLayout(VStackLayout(spacing: 6))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
+                layout {
                     ForEach(lines) { line in
-                        bettingLineChip(line, paired: lines.count > 1)
+                        bettingLineChip(line, paired: isCompact && lines.count > 1)
                     }
                 }
             } else if let line = card.lineContext {
@@ -159,7 +154,7 @@ struct OutliersTrendCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.appBorder.opacity(0.35), lineWidth: 0.5)
         )
-        // Make the whole fixed-height frame (incl. the footer gap) the tap target.
+        // Make the whole frame (incl. the footer gap) the tap target.
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -173,14 +168,13 @@ struct OutliersTrendCard: View {
                 .foregroundStyle(trendColor(row.dominantPct))
                 .frame(width: 14, alignment: .center)
                 .padding(.top, isCompact ? 0 : 1)
-            // Compact rows stay single-line so the card height is predictable;
-            // the full text wraps in the expanded detail sheet.
+            // Only the paywall marquee has a fixed height.
             Text(rowDisplayText(row))
                 .font(.system(size: marqueeStyle ? 11 : 12, weight: .medium))
                 .foregroundStyle(Color.appTextSecondary)
-                .lineLimit(usesSingleLineLayout ? 1 : nil)
+                .lineLimit(marqueeStyle ? 1 : nil)
                 .minimumScaleFactor(marqueeStyle ? 0.82 : 1)
-                .fixedSize(horizontal: false, vertical: !usesSingleLineLayout)
+                .fixedSize(horizontal: false, vertical: !marqueeStyle)
             Spacer(minLength: 4)
             Text(strengthText(row))
                 .font(.system(size: marqueeStyle ? 11 : 12, weight: .heavy, design: .rounded))
@@ -189,56 +183,17 @@ struct OutliersTrendCard: View {
         }
     }
 
-    /// Bottom strip of the compact card. When rows are hidden it previews their
-    /// strengths as colored % chips (informative at a glance) next to a "More"
-    /// CTA; with nothing hidden it's just a "View breakdown" CTA. Both signal
-    /// that a tap opens the full card in the detail sheet.
     private var compactFooter: some View {
-        VStack(spacing: 6) {
-            // Hairline divider sets the preview strip apart from the trend rows.
-            Rectangle()
-                .fill(Color.appBorder.opacity(0.25))
-                .frame(height: 0.5)
-            HStack(spacing: 5) {
-                if !footerPreviewRows.isEmpty {
-                    // Leading "+" signals these chips are additional stats beyond
-                    // the rows shown above.
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.appPrimary)
-                    ForEach(footerPreviewRows) { row in
-                        pctPreviewChip(row)
-                    }
-                    if footerOverflowCount > 0 {
-                        Text("+\(footerOverflowCount)")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-                    Spacer(minLength: 4)
-                    footerCTA("More")
-                } else {
-                    Spacer(minLength: 0)
-                    footerCTA("View breakdown")
-                }
+        VStack(spacing: 9) {
+            Divider()
+            HStack {
+                Text("\(card.rows.count) \(card.rows.count == 1 ? "trend" : "trends")")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.appTextSecondary)
+                Spacer()
+                footerCTA("View breakdown")
             }
         }
-    }
-
-    /// A hidden trend as a tinted strength chip: its dimension icon (matching the
-    /// row icons) + dominant percentage, so the preview reads at a glance.
-    private func pctPreviewChip(_ row: OutliersTrendsCardRow) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: Self.rowIcon(for: row.text))
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(trendColor(row.dominantPct))
-            Text(strengthText(row))
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                .foregroundStyle(trendColor(row.dominantPct))
-                .monospacedDigit()
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(trendColor(row.dominantPct).opacity(0.14), in: Capsule())
     }
 
     private func footerCTA(_ label: String) -> some View {
@@ -698,7 +653,7 @@ struct OutliersTrendCard: View {
             Text(parts.joined(separator: " · "))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color.appTextSecondary)
-                .lineLimit(2).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
         }
     }
 

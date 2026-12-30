@@ -5,7 +5,7 @@ import WagerproofServices
 import WagerproofStores
 
 /// One assembled Parlay God ticket: category header, 3-5 legs (each backed by
-/// a 100% streak), combined odds. Compact = fixed-height rail card; expanded =
+/// a 100% streak), combined odds. Compact = self-sizing rail card; expanded =
 /// full evidence rows in the detail sheet. Chrome mirrors `OutliersTrendCard`.
 struct ParlayGodCard: View {
     enum DisplayMode { case compact, expanded }
@@ -14,6 +14,7 @@ struct ParlayGodCard: View {
     var displayMode: DisplayMode = .compact
     /// Matchup-widget cards hide per-leg matchup labels (the game is the context).
     var showsMatchup: Bool = true
+    var allowsPlayerLinks = true
     var onOpen: (() -> Void)?
 
     @ViewBuilder private func ticketTarget<Label: View>(@ViewBuilder label: () -> Label) -> some View {
@@ -24,7 +25,7 @@ struct ParlayGodCard: View {
         }
     }
 
-    /// Rail cards lock to one height so a carousel reads as a uniform row.
+    /// Rail cards share a minimum height so a carousel reads as a uniform row.
     private let compactCardHeight: CGFloat = 236
 
     private var isCompact: Bool { displayMode == .compact }
@@ -34,7 +35,7 @@ struct ParlayGodCard: View {
             ticketTarget { header }
             VStack(alignment: .leading, spacing: isCompact ? 7 : 12) {
                 ForEach(ticket.legs) { leg in
-                    if let route = PlayerPropRoute(leg) {
+                    if allowsPlayerLinks, let route = PlayerPropRoute(leg) {
                         NavigationLink {
                             RoutedPlayerProp(route: route)
                         } label: {
@@ -76,8 +77,7 @@ struct ParlayGodCard: View {
                 Text(ticket.category.title)
                     .font(.system(size: 14, weight: .heavy))
                     .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !showsMatchup {
                     Text("\(ticket.legs.count) legs · same game")
                         .font(.system(size: 9, weight: .semibold))
@@ -118,12 +118,11 @@ struct ParlayGodCard: View {
                 Text(leg.subject)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(leg.betText)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(isCompact ? 2 : nil)
+                    .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
                 if !isCompact {
                     Text(expandedEvidence(leg))
@@ -209,8 +208,7 @@ struct ParlayGodCard: View {
                 )
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if isCompact {
                     Image(systemName: "chevron.right")
@@ -251,7 +249,7 @@ struct MatchupParlaysWidget: View {
         ) {
             ProContentSection(title: "Matchup Parlays", minHeight: 236, minimumTier: .premium) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(tickets) { ticket in
                             ParlayGodCard(ticket: ticket, showsMatchup: false) { onOpen(ticket) }
                                 .frame(width: 300)
@@ -416,7 +414,7 @@ struct ParlayGodRail: View {
     @ViewBuilder
     private var carousel: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 if isLoading && tickets.isEmpty {
                     ForEach(0..<3, id: \.self) { _ in
                         ParlayGodCardShimmer()
@@ -424,8 +422,12 @@ struct ParlayGodRail: View {
                     }
                 } else {
                     ForEach(tickets) { ticket in
-                        ParlayGodCard(ticket: ticket) { selectedTicket = ticket }
-                            .frame(width: cardWidth)
+                        Button { selectedTicket = ticket } label: {
+                            ParlayGodCard(ticket: ticket, allowsPlayerLinks: false)
+                                .frame(width: cardWidth)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -447,44 +449,11 @@ struct ParlayGodRail: View {
 struct ParlayGodDetailSheet: View {
     let ticket: ParlayTicket
     var saveTicket: (@MainActor () -> WatchlistPick?)?
-    @Environment(ProAccessStore.self) private var access: ProAccessStore?
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
-        NavigationStack { ticketContent }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-    }
-
-    private var ticketContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Parlay God")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.appTextSecondary)
-                        .textCase(.uppercase)
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-                    .buttonStyle(.plain)
-                }
-                ParlayGodCard(ticket: ticket, displayMode: .expanded)
-                if let saveTicket, access?.hasAccess(to: .premium) == true {
-                    Label("Save to Watchlist", systemImage: "bolt.fill")
-                        .font(.subheadline.bold()).foregroundStyle(Color.appPrimary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .sameGameSave(saveButton: true, pick: saveTicket)
-                }
-            }
-            .padding(Spacing.lg)
+        OutlierSheet(title: "Parlay God", picks: saveTicket == nil ? ticket.legs.compactMap(OutlierSelection.pick) : [],
+                     expected: ticket.legs.count, saveTicket: saveTicket) {
+            ParlayGodCard(ticket: ticket, displayMode: .expanded)
         }
-        .background(Color.appSurface)
     }
 }
 

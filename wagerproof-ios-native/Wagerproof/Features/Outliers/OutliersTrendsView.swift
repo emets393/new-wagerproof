@@ -124,6 +124,15 @@ struct OutliersTrendsView: View {
         }
         // Attached to the always-rendered container (not the rail, which is
         // EmptyView until tickets exist) so the first appearance kicks the fetch.
+        #if DEBUG
+        .onAppear {
+            if ScreenshotHarness.target == .outliersLoaded,
+               let market = UserDefaults.standard.string(forKey: "outlierDetailPreview"),
+               let card = store.precomputedCards.first(where: { $0.marketKey == market }) {
+                selectedTrend = OutliersTrendSelection(card: card, game: store.games.first { $0.id == card.gameId })
+            }
+        }
+        #endif
         .task { await parlayGodStore.refreshIfNeeded() }
         .onChange(of: store.sport) { _, _ in
             store.onSportChanged()
@@ -518,13 +527,14 @@ struct OutliersTrendsView: View {
         gamesByID: [String: OutliersTrendsGame]
     ) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(section.cards) { card in
                     Button {
                         selectedTrend = OutliersTrendSelection(card: card, game: gamesByID[card.gameId])
                     } label: {
                         OutliersTrendCard(card: card, sport: store.sport, game: gamesByID[card.gameId])
                             .frame(width: cardWidth)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .buttonStyle(.plain)
                 }
