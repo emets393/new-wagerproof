@@ -101,10 +101,30 @@ extension AppDelegate {
     static func scheduleLocalStory() async -> String {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
-        content.title = "🏀 WagerProof test · Big Play"
-        content.body = "All 28 agents who picked the Bucks–Thunder spread took the same side. 👀"
+        let storyID: UUID
+        let label: String
+        do {
+            if let latest = try await StoryReaderService.list(limit: 1).first {
+                storyID = latest.id
+                content.title = "Test · " + (latest.title ?? "Edge Story")
+                content.body = latest.teaser ?? "Tap to open the latest article."
+                label = "Latest article"
+            } else if let preview = StoryWebSample.generated {
+                storyID = preview.story.id
+                content.title = "Test · " + preview.pushTitle
+                content.body = preview.pushBody
+                label = "Writer preview"
+            } else {
+                storyID = StoryWebSample.previewID
+                content.title = "🏀 WagerProof test · Big Play"
+                content.body = "All 28 agents who picked the Bucks–Thunder spread took the same side. 👀"
+                label = "Sample article"
+            }
+        } catch {
+            return "Couldn’t check for articles. Retry or open the test article below."
+        }
         content.sound = .default
-        content.userInfo = ["route": "story", "story_id": StoryWebSample.testID]
+        content.userInfo = ["route": "story", "story_id": storyID.uuidString]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 8, repeats: false)
         let request = UNNotificationRequest(identifier: "localStoryTest", content: content, trigger: trigger)
         do {
@@ -113,8 +133,8 @@ extension AppDelegate {
                 return "Allow notifications in iOS Settings"
             }
             try await center.add(request)
-            print("StoryTest scheduled")
-            return "Scheduled in 8 seconds"
+            print("StoryTest scheduled \(label)")
+            return "\(label) scheduled in 8 seconds · this iPhone only"
         } catch {
             print("StoryTest scheduling failed")
             return "Scheduling failed"

@@ -81,6 +81,45 @@ export function unsupportedNumbers(draft: StoryDraft, factSheet: unknown, notes:
   return [...bad];
 }
 
+// The article can be locked later. Test public copy against the actual
+// market, rather than guessing a bet from ordinary words like "home".
+function revealsPick(draft: StoryDraft, sheet: unknown): boolean {
+  type Pick = { side?: string; line?: number; price?: number; title?: string };
+  const data = sheet as { subjects?: { facts?: { pick?: Pick } }[]; pick?: string };
+  const copy = [draft.headline, draft.teaser, draft.push_title, draft.push_body].join('\n').toLowerCase().replace(/−/g, '-');
+  const numbers = numbersIn(copy).map(Number);
+  if (typeof data?.pick === 'string' && data.pick.trim() && copy.includes(data.pick.trim().toLowerCase())) return true;
+  return (data?.subjects ?? []).some(({ facts }) => {
+    const pick = facts?.pick;
+    if (!pick?.title) return false;
+    if (copy.includes(pick.title.toLowerCase())) return true;
+    if (['under', 'over'].includes(pick.side ?? '') && /\b(?:over|under)\b/.test(copy)) return true;
+    return [pick.line, pick.price].some(n => typeof n === 'number' &&
+      (Number.isInteger(n) ? copy.includes(n > 0 ? '+' + n : String(n)) : numbers.includes(Math.abs(n))));
+  });
+}
+
+// Catch explicit claims such as "17 carries ... lose the under at 19".
+// Only check the result near the stated line, never an unrelated season record.
+function wrongPropGrade(text: string, sheet: unknown): string | undefined {
+  type Row = { actual: number; previous_line: number; at_previous_line: string; at_current_line: string };
+  type Results = { line: number; direction: string; comparisons?: Row[] };
+  const data = sheet as { subjects?: { facts?: { current_line_results?: Results } }[] };
+  for (const subject of data?.subjects ?? []) {
+    const results = subject.facts?.current_line_results;
+    if (!results) continue;
+    for (const row of results.comparisons ?? []) {
+      if (!numbersIn(text).includes(String(row.actual)) || row.at_previous_line === row.at_current_line) continue;
+      for (const [line, grade] of [[row.previous_line, row.at_previous_line], [results.line, row.at_current_line]] as const) {
+        const contrary = grade === 'win' ? 'lose|lost|loss|loses|miss|missed' :
+          grade === 'loss' ? 'win|won|wins|cash|cashed|cashes' : 'won|lost|win|lose';
+        const claim = new RegExp(`\\b(?:${contrary}) (?:the |that )?${results.direction} (?:at |of )?${String(line).replace('.', '\\.')}\\b(?!\\.\\d)`, 'i');
+        if (claim.test(text)) return `check the grading: ${row.actual} against ${results.direction} ${row.previous_line} is a ${row.at_previous_line}; at ${results.line} it is a ${row.at_current_line}`;
+      }
+    }
+  }
+}
+
 /** Everything wrong with a draft, in words the model can act on. Empty = usable. */
 export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: string, subjectCount: number): string[] {
   const problems: string[] = [];
@@ -93,18 +132,26 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
   // it always carries emojis, without him having to ask.
   if (draft.push_title?.trim() && !startsWithEmoji(draft.push_title)) problems.push('push_title must start with an emoji');
   if (draft.push_body?.trim() && !hasEmoji(draft.push_body)) problems.push('push_body must include at least one emoji');
+  const gradingError = wrongPropGrade(articleText(draft).join(' '), factSheet);
+  if (gradingError) problems.push(gradingError);
+  if (revealsPick(draft, factSheet)) {
+    problems.push('remove the pick, line, price and over/under wording from headline, teaser and both push fields');
+  }
   if (!draft.article && !draft.read?.length) problems.push('read has no paragraphs');
   if (draft.article) {
     const paragraphs = draft.article.flatMap(s => s.paragraphs).map(p => p.trim().toLowerCase());
     if (!draft.article.length || draft.article.some(s => !s.paragraphs.length || s.paragraphs.some(p => !p.trim()))) {
       problems.push('article needs actual prose in each section; omit empty sections');
     }
+    if (paragraphs.some(p => /(?:\d+(?:\.\d+)?\s*,\s*){3}\d/.test(p))) {
+      problems.push('replace the list of numbers with one telling play or game from the sheet');
+    }
     if (new Set(paragraphs).size < paragraphs.length) problems.push('remove the repeated article paragraph');
     if (draft.article.some(s => /^(the (play|edge|evidence|takeaway|bottom line)|what the (numbers|data) (say|tell us)|why (it|this) matters|what the vote leaves out)[.!?:]?$/i.test(s.heading.trim()))) {
       problems.push('drop generic report headings; leave the heading empty for a single story');
     }
-    if (/\b(let['’]s (dive in|break (it|this) down)|here['’]s (what that (means|tells us)|why (it|this) matters)|it['’]s (important|worth) (to note|noting)|only time will tell)\b/i
-      .test([draft.teaser, ...paragraphs].join('\n'))) {
+    if (/\b(let['’]s (dive in|break (it|this) down)|here['’]s (what that (means|tells us)|why (it|this) matters)|it['’]s (important|worth) (to note|noting)|only time will tell|raises a fair question|the cleanest reminder|worth keeping in mind)\b/i
+      .test([draft.headline, draft.teaser, draft.push_title, draft.push_body, ...paragraphs].join('\n'))) {
       problems.push('cut the canned setup and say what happens in this matchup instead');
     }
   }

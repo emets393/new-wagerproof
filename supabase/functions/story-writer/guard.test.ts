@@ -71,3 +71,27 @@ Deno.test('a missing body is flagged even if a legacy excerpt is present', () =>
       ['article needs actual prose in each section; omit empty sections']);
   }
 });
+
+Deno.test('rejects a list of outcomes and prop spoilers in public copy but allows them in commentary', () => {
+  const facts = { subjects: [{facts: { pick: { title: 'Henry Under 12.5', side: 'under', line: 12.5, price: 101 }, carries: [17, 11, 13] }}] };
+  const clean = draft({ headline: 'Henry faces Cincinnati again', push_title: '🏈 Henry again?', push_body: 'Look at his last game against the Bengals. 👀',
+    teaser: 'I’d love to get that old line again.', read: ['I’d take under 12.5 at +101.'] });
+  assertEquals(draftProblems(clean, facts, '', 1), []);
+  for (const field of ['headline', 'teaser', 'push_title', 'push_body'] as const) {
+    const bad = { ...clean, [field]: clean[field] + ' The under cashed.' };
+    assertEquals(draftProblems(bad, facts, '', 1)[0].startsWith('remove the pick'), true);
+  }
+  const log = { ...clean, article: [{heading:'', paragraphs:['17, 17, 11, 13.']}] };
+  assertEquals(draftProblems(log, facts, '', 1), ['replace the list of numbers with one telling play or game from the sheet']);
+});
+
+Deno.test('sends an inverted under result back for repair', () => {
+  const sheet = { subjects: [{ facts: { current_line_results: {
+    direction: 'under', line: 12.5,
+    comparisons: [{ actual: 17, previous_line: 19, at_previous_line: 'win', at_current_line: 'loss' }],
+  } } }] };
+  const issue = (result: string) => draftProblems(draft({ article: [{ heading: '', paragraphs:
+    [`He had 17 carries. That was enough to ${result} the under at 19.`] }] }), sheet, '', 1);
+  assertEquals(issue('lose')[0], 'check the grading: 17 against under 19 is a win; at 12.5 it is a loss');
+  assertEquals(issue('win').some(w => w.startsWith('check the grading')), false);
+});

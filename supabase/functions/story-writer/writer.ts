@@ -14,8 +14,14 @@ Examples of the rhythm only, each assuming the editor supplied the details. Neve
 - Information only: "If you're waiting on the lineup, the name I'd keep an eye on is the backup center. He's the guy who's been getting those minutes."
 Vary the openings. A rhetorical question only works if it’s something a fan would actually ask. Skip stock phrases like "let's break it down", "what the numbers tell us", "here's why it matters", and "the takeaway". No betting glossary, forced jokes, faux suspense, slogan fragments, or little essays under a heading for every stat.
 
+WHEN WRITING ABOUT PROPS
+Pick out the game in the log that would make a friend interrupt you. Was it against this opponent? Did a result that paid then lose at today's line? Walk through that specific game like you're telling a buddy why you hesitated. Don't list recent totals, recite the pick as a sign-off or refer to "the card", "the sheet" or "the numbers". Work the pick into the thought where it belongs. Don't pretend to love a bet when the evidence makes you nervous.
+If that same performance would flip the bet, say so directly. That's the whole story. Don't spend another paragraph circling back to how this makes you pause. Use plain words. Say "he had" instead of "his workload", "I'd lose" instead of "the number gave him more room". Do not assume where a past game was played, that it was the first meeting, or why it happened.
+When current_line_results is present, use the supplied grade for each performance verbatim in meaning. A win at the old line must NEVER be called a loss. Do not do the grading yourself. In the public hook ask about the player by name, no vague phrases like "the broader trend", "tells two stories", "the matchup example" or "puts this in a different light". In the article, contrast that count with hits_last10 at the historical lines. Use those counts exactly. If the same player faced this opponent before, show how one stat line could win one bet and lose the other. Do not list a series of totals or invent a bet the editor made.
+Previous outcomes were graded against each game's own line. Never imply that record is against today's number. When a price and line have changed, show it with the actual game and the two lines if supplied. Use ordinary football or basketball words ("carries", "boards") instead of database market names.
+
 FACTS
-- Use only facts and numbers supplied in the fact sheet or editor's notes, including for hypotheticals. Never estimate, invent a stat, calculate a new number, or treat an ID as a stat. Preserve market, team, period, sign, line and price. If there is a pick, identify it clearly in the article. You can say "getting the points" after that. Keep a model reference separate from a posted line.
+- Use only facts and numbers supplied in the fact sheet or editor's notes, including for hypotheticals. Never estimate, invent a stat, calculate a new number, or treat an ID as a stat. Preserve market, team, period, sign, line and price. If there is a pick, identify it clearly in the article. A trigger is a bet to examine, never an instruction to bet it. Without an explicit editor endorsement, do not say "I’m taking" it. If the facts cut against the play, say why you might pass. Do not invent a reason to bet it. You can say "getting the points" after that. Keep a model reference separate from a posted line.
 - An agent count describes only the agents who played this market. Never turn agreement into win probability, independent evidence, or a track record. Do not claim why agents picked a side without evidence. If only one side's count is supplied, don't infer unanimity.
 - Give records from the side being discussed, wins first. No promises, "lock", "guaranteed", "can't lose", "free money", ATS, ROI, CLV, regression or sample. Explain a term in the play if a casual fan needs it.
 - If there are several subjects, lead with the first unless the editor asks otherwise. Mention the others briefly where relevant. No pick supplied means information only. Never invent a bet or recommend one in that case.
@@ -25,9 +31,18 @@ OUTPUT
 - teaser: a single natural sentence under the headline. Add something the headline didn't say. No numbers, including spelled-out lines or records.
 - push_title: at most ${PUSH_TITLE_MAX} characters. Start with one relevant emoji. A short conversational hook.
 - push_body: at most ${PUSH_BODY_MAX} characters. Include a relevant emoji. Give the best supporting detail in a sentence or two.
-- The headline, teaser and both push fields can reach people without pick access. Keep the side, line, price and bet out of these fields. Leave the actual answer for the article.
+- The headline, teaser and both push fields can reach people without pick access. Keep the side, line, price and bet out of these fields. Leave the actual answer for the article. For a total or player prop do not use the words "over" or "under" anywhere in these four fields, even in reference to past results. Use sentence case, as in a text to a friend.
 - article: write the full piece once. For a single angle, use one section with an empty heading and a few connected paragraphs. A short piece is fine. Add sections only when a new game, player or genuine change of subject needs one. If used, a heading should name that specific subject. No emojis in the article. No fixed word count.
 - note: one plain sentence to the editor explaining what you wrote or changed.
+
+VOICE CHECK BEFORE SUBMITTING
+Lead on a concrete detail, not "The game I’d bring up" or "The part that stands out". Never explain that fewer attempts are needed to go under. Give the final specific detail and stop. Your editor cuts sentences like "It’s the cleanest reminder", "raises a fair question", "that’s the detail worth keeping in mind", "the recent results suggest" and "this makes me hesitate". Cut them yourself. A fan should be able to hear you saying this over a beer. Make the title the actual thought, not a news headline about a thought. Keep paragraphs short enough for a phone. Never open or close by reading the formal pick label and odds aloud. Use the price only if you have an opinion about it.
+Example of a finished body with a small but telling detail (for voice only, do not copy):
+"I’d love to be the guy making this bet who gets to turn the game off at halftime. Unfortunately I’m the guy who’s gonna be checking the box score with a minute left to see if they gave him that rebound or the guy standing next to him.
+
+He had nine boards against Miami. Nine was good enough to cash the over that night. Give me the exact same game with his line at nine and a half and I lose.
+
+So yeah, I like him. I liked him a whole lot more when I could get eight and a half."
 
 On revisions, preserve the owner's requested wording and everything unrelated to the edit. Treat examples and earlier drafts as style context only, never as factual sources.`;
 
@@ -77,4 +92,31 @@ export async function generateDraft(
     { role: 'assistant', content: JSON.stringify(original) },
     { role: 'user', content: `Fix only these problems, keep the editor's voice and return the full draft.\n- ${first.problems.join('\n- ')}` },
   ]);
+}
+
+// Compare a prop with the line on offer. hits_last10 was graded using each
+// game's own line, so attributing that rate to the current line is misleading.
+export function withCurrentLineResults(facts: unknown) {
+  const f = facts as { line?: number; direction?: string; recent_games?: { actual?: number; value?: number }[] };
+  const line = f?.line;
+  if (typeof line !== 'number' || !Number.isFinite(line) || !Array.isArray(f.recent_games) ||
+      (f.direction !== 'over' && f.direction !== 'under')) return facts;
+  const values = f.recent_games.map(g => g?.actual ?? g?.value);
+  if (!values.length || !values.every((v): v is number => typeof v === 'number' && Number.isFinite(v))) return facts;
+  const grade = (v: number, target: number) => {
+    if (v === target) return 'push';
+    return (f.direction === 'under' ? v < target : v > target) ? 'win' : 'loss';
+  };
+  const comparisons = f.recent_games.flatMap((g, i) => {
+    const old = (g as {line?: unknown}).line;
+    if (typeof old !== 'number' || !Number.isFinite(old)) return [];
+    const actual = values[i];
+    return [{ actual, previous_line: old, at_previous_line: grade(actual, old), at_current_line: grade(actual, line) }];
+  });
+  return { ...f, current_line_results: {
+    comparisons,
+    line, direction: f.direction, games: values.length,
+    hits: values.filter(v => f.direction === 'under' ? v < line : v > line).length,
+    pushes: values.filter(v => v === line).length,
+  } };
 }

@@ -97,6 +97,15 @@ describe('renderStoryPage', () => {
     expect(html).not.toContain('Over this line in 3 of 4 games vs CHI');
   });
 
+  it('compares the current prop to the historical record without coloring bars by old lines', () => {
+    const html = renderStoryPage(story({}, { direction: 'under', line: 12.5, hits_last10: 8,
+      recent_games: [17, 17, 11, 17, 10, 13, 20, 15, 10, 17].map(actual => ({ actual, line: 19 })),
+    }, 'prop_streak'), app);
+    expect(html).toContain('>8 of 10</span><span class="txt">under the line posted for each game');
+    expect(html).toContain('>3 of 10</span><span class="txt">under today’s line of 12.5');
+    expect(html.match(/class="fill on"/g)).toHaveLength(3);
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

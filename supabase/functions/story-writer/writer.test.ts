@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from 'https://deno.land/std@0.168.0/testing/asserts.ts';
-import { generateDraft, type Turn } from './writer.ts';
+import { generateDraft, withCurrentLineResults, type Turn } from './writer.ts';
 
 const sheet = { subjects: [{ label: 'Bucks +12.5', agents_on_side: 28, agreement_pct: 100 }] };
 const notes = "If OKC's up 12 late, all I want is for them to dribble it out.";
@@ -57,4 +57,24 @@ Deno.test('does not keep retrying or hide remaining factual or copy problems', a
   assertEquals(result.problems.length, 2);
   assertStringIncludes(result.problems[0], 'canned setup');
   assertStringIncludes(result.problems[1], '77');
+});
+
+Deno.test('historical prop wins stay separate from results at the new line, with pushes and incomplete logs', () => {
+  const facts = { line: 12.5, direction: 'under', hits_last10: 8,
+    recent_games: [17, 17, 11, 17, 10, 13, 20, 15, 10, 17].map(actual => ({ actual })) };
+  assertEquals(withCurrentLineResults(facts), { ...facts,
+    current_line_results: { comparisons: [], line: 12.5, direction: 'under', hits: 3, games: 10, pushes: 0 } });
+  const other = { line: 4, direction: 'over', recent_games: [{ value: 4 }, { value: 6 }] };
+  assertEquals(withCurrentLineResults(other), { ...other,
+    current_line_results: { comparisons: [], line: 4, direction: 'over', hits: 1, games: 2, pushes: 1 } });
+  const partial = { ...other, recent_games: [{ value: null }] };
+  assertEquals(withCurrentLineResults(partial), partial);
+});
+
+Deno.test('a single result can win at the posted line and lose at the new line', () => {
+  const facts = { line: 12.5, direction: 'under', recent_games: [{ actual: 17, line: 19 }] };
+  assertEquals(withCurrentLineResults(facts), { ...facts, current_line_results: {
+    comparisons: [{ actual: 17, previous_line: 19, at_previous_line: 'win', at_current_line: 'loss' }],
+    line: 12.5, direction: 'under', games: 1, hits: 0, pushes: 0,
+  } });
 });

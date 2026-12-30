@@ -17,7 +17,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import { PUSH_BODY_MAX, PUSH_TITLE_MAX, type StoryDraft } from './guard.ts';
-import { DRAFT_SCHEMA, SYSTEM_PROMPT, generateDraft, type GeneratedDraft, type Turn } from './writer.ts';
+import { DRAFT_SCHEMA, SYSTEM_PROMPT, generateDraft, withCurrentLineResults, type GeneratedDraft, type Turn } from './writer.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -28,6 +28,8 @@ const corsHeaders = {
 // Pin the FULL id: bare "gpt-5.6" routes to a different model. Overridable so
 // the writer can move without a redeploy of the agents.
 const MODEL = Deno.env.get('STORY_WRITER_MODEL') ?? 'gpt-5.6-luna';
+
+const DEFAULT_BRIEF = "Write it up like you’re texting a buddy who likes the pick. Tell me what you’d say back, in your own words. Be honest if you’d pass. Keep it short and don’t talk like a sportsbook.";
 
 interface SubjectRow {
   subject_label: string | null;
@@ -57,6 +59,13 @@ serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    const payload = await req.json();
+    // Preview uses ONLY the incoming identity. Both candidate tables are
+    // admin-only under RLS. No model call until both reads succeed.
+    if (payload?.action === 'preview_candidate') {
+      return await previewCandidate(userClient, openaiKey, String(payload.candidate_id ?? ''),
+        String(payload.subject_id ?? ''), String(payload.notes ?? ''));
+    }
     // Pass the JWT explicitly: with persistSession false, getUser() has no session to read.
     const { data: userData, error: userError } = await userClient.auth.getUser(jwt);
     const user = userData?.user;
@@ -67,7 +76,6 @@ serve(async (req) => {
     // Service role from here: the caller is a verified admin, and the writes
     // span four tables that should land or fail together from one place.
     const db = createClient(supabaseUrl, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
-    const payload = await req.json();
 
     switch (payload?.action) {
       case 'start':
@@ -87,35 +95,61 @@ serve(async (req) => {
   }
 });
 
-async function start(db: SupabaseClient, openaiKey: string, userId: string, candidateId: string, notes: string) {
+// A read-only preview uses the same fact sheet, model and guard as a first
+// draft. It never claims a trigger, writes a story or sends a notification.
+async function previewCandidate(db: SupabaseClient, key: string, candidateId: string, subjectId: string, notes: string) {
+  const candidate = await loadCandidate(db, candidateId);
+  if (candidate instanceof Response) return candidate;
+  const subjects = await loadSubjects(db, candidateId, subjectId);
+  if (subjects instanceof Response) return subjects;
+  const sheet = factSheet(candidate.situation, candidate.slate_date, subjects);
+  const brief = notes.trim() || DEFAULT_BRIEF;
+  const { draft, problems } = await generateDraft(input => callModel(key, input),
+    [{ role: 'user', content: firstTurn(sheet, brief) }], sheet, brief);
+  return json({ model: MODEL, draft, warnings: problems, facts: sheet });
+}
+
+async function loadCandidate(db: SupabaseClient, candidateId: string) {
   if (!candidateId) return json({ error: 'candidate_id is required' }, 400);
   const { data: candidate, error: cErr } = await db
     .from('story_candidates').select('id, situation, slate_date, story_id').eq('id', candidateId).maybeSingle();
   if (cErr) throw cErr;
   if (!candidate) return json({ error: 'Trigger not found' }, 404);
-  // One story per trigger. A second "write it up" continues the same thread
-  // instead of forking a second story for the same situation.
-  if (candidate.story_id) return await reply(db, openaiKey, candidate.story_id, notes || 'Write a fresh draft.');
+  return candidate;
+}
 
-  const { data: subjects, error: sErr } = await db
+async function loadSubjects(db: SupabaseClient, candidateId: string, subjectId = '') {
+  const query = db
     .from('story_candidate_subjects')
     .select('subject_label, game_label, sport, starts_at, priority, confluence, facts')
     .eq('candidate_id', candidateId).eq('removed', false).order('priority', { ascending: false });
+  if (subjectId) query.eq('id', subjectId).eq('still_firing', true);
+  const { data: subjects, error: sErr } = await query;
   if (sErr) throw sErr;
   if (!subjects?.length) return json({ error: 'Every game or player has been left out of this story' }, 400);
 
-  const sheet = factSheet(candidate.situation, candidate.slate_date, subjects as SubjectRow[]);
+  return subjects as SubjectRow[];
+}
+
+async function start(db: SupabaseClient, openaiKey: string, userId: string, candidateId: string, notes: string) {
+  const candidate = await loadCandidate(db, candidateId);
+  if (candidate instanceof Response) return candidate;
+  // A second request continues the same thread instead of forking the story.
+  if (candidate.story_id) return await reply(db, openaiKey, candidate.story_id, notes || 'Write a fresh draft.');
+  const subjects = await loadSubjects(db, candidateId);
+  if (subjects instanceof Response) return subjects;
+  const sheet = factSheet(candidate.situation, candidate.slate_date, subjects);
   const { data: story, error: stErr } = await db
     .from('stories')
     .insert({ candidate_id: candidateId, situation: candidate.situation, source: 'auto', status: 'generating',
-      facts: sheet, picks: picksOf(subjects as SubjectRow[]), owner_brief: notes, model: MODEL, created_by: userId })
+      facts: sheet, picks: picksOf(subjects), owner_brief: notes, model: MODEL, created_by: userId })
     .select('id').single();
   if (stErr) throw stErr;
   await db.from('story_candidates').update({ story_id: story.id, status: 'drafted' }).eq('id', candidateId);
   const ownerNote = notes.trim() || 'Write it up.';
   await db.from('story_messages').insert({ story_id: story.id, role: 'owner', body: ownerNote });
 
-  return await writeDraft(db, openaiKey, story.id, sheet, [{ role: 'user', content: firstTurn(sheet, ownerNote) }], ownerNote);
+  return await writeDraft(db, openaiKey, story.id, sheet, [{ role: 'user', content: firstTurn(sheet, notes.trim() || DEFAULT_BRIEF) }], ownerNote);
 }
 
 // A story with no trigger behind it: the owner's notes are the whole fact
@@ -224,7 +258,7 @@ function factSheet(situation: string, slateDate: string, subjects: SubjectRow[])
       starts_at: s.starts_at,
       // Why it scored well, already in plain words. Free material for the read.
       reasons: s.confluence,
-      facts: s.facts,
+      facts: situation === 'prop_streak' ? withCurrentLineResults(s.facts) : s.facts,
     })),
   };
 }
