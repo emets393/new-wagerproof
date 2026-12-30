@@ -53,6 +53,13 @@ struct HomePickRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Show agent picks for \(pick.title)")
             .accessibilityIdentifier("home.agents.\(pick.id)")
+            #if DEBUG
+            .onAppear {
+                if ScreenshotHarness.isActive, ProcessInfo.processInfo.arguments.contains("-showAgentReport"), pick.agents.count > 1 {
+                    showingAgents = true
+                }
+            }
+            #endif
             .onChange(of: showingAgents) { _, shown in arrivals?.presenting = shown ? pick.id : nil }
             .onDisappear { if arrivals?.presenting == pick.id { arrivals?.presenting = nil } }
             .popover(isPresented: $showingAgents) {
@@ -144,7 +151,13 @@ private struct HomeAgentSummary: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(pick.title).font(.headline)
+                HStack(spacing: 10) {
+                    HomeTeamPair(pick: pick, size: 24)
+                    Text(pick.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                }
+                if !pick.reasons.isEmpty {
+                    HomeReasonLine(reasons: pick.reasons, seed: pick.id, size: 13, isActive: true, maxLines: 2)
+                }
                 ForEach(pick.agents) { agent in
                     Divider()
                     HStack(spacing: 10) {
@@ -163,8 +176,9 @@ private struct HomeAgentSummary: View {
                             }
                         }
                     }
+                    AgentReportComment(cue: .init(pick, agent), accent: AgentColorPalette.primary(for: agent.color))
                     if let reason = agent.rationale, !reason.isEmpty {
-                        Text(reason).font(.subheadline)
+                        Text(reason).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -174,6 +188,38 @@ private struct HomeAgentSummary: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(idealWidth: 300, idealHeight: min(height, 400), maxHeight: 400)
+    }
+}
+
+private struct AgentReportComment: View {
+    let cue: AgentVoice.Cue
+    let accent: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var response: (cue: AgentVoice.Cue, text: String)?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "sparkles").foregroundStyle(accent).accessibilityHidden(true)
+            if let line = response?.cue == cue ? response?.text : AgentVoice.cached(cue) {
+                Text(line).font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    Capsule().fill(accent.opacity(0.5)).frame(height: 9)
+                    Capsule().fill(accent.opacity(0.35)).frame(width: 120, height: 9)
+                }
+                .shimmering()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Generating agent commentary")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .task(id: cue) {
+            let line = await AgentVoice.pickLine(cue)
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { response = (cue, line) }
+        }
     }
 }
 
@@ -321,7 +367,7 @@ final class HomeMatchArrivals {
         if let lastSpeech {
             try await Task.sleep(until: lastSpeech + .seconds(9), clock: .continuous)
         }
-        let line = await AgentVoice.pickLine(pick, agent: agent)
+        let line = await AgentVoice.pickLine(.init(pick, agent))
         try Task.checkCancellation()
         guard visible.contains(pick.id), !scrolling, presenting == nil else { return }
         lastSpeech = .now

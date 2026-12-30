@@ -143,10 +143,23 @@ final class HomeFeedTests: XCTestCase {
         XCTAssertEqual(picks.map(\.title), ["Celtics −3.5", "Heat +3.5"])
         XCTAssertEqual(picks[0].agents.map(\.name), ["Line Hawk", "Tempo"])
         XCTAssertEqual(picks[0].agents.map(\.confidence), [4, 2])
+        XCTAssertEqual(picks[0].agents.first?.factors, ["Home form"])
+        XCTAssertEqual(picks[0].agents.first?.explanation, "Longer explanation")
+        XCTAssertEqual(picks[0].agents.first?.opponents, ["Atlas"])
+        XCTAssertEqual(picks[1].agents.first?.opponents, ["Line Hawk", "Tempo"])
         XCTAssertEqual(picks[0].agents.map(\.rationale), ["Home form", "Rest advantage"])
         XCTAssertEqual(picks[0].price, -110)
         XCTAssertTrue(picks[0].reasons.contains(.init("Scout", "took it at −3")))
         XCTAssertEqual(picks[1].agents.map(\.name), ["Atlas"])
+    }
+
+    func testBanterIgnoresDifferentLinesAndPeriods() {
+        let rows = build([nba()], picks: [
+            pick("a", "Celtics -3.5"), pick("b", "Miami Heat +4"),
+            pick("c", "Miami Heat 1H +3.5", period: "h1")
+        ], agents: [agent("a", "One"), agent("b", "Two"), agent("c", "Three")])
+        XCTAssertTrue(rows.flatMap(\.agents).contains { $0.id == "a" })
+        XCTAssertTrue(rows.flatMap(\.agents).allSatisfy { $0.opponents.isEmpty })
     }
 
     func testAgentPriceOnlyFillsAnExactMatchWithNoQuote() {

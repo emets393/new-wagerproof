@@ -429,6 +429,21 @@ struct AgentDetailView: View {
             return .init(tone("Ready to check the board.", professional: "Ready for review.", cheeky: "Let me at that board."),
                          tone("Swipe below to start.", professional: "Swipe to begin the review.", cheeky: "One swipe and I’m on it."), agent: agent)
         case .compact, .finished(.picks):
+            let streak = store.snapshot?.performance?.currentStreak ?? 0
+            if streak >= 3 {
+                return .init(AgentVoice.celebration(streak), log, agent: agent)
+            }
+            if store.performanceLoadState == .loaded {
+                var seen = Set<String>()
+                let decisions = store.performancePicks
+                    .filter { ($0.result == .won || $0.result == .lost) && seen.insert($0.id).inserted }
+                    .sorted { ($0.gameDate, $0.createdAt, $0.id) > ($1.gameDate, $1.createdAt, $1.id) }
+                    .prefix(10)
+                let wins = decisions.filter { $0.result == .won }.count
+                if decisions.count == 10, wins >= 7 {
+                    return .init("I won \(wins) of my last 10 singles. Just saying.", log, agent: agent)
+                }
+            }
             let items = feedItems
             guard !items.isEmpty else { return nil }
             let pending = items.filter { $0.result == .pending }

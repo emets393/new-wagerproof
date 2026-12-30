@@ -924,13 +924,17 @@ public struct HomeFeedBuilder {
             byId[id] = pick
         }
 
+        let streaks = Dictionary(input.agents.map { ($0.agent.id.lowercased(), $0.performance?.currentStreak ?? 0) },
+                                 uniquingKeysWith: { first, _ in first })
         for pick in input.agentPicks where pick.result == .pending {
             guard var agent = agents[pick.avatarId.lowercased()], let sport = GamesStore.Sport(rawValue: pick.sport.rawValue),
                   let game = games[Self.key(sport, pick.gameId)], isUpcoming(game) else { continue }
             // Keep the summary tied to this exact ticket, including its line and side.
             agent.confidence = pick.confidence
-            agent.rationale = (pick.keyFactors ?? []).first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                ?? pick.reasoningText.trimmingCharacters(in: .whitespacesAndNewlines)
+            agent.streak = streaks[agent.id.lowercased()] ?? 0
+            agent.factors = (pick.keyFactors ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            agent.explanation = pick.reasoningText.trimmingCharacters(in: .whitespacesAndNewlines)
+            agent.rationale = agent.factors.first ?? agent.explanation
             let isFullGame = ["", "full"].contains((pick.period ?? "").lowercased())
             let confidence = HomePick.Reason(agent.name, "\(pick.confidence)/5 confidence")
             let odds = pick.odds.flatMap { Int($0.replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "+", with: "").trimmingCharacters(in: .whitespaces)) }
@@ -988,6 +992,36 @@ public struct HomeFeedBuilder {
                 order.append(row.id)
             }
             attach(agent, odds: odds, to: row.id)
+        }
+        // Only compare exact, full-game markets. Loose period/team-total titles
+        // and alternate lines can both win, even with opposite directions.
+        for id in order {
+            guard var row = byId[id], !row.agents.isEmpty else { continue }
+            let opposite: HomePick.Side
+            switch row.side {
+            case .away: opposite = .home
+            case .home: opposite = .away
+            case .over: opposite = .under
+            case .under: opposite = .over
+            case .undecided: continue
+            }
+            let peerID: String
+            if row.market == .prop {
+                guard let line = row.line, let prop = row.prop else { continue }
+                peerID = "\(row.sport.rawValue)|\(row.dateKey)|prop|\(HomeFeedFormat.fold(prop.playerName))|\(prop.marketKey)|\(opposite.rawValue)|\(HomeFeedFormat.number(line))"
+            } else {
+                let prefix = "\(Self.key(row.sport, row.gameId))|\(row.market.rawValue)|"
+                guard id == prefix + row.side.rawValue else { continue }
+                peerID = prefix + opposite.rawValue
+            }
+            guard let peer = byId[peerID], peer.gameId == row.gameId,
+                  peer.prop?.playerId == row.prop?.playerId, !peer.agents.isEmpty,
+                  row.market == .moneyline || (row.line != nil && peer.line == (row.market == .spread ? row.line.map { -$0 } : row.line)) else { continue }
+            for index in row.agents.indices {
+                let me = row.agents[index].id
+                row.agents[index].opponents = peer.agents.filter { $0.id != me }.map(\.name)
+            }
+            byId[id] = row
         }
     }
 
