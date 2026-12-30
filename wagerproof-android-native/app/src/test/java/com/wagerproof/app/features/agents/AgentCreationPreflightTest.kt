@@ -23,18 +23,18 @@ class AgentCreationPreflightTest {
     }
 
     @Test
-    fun proAccountAtTotalLimitIsBlockedEvenWithAnInactiveSlot() {
+    fun proCanSaveAnotherAgentWithTenActive() {
         val result = evaluateAgentCreationPreflight(
             isAuthenticated = true,
             isAccessLoading = false,
             isRosterAvailable = true,
             isAdmin = false,
             isPro = true,
-            activeCount = 0,
-            totalCount = AgentEntitlementsStore.PRO_MAX_TOTAL_AGENTS,
+            activeCount = 10,
+            totalCount = 100,
         )
 
-        assertIs<AgentCreationPreflight.Blocked>(result)
+        assertIs<AgentCreationPreflight.Allowed>(result)
     }
 
     @Test

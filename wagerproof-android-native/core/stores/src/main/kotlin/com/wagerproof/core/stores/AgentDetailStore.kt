@@ -382,7 +382,7 @@ class AgentDetailStore internal constructor(agentId: String, private val backend
      * balance never displays three unused runs or blocks an entitled owner: the
      * enqueue RPC still enforces the actual limit.
      */
-    fun regenerationsRemaining(maxDaily: Int = 3, now: Instant = Instant.now()): Int? {
+    fun regenerationsRemaining(maxDaily: Int = 5, now: Instant = Instant.now()): Int? {
         val day = ServiceDates.etDateString(now)
         if (isVisualFixture) {
             // Screenshot fixtures carry the simulated balance on the agent.

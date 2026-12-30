@@ -209,7 +209,12 @@ fun RootHost(modifier: Modifier = Modifier) {
         paywallDismissed = paywallDismissed,
         testPaywallOverride = router.testPaywallOverride,
     )
-    val latestShouldPresentPaywall by rememberUpdatedState(shouldPresentPaywall)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val releases = remember(context) { context.getSharedPreferences("release_notes", 0) }
+    var seen by remember { mutableStateOf(releases.getBoolean("agents_v4", false)) }
+    val showRelease = !seen && router.phase == RootRouter.Phase.Ready &&
+        !shouldPresentPaywall && !requiresSubscriptionResolution && !resetPasswordPresented
+    val latestShouldPresentPaywall by rememberUpdatedState(shouldPresentPaywall || showRelease)
     val latestResetPasswordPresented by rememberUpdatedState(resetPasswordPresented)
     val latestRequiresSubscriptionResolution by rememberUpdatedState(requiresSubscriptionResolution)
     val latestAuthPhase by rememberUpdatedState(authPhase)
@@ -303,18 +308,18 @@ fun RootHost(modifier: Modifier = Modifier) {
 
         com.wagerproof.app.features.agentresults.AgentResultsRecapHost(
             userId = (authPhase as? AuthStore.Phase.Authenticated)?.userId,
-            blocked = shouldPresentPaywall || requiresSubscriptionResolution || resetPasswordPresented ||
+            blocked = showRelease || shouldPresentPaywall || requiresSubscriptionResolution || resetPasswordPresented ||
                 graph.mainTab.isSettingsPresented || graph.mainTab.isChatPresented ||
                 graph.mainTab.isSideMenuPresented || graph.mainTab.isFeatureRequestsPresented,
         )
         // New-version card. Over the tabs only, never stacked on the paywall.
         // See .claude/docs/37_app_update_prompt.md.
-        if (!shouldPresentPaywall && !requiresSubscriptionResolution && !resetPasswordPresented &&
+        if (!showRelease && !shouldPresentPaywall && !requiresSubscriptionResolution && !resetPasswordPresented &&
             router.phase == RootRouter.Phase.Ready
         ) {
             com.wagerproof.app.features.appupdate.AppUpdatePromptHost()
         }
-        if (!shouldPresentPaywall && router.phase == RootRouter.Phase.Ready && !resetPasswordPresented) {
+        if (!showRelease && !shouldPresentPaywall && router.phase == RootRouter.Phase.Ready && !resetPasswordPresented) {
             graph.achievements.pending.firstOrNull()?.let { id ->
                 graph.achievements.achievements.firstOrNull { it.id == id }?.let { item ->
                     androidx.compose.runtime.key(id) {
@@ -323,6 +328,12 @@ fun RootHost(modifier: Modifier = Modifier) {
                         }
                     }
                 }
+            }
+        }
+        if (showRelease) {
+            WhatsNew {
+                releases.edit().putBoolean("agents_v4", true).apply()
+                seen = true
             }
         }
         if (shouldPresentPaywall) {

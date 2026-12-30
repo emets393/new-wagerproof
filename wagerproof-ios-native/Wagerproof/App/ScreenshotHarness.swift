@@ -40,6 +40,7 @@ struct ScreenshotHarnessView: View {
     @State private var revenueCatStore: RevenueCatStore
     @State private var adminModeStore: AdminModeStore
     @State private var showTestDetail = true
+    @State private var showRelease = ProcessInfo.processInfo.arguments.contains("-whatsNewPreview")
     @State private var settingsStore = SettingsStore()
     @State private var proAccessStore: ProAccessStore
     @State private var agentPickAuditStore = AgentPickAuditStore()
@@ -70,6 +71,9 @@ struct ScreenshotHarnessView: View {
         // the second so each switch stays under the cap.
         Group {
             primaryClusters
+        }
+        .sheet(isPresented: $showRelease) {
+            WhatsNewView { showRelease = false }
         }
         .overlay {
             // `-storyRevealPreview` plays the big-play intro by itself.
@@ -2287,8 +2291,8 @@ struct AgentHeaderShowcase: View {
             accent: accent,
             title: "You can generate your picks right now",
             subtitle: auto
-                ? "Or wait — autopilot runs daily at 9:00 AM ET. 3 of 3 manual regenerations remaining today."
-                : "3 of 3 manual regenerations remaining today.",
+                ? "Or wait — autopilot runs daily at 9:00 AM ET. 5 of 5 manual regenerations remaining today."
+                : "5 of 5 manual regenerations remaining today.",
             autoGenerate: auto,
             onToggleAuto: { _ in },
             canGenerate: true,
