@@ -16,15 +16,20 @@ struct WatchlistAction: View {
         .accessibilityLabel(saved ? "Remove from Watchlist" : "Save to Watchlist")
     }
 
-    @MainActor static func apply(_ picks: [WatchlistPick], user: String, source: WatchlistFeedback.Source = .picks) {
+    @MainActor static func apply(_ picks: [WatchlistPick], user: String,
+                                 source: WatchlistFeedback.Source = .picks, rowY: CGFloat? = nil) {
         guard !picks.isEmpty else { return }
         let saved = WatchlistStore.shared.toggle(picks, for: user)
-        WatchlistFeedback.shared.save = saved ? .init(user: user, source: source) : nil
-        AccessibilityNotification.Announcement(saved ? "Saved to Watchlist" : "Removed from Watchlist").post()
+        WatchlistFeedback.shared.save = saved ? .init(user: user, source: source, rowY: rowY) : nil
+        AccessibilityNotification.Announcement(saved ? WatchlistToast.savedMessage : "Removed from Watchlist").post()
     }
 }
 
 struct WatchlistSwipe: ViewModifier {
+    // Reading the row position only at commit keeps scroll updates out of SwiftUI state.
+    private final class RowPosition { var midY: CGFloat? }
+    @State private var position = RowPosition()
+
     let pick: HomePick
     @Environment(AuthStore.self) private var auth: AuthStore?
     @Environment(GamesStore.self) private var games: GamesStore?
@@ -33,9 +38,11 @@ struct WatchlistSwipe: ViewModifier {
         let user = WatchlistStore.user(auth)
         let saved = WatchlistStore.shared.containsAll([WatchlistPick.id(pick)], for: user)
         let action = WatchlistAction(saved: saved) {
-            WatchlistAction.apply([WatchlistPick(pick, priceAt: games?.lastFetched[pick.sport])], user: user)
+            let selection = WatchlistPick(pick, priceAt: games?.lastFetched[pick.sport])
+            WatchlistAction.apply([selection], user: user, rowY: position.midY)
         }
         content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { position.midY = $0 }
             .swipeActions(edge: .leading) { action }
             .swipeActions(edge: .trailing) { action }
     }
@@ -99,7 +106,6 @@ private struct MatchupSave: ViewModifier {
     @Environment(\.isFeatureGatePreview) private var lockedPreview
     @Environment(AuthStore.self) private var auth: AuthStore?
     @Environment(\.accessibilityReduceMotion) private var reduced
-    private static let savedMessage = "Saved to Watchlist"
     @State private var message: String?
     @State private var revision = 0
 
@@ -108,24 +114,14 @@ private struct MatchupSave: ViewModifier {
             .accessibilityAction(named: "Add to Watchlist", save)
             .overlay {
                 if let message {
-                    HStack(spacing: 6) {
-                        if message == Self.savedMessage {
-                            WatchlistBolt(count: 1, animated: false)
+                    WatchlistToast(message: message)
+                        .transition(reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+                        .allowsHitTesting(false)
+                        .task(id: revision) {
+                            let delay = message == WatchlistToast.savedMessage ? WatchlistToast.duration : .milliseconds(1250)
+                            do { try await Task.sleep(for: delay) } catch { return }
+                            withAnimation(.easeOut(duration: 0.15)) { self.message = nil }
                         }
-                        Text(message)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.vertical, 10).padding(.horizontal, 16)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.primary.opacity(0.16)))
-                    .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
-                    .transition(reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.84)))
-                    .allowsHitTesting(false)
-                    .task(id: revision) {
-                        do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
-                        withAnimation(.easeOut(duration: 0.26)) { self.message = nil }
-                    }
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: revision)
@@ -167,7 +163,7 @@ private struct MatchupSave: ViewModifier {
             return
         }
         guard store.toggle([selection], for: user) else { announce("Couldn’t save"); return }
-        announce(Self.savedMessage)
+        announce(WatchlistToast.savedMessage)
     }
 
     private func announce(_ text: String) {

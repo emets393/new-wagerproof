@@ -1,4 +1,5 @@
 import SwiftUI
+import WagerproofDesign
 
 /// The three paywall illustrations represent charge here, independent of plan.
 struct WatchlistBolt: View {
@@ -42,6 +43,7 @@ final class WatchlistFeedback {
     struct Save: Equatable {
         let user: String
         let source: Source
+        let rowY: CGFloat?
         let id = UUID()
     }
     var save: Save?
@@ -52,6 +54,7 @@ struct WatchlistSaveFeedback: View {
     let user: String
     var inHistory = false
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var pending: WatchlistFeedback.Save?
     @State private var active: WatchlistFeedback.Save?
 
     var body: some View {
@@ -62,31 +65,56 @@ struct WatchlistSaveFeedback: View {
                 // Agent profiles and history have their own toolbars without a bolt.
                 let bolt = active.source == .picks
                     ? feedback.boltFrame?.offsetBy(dx: -origin.x, dy: -origin.y) : nil
-                ZStack(alignment: .topTrailing) {
-                    if let bolt, !bolt.isEmpty {
-                        WatchlistLightning(reduced: reduced)
-                            .frame(width: 110, height: 80)
-                            .position(x: bolt.midX + 12, y: bolt.midY)
+                ZStack {
+                    if !reduced, let bolt, !bolt.isEmpty {
+                        WatchlistLightning(bolt: bolt, rowY: active.rowY.map { $0 - origin.y },
+                                           count: WatchlistStore.shared.upcomingCount(for: user))
                     }
-                    SaveToast(reduced: reduced, waitForStrike: bolt != nil)
+                    SaveToast(reduced: reduced, waitForStrike: bolt != nil && !reduced)
                         .padding(.horizontal, 16)
-                        .offset(y: (bolt?.midY ?? 24) + 32)
                 }
-                .frame(maxWidth: .infinity, alignment: .topTrailing)
+                .frame(width: proxy.size.width, height: proxy.size.height)
                 .id(active.id)
-                .task {
-                    do { try await Task.sleep(for: .seconds(2.3)) } catch { return }
-                    self.active = nil
-                }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onChange(of: feedback.save) { _, save in
-            active = (save?.source == .history) == inHistory ? save : nil
+            pending = (save?.source == .history) == inHistory ? save : nil
         }
-        .onChange(of: user) { active = nil }
-        .onChange(of: WatchlistStore.shared.isPresented) { active = nil }
+        .onChange(of: user) { pending = nil }
+        .onChange(of: WatchlistStore.shared.isPresented) { pending = nil }
+        .task(id: pending) {
+            active = nil
+            guard let pending else { return }
+            do {
+                // Let the native swipe retract and the new count settle before
+                // starting the flight, especially when the toolbar changes width.
+                if pending.source == .picks && !reduced { try await Task.sleep(for: .milliseconds(190)) }
+                active = pending
+                try await Task.sleep(for: WatchlistToast.duration + .milliseconds(550))
+                active = nil
+            } catch { return }
+        }
+    }
+}
+
+struct WatchlistToast: View {
+    static let savedMessage = "Saved to Watchlist"
+    static let duration = Duration.milliseconds(950)
+    var message = Self.savedMessage
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if message == Self.savedMessage {
+                Image(systemName: "checkmark").fontWeight(.bold)
+            }
+            Text(message).multilineTextAlignment(.center)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .liquidGlassBackground(in: Capsule())
     }
 }
 
@@ -96,112 +124,165 @@ private struct SaveToast: View {
     @State private var visible = false
 
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.mint)
-            Text("Saved to Watchlist").font(.subheadline.weight(.semibold))
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 15).padding(.vertical, 10)
-        .background(Color(red: 0.045, green: 0.085, blue: 0.14).opacity(0.97), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.cyan.opacity(0.38)))
-        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-        .opacity(visible ? 1 : 0)
-        .offset(y: visible || reduced ? 0 : -10)
-        .task {
-            do {
-                if waitForStrike && !reduced { try await Task.sleep(for: .milliseconds(470)) }
-                withAnimation(reduced ? .easeOut(duration: 0.18) : .spring(duration: 0.32, bounce: 0.17)) {
-                    visible = true
-                }
-                try await Task.sleep(for: .milliseconds(1550))
-                withAnimation(.easeIn(duration: 0.22)) { visible = false }
-            } catch { return }
-        }
+        WatchlistToast()
+            .opacity(visible ? 1 : 0)
+            .scaleEffect(visible || reduced ? 1 : 0.96)
+            .task {
+                do {
+                    if waitForStrike { try await Task.sleep(for: .milliseconds(300)) }
+                    withAnimation(.easeOut(duration: 0.14)) { visible = true }
+                    try await Task.sleep(for: WatchlistToast.duration)
+                    withAnimation(.easeIn(duration: 0.15)) { visible = false }
+                } catch { return }
+            }
     }
 }
 
+/// A short discharge runs from the saved row to the bolt. Confine the canvas
+/// to the trailing edge and stop drawing as soon as the last sparks die.
 private struct WatchlistLightning: View {
-    let reduced: Bool
+    let bolt: CGRect
+    let rowY: CGFloat?
+    let count: Int
     @State private var start = Date()
     @State private var finished = false
 
     var body: some View {
         if !finished {
-            TimelineView(.animation) { tick in
-                let t = tick.date.timeIntervalSince(start)
-                Canvas { context, _ in
-                    draw(in: &context, time: t)
+            GeometryReader { proxy in
+                let margin = min(proxy.size.width, max(0, bolt.midX - 76))
+                let bottom = min(proxy.size.height, max(bolt.midY + 96, rowY ?? bolt.midY + 140))
+                let target = CGPoint(x: bolt.midX - margin, y: 64)
+                let height = max(180, bottom - bolt.midY + 84)
+                TimelineView(.animation) { tick in
+                    let elapsed = max(0, tick.date.timeIntervalSince(start))
+                    let hit = elapsed - 0.30
+                    let kick = hit < 0.205 ? sin(max(0, hit + 0.035) / 0.24 * .pi) : 0
+                    ZStack(alignment: .topLeading) {
+                        Canvas { context, size in
+                            Discharge(context: context, target: target).draw(size: size, time: elapsed)
+                        }
+                        if kick > 0 {
+                            WatchlistBolt(count: count, animated: false)
+                                .brightness(kick * 0.68)
+                                .shadow(color: .cyan, radius: 5)
+                                .scaleEffect(1 + 0.34 * kick)
+                                .opacity(min(1, kick * 4))
+                                .position(target)
+                        }
+                    }
                 }
+                .frame(width: proxy.size.width - margin, height: height)
+                .offset(x: margin, y: bolt.midY - 64)
             }
             .task {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .milliseconds(1050))
                 finished = true
             }
         }
     }
+}
 
-    // The bolt sits at (43, 40) in a small canvas over its end of the glass.
-    // Walk from the gear side along both edges and meet at the rounded end.
-    private func rim(_ distance: Double, side: Double, jitter: Double = 0) -> CGPoint {
-        let r = 22 + jitter
-        if distance < 34 { return CGPoint(x: 77 - distance, y: 40 + side * r) }
-        let angle = (distance - 34) / 22
-        return CGPoint(x: 43 - r * sin(angle), y: 40 + side * r * cos(angle))
-    }
+private struct Discharge {
+    let context: GraphicsContext
+    let target: CGPoint
+    private let blue = Color(red: 0.08, green: 0.39, blue: 1)
+    private let ice = Color(red: 0.35, green: 0.91, blue: 1)
 
-    private func draw(in context: inout GraphicsContext, time t: Double) {
-        let blue = Color(red: 0.08, green: 0.53, blue: 1)
-        let center = CGPoint(x: 43, y: 40)
-        let pulse = max(0, 1 - abs(t - 0.43) / 0.29)
-        let power = reduced ? 0.35 * sin(.pi * min(1, t)) : pulse
-        context.fill(Path(ellipseIn: CGRect(x: 9, y: 6, width: 68, height: 68)),
-                     with: .radialGradient(Gradient(colors: [.cyan.opacity(power * 0.58), blue.opacity(0)]),
-                                           center: center, startRadius: 0, endRadius: 34))
-        guard !reduced else { return }
-        for side in [-1.0, 1.0] {
-            var rimLight = Path()
-            for step in 0...34 {
-                let point = rim(Double(step * 2), side: side)
-                if step == 0 { rimLight.move(to: point) } else { rimLight.addLine(to: point) }
+    func draw(size: CGSize, time t: Double) {
+        // The leading tip accelerates as it hooks inward under the toolbar.
+        if t < 0.44 {
+            let head = min(1, pow(t / 0.3, 1.25))
+            let tail = max(0, (t - 0.12) / 0.32)
+            let length = size.height - target.y - 20
+            let span = min(0.84, 112 / length)
+            func point(_ u: Double) -> CGPoint {
+                let bend = max(0, 1 - (1 - u) / span)
+                let x = size.width - 17 - (size.width - 17 - target.x) * bend * bend
+                    - 8 * sin(u * 2 * .pi) * (1 - bend)
+                return CGPoint(x: x, y: target.y + length * (1 - u) + 7 * u)
             }
-            let glow = min(1, t * 4) * max(0, 1 - max(0, t - 0.43) * 2)
-            context.stroke(rimLight, with: .color(blue.opacity(0.66 * glow)), lineWidth: 1.5)
-
-            let head = t * 190
-            let tail = max(0, head - 47)
-            if tail < 68 {
-                var arc = Path()
-                for i in 0...20 {
-                    let u = Double(i) / 20
-                    let d = tail + (min(head, 68) - tail) * u
-                    let jag = sin(d * 2.1 + side * 7) + sin(d * 0.67 - t * 19)
-                    let p = rim(d, side: side, jitter: jag * 2.2 * sin(.pi * u))
-                    if i == 0 { arc.move(to: p) } else { arc.addLine(to: p) }
-                    if i == 9 || i == 15 {
-                        arc.addLine(to: rim(d + 3, side: side, jitter: 4))
-                        arc.addLine(to: rim(d + 8, side: side, jitter: 7))
-                        arc.move(to: p)
-                    }
-                }
-                strike(arc, in: context, blue: blue, intensity: min(1, (68 - tail) / 18))
-            }
-            if t > 0.35 && t < 0.67 {
-                var jump = Path()
-                jump.move(to: rim(67, side: side))
-                jump.addLine(to: CGPoint(x: 31, y: 40 + side * 6))
-                jump.addLine(to: CGPoint(x: 30, y: 40 - side * 2))
-                jump.addLine(to: center)
-                strike(jump, in: context, blue: blue, intensity: max(0, 1 - abs(t - 0.43) * 5))
+            if head > tail {
+                let steps = max(3, Int((head - tail) * length / 4))
+                let line = (0...steps).map { point(tail + (head - tail) * Double($0) / Double(steps)) }
+                arc(line, time: t, seed: 5, power: min(1, (1 - tail) * 4))
+                glow(at: point(head), radius: 13, power: 0.95)
             }
         }
+
+        let hit = t - 0.30
+        guard hit > 0 else { return }
+        let pulse = exp(-hit * 5)
+        glow(at: target, radius: 54, power: pulse)
+        // Sweep the rounded glass in two directions at different speeds.
+        for direction in [-1.0, 1.0] {
+            let phase = hit / (direction < 0 ? 0.36 : 0.49)
+            guard phase < 1 else { continue }
+            let end = min(1, phase * 1.65)
+            let start = max(0, (phase - 0.32) / 0.68)
+            let points = (0...22).map { index -> CGPoint in
+                let u = start + (end - start) * Double(index) / 22
+                let angle = .pi + direction * min(1, u / 0.56) * .pi / 2
+                return CGPoint(x: target.x + 22 * cos(angle) + max(0, u - 0.56) * 75,
+                               y: target.y + 22 * sin(angle))
+            }
+            arc(points, time: hit, seed: direction * 13, power: 1 - phase * phase)
+        }
+        sparks(time: hit)
     }
 
-    private func strike(_ path: Path, in context: GraphicsContext, blue: Color, intensity: Double) {
+    // Sample a continuous noise field so the forks stay attached as the
+    // stroke moves. Thin white cores sit over a softer cobalt corona.
+    private func arc(_ line: [CGPoint], time: Double, seed: Double, power: Double) {
+        var main = Path(), forks = Path()
+        for (i, point) in line.enumerated() {
+            let u = Double(i) / Double(line.count - 1)
+            let d = point.x * 0.8 + point.y + seed
+            let amp = min(1, u * 5, (1 - u) * 5)
+            let dx = 3.5 * sin(d * 0.24 + time * 28) + 2.1 * cos(d * 0.93 - time * 20)
+            let dy = 2.6 * cos(d * 0.52 + time * 24) + 1.3 * sin(d * 1.65)
+            let p = CGPoint(x: point.x + amp * dx, y: point.y + amp * dy)
+            if i == 0 { main.move(to: p) } else { main.addLine(to: p) }
+            if i % 11 == 5 {
+                let side = sin(Double(i) + seed) < 0 ? -1.0 : 1.0
+                forks.move(to: p)
+                forks.addLine(to: CGPoint(x: p.x + side * 7, y: p.y + 3))
+                forks.addLine(to: CGPoint(x: p.x + side * 6, y: p.y + 6))
+                forks.addLine(to: CGPoint(x: p.x + side * 14 + dx, y: p.y + 12 + dy))
+            }
+        }
         var layer = context
-        layer.opacity = intensity
-        layer.addFilter(.shadow(color: blue, radius: 4))
-        layer.stroke(path, with: .color(blue.opacity(0.55)), lineWidth: 5)
-        layer.stroke(path, with: .color(.cyan), lineWidth: 2)
-        layer.stroke(path, with: .color(.white), lineWidth: 1)
+        layer.opacity = power
+        layer.stroke(main, with: .color(blue.opacity(0.10)), style: .init(lineWidth: 13, lineJoin: .round))
+        layer.stroke(main, with: .color(blue.opacity(0.17)), style: .init(lineWidth: 8, lineJoin: .round))
+        layer.stroke(forks, with: .color(ice.opacity(0.76)), lineWidth: 0.8)
+        layer.stroke(main, with: .color(blue.opacity(0.5)), style: .init(lineWidth: 5, lineJoin: .round))
+        layer.stroke(main, with: .color(ice), style: .init(lineWidth: 2.1, lineJoin: .round))
+        layer.stroke(main, with: .color(.white), style: .init(lineWidth: 1, lineJoin: .round))
+    }
+
+    private func glow(at point: CGPoint, radius: Double, power: Double) {
+        let area = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+        let colors = [Color.white.opacity(power), ice.opacity(power * 0.72), blue.opacity(power * 0.45), blue.opacity(0)]
+        context.fill(Path(ellipseIn: area), with: .radialGradient(Gradient(colors: colors),
+                     center: point, startRadius: 0, endRadius: radius))
+    }
+
+    private func sparks(time: Double) {
+        for i in 0..<16 {
+            let angle = Double(i) * 2.4
+            let life = time / (0.32 + Double(i % 5) * 0.09)
+            guard life < 1 else { continue }
+            let speed = 32 + 23 * abs(sin(angle * 3))
+            let distance = 10 + speed * (1 - pow(1 - life, 3))
+            func point(_ r: Double) -> CGPoint {
+                CGPoint(x: target.x + r * cos(angle), y: target.y + r * sin(angle) + 40 * time * time)
+            }
+            var spark = Path()
+            spark.move(to: point(distance - (1 - life) * 6))
+            spark.addLine(to: point(distance))
+            context.stroke(spark, with: .color((i.isMultiple(of: 3) ? .white : ice).opacity(1 - life)),
+                           style: .init(lineWidth: 1.4 * (1 - life), lineCap: .round))
+        }
     }
 }
