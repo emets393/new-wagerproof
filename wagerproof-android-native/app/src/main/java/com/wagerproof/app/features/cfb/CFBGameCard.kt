@@ -31,9 +31,11 @@ fun CFBGameCard(
     onPress: () -> Unit,
     modifier: Modifier = Modifier,
     consensus: GameAgentConsensus? = null,
+    deferPicks: Boolean = false,
 ) {
     var picks by remember(game.gameId) { mutableStateOf<List<CFBSlatePickRow>>(emptyList()) }
-    LaunchedEffect(game.gameId, game.runId) {
+    LaunchedEffect(game.gameId, game.runId, deferPicks) {
+        if (deferPicks) return@LaunchedEffect
         if ((game.runId ?: "").contains("slate", ignoreCase = true)) {
             loadCFBSlatePicksResult(game.gameId).onSuccess { picks = it }
         }

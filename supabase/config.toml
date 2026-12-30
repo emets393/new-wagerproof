@@ -113,6 +113,9 @@ verify_jwt = false  # Internal worker, auth via x-internal-secret or service rol
 [functions.admin-push-broadcast]
 verify_jwt = true  # Admin gateway, JWT + has_role check
 
+[functions.story-writer]
+verify_jwt = true  # Owner's story editor loop, JWT + has_role check
+
 [functions.revenuecat-webhook]
 verify_jwt = false  # External webhook from RevenueCat, auth via custom Authorization header
 
@@ -127,3 +130,6 @@ verify_jwt = true  # Client-facing (multi-provider chat), authenticated via JWT
 
 [functions.bridge-uppercase-entitlements]
 verify_jwt = false  # Internal-only via x-internal-secret / service key; one-off 2026-07 RC case-incident bridge
+
+[functions.watchlist-refresh]
+verify_jwt = true

@@ -95,7 +95,7 @@ struct SideMenuSheet: View {
     @ViewBuilder
     private var navigationSection: some View {
         Section {
-            tabRow(title: "Games", systemImage: "trophy.fill", tab: .games)
+            tabRow(title: "Home", systemImage: "trophy.fill", tab: .games)
             tabRow(title: "Agents", systemImage: "brain.head.profile", tab: .agents)
             tabRow(title: "Outliers", systemImage: "bell.badge.fill", tab: .outliers)
             tabRow(title: "Scoreboard", systemImage: "sportscourt.fill", tab: .scoreboard)
@@ -109,6 +109,7 @@ struct SideMenuSheet: View {
             // first, then flip the flag on `MainTabStore` that `MainTabView`
             // observes to present the sheet.
             settingsRow
+            storiesRow
             featureRequestsRow
             roastRow
             learnRow
@@ -254,6 +255,28 @@ struct SideMenuSheet: View {
     /// presents `FeatureRequestsView` as its own sheet. We can't chain sheet
     /// presentations directly inside this view because dismissing the
     /// menu would tear down the FR sheet alongside it.
+    /// Every story sent so far. A swiped-away notification leads back here.
+    @ViewBuilder
+    private var storiesRow: some View {
+        Button {
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                tabStore.isStoriesPresented = true
+            }
+        } label: {
+            HStack {
+                Label("Stories", systemImage: "bolt.fill")
+                    .foregroundStyle(Color.appTextPrimary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Color.appTextMuted)
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private var featureRequestsRow: some View {
         Button {

@@ -45,7 +45,7 @@ public final class AgentCreationStore {
         // Defaults match RN INITIAL_FORM_STATE (types/agent.ts:451-462).
         public var avatarEmoji: String = "\u{1F916}" // 🤖
         public var avatarColor: String = "gradient:#6366f1,#ec4899"
-        /// Chosen pixel character (avatar_0…avatar_7). nil = not chosen yet;
+        /// Chosen shape (0…7). nil = not chosen yet;
         /// hosts seed it once so the preview doesn't reshuffle per keystroke
         /// (create_agent has no sprite field — persisted via update_agent
         /// right after creation).
@@ -74,7 +74,7 @@ public final class AgentCreationStore {
             draft.name = "Copy of \(agent.name)"
             draft.avatarEmoji = agent.avatarEmoji
             draft.avatarColor = agent.avatarColor
-            draft.spriteIndex = agent.spriteIndexOverride
+            draft.spriteIndex = agent.spriteIndex
             draft.personalityParams = agent.personalityParams
             draft.customInsights = agent.customInsights
             // Copies always start manual — the viewer hasn't opted into
@@ -87,6 +87,7 @@ public final class AgentCreationStore {
     // MARK: - State
 
     public var draft = Draft()
+    public var hasCustomizedAppearance = false
     public var step: Int = 0
     public var archetypeRows: [PresetArchetypeRow] = []
     public var archetypesLoadState: ArchetypesLoadState = .idle
@@ -221,6 +222,10 @@ public final class AgentCreationStore {
     /// `.succeeded(agent)` or `.failed(reason)`.
     @discardableResult
     public func submit(autoModeForcedOff: Bool) async -> Agent? {
+        // Both hosts share this store. Re-entering while the appearance
+        // update is in flight must never issue another create_agent.
+        if case .succeeded(let agent) = submitState { return agent }
+        guard submitState != .submitting else { return nil }
         let trimmedName = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         // Honor the "Pro auto-slot full" gate the same way RN does — flip
         // auto_generate off before we serialize the payload so the server
@@ -240,7 +245,7 @@ public final class AgentCreationStore {
         )
         submitState = .submitting
         do {
-            let agent = try await AgentService.create(input: input)
+            let agent = try await AgentService.create(input: input, spriteIndex: draft.spriteIndex)
             submitState = .succeeded(agent)
             return agent
         } catch {

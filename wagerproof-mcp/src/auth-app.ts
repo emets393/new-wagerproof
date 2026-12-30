@@ -1,3 +1,4 @@
+import { accountTag, release } from "./outcome";
 import { Hono } from "hono";
 import type { Env } from "./types";
 import { storeGrantRefreshToken, verifyAccessToken } from "./supabase";
@@ -15,6 +16,58 @@ import { ICON_PNG_BASE64 } from "./icon";
  */
 export const authApp = new Hono<{ Bindings: Env }>();
 
+// Use the callback chosen for the grant, never a self-reported display name.
+function assistantForCallback(uri: string): string | null {
+  try {
+    const url = new URL(uri);
+    if (url.protocol !== "https:") return null;
+    const matches = (domain: string) => url.hostname === domain || url.hostname.endsWith("." + domain);
+    if (matches("claude.ai") || matches("anthropic.com")) return "claude";
+    if (matches("chatgpt.com") || matches("openai.com")) return "chatgpt";
+    if (matches("muse.ai") || matches("meta.ai")) return "muse";
+  } catch { /* Ignore invalid callbacks. */ }
+  return null;
+}
+
+// The native apps authenticate with their Supabase session. Only return known
+// assistant names, never the grant metadata, email or tokens.
+authApp.on(["GET", "DELETE"], "/app/connections/:provider?", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const token = c.req.header("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+  const user = token && await verifyAccessToken(token, c.env).catch(() => null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+
+  const remove = c.req.method === "DELETE" ? c.req.param("provider") : undefined;
+  if (c.req.method === "DELETE" && !["claude", "chatgpt", "muse"].includes(remove ?? "")) {
+    return c.json({ error: "unknown_provider" }, 400);
+  }
+  const oauth = c.env.OAUTH_PROVIDER;
+  const providers = new Set<string>();
+  const revoke: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await oauth.listUserGrants(user.userId, { cursor });
+    for (const grant of page.items) {
+      if (grant.userId !== user.userId) continue;
+      let provider = grant.metadata?.assistant;
+      if (provider === undefined) {
+        // Legacy grants predate the assistant field. Only attribute a client
+        // if all its registered callbacks identify the same assistant.
+        const client = await oauth.lookupClient(grant.clientId);
+        const choices = new Set(client?.redirectUris.map(assistantForCallback));
+        provider = choices.size === 1 ? [...choices][0] : null;
+      }
+      if (!provider) continue;
+      if (provider === remove) revoke.push(grant.id);
+      else providers.add(provider);
+    }
+    cursor = page.cursor;
+  } while (cursor);
+  // Finish pagination before changing the collection.
+  for (const id of revoke) await oauth.revokeGrant(id, user.userId);
+  return c.json({ providers: [...providers] });
+});
+
 const AUTHREQ_TTL_SECONDS = 600;
 const authReqKey = (ls: string) => `authreq:${ls}`;
 
@@ -23,6 +76,14 @@ const authReqKey = (ls: string) => `authreq:${ls}`;
 authApp.get("/authorize", async (c) => {
   const env = c.env;
   const oauthReq = await env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
+
+  // An omitted scope defaults to the read-only consent shown on this page.
+  if (!oauthReq.scope.length) oauthReq.scope = ["wagerproof:read"];
+  if (!oauthReq.scope.includes("wagerproof:read") ||
+      oauthReq.scope.some(s => s !== "wagerproof:read" && s !== "offline_access")) {
+    console.log({ event: "mcp_oauth_failure", release, status: 400 });
+    return c.json({ error: "invalid_scope" }, 400);
+  }
 
   // Carry login state in the URL (an opaque `ls` id in KV), not a cookie —
   // cross-site OAuth redirects drop cookies.
@@ -67,6 +128,12 @@ interface CallbackBody {
   refresh_token?: string;
 }
 
+
+authApp.onError((_error, c) => c.json({ error: "request_failed" }, 500));
+authApp.use("/callback", async (c, next) => {
+  await next();
+  if (c.res.status >= 400) console.log({ event: "mcp_oauth_failure", release, status: c.res.status });
+});
 authApp.post("/callback", async (c) => {
   const env = c.env;
   const body = (await c.req.json().catch(() => ({}))) as CallbackBody;
@@ -84,9 +151,8 @@ authApp.post("/callback", async (c) => {
   let verified;
   try {
     verified = await verifyAccessToken(access_token, env);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return c.json({ error: "invalid_token", detail: message }, 401);
+  } catch {
+    return c.json({ error: "invalid_token" }, 401);
   }
 
   // Bind the Supabase refresh token to an opaque grantId in KV; the MCP token
@@ -97,12 +163,16 @@ authApp.post("/callback", async (c) => {
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request: oauthReq,
     userId: verified.userId,
-    metadata: { label: verified.email ?? verified.userId },
+    metadata: {
+      label: verified.email ?? verified.userId,
+      assistant: assistantForCallback(oauthReq.redirectUri),
+    },
     scope: oauthReq.scope,
     props: { userId: verified.userId, grantId, email: verified.email },
   });
 
   await env.OAUTH_KV.delete(authReqKey(ls));
+  console.log({ event: "mcp_consent", release, account: await accountTag(env, verified.userId) });
   return c.json({ redirectTo });
 });
 
@@ -239,6 +309,7 @@ authApp.get("/privacy", (c) =>
        <h2>What we store</h2>
        <ul>
          <li>An authentication token (a Supabase refresh token) tied to your account, stored encrypted in Cloudflare Workers KV, so the connector can fetch your data when you ask. Short-lived access tokens are cached for up to ~1 hour.</li>
+         <li>For reliability we log tool names, outcome codes, duration, software version and a keyed account pseudonym. Tool inputs and results are excluded from these events.</li>
          <li>We do <strong>not</strong> store the contents of your data. It is fetched live and returned to the AI provider you connected; it is not retained by the connector.</li>
        </ul>
 

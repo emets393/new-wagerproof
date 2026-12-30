@@ -11,7 +11,7 @@ import Foundation
 /// "ran and skipped".
 public struct AgentDetailSnapshot: Codable, Sendable, Hashable {
     public let apiVersion: String
-    public let agent: Agent?
+    public var agent: Agent?
     public let performance: AgentPerformance?
     public let todaysPicks: [AgentPick]
     /// Today's parlay tickets. `[]` until the RPC migration that adds

@@ -65,6 +65,12 @@ targets:
           - Info.plist
           - Resources/Achievements/verification/**
           - Resources/Achievements/achievement_studio.skybox
+      - path: WagerProofWidgetExtension/Support/WidgetSampleData.swift
+      - path: WagerProofWidgetExtension/Support/WidgetStyle.swift
+      - path: WagerProofWidgetExtension/Support/WidgetPalette.swift
+      - path: WagerProofWidgetExtension/Views/PicksWidgetCard.swift
+      - path: WagerProofWidgetExtension/Views/TopOutliersWidgetView.swift
+      - path: WagerProofWidgetExtension/Views/AgentMonitorWidgetView.swift
       - path: Wagerproof/Resources/Achievements/achievement_studio.skybox
         type: file
         fileType: file.skybox
@@ -119,6 +125,22 @@ targets:
         embed: true
         codeSign: true
     postCompileScripts:
+      - name: Include offline samples in Debug only
+        script: |
+          preview="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StoryPreview"
+          if [ "$CONFIGURATION" = Debug ]; then
+            /usr/bin/ditto "$SRCROOT/StoryPreview" "$preview"
+          else
+            /bin/rm -rf "$preview"
+          fi
+          sample="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json"
+          if [ "$CONFIGURATION" = Debug ] && [ -n "${WP_BOOK_SAMPLE_PATH:-}" ]; then
+            /usr/bin/install -m 644 "$WP_BOOK_SAMPLE_PATH" "$sample"
+          else
+            # An incremental build must never inherit an older test slate.
+            /bin/rm -f "$sample"
+          fi
+        basedOnDependencyAnalysis: false
       - name: Keep widget App Group entitlement on sim builds
         script: |
           if [ "${EFFECTIVE_PLATFORM_NAME}" = "-iphonesimulator" ]; then
@@ -152,10 +174,8 @@ targets:
         excludes:
           - Info.plist
           - WagerProofWidgetExtension.entitlements
-      - path: WagerproofKit/Sources/WagerproofDesign/Resources/PixelOffice
-        includes:
-          - avatar_*.png
-        buildPhase: resources
+      - path: Wagerproof/Features/Agents/Components/AgentColorPalette.swift
+      - path: Wagerproof/Features/Agents/Components/AgentSilhouette.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wagerproof.mobile.widget

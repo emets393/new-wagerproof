@@ -24,7 +24,7 @@ Run the same checks as CI with:
 
 ## Production configuration
 
-- Firebase/FCM: register Android package `com.wagerproof.mobile` in the existing Firebase project and place the console-issued `google-services.json` at `app/google-services.json` (the file is gitignored). Credential-free local builds intentionally skip the Google Services plugin; push registration becomes active when the file is present. CI expects the file as the base64-encoded `GOOGLE_SERVICES_JSON_BASE64` secret.
+- Firebase/FCM: register Android package `com.wagerproof.mobile` in the existing Firebase project and place the console-issued `google-services.json` at `app/google-services.json` (the file is gitignored). Credential-free local builds intentionally skip the Google Services plugin; push registration becomes active when the file is present. A **signed release** build fails without the file (override: `-PWAGERPROOF_ALLOW_NO_PUSH=true`), because such a build uploads fine and can never receive a notification. CI expects the file as the base64-encoded `GOOGLE_SERVICES_JSON_BASE64` secret.
 - Release signing: provide `WAGERPROOF_RELEASE_STORE_FILE`, `WAGERPROOF_RELEASE_STORE_PASSWORD`, `WAGERPROOF_RELEASE_KEY_ALIAS`, and `WAGERPROOF_RELEASE_KEY_PASSWORD` as environment variables or Gradle properties. A local release build without them is unsigned and never falls back to the debug key.
 - Google Sign-In: the package name and release SHA fingerprints must be registered against the existing Google Cloud OAuth project. The client uses the existing web/server client ID as its ID-token audience.
 - RevenueCat: the native app uses the existing Android public SDK key and entitlement `WagerProof Pro`; offerings for the onboarding and generic placements must remain configured in the RevenueCat dashboard.
@@ -41,7 +41,7 @@ feature set on both stores. Bump the marketing version on both platforms togethe
 `versionCode` starts from the iOS `CURRENT_PROJECT_VERSION` but is allowed to drift above it.
 Play rejects any `versionCode` that is not strictly greater than the live one, so an
 Android-only respin of the same marketing version has to increment even though iOS did not.
-Current state: `3.5.9`, iOS build 91, Android `versionCode` 92 (the launcher-icon respin).
+The December integration branch tracks `3.6.4`. Its development `versionCode` remains 95. Check the latest Play build and increment before publishing.
 
 One more trap: iOS build numbers are incremented **server-side by Xcode Cloud**, so the
 number in the repo can lag what actually shipped. Read the real iOS build number from App
@@ -65,7 +65,7 @@ publish until they are added:
 | `WAGERPROOF_RELEASE_KEY_PASSWORD` | keystore key password |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Cloud service-account JSON, granted "Release to production" in Play Console → Users and permissions |
 | `FACEBOOK_APP_ID` / `FACEBOOK_CLIENT_TOKEN` | Not needed — committed defaults in `app/build.gradle.kts`. Set only to target a different Meta app |
-| `GOOGLE_SERVICES_JSON_BASE64` | Firebase console (optional; FCM push stays inactive without it) |
+| `GOOGLE_SERVICES_JSON_BASE64` | Firebase console (required by the release workflow; FCM push is dead without it) |
 
 The Play Developer API cannot create a package's first release — `com.wagerproof.mobile`
 already exists on Play, so this is satisfied.
@@ -76,4 +76,4 @@ already exists on Play, so this is satisfied.
 
 ## Achievement release 3.6.2
 
-The native collection, 3D medals, unlock confetti, sharing, onboarding and third paywall slide are described in [the achievement implementation notes](docs/achievements/README.md). This PR advances Android to 3.6.2, versionCode 95; older version examples above are historical.
+The native collection, 3D medals, unlock confetti, sharing, onboarding and third paywall slide are described in [the achievement implementation notes](docs/achievements/README.md). The 3.6.2 release introduced the account collection. Agent medals are a separate collection in each agent’s Performance tab.

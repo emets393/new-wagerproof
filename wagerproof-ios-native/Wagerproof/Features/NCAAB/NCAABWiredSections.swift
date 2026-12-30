@@ -1,293 +1,410 @@
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
+import WagerproofServices
 import WagerproofStores
 
-/// College board for the game sheet, in the same order as the website:
-/// full game, first half, signals, head-to-head, last 5, Ratings, thrill,
-/// agent consensus, then the early-season note.
-struct NCAABWiredSections: View {
-    let game: NCAABGame
-    let store: NCAABGameDetailStore
+// Building blocks for the NCAAB matchup page. The page itself lives in
+// `Sheets/NCAABGameBottomSheet.swift`.
 
-    private var awayAbbr: String {
-        let trimmed = game.awayTeamAbbrev?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? TeamInitials.from(game.awayTeam) : trimmed
+enum NCAABMatchupStyle {
+    static let mint = Color(hex: 0x6CE5AC)
+    static let red = Color(hex: 0xFF928F)
+    static let amber = Color(hex: 0xF0BD73)
+    /// Widget titles and every pick share this one size and weight.
+    static let title: Font = .system(size: 22, weight: .bold)
+
+    static func number(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...1)).grouping(.never))
     }
-    private var homeAbbr: String {
-        let trimmed = game.homeTeamAbbrev?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? TeamInitials.from(game.homeTeam) : trimmed
+
+    /// School colors can be near-black, so lift them before drawing on the canvas.
+    static func ink(_ pair: TeamColorPair) -> Color { pair.primary.mix(with: .white, by: 0.22) }
+}
+
+/// Copy for one info button.
+struct NCAABGuide: Identifiable {
+    struct Note { let heading: String; let text: String }
+    let id: String
+    let title: String
+    let lead: String
+    let text: String
+    var notes: [Note] = []
+}
+
+struct NCAABGuideSheet: View {
+    let guide: NCAABGuide
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    Text(guide.title).font(NCAABMatchupStyle.title)
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close explanation")
+                }
+                note(guide.lead, guide.text)
+                ForEach(Array(guide.notes.enumerated()), id: \.offset) { _, item in
+                    note(item.heading, item.text)
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func note(_ heading: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(heading).font(.system(size: 17, weight: .semibold))
+            Text(text).font(.system(size: 15)).lineSpacing(3).foregroundStyle(Color.appTextSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct NCAABInfoButton: View {
+    let guide: NCAABGuide
+    let open: (NCAABGuide) -> Void
+
+    var body: some View {
+        Button { open(guide) } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: 18))
+                .foregroundStyle(Color.appTextSecondary)
+                .frame(width: 44, height: 44, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Explain \(guide.title)")
+    }
+}
+
+/// Always-open widget: title, info button, content, divider.
+struct NCAABMatchupSection<Content: View>: View {
+    let title: String
+    var period: String? = nil
+    let guide: NCAABGuide
+    let open: (NCAABGuide) -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let period {
+                        Text(period).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.appTextSecondary)
+                    }
+                    Text(title).font(NCAABMatchupStyle.title).tracking(-0.6)
+                        .foregroundStyle(Color.appTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Spacer(minLength: 8)
+                NCAABInfoButton(guide: guide, open: open)
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .matchupSurface()
+    }
+}
+
+enum NCAABLean: Int {
+    case slim, light, medium, strong
+
+    /// Total and moneyline cutoffs come from `EdgeScale.ncaab`, which is still
+    /// an estimate. Moneyline edges are percentage points of win probability.
+    init(edge: Double, kind: NCAABMatchupPick.Kind, half: Bool = false) {
+        let scale = EdgeScale.ncaab
+        let cuts: [Double]
+        switch kind {
+        case .spread: cuts = [2, 3.5, 5]
+        case .total: cuts = [scale.totalLean, (scale.totalLean + scale.totalStrong) / 2, scale.totalStrong]
+        case .moneyline: cuts = [scale.moneylineLean, (scale.moneylineLean + scale.moneylineStrong) / 2, scale.moneylineStrong]
+        }
+        // A half has about half the points, so its gaps are about half the size.
+        let factor = half ? 0.5 : 1
+        self = NCAABLean(rawValue: cuts.filter { edge >= $0 * factor }.count) ?? .slim
+    }
+
+    var label: String { ["Slim", "Light", "Medium", "Strong"][rawValue] }
+}
+
+struct NCAABLeanMeter: View {
+    let lean: NCAABLean
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<3, id: \.self) { index in
+                    Capsule().fill(Color.secondary.opacity(0.3))
+                        .overlay(alignment: .bottom) {
+                            if index < lean.rawValue {
+                                Capsule().fill(NCAABMatchupStyle.mint)
+                            } else if lean == .slim && index == 0 {
+                                // Slim half-fills the first bar.
+                                Rectangle().fill(NCAABMatchupStyle.mint).frame(height: 4)
+                            }
+                        }
+                        .clipShape(Capsule())
+                        .frame(width: 4, height: CGFloat(8 + index * 4))
+                }
+            }
+            Text(lean.label).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.appTextPrimary.opacity(0.8))
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(lean.label) lean")
+    }
+}
+
+/// One market projection, oriented to the side the model favors.
+struct NCAABMatchupPick: Identifiable {
+    enum Kind { case spread, total, moneyline }
+    let id: String
+    let kind: Kind
+    var half = false
+    /// Set for spread and moneyline.
+    var isHome: Bool? = nil
+    /// Set for totals.
+    var isOver: Bool? = nil
+    /// The number after the team or direction, such as "+2.5" or "147.5".
+    let line: String
+    /// Rail positions. Spread uses home margin, moneyline uses percent.
+    var market: Double? = nil
+    var model: Double? = nil
+    /// Nil when there is no market number to compare with.
+    var lean: NCAABLean? = nil
+    var edge: Double? = nil
+}
+
+/// Vegas and WagerProof placed at their true positions on one scale.
+struct NCAABMatchupRail: View {
+    struct Team { let name: String; let abbr: String; let logo: String?; let colors: TeamColorPair }
+    let pick: NCAABMatchupPick
+    let market: Double
+    let model: Double
+    let away: Team
+    let home: Team
+
+    private var spread: Bool { pick.kind == .spread }
+    private var probability: Bool { pick.kind == .moneyline }
+
+    private func caption(_ value: Double) -> String {
+        if probability { return NCAABMatchupStyle.number(value) + "%" }
+        if !spread { return NCAABMatchupStyle.number(value) }
+        if abs(value) < 0.05 { return "Tie" }
+        return (value > 0 ? home : away).abbr + " by " + NCAABMatchupStyle.number(abs(value))
+    }
+
+    private func marker(_ value: Double, wagerproof: Bool) -> some View {
+        VStack(spacing: 4) {
+            MatchupMarkerLabel(model: wagerproof).font(.system(size: 12, weight: .medium))
+
+            HStack(spacing: 5) {
+                if let team = logoTeam(value) {
+                    GameCardTeamAvatar(teamName: team.name, sport: "ncaab", size: 20, colors: team.colors, logoURL: team.logo)
+                }
+                Text(caption(value)).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .foregroundStyle(wagerproof ? NCAABMatchupStyle.mint : Color.appTextPrimary)
+    }
+
+    private func logoTeam(_ value: Double) -> Team? {
+        if spread { return abs(value) < 0.05 ? nil : (value > 0 ? home : away) }
+        if probability { return pick.isHome == true ? home : away }
+        return nil
+    }
+
+    private var gradient: [Color] {
+        guard let isHome = pick.isHome else { return [NCAABMatchupStyle.mint.opacity(0.35), NCAABMatchupStyle.mint] }
+        let ink = NCAABMatchupStyle.ink((isHome ? home : away).colors)
+        return [ink.opacity(0.4), ink]
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if store.failed {
-                noteCard("College board", systemImage: "sportscourt", text: "Couldn’t load this game’s college board.")
-            } else if let board = store.board {
-                modelCard("Full game", lines: board.fullGame)
-                modelCard("First half", lines: board.firstHalf)
-                signalsCard(board)
-                marketsCard("Head to head", systemImage: "arrow.left.arrow.right", caption: "Season records. Series records are from the home side when that meeting is on file.", board: board, chips: false)
-                marketsCard("Last 5", systemImage: "clock.arrow.circlepath", caption: "Newest first. Opening week still shows last season.", board: board, chips: true)
-                ratingsCard(board)
-                thrillCard(board)
-            } else {
-                noteCard("College board", systemImage: "sportscourt", text: "Loading the board…")
-            }
-            AgentConsensusSection(sport: .ncaab, gameId: GameConsensusKey.ncaab(game), gameDate: game.gameDate)
-            if store.board?.earlySeason == true {
-                noteCard("Early season", systemImage: "info.circle", text: NCAABCopy.earlyNote)
-            }
-        }
-    }
-
-    private func modelCard(_ title: String, lines: [NCAABModelLine]) -> some View {
-        WidgetCollapsingSection(title: title, systemImage: "sportscourt") {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(lines) { line in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(line.label.uppercased())
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color.appTextSecondary)
-                            Spacer()
-                            if line.play { playBadge }
-                        }
-                        HStack {
-                            labeled("Model", line.model)
-                            labeled("Line", line.posted)
-                        }
-                        if !line.disagreement.isEmpty {
-                            Text(line.disagreement)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.appTextSecondary)
-                        }
-                        if let side = line.betSide {
-                            Text(side)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Color.appTextPrimary)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.appTextPrimary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+        GeometryReader { geo in
+            let width = geo.size.width
+            let mid = spread ? 0.0 : probability ? 50.0 : ((market + model) / 10).rounded() * 5
+            let distance = max(abs(market - mid), abs(model - mid))
+            let radius = spread ? max(6, ceil(distance + 2))
+                : probability ? (distance > 28 ? 50.0 : 30.0)
+                : max(10, ceil((distance + 1) / 5) * 5)
+            let x = width * (0.5 + (market - mid) / (2 * radius))
+            let y = width * (0.5 + (model - mid) / (2 * radius))
+            // Labels are pushed apart; the dots never move off their values.
+            let half = min(75.0, width * 0.24)
+            let center = min(width - 2 * half, max(2 * half, (x + y) / 2))
+            let left = max(half, min(min(x, y), center - half))
+            let right = min(width - half, max(max(x, y), center + half))
+            let stagger: CGFloat = abs(x - y) < 14 ? 6 : 0
+            ZStack(alignment: .topLeading) {
+                marker(market, wagerproof: false).frame(width: half * 2).position(x: x <= y ? left : right, y: 22)
+                marker(model, wagerproof: true).frame(width: half * 2).position(x: x <= y ? right : left, y: 22)
+                Path { path in
+                    path.move(to: CGPoint(x: left, y: 46))
+                    path.addLine(to: CGPoint(x: min(x, y), y: 61))
+                    path.move(to: CGPoint(x: right, y: 46))
+                    path.addLine(to: CGPoint(x: max(x, y), y: 61))
                 }
-            }
-        }
-    }
-
-    private func signalsCard(_ board: NCAABDetailBoard) -> some View {
-        WidgetCollapsingSection(title: "Signals", systemImage: "flag.fill") {
-            if board.signals.isEmpty {
-                Text("No signals on this game.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(board.signals) { signal in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .top) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(signal.name)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Color.appTextPrimary)
-                                    if !signal.side.isEmpty {
-                                        Text(signal.side)
-                                            .font(.system(size: 14, weight: .medium))
-                                            .foregroundStyle(Color.appTextPrimary)
-                                    }
-                                }
-                                Spacer(minLength: 8)
-                                if signal.play { playBadge }
-                            }
-                            if !signal.trigger.isEmpty {
-                                Text(signal.trigger)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Color.appTextSecondary)
-                            }
-                            if !signal.record.isEmpty {
-                                Text(signal.record)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.appTextMuted)
-                            }
-                            if !signal.seasonRecord.isEmpty {
-                                Text(signal.seasonRecord)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Color.appTextMuted)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func marketsCard(_ title: String, systemImage: String, caption: String, board: NCAABDetailBoard, chips: Bool) -> some View {
-        WidgetCollapsingSection(title: title, systemImage: systemImage) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(caption)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.appTextSecondary)
-                ForEach(board.markets) { market in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(market.label.uppercased())
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.appTextMuted)
-                        HStack(alignment: .top, spacing: 8) {
-                            teamTrend(abbr: awayAbbr, record: market.awayRecord, chips: market.awayChips, showRecord: !chips, showChips: chips)
-                            teamTrend(abbr: homeAbbr, record: market.homeRecord, chips: market.homeChips, showRecord: !chips, showChips: chips)
-                        }
-                        if !chips {
-                            Text(market.series)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Color.appTextSecondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func teamTrend(abbr: String, record: String, chips: [String], showRecord: Bool, showChips: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(abbr)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
-                Spacer()
-                if showRecord {
-                    Text(record)
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.appTextPrimary)
-                }
-            }
-            if showChips {
-                HStack(spacing: 4) {
-                    if chips.isEmpty {
-                        Text("No L5")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.appTextMuted)
-                    } else {
-                        Text("L\(min(chips.count, 5))")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.appTextMuted)
-                        ForEach(Array(chips.prefix(5).enumerated()), id: \.offset) { _, chip in
-                            Text(String(chip.prefix(1)).uppercased())
-                                .font(.system(size: 8, weight: .black))
-                                .foregroundStyle(Color.white)
-                                .frame(width: 17, height: 17)
-                                .background(chipColor(chip), in: Circle())
-                        }
-                    }
-                }
-            }
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appTextPrimary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func ratingsCard(_ board: NCAABDetailBoard) -> some View {
-        WidgetCollapsingSection(title: "Ratings", systemImage: "chart.bar.fill") {
-            VStack(spacing: 8) {
+                .stroke(.secondary.opacity(0.6))
+                Capsule().fill(.secondary.opacity(0.25)).frame(height: 6).offset(y: 60)
+                Capsule()
+                    .fill(LinearGradient(colors: gradient, startPoint: x <= y ? .leading : .trailing, endPoint: x <= y ? .trailing : .leading))
+                    .frame(width: abs(x - y), height: 7)
+                    .offset(x: min(x, y), y: 59.5)
+                Rectangle().fill(.secondary).frame(width: 1, height: 12).position(x: width / 2, y: 63)
+                Circle().fill(Color.appSurface).stroke(Color.appTextPrimary, lineWidth: 2)
+                    .frame(width: 11, height: 11).position(x: x, y: 63 + stagger)
+                Circle().fill(NCAABMatchupStyle.mint).stroke(Color.appSurface, lineWidth: 1)
+                    .frame(width: 11, height: 11).position(x: y, y: 63 - stagger)
                 HStack {
-                    Text(awayAbbr).font(.system(size: 13, weight: .bold))
+                    Text(caption(mid - radius))
                     Spacer()
-                    Text("at").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.appTextMuted)
-                    Spacer()
-                    Text(homeAbbr).font(.system(size: 13, weight: .bold))
+                    Text(caption(mid + radius))
                 }
-                .foregroundStyle(Color.appTextPrimary)
-                if board.awayRecord != nil || board.homeRecord != nil {
-                    ratingRow(label: "Record", away: board.awayRecord ?? "—", home: board.homeRecord ?? "—", better: nil)
-                }
-                ForEach(board.ratings) { row in
-                    ratingRow(label: row.label, away: row.away, home: row.home, better: row.better)
-                }
+                .overlay { Text(caption(mid)) }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .offset(y: 78)
             }
         }
+        .frame(height: 94)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Vegas \(caption(market)). WagerProof \(caption(model)).")
     }
+}
 
-    private func ratingRow(label: String, away: String, home: String, better: String?) -> some View {
-        HStack {
-            Text(away)
-                .frame(width: 72, alignment: .leading)
-                .foregroundStyle(better == "away" ? betterColor : (better == "home" ? Color.appTextMuted : Color.appTextPrimary))
-            Spacer()
-            Text(label.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color.appTextMuted)
-                .lineLimit(1)
-            Spacer()
-            Text(home)
-                .frame(width: 72, alignment: .trailing)
-                .foregroundStyle(better == "home" ? betterColor : (better == "away" ? Color.appTextMuted : Color.appTextPrimary))
-        }
-        .font(.system(size: 13, weight: .bold, design: .monospaced))
-    }
+/// Two-slice pie with the bigger side's logo sitting on its slice.
+struct NCAABPublicPie: View {
+    let label: String
+    /// Percent on the away team.
+    let awayShare: Double
+    let away: NCAABMatchupRail.Team
+    let home: NCAABMatchupRail.Team
+    private let size: CGFloat = 54
 
-    private func thrillCard(_ board: NCAABDetailBoard) -> some View {
-        WidgetCollapsingSection(title: "Thrill score", systemImage: "sparkles") {
-            if let score = board.thrillScore {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(score)
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.appTextPrimary)
-                    if !board.thrillDetail.isEmpty {
-                        Text(board.thrillDetail)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Color.appTextSecondary)
-                    }
+    var body: some View {
+        let majority: NCAABMatchupRail.Team? = awayShare == 50 ? nil : (awayShare > 50 ? away : home)
+        // Slices start at twelve o'clock, away first, clockwise.
+        let turn = awayShare > 50 ? awayShare / 200 : (awayShare + 100) / 200
+        let angle = turn * 2 * .pi - .pi / 2
+        let shown = Int(awayShare.rounded())
+        HStack(spacing: 11) {
+            ZStack {
+                Circle().fill(NCAABMatchupStyle.ink(home.colors))
+                NCAABPieSlice(fraction: awayShare / 100).fill(NCAABMatchupStyle.ink(away.colors))
+                NCAABPieSlice(fraction: awayShare / 100).stroke(Color.appSurface, lineWidth: 1.5)
+                if let majority {
+                    GameCardTeamAvatar(teamName: majority.name, sport: "ncaab", size: 25, colors: majority.colors, logoURL: majority.logo)
+                        .offset(x: cos(angle) * size * 0.23, y: sin(angle) * size * 0.23)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(NCAABCopy.thrillEmpty)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.appTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(width: size, height: size)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.system(size: 13)).foregroundStyle(Color.appTextSecondary)
+                Text("\(away.abbr) \(shown)%")
+                Text("\(home.abbr) \(100 - shown)%")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .lineLimit(1).minimumScaleFactor(0.8)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(away.name) \(shown) percent, \(home.name) \(100 - shown) percent")
+    }
+}
+
+private struct NCAABPieSlice: Shape {
+    let fraction: Double
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        var path = Path()
+        path.move(to: center)
+        path.addArc(center: center, radius: rect.width / 2, startAngle: .degrees(-90),
+                    endAngle: .degrees(-90 + 360 * fraction), clockwise: false)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// One market of public betting, always in this page's away/home order.
+struct NCAABPublicSplit {
+    let market: PublicMarket
+    /// Totals use away for the over and home for the under, as the board does.
+    let betsAway: Double
+    let betsHome: Double
+    let moneyAway: Double?
+    let moneyHome: Double?
+    let openAway: Double?
+    let nowAway: Double?
+    let openHome: Double?
+    let nowHome: Double?
+    let towardAway: Bool?
+
+    /// Neutral-site games can list the teams the other way round.
+    init(_ read: PublicMarketRead, flipped: Bool) {
+        let swap = flipped && read.market != .total
+        market = read.market
+        betsAway = swap ? read.betsHome : read.betsAway
+        betsHome = swap ? read.betsAway : read.betsHome
+        // The read stores 0 and 0 when the money split is missing.
+        let hasMoney = read.moneyAway + read.moneyHome > 0
+        moneyAway = hasMoney ? (swap ? read.moneyHome : read.moneyAway) : nil
+        moneyHome = hasMoney ? (swap ? read.moneyAway : read.moneyHome) : nil
+        openAway = swap ? read.homeOpen : read.open
+        nowAway = swap ? read.homeCurrent : read.current
+        openHome = swap ? read.open : read.homeOpen
+        nowHome = swap ? read.current : read.homeCurrent
+        towardAway = read.movedToward.map { ($0 == .away) != swap }
+    }
+}
+
+@MainActor
+enum NCAABPublicMatch {
+    static func splits(in board: [PublicBettingGame], game: NCAABGame) -> [PublicMarket: NCAABPublicSplit] {
+        guard let match = PublicGameMatch.find(in: board, sport: "ncaab", away: game.awayTeam, home: game.homeTeam, date: game.gameDate)
+        else { return [:] }
+        let direct = overlap(match.away, game.awayTeam) + overlap(match.home, game.homeTeam)
+        let swapped = overlap(match.away, game.homeTeam) + overlap(match.home, game.awayTeam)
+        return match.reads.mapValues { NCAABPublicSplit($0, flipped: swapped > direct) }
     }
 
-    private func noteCard(_ title: String, systemImage: String, text: String) -> some View {
-        WidgetCollapsingSection(title: title, systemImage: systemImage) {
-            Text(text)
-                .font(.system(size: 14))
-                .foregroundStyle(Color.appTextSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private static func overlap(_ a: String, _ b: String) -> Double {
+        func words(_ raw: String) -> Set<Substring> {
+            Set(raw.lowercased().replacingOccurrences(of: ".", with: "").split(separator: " "))
         }
+        let left = words(a), right = words(b)
+        return left.isEmpty || right.isEmpty ? 0 : Double(left.intersection(right).count) / Double(left.union(right).count)
     }
+}
 
-    private func labeled(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color.appTextMuted)
-            Text(value)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.appTextPrimary)
+/// A past meeting, confirmed by both teams' game logs.
+struct NCAABMeeting: Identifiable {
+    let id: String
+    let date: String
+    let away: Int
+    let home: Int
+    let total: String?
+
+    /// Logs name opponents in a different style from the slate, so pair the two
+    /// logs on date and mirrored score instead of on names.
+    static func find(away: NCAABTrendRow?, home: NCAABTrendRow?) -> [NCAABMeeting] {
+        guard let away, let home else { return [] }
+        return away.gameLog.enumerated().compactMap { index, row in
+            guard let date = row.date, let us = row.ptsFor, let them = row.ptsAgainst,
+                  home.gameLog.contains(where: {
+                      $0.date?.prefix(10) == date.prefix(10) && $0.ptsFor == them && $0.ptsAgainst == us
+                  }) else { return nil }
+            return NCAABMeeting(id: "\(date)-\(index)", date: date, away: us, home: them, total: row.ou)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var playBadge: some View {
-        Text("PLAY")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(betterColor, in: Capsule())
-    }
-
-    private var betterColor: Color { Color(red: 0.02, green: 0.59, blue: 0.41) }
-
-    private func chipColor(_ raw: String) -> Color {
-        switch raw.uppercased().first {
-        case "W", "O", "C": return betterColor
-        case "L", "U": return Color(red: 0.86, green: 0.15, blue: 0.15)
-        default: return Color.appTextMuted
-        }
+        .sorted { $0.date > $1.date }
     }
 }
 

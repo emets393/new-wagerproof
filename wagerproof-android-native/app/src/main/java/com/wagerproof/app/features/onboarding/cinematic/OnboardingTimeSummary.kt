@@ -10,14 +10,18 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.wagerproof.app.features.agents.AgentAction
+import com.wagerproof.app.features.agents.PageAgent
+import com.wagerproof.app.features.agents.AgentMotionProvider
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -36,11 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,66 +105,42 @@ private fun TimeSummaryScreen(
     accent: Color,
     onFistBump: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            buildAnnotatedString {
-                append("WagerProof will get you back ")
-                withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Black)) {
-                    append("${estimates.reclaimYears}+ ${ResearchTimeEstimates.yearsWord(estimates.reclaimYears)}")
-                }
-                append(" of your life")
-            },
-            color = Color.White,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 28.dp).padding(top = 72.dp).pageEntrance(0),
-        )
-
+    val draft = appGraph().onboarding.agentDraft
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Column(
-            Modifier.padding(horizontal = 26.dp).padding(top = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
+            Modifier.widthIn(max = 540.dp).weight(1f).verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            SummaryValueCard(
-                icon = "clock.badge.checkmark",
-                title = "About ${estimates.reclaimHoursPerWeek} hours back every week",
-                detail = "Your agents run the score checks, line refreshes, and model reads for you.",
-                accent = accent,
-                modifier = Modifier.pageEntrance(1),
+            AgentMotionProvider(!LocalOnboardingReduceMotion.current) {
+                PageAgent(draft.spriteIndex ?: 0, draft.avatarColor, 90.dp, identity = "summary", action = AgentAction.Happy)
+            }
+            Text(
+                "Time you could save", Modifier.padding(top = 22.dp).pageEntrance(0),
+                color = Color.White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
             )
-            SummaryValueCard(
-                icon = "bolt.fill",
-                title = "Decide, don't grind",
-                detail = "Start every slate from a screened shortlist with the reasoning attached.",
-                accent = accent,
-                modifier = Modifier.pageEntrance(2),
+            Text(
+                "${estimates.reclaimYears}+ ${ResearchTimeEstimates.yearsWord(estimates.reclaimYears)}",
+                Modifier.padding(top = 10.dp), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
-            SummaryValueCard(
-                icon = "checkmark.shield.fill",
-                title = "Protect your ${stakes.yearlyActionDisplay} this year",
-                detail = "Do more with the money you already put in play.",
-                accent = accent,
-                modifier = Modifier.pageEntrance(3),
-            )
+            Text("Estimates only. Actual time saved varies.", color = Color.White.copy(alpha = .62f), fontSize = 15.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+            SummaryValueCard("clock.badge.checkmark", "About ${estimates.reclaimHoursPerWeek} hours a week",
+                "Your agents check scores, lines, and model updates.", Modifier.pageEntrance(1))
+            SummaryValueCard("bolt.fill", "Start with a shortlist",
+                "Review the reasoning behind each pick.", Modifier.pageEntrance(2))
+            SummaryValueCard("checkmark.shield.fill", "${stakes.yearlyActionDisplay} in yearly wagers",
+                "Your estimated activity based on your weekly stakes.", Modifier.pageEntrance(3))
         }
-
-        Spacer(Modifier.weight(1f))
-        Text(
-            "Let's lock it in with a fist bump",
-            color = Color.White.copy(alpha = 0.55f),
-            fontSize = 15.sp,
-            modifier = Modifier.padding(bottom = 12.dp).pageEntrance(4),
-        )
+        Text("Finish with a fist bump", color = Color.White.copy(alpha = .62f),
+            fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp).pageEntrance(4))
         CinematicCtaButton(
             label = "👊  Let's Do It",
             onClick = onFistBump,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp)
-                .pageEntrance(5),
+            modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(bottom = 20.dp).pageEntrance(5),
         )
     }
 }
@@ -173,14 +150,14 @@ private fun SummaryValueCard(
     icon: String,
     title: String,
     detail: String,
-    accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-        Icon(onboardingIcon(icon), null, tint = accent, modifier = Modifier.size(34.dp).padding(3.dp))
+    Row(modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.Top) {
+        Icon(onboardingIcon(icon), null, tint = Color.White.copy(alpha = .72f), modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = Color.White, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp, lineHeight = 20.sp)
+            Text(title, color = Color.White, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = Color.White.copy(alpha = .62f), fontSize = 15.sp, lineHeight = 20.sp)
         }
     }
 }

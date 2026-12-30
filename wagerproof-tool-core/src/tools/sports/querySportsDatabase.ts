@@ -100,6 +100,15 @@ export const querySportsDatabase: Tool = {
     if (!ctx.userId) throw new Error("Sign in required for SQL exploration");
     const cfb = requireService(ctx);
     const { data, error } = await cfb.rpc("mcp_run_sql", { p_sql: sql, p_user_id: ctx.userId });
+    if (ctx.strictReads && error) {
+      // Only use stable Postgres codes for actionable query corrections.
+      const state = (error as { code?: string }).code;
+      if (state === "42703" || state === "42P01") throw Error("SQL schema mismatch");
+      if (state === "42601" || state === "42883" || state === "42804" || state === "22P02")
+        throw Error("SQL expression invalid");
+      if (state === "57014") throw Error("SQL timeout");
+      if (state === "42501") throw Error("SQL permission denied");
+    }
     if (error) throw new Error(`Query failed: ${error.message}`);
     const rows = Array.isArray(data) ? data : [];
     return {

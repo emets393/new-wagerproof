@@ -1,5 +1,6 @@
 import type { GameAgentConsensus } from '@/services/agentConsensusService';
 import type { GameFeedItem } from '../../types';
+import { BetslipGameLines } from '@/features/betslip';
 import { NflSections } from './nfl';
 import { CfbSections } from './cfb';
 import { NbaSections } from './nba';
@@ -21,18 +22,27 @@ export interface SportSectionsProps {
  * MatchupOverviewModal, the CFB slate modal, and the MLB inline detail.
  */
 export function SportSections(props: SportSectionsProps) {
-  switch (props.game.sport) {
-    case 'nfl':
-      return <NflSections {...props} />;
-    case 'cfb':
-      return <CfbSections {...props} />;
-    case 'nba':
-      return <NbaSections {...props} />;
-    case 'ncaab':
-      return <NcaabSections {...props} />;
-    case 'mlb':
-      return <MlbSections {...props} />;
-    default:
-      return null;
-  }
+  const stack = (() => {
+    switch (props.game.sport) {
+      case 'nfl':
+        return <NflSections {...props} />;
+      case 'cfb':
+        return <CfbSections {...props} />;
+      case 'nba':
+        return <NbaSections {...props} />;
+      case 'ncaab':
+        return <NcaabSections {...props} />;
+      case 'mlb':
+        return <MlbSections {...props} />;
+      default:
+        return null;
+    }
+  })();
+  if (!stack) return null;
+  return (
+    <>
+      <BetslipGameLines game={props.game} />
+      {stack}
+    </>
+  );
 }

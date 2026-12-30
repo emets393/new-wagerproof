@@ -2,9 +2,10 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
+import WagerproofStores
 
 /// One assembled Parlay God ticket: category header, 3-5 legs (each backed by
-/// a 100% streak), combined odds. Compact = fixed-height rail card; expanded =
+/// a 100% streak), combined odds. Compact = self-sizing rail card; expanded =
 /// full evidence rows in the detail sheet. Chrome mirrors `OutliersTrendCard`.
 struct ParlayGodCard: View {
     enum DisplayMode { case compact, expanded }
@@ -13,24 +14,44 @@ struct ParlayGodCard: View {
     var displayMode: DisplayMode = .compact
     /// Matchup-widget cards hide per-leg matchup labels (the game is the context).
     var showsMatchup: Bool = true
+    var allowsPlayerLinks = true
+    var onOpen: (() -> Void)?
 
-    /// Rail cards lock to one height so a carousel reads as a uniform row.
+    @ViewBuilder private func ticketTarget<Label: View>(@ViewBuilder label: () -> Label) -> some View {
+        if let onOpen {
+            Button(action: onOpen) { label().contentShape(Rectangle()) }.buttonStyle(.plain)
+        } else {
+            label()
+        }
+    }
+
+    /// Rail cards share a minimum height so a carousel reads as a uniform row.
     private let compactCardHeight: CGFloat = 236
 
     private var isCompact: Bool { displayMode == .compact }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
+            ticketTarget { header }
             VStack(alignment: .leading, spacing: isCompact ? 7 : 12) {
                 ForEach(ticket.legs) { leg in
-                    legRow(leg)
+                    if allowsPlayerLinks, let route = PlayerPropRoute(leg) {
+                        NavigationLink {
+                            RoutedPlayerProp(route: route)
+                        } label: {
+                            legRow(leg).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Open player prop")
+                    } else {
+                        ticketTarget { legRow(leg) }
+                    }
                 }
             }
             if isCompact {
                 Spacer(minLength: 0)
             }
-            footer
+            ticketTarget { footer }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -56,8 +77,7 @@ struct ParlayGodCard: View {
                 Text(ticket.category.title)
                     .font(.system(size: 14, weight: .heavy))
                     .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !showsMatchup {
                     Text("\(ticket.legs.count) legs · same game")
                         .font(.system(size: 9, weight: .semibold))
@@ -98,12 +118,11 @@ struct ParlayGodCard: View {
                 Text(leg.subject)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(leg.betText)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(isCompact ? 2 : nil)
+                    .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
                 if !isCompact {
                     Text(expandedEvidence(leg))
@@ -189,8 +208,7 @@ struct ParlayGodCard: View {
                 )
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.appTextSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if isCompact {
                     Image(systemName: "chevron.right")
@@ -231,204 +249,16 @@ struct MatchupParlaysWidget: View {
         ) {
             ProContentSection(title: "Matchup Parlays", minHeight: 236, minimumTier: .premium) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(tickets) { ticket in
-                            Button {
-                                onOpen(ticket)
-                            } label: {
-                                ParlayGodCard(ticket: ticket, showsMatchup: false)
-                                    .frame(width: 300)
-                            }
-                            .buttonStyle(.plain)
+                            ParlayGodCard(ticket: ticket, showsMatchup: false) { onOpen(ticket) }
+                                .frame(width: 300)
                         }
                     }
                     .padding(.vertical, 2)
                 }
             }
         }
-    }
-}
-
-private struct MatchupParlayTicketBoard: View {
-    let ticket: ParlayTicket
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: ticket.category.sfSymbol)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
-                        .background(
-                            Color.appPrimary.gradient,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(ticket.category.title.uppercased())
-                            .font(.system(size: 10, weight: .heavy))
-                            .tracking(0.55)
-                            .foregroundStyle(Color.appTextSecondary)
-                        Text("\(ticket.legs.count) legs · same game")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(ticket.combinedOddsText)
-                            .font(.system(size: 23, weight: .heavy, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.appPrimary)
-                        Text("COMBINED")
-                            .font(.system(size: 7, weight: .bold))
-                            .tracking(0.55)
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-                }
-
-                VStack(spacing: 8) {
-                    ForEach(Array(ticket.legs.enumerated()), id: \.element.id) { index, leg in
-                        MatchupParlayLegRow(number: index + 1, leg: leg)
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.appWin)
-                    Text("All \(ticket.legs.count) legs must win")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.appTextSecondary)
-                    Spacer(minLength: 4)
-                    Text("Full evidence")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.appPrimary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color.appPrimary)
-                }
-                .padding(.top, 2)
-            }
-            .padding(12)
-            .background(
-                Color.appSurfaceMuted.opacity(0.30),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.appBorder.opacity(0.50), lineWidth: 0.75)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .contain)
-        .accessibilityHint("Opens the full evidence for this parlay")
-    }
-}
-
-private struct MatchupParlayLegRow: View {
-    let number: Int
-    let leg: ParlayLeg
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Text("\(number)")
-                .font(.system(size: 9, weight: .heavy, design: .rounded))
-                .foregroundStyle(Color.appTextPrimary)
-                .frame(width: 19, height: 19)
-                .background(Color.appBorder.opacity(0.34), in: Circle())
-
-            MatchupParlayLegAvatar(leg: leg)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(leg.subject)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(leg.betText)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.appTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(leg.evidence)
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(Color.appTextMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer(minLength: 4)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(leg.oddsText)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.appTextSecondary)
-                Text(leg.fractionText)
-                    .font(.system(size: 9, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.appWin)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Color.appWin.opacity(0.12), in: Capsule())
-            }
-        }
-        .padding(9)
-        .background(
-            Color.appSurface.opacity(0.26),
-            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "Leg \(number), \(leg.subject), \(leg.betText), \(leg.oddsText), cleared \(leg.fractionText), \(leg.evidence)"
-        )
-    }
-}
-
-private struct MatchupParlayLegAvatar: View {
-    let leg: ParlayLeg
-
-    var body: some View {
-        if leg.kind == .prop, let urlString = leg.headshotUrl, let url = URL(string: urlString) {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image.resizable().scaledToFill()
-                } else {
-                    placeholder
-                }
-            }
-            .frame(width: 26, height: 26)
-            .background(Color.appSurfaceMuted)
-            .clipShape(Circle())
-        } else if leg.kind == .prop, let playerId = leg.playerId {
-            PlayerHeadshot(playerId: playerId, size: 26)
-        } else if leg.sport == .nfl {
-            let team = leg.teamAbbr ?? leg.subject
-            GameCardTeamAvatar(
-                teamName: team,
-                sport: "nfl",
-                size: 26,
-                colors: NFLTeamColors.colorPair(for: team)
-            )
-        } else {
-            let team = leg.teamAbbr ?? leg.subject
-            GameCardTeamAvatar(
-                teamName: team,
-                sport: "mlb",
-                size: 26,
-                colors: MLBTeamColors.colorPair(for: team)
-            )
-        }
-    }
-
-    private var placeholder: some View {
-        Image(systemName: "person.fill")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color.appTextMuted)
     }
 }
 
@@ -473,7 +303,7 @@ struct ParlayGodCardShimmer: View {
 // MARK: - Rail
 
 /// Section header + horizontal ticket carousel — the shared Parlay God surface
-/// for the Outliers tab, Search, and the Props tab ("Props Cheats"). Pro-gated:
+/// for the Outliers tab, Search, and Home's Props filter ("Props Cheats"). Pro-gated:
 /// free users see the rail blurred behind the standard unlock overlay.
 struct ParlayGodRail: View {
     let title: String
@@ -488,9 +318,10 @@ struct ParlayGodRail: View {
     /// manage their own margins).
     var bleedInset: CGFloat? = Spacing.lg
     /// Search hosts the rail inside a List `Section` that supplies its own header.
+    var freeOnOutliers = false
     var showsHeader: Bool = true
     /// When set, an empty (loaded) rail shows this note instead of vanishing —
-    /// used on the Props tab, where props post each morning and the overnight
+    /// for hosts where props post each morning and the overnight
     /// gap would otherwise read as a broken section.
     var emptyNote: String? = nil
 
@@ -499,7 +330,9 @@ struct ParlayGodRail: View {
     private let cardWidth: CGFloat = 300
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Parlay God") { railContent }
+        if freeOnOutliers { railContent } else {
+            TieredAccessGate(minimum: .premium, title: "Parlay God") { railContent }
+        }
     }
 
     @ViewBuilder
@@ -535,8 +368,10 @@ struct ParlayGodRail: View {
                 if showsHeader {
                     sectionHeader
                 }
-                ProContentSection(title: title, minHeight: 236, minimumTier: .premium) {
+                if freeOnOutliers {
                     carousel
+                } else {
+                    ProContentSection(title: title, minHeight: 236, minimumTier: .premium) { carousel }
                 }
             }
             .sheet(item: $selectedTicket) { ticket in
@@ -584,7 +419,7 @@ struct ParlayGodRail: View {
     @ViewBuilder
     private var carousel: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 if isLoading && tickets.isEmpty {
                     ForEach(0..<3, id: \.self) { _ in
                         ParlayGodCardShimmer()
@@ -592,11 +427,10 @@ struct ParlayGodRail: View {
                     }
                 } else {
                     ForEach(tickets) { ticket in
-                        Button {
-                            selectedTicket = ticket
-                        } label: {
-                            ParlayGodCard(ticket: ticket)
+                        Button { selectedTicket = ticket } label: {
+                            ParlayGodCard(ticket: ticket, allowsPlayerLinks: false)
                                 .frame(width: cardWidth)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .buttonStyle(.plain)
                     }
@@ -619,32 +453,51 @@ struct ParlayGodRail: View {
 /// Outliers trend detail sheet.
 struct ParlayGodDetailSheet: View {
     let ticket: ParlayTicket
-    @Environment(\.dismiss) private var dismiss
-
+    var saveTicket: (@MainActor () -> WatchlistPick?)?
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Parlay God")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.appTextSecondary)
-                        .textCase(.uppercase)
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-                    .buttonStyle(.plain)
-                }
-                ParlayGodCard(ticket: ticket, displayMode: .expanded)
-            }
-            .padding(Spacing.lg)
+        OutlierSheet(title: "Parlay God", picks: saveTicket == nil ? ticket.legs.compactMap(OutlierSelection.pick) : [],
+                     expected: ticket.legs.count, saveTicket: saveTicket) {
+            ParlayGodCard(ticket: ticket, displayMode: .expanded)
         }
-        .background(Color.appSurface)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+    }
+}
+
+extension ParlayTicket {
+    /// Preserve the displayed ticket as one unit. Team lines and prop direction
+    /// come from the engine, never from parsing abbreviated labels.
+    func wishlistLegs(sport: ParlaySport, gameID: String, sourceID: String,
+                      away: String, home: String) -> [WatchlistPick.SameGameLeg]? {
+        guard sports == [sport], !sourceID.isEmpty else { return nil }
+        var result: [WatchlistPick.SameGameLeg] = []
+        for leg in legs {
+            guard leg.gameKey == sourceID, leg.sport == sport else { return nil }
+            switch leg.kind {
+            case .prop:
+                guard let player = leg.propPlayerID, let over = leg.propOver else { return nil }
+                result.append(.init(gameID: gameID, market: leg.marketKey, side: over ? .over : .under,
+                                    title: "\(leg.subject) · \(leg.betText)", odds: leg.odds,
+                                    line: leg.propLine, playerID: player))
+            case .team:
+                guard sport == .mlb else { return nil }
+                let prefix = leg.marketKey.hasPrefix("f5_") ? "f5_" : ""
+                let market: String
+                let side: WatchlistPick.Side
+                switch String(leg.marketKey.dropFirst(prefix.count)) {
+                case "ml", "rl":
+                    guard let team = leg.backedTeamAbbr?.uppercased(),
+                          team == home.uppercased() || team == away.uppercased() else { return nil }
+                    side = team == home.uppercased() ? .home : .away
+                    market = leg.marketKey.hasSuffix("ml") ? "moneyline" : "spread"
+                case "ou":
+                    guard leg.totalsSide == "over" || leg.totalsSide == "under" else { return nil }
+                    side = leg.totalsSide == "over" ? .over : .under
+                    market = "total"
+                default: return nil
+                }
+                result.append(.init(gameID: gameID, market: prefix + market, side: side,
+                                    title: leg.betText, odds: leg.odds, line: leg.teamLine))
+            }
+        }
+        return result
     }
 }

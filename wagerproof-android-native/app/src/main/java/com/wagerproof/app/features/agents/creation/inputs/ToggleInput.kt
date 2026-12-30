@@ -34,6 +34,7 @@ fun ToggleInput(
     description: String? = null,
     enabled: Boolean = true,
 ) {
+    val accent = LocalSetupControlAccent.current
     val haptics = LocalHapticFeedback.current
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -63,9 +64,9 @@ fun ToggleInput(
             },
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF10B981),
-                checkedBorderColor = Color(0xFF10B981),
+                checkedThumbColor = if (accent == null) Color.White else Color.Black,
+                checkedTrackColor = accent ?: Color(0xFF10B981),
+                checkedBorderColor = accent ?: Color(0xFF10B981),
                 uncheckedThumbColor = AppColors.appTextSecondary,
                 uncheckedTrackColor = AppColors.appSurfaceMuted,
                 uncheckedBorderColor = AppColors.appBorder,

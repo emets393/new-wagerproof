@@ -17,6 +17,19 @@ struct AgentTimezoneOption: Identifiable, Hashable {
         .init(value: "Pacific/Honolulu", label: "Hawaii (HT)"),
     ]
 
+    /// Postgres returns HH:mm:ss, while the picker saves HH:mm.
+    static func components(_ time: String) -> DateComponents? {
+        let parts = time.split(separator: ":", omittingEmptySubsequences: false)
+        guard (2...3).contains(parts.count), let h = Int(parts[0]), let m = Int(parts[1]),
+              (0...23).contains(h), (0...59).contains(m) else { return nil }
+        return DateComponents(hour: h, minute: m)
+    }
+
+    static func displayTime(_ time: String) -> String {
+        guard let value = components(time), let h = value.hour, let m = value.minute else { return time }
+        return String(format: "%d:%02d %@", h % 12 == 0 ? 12 : h % 12, m, h >= 12 ? "PM" : "AM")
+    }
+
     static func abbr(for tz: String) -> String {
         guard let row = all.first(where: { $0.value == tz }) else { return "ET" }
         // "Eastern (ET)" → "ET"
@@ -112,16 +125,7 @@ struct TimePickerModal: View {
     }
 
     private func syncFromBindings() {
-        let comps = time.split(separator: ":")
-        var hours = 9
-        var minutes = 0
-        if comps.count == 2 {
-            hours = Int(comps[0]) ?? 9
-            minutes = Int(comps[1]) ?? 0
-        }
-        var dc = DateComponents()
-        dc.hour = hours
-        dc.minute = minutes
+        let dc = AgentTimezoneOption.components(time) ?? DateComponents(hour: 9, minute: 0)
         // Build the picker's reference Date from those components — DatePicker
         // ignores the date portion when in `.hourAndMinute` mode, so any
         // reference date works.

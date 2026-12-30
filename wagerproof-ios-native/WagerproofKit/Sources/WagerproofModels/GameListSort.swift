@@ -3,7 +3,7 @@ import Foundation
 /// One game's signal standing for the list sort.
 /// `bestRoi` is percentage points (`+43.2` → `43.2`). Nil means the game's
 /// signals have a count but no ROI we can read.
-public struct SignalBoardRank: Equatable, Sendable {
+public struct SignalBoardRank: Codable, Equatable, Sendable {
     public var bestRoi: Double?
     public var count: Int
 

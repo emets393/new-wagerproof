@@ -9,23 +9,22 @@ import androidx.compose.runtime.setValue
 import com.wagerproof.core.models.MLBPropMatchup
 import com.wagerproof.core.models.MLBPropsInsight
 import com.wagerproof.core.models.NFLPropPlayer
+import com.wagerproof.core.models.NflCheatEntry
 import com.wagerproof.core.models.NFLPropsInsight
 import com.wagerproof.core.models.NFLPropsInsightSummary
 import com.wagerproof.core.models.NFLTeams
 import com.wagerproof.core.models.PropsInsightSummary
 import com.wagerproof.core.services.MLBPlayerPropsService
 import com.wagerproof.core.services.NFLPlayerPropsService
-import kotlinx.coroutines.CancellationException
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
- * Drives the Props tab. Mirrors [GamesStore]'s shape (per-sport selection,
- * 5-minute cache TTL, pull-to-refresh bypass) but the feed items are
- * player-prop entities instead of games.
- *
- * Two sports have props today: MLB (matchups feed with game logs + alt-line
- * ladders) and NFL (odds-board feed with cross-book price comparison).
- * Remaining sports render a "coming soon" empty state and never fetch.
+ * The MLB and NFL player-prop slates, shared by Home, Search and the matchup pages.
+ * Each has its own 5-minute cache that pull-to-refresh bypasses. NBA props load
+ * through `HomeFeedStore`.
  */
 @Stable
 class PropsStore(
@@ -33,33 +32,10 @@ class PropsStore(
     private val nflService: NFLPlayerPropsService = NFLPlayerPropsService.shared,
 ) {
 
-    /**
-     * Sports surfaced in the picker. Order puts MLB first since it carries the
-     * deepest props data today. No CFB — college player props aren't offered
-     * (NCAA restrictions), so the segment would be a dead end.
-     */
-    enum class Sport(val raw: String, val label: String) {
-        MLB("mlb", "MLB"),
-        NFL("nfl", "NFL"),
-        NBA("nba", "NBA");
-
-        /** Whether this sport has a player-props feed yet. */
-        val hasProps: Boolean get() = this == MLB || this == NFL
-
-        /** Mirror this Props segment back onto the Games tab. */
-        val gamesSport: GamesStore.Sport
-            get() = GamesStore.Sport.entries.firstOrNull { it.name == raw } ?: GamesStore.Sport.mlb
-
-        companion object {
-            /** Mirror the Games tab's selected sport when the user switches to Props. */
-            fun matching(gamesSport: GamesStore.Sport): Sport =
-                entries.firstOrNull { it.raw == gamesSport.name } ?: MLB
-        }
-    }
+    enum class Sport { MLB, NFL }
 
     // MARK: - Observable state
 
-    var selectedSport by mutableStateOf(Sport.MLB)
     var matchups by mutableStateOf<List<MLBPropMatchup>>(emptyList()); private set
     var nflPlayers by mutableStateOf<List<NFLPropPlayer>>(emptyList()); private set
 
@@ -74,18 +50,10 @@ class PropsStore(
     /** 5-minute cache TTL — matches the games feed. */
     private val ttlMs: Long = 300 * 1000L
 
-    // MARK: - Derived state (selected sport)
+    // MARK: - Derived state
 
-    val isLoading: Boolean get() = loadState[selectedSport] is LoadState.Loading
-
-    val errorMessage: String? get() = (loadState[selectedSport] as? LoadState.Failed)?.message
-
-    val hasCachedMatchups: Boolean
-        get() = when (selectedSport) {
-            Sport.MLB -> matchups.isNotEmpty()
-            Sport.NFL -> nflPlayers.isNotEmpty()
-            else -> false
-        }
+    /** Why a slate could not load. Null once any version of it is on hand. */
+    fun errorMessage(sport: Sport): String? = (loadState[sport] as? LoadState.Failed)?.message
 
     // Derived MLB caches, all invalidated by the slate itself: `matchups` is the
     // only input, so replacing it rebuilds the index and drops the memo. Mirrors
@@ -139,10 +107,7 @@ class PropsStore(
         return built
     }
 
-    /**
-     * MLB-specific load state, independent of the Props tab's selected sport
-     * — the MLB game sheet reads these for the first-hydrate skeleton rule.
-     */
+    /** The MLB game sheet reads these for the first-hydrate skeleton rule. */
     val isLoadingMLB: Boolean get() = loadState[Sport.MLB] is LoadState.Loading
     val hasLoadedMLB: Boolean get() = lastFetched[Sport.MLB] != null
 
@@ -187,12 +152,11 @@ class PropsStore(
 
     // MARK: - Fetch
 
-    /**
-     * MLB-specific hydrate for the game-sheet widget. [refresh] keys off
-     * [selectedSport] (the Props tab picker), which may be parked on another
-     * sport while the user opens an MLB game sheet — so the sheet calls this.
-     */
-    suspend fun refreshMLB(force: Boolean = false) {
+    private val mlbMutex = Mutex()
+    private val nflMutex = Mutex()
+
+    /** Loads the MLB slate unless a fresh one is cached. */
+    suspend fun refreshMLB(force: Boolean = false): Unit = mlbMutex.withLock {
         val last = lastFetched[Sport.MLB]
         if (!force && loadState[Sport.MLB] is LoadState.Loaded && last != null &&
             System.currentTimeMillis() - last < ttlMs
@@ -214,7 +178,7 @@ class PropsStore(
     }
 
     /** NFL-specific hydrate for search — mirrors [refreshMLB]. */
-    suspend fun refreshNFL(force: Boolean = false) {
+    suspend fun refreshNFL(force: Boolean = false): Unit = nflMutex.withLock {
         val last = lastFetched[Sport.NFL]
         if (!force && loadState[Sport.NFL] is LoadState.Loaded && last != null &&
             System.currentTimeMillis() - last < ttlMs
@@ -224,6 +188,8 @@ class PropsStore(
         if (nflPlayers.isEmpty()) loadState[Sport.NFL] = LoadState.Loading
         try {
             nflPlayers = nflService.fetchPlayers()
+            val first = nflPlayers.firstOrNull()
+            if (first?.season != reportsWeek?.first || first?.week != reportsWeek?.second) nflCheat = emptyList()
             lastFetched[Sport.NFL] = System.currentTimeMillis()
             loadState[Sport.NFL] = LoadState.Loaded
         } catch (cancellation: CancellationException) {
@@ -235,41 +201,25 @@ class PropsStore(
         }
     }
 
-    /**
-     * Refresh the selected sport's feed. Sports without props no-op.
-     * [force] bypasses the cache TTL (pull-to-refresh). No Dummy Data Mode
-     * branch here — props always come from the live tables, so an offseason
-     * board is honestly empty.
-     */
-    suspend fun refresh(force: Boolean = false) {
-        val sport = selectedSport
-        if (!sport.hasProps) return
+    var nflCheat by mutableStateOf<List<NflCheatEntry>>(emptyList()); private set
+    private val reportsMutex = Mutex()
+    private var reportsTime = 0L
+    private var reportsWeek: Pair<Int, Int>? = null
 
-        val last = lastFetched[sport]
-        if (!force && loadState[sport] is LoadState.Loaded && last != null &&
-            System.currentTimeMillis() - last < ttlMs
-        ) {
-            return
-        }
-        // Don't show the skeleton over a populated cache during a silent
-        // background refresh — only when there's nothing to show.
-        if (!hasCachedMatchups) loadState[sport] = LoadState.Loading
-
-        try {
-            when (sport) {
-                Sport.MLB -> matchups = service.fetchMatchups()
-                Sport.NFL -> nflPlayers = nflService.fetchPlayers()
-                else -> return
-            }
-            lastFetched[sport] = System.currentTimeMillis()
-            loadState[sport] = LoadState.Loaded
-        } catch (cancellation: CancellationException) {
-            loadState[sport] = if (hasCachedMatchups) LoadState.Loaded else LoadState.Idle
-            throw cancellation
-        } catch (e: Exception) {
-            loadState[sport] =
-                if (hasCachedMatchups) LoadState.Loaded else LoadState.Failed(friendlyError(e))
-        }
+    /** The cheat sheet is needed only while browsing the props filter. */
+    suspend fun refreshNFLReports(force: Boolean = false): Unit = reportsMutex.withLock {
+        val player = nflPlayers.firstOrNull() ?: return
+        val season = player.season ?: return
+        val week = player.week ?: return
+        val key = season to week
+        if (!force && reportsWeek == key && System.currentTimeMillis() - reportsTime < ttlMs) return
+        if (reportsWeek != key) nflCheat = emptyList()
+        val cheat = nflService.cheatSheet(season, week)
+        // A refresh can move to the next week while this report is in flight.
+        if (nflPlayers.firstOrNull()?.let { it.season == season && it.week == week } != true) return@withLock
+        nflCheat = cheat
+        reportsWeek = key
+        reportsTime = if (cheat.isNotEmpty()) System.currentTimeMillis() else 0L
     }
 
     private fun friendlyError(error: Throwable): String =

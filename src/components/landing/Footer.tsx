@@ -90,6 +90,11 @@ const Footer = () => {
                 </Link>
               </li>
               <li>
+                <a href="/stories/" className="text-gray-400 hover:text-honeydew-400 transition-colors">
+                  Edge Stories
+                </a>
+              </li>
+              <li>
                 <a href="/guides/" className="text-gray-400 hover:text-honeydew-400 transition-colors">
                   Guides
                 </a>

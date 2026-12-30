@@ -185,7 +185,7 @@ fun TieredPaywallScreen(
             Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp)) {
                 Image(painterResource(R.drawable.wagerproof_logo), "WagerProof", Modifier.align(Alignment.CenterStart).size(24.dp), contentScale = ContentScale.Fit)
                 if(showsPicksExpiry && !graph.proAccess.hasSubscription) PicksExpiryLabel(Modifier.align(Alignment.Center), designPreview)
-                if(allowClose) TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.align(Alignment.CenterEnd)) { Text("✕", color = Color.White, fontSize = 22.sp) }
+                if(allowClose) TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.align(Alignment.CenterEnd)) { Text("✕", color = Color.White.copy(.6f), fontSize = 17.sp) }
             }
             Text("Choose your plan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 32.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)

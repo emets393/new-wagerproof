@@ -75,20 +75,13 @@ fun RootHost(modifier: Modifier = Modifier) {
     val activity = LocalActivity.current
     val router = graph.rootRouter
     val authPhase = graph.auth.phase
+    com.wagerproof.app.widgets.SyncFeedWidgets(graph)
     val onboardingComplete = graph.onboarding.isComplete
     val revenueCatEntitlementStatus = graph.revenueCat.entitlementStatus
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var resetPasswordPresented by remember { mutableStateOf(false) }
     var paywallDismissed by remember { mutableStateOf(false) }
-
-    /**
-     * Mirror of the paywall's resolved `paywall_close_enabled` metadata flag
-     * (AND-002). Starts false so back is swallowed while the offering is still
-     * loading — the hard gate is the default, and a soft gate arriving a moment
-     * late is far better than a hard gate that back walks straight through.
-     */
-    var paywallCloseEnabled by remember { mutableStateOf(false) }
 
     // iOS `body.task`: start the Supabase auth listener once. Idempotent.
     LaunchedEffect(Unit) {
@@ -99,6 +92,11 @@ fun RootHost(modifier: Modifier = Modifier) {
     // OnboardingView never flashes: attach/detach the per-user onboarding cache
     // synchronously, then resolve, then the async RC/admin work.
     LaunchedEffect(authPhase) {
+        val accountId = (authPhase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
+        graph.homeFeed.bindUser(accountId)
+        graph.bindWatchlist(accountId)
+        com.wagerproof.core.stores.AgentGradeStore.shared.bind(accountId)
+        com.wagerproof.core.stores.AgentMedalStore.shared.bind(accountId)
         when (val phase = authPhase) {
             is AuthStore.Phase.Authenticated -> {
                 val identityChanged = graph.revenueCat.prepareUserIdentity(phase.userId)
@@ -172,7 +170,11 @@ fun RootHost(modifier: Modifier = Modifier) {
                 resetPasswordPresented = true
             }
             router.phase == RootRouter.Phase.Ready -> {
-                router.consumePendingDeepLink()?.let { route -> graph.mainTab.apply(route) }
+                router.consumePendingDeepLink()?.let { route ->
+                    // A story opens over the shell; every other route picks a tab.
+                    if (route is DeepLinkRoute.Story) com.wagerproof.app.features.stories.StoryPresenter.open(route.id)
+                    else graph.mainTab.apply(route)
+                }
             }
         }
     }
@@ -207,7 +209,12 @@ fun RootHost(modifier: Modifier = Modifier) {
         paywallDismissed = paywallDismissed,
         testPaywallOverride = router.testPaywallOverride,
     )
-    val latestShouldPresentPaywall by rememberUpdatedState(shouldPresentPaywall)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val releases = remember(context) { context.getSharedPreferences("release_notes", 0) }
+    var seen by remember { mutableStateOf(releases.getBoolean("agents_v4", false)) }
+    val showRelease = !seen && router.phase == RootRouter.Phase.Ready &&
+        !shouldPresentPaywall && !requiresSubscriptionResolution && !resetPasswordPresented
+    val latestShouldPresentPaywall by rememberUpdatedState(shouldPresentPaywall || showRelease)
     val latestResetPasswordPresented by rememberUpdatedState(resetPasswordPresented)
     val latestRequiresSubscriptionResolution by rememberUpdatedState(requiresSubscriptionResolution)
     val latestAuthPhase by rememberUpdatedState(authPhase)
@@ -299,7 +306,20 @@ fun RootHost(modifier: Modifier = Modifier) {
             }
         }
 
-        if (!shouldPresentPaywall && router.phase == RootRouter.Phase.Ready && !resetPasswordPresented) {
+        com.wagerproof.app.features.agentresults.AgentResultsRecapHost(
+            userId = (authPhase as? AuthStore.Phase.Authenticated)?.userId,
+            blocked = showRelease || shouldPresentPaywall || requiresSubscriptionResolution || resetPasswordPresented ||
+                graph.mainTab.isSettingsPresented || graph.mainTab.isChatPresented ||
+                graph.mainTab.isSideMenuPresented || graph.mainTab.isFeatureRequestsPresented,
+        )
+        // New-version card. Over the tabs only, never stacked on the paywall.
+        // See .claude/docs/37_app_update_prompt.md.
+        if (!showRelease && !shouldPresentPaywall && !requiresSubscriptionResolution && !resetPasswordPresented &&
+            router.phase == RootRouter.Phase.Ready
+        ) {
+            com.wagerproof.app.features.appupdate.AppUpdatePromptHost()
+        }
+        if (!showRelease && !shouldPresentPaywall && router.phase == RootRouter.Phase.Ready && !resetPasswordPresented) {
             graph.achievements.pending.firstOrNull()?.let { id ->
                 graph.achievements.achievements.firstOrNull { it.id == id }?.let { item ->
                     androidx.compose.runtime.key(id) {
@@ -310,26 +330,23 @@ fun RootHost(modifier: Modifier = Modifier) {
                 }
             }
         }
+        if (showRelease) {
+            WhatsNew {
+                releases.edit().putBoolean("agents_v4", true).apply()
+                seen = true
+            }
+        }
         if (shouldPresentPaywall) {
             val dismissPaywall = {
                 paywallDismissed = true
                 router.clearTestPaywallOverride()
             }
-            // Back does exactly what the paywall's own ✕ does — no more, no less,
-            // INCLUDING not existing. The gate hardness is remote-configured
-            // (`paywall_close_enabled`, default false = hard), and the paywall
-            // reports the resolved value up here so the ✕ and back can't disagree:
-            // a hard gate with a working back button is not a gate.
-            //
-            // The handler stays REGISTERED either way. Swallowing back is the
-            // point — letting it fall through reaches MainScaffold's handler,
-            // which is DISABLED at the Games tab root (exactly where a freshly
-            // onboarded user lands), so back would finish the Activity.
-            ModalOverlay(onBack = { if (paywallCloseEnabled) dismissPaywall() }) {
-                PostOnboardingPaywall(
-                    onUserDismissed = dismissPaywall,
-                    onCloseEnabledChanged = { paywallCloseEnabled = it },
-                )
+            // Back does exactly what the paywall's own ✕ does. It must be handled
+            // here: falling through reaches MainScaffold's handler, which is
+            // DISABLED at the Games tab root (exactly where a freshly onboarded
+            // user lands), so back would finish the Activity.
+            ModalOverlay(onBack = dismissPaywall) {
+                PostOnboardingPaywall(onUserDismissed = dismissPaywall)
             }
         }
 

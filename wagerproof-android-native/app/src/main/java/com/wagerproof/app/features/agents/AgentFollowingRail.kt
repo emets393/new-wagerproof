@@ -3,10 +3,10 @@ package com.wagerproof.app.features.agents
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,8 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -36,8 +37,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.app.features.agents.components.AgentPixelAvatarTile
-import com.wagerproof.app.features.agents.components.AgentRowCard
 import com.wagerproof.app.features.agents.components.RowSwipeAction
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentSpriteIndex
@@ -45,66 +44,49 @@ import com.wagerproof.core.stores.AgentPicksSeenStore
 import com.wagerproof.core.stores.FollowedAgentsStore
 import kotlin.math.abs
 
-/**
- * Following rail + "See All" sheet at the top of My Agents — port of
- * `AgentsView.followingRail` / `.followingListSheet`.
- *
- * The rail is a horizontal strip of the public agents the user follows: pixel
- * avatar tile, an unread-picks dot when the agent has generated since the user
- * last opened it, and a ±5 streak badge. Tapping opens the READ-ONLY public
- * detail (never the owner surface). "See All" opens a sheet with the full list
- * and swipe actions (Copy build / Details / Unfollow).
- */
-
 /** Streaks below this magnitude aren't worth a badge (iOS uses the same cutoff). */
 private const val STREAK_BADGE_THRESHOLD = 5
 
-@Composable
-fun FollowingRail(
+/** The public rail and search matches always route to read-only detail. */
+internal fun LazyListScope.followingAgents(
     follows: List<FollowedAgentsStore.FollowedAgent>,
     unreadToken: Int,
     onOpenAgent: (String) -> Unit,
     onSeeAll: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** Host tab visibility — hidden tabs freeze the tiles' sprite loops. */
-    animationsActive: Boolean = true,
+    showRows: Boolean,
 ) {
     if (follows.isEmpty()) return
-    Column(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AgentSectionHeader(
-            title = "Following",
-            systemImage = "person.2.fill",
-            modifier = Modifier.padding(horizontal = 12.dp),
-            trailing = {
-                Text(
-                    "See All",
-                    color = AppColors.appPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clickable(onClick = onSeeAll)
-                        .semantics { contentDescription = "See all followed agents" }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
-            },
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                // The unread badge overlaps the tile's top edge; the top pad keeps
-                // it inside the scroll bounds so it isn't clipped.
-                .padding(horizontal = 12.dp)
-                .padding(top = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            follows.forEach { followed ->
-                FollowedAgentTile(
-                    followed = followed,
-                    unreadToken = unreadToken,
-                    animationsActive = animationsActive,
-                    onTap = { onOpenAgent(followed.avatarId) },
-                )
+    item("following-header") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Following", fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                color = AppColors.appTextPrimary, modifier = Modifier.weight(1f),
+            )
+            Text(
+                "See All", fontSize = 15.sp, color = AppColors.appTextSecondary,
+                modifier = Modifier.clickable(onClick = onSeeAll)
+                    .semantics { contentDescription = "See all followed agents" }.padding(vertical = 14.dp),
+            )
+        }
+    }
+    if (showRows) {
+        items(follows, key = { "follow-${it.avatarId}" }) { followed ->
+            RosterAgent(
+                row = followed.agentWithPerformance,
+                unread = hasUnreadPicks(followed, unreadToken),
+                onTap = { onOpenAgent(followed.avatarId) },
+                modifier = Modifier.padding(horizontal = 18.dp),
+            )
+        }
+    } else {
+        item("following-rail") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(follows, key = { it.avatarId }) { followed ->
+                    FollowedAgentTile(followed, unreadToken) { onOpenAgent(followed.avatarId) }
+                }
             }
         }
     }
@@ -114,34 +96,23 @@ fun FollowingRail(
 private fun FollowedAgentTile(
     followed: FollowedAgentsStore.FollowedAgent,
     unreadToken: Int,
-    animationsActive: Boolean,
     onTap: () -> Unit,
 ) {
     val hasUnread = hasUnreadPicks(followed, unreadToken)
     val streak = followed.performance?.currentStreak ?: 0
     Column(
-        Modifier.width(64.dp).clickable(onClick = onTap),
+        Modifier.width(80.dp).clickable(onClick = onTap),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(Modifier.size(52.dp)) {
-            AgentPixelAvatarTile(
-                spriteIndex = AgentSpriteIndex.forSeed(followed.avatarId),
+            AgentMascot(
+                sprite = LocalAgentForms.current[followed.avatarId]?.spriteIndex ?: AgentSpriteIndex.forSeed(followed.avatarId),
                 avatarColor = followed.avatarColor,
-                animated = animationsActive,
+                diameter = 52.dp,
+                identity = followed.avatarId,
+                unread = hasUnread,
             )
-            if (hasUnread) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-4).dp)
-                        .size(11.dp)
-                        .clip(CircleShape)
-                        .background(AppColors.brandGreenBright)
-                        .border(1.5.dp, AppColors.appSurfaceElevated, CircleShape)
-                        .semantics { contentDescription = "New picks" },
-                )
-            }
             if (abs(streak) >= STREAK_BADGE_THRESHOLD) {
                 StreakBadge(streak, Modifier.align(Alignment.CenterStart).offset(x = (-10).dp))
             }
@@ -149,8 +120,8 @@ private fun FollowedAgentTile(
         Text(
             followed.name,
             color = AppColors.appTextPrimary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -178,7 +149,7 @@ private fun StreakBadge(streak: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * "See All" sheet: the full follow list as [AgentRowCard]s with the same swipe
+ * "See All" sheet: the full follow list as [RosterAgent]s with the same swipe
  * actions iOS offers — leading Copy build / Details, trailing Unfollow.
  *
  * Opens at the partial (medium) detent with the drag handle showing, matching
@@ -195,7 +166,6 @@ fun FollowingSheet(
     onCopyBuild: (String) -> Unit,
     onUnfollow: (String) -> Unit,
     onDismiss: () -> Unit,
-    animationsActive: Boolean = true,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -246,10 +216,9 @@ fun FollowingSheet(
                         ),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {
-                        AgentRowCard(
-                            agent = followed.agentWithPerformance,
-                            hasUnreadPicks = hasUnreadPicks(followed, unreadToken),
-                            animationsActive = animationsActive,
+                        RosterAgent(
+                            row = followed.agentWithPerformance,
+                            unread = hasUnreadPicks(followed, unreadToken),
                             onTap = { onOpenAgent(followed.avatarId) },
                         )
                     }
@@ -266,7 +235,7 @@ fun FollowingSheet(
  * SharedPreferences-backed and therefore not observable on its own.
  */
 @Composable
-private fun hasUnreadPicks(followed: FollowedAgentsStore.FollowedAgent, unreadToken: Int): Boolean {
+internal fun hasUnreadPicks(followed: FollowedAgentsStore.FollowedAgent, unreadToken: Int): Boolean {
     @Suppress("UNUSED_EXPRESSION") unreadToken
     return AgentPicksSeenStore.hasUnread(followed.avatarId, followed.lastGeneratedAt)
 }

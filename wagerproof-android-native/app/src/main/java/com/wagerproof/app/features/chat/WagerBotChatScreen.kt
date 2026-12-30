@@ -78,6 +78,7 @@ import com.wagerproof.core.models.WagerBotMessage
 import com.wagerproof.core.stores.AuthStore
 import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.WagerBotChatStore
+import com.wagerproof.core.stores.homefeed.HomePropsLink
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -142,7 +143,7 @@ fun WagerBotChatScreen(
             }
             "prop" -> {
                 closeChat()
-                graph.mainTab.select(MainTabStore.Tab.Props)
+                graph.mainTab.openProps(HomePropsLink.of(sport = nav.sport, propId = nav.propId))
             }
             "agent", "agent_pick" -> {
                 nav.agentId?.let { graph.mainTab.pendingAgentRoute = MainTabStore.PendingAgentRoute(it, true) }

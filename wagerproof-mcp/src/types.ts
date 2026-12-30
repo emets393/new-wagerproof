@@ -52,6 +52,7 @@ export interface Env {
 export interface Props {
   userId: string;
   grantId: string;
+  scope?: string[];
   email: string | null;
   [key: string]: unknown;
 }

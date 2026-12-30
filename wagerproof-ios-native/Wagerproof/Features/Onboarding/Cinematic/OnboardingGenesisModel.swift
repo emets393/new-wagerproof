@@ -1,7 +1,7 @@
 // OnboardingGenesisModel.swift
 //
 // Drives the onboarding "generation" cinematic: a CANNED ~15-second theater
-// (status verbs, progress, ticket scaffolds, ripple bursts) while the REAL
+// (status verbs, progress, ticket scaffolds) while the REAL
 // work runs concurrently underneath:
 //
 //   1. `AgentCreationStore.submit` — creates the user's actual agent row
@@ -24,9 +24,6 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofServices
 import WagerproofStores
-#if canImport(UIKit)
-import UIKit
-#endif
 
 @Observable
 @MainActor
@@ -52,9 +49,7 @@ final class OnboardingGenesisModel {
     private(set) var toolCallCount: Int = 0
     /// Bumped with `toolCallCount` for `.sensoryFeedback` triggers.
     private(set) var hapticTick: Int = 0
-    /// Flips for the last ~1s of the theater: the generation view fades its
-    /// foreground out while the pixel grid plays a ripple finale, so the
-    /// carousel → reveal handoff is carried by the background itself.
+    /// Fade the preview as the reveal takes over.
     private(set) var isFinale = false
 
     // MARK: Results (read by OnboardingRevealView)
@@ -67,7 +62,6 @@ final class OnboardingGenesisModel {
 
     private let onboarding: OnboardingStore
     private let creation: AgentCreationStore
-    private let rippleEmitter: GlyphRippleEmitter
 
     /// Theater floor/cap: never advance before `minSeconds`, never hold past
     /// `maxSeconds` even if the network is dead (the reveal degrades to the
@@ -79,12 +73,10 @@ final class OnboardingGenesisModel {
 
     init(
         onboarding: OnboardingStore,
-        creation: AgentCreationStore,
-        rippleEmitter: GlyphRippleEmitter
+        creation: AgentCreationStore
     ) {
         self.onboarding = onboarding
         self.creation = creation
-        self.rippleEmitter = rippleEmitter
     }
 
     func start() {
@@ -127,10 +119,9 @@ final class OnboardingGenesisModel {
 
         // Scripted timeline: a new console line every ~1.1s, progress eased
         // toward 1.0 across the minimum duration, a ticket scaffold dealt
-        // every ~2.8s, and a background ripple burst every ~1.6s.
+        // every ~2.8s.
         var lineIndex = 0
         var lastTool = Date.distantPast
-        var lastRipple = Date.distantPast
 
         while !Task.isCancelled {
             let elapsed = Date().timeIntervalSince(start)
@@ -152,12 +143,6 @@ final class OnboardingGenesisModel {
                 hapticTick &+= 1
             }
 
-            // Full-screen energy: ripple bursts at random points.
-            if Date().timeIntervalSince(lastRipple) > 1.6 {
-                lastRipple = Date()
-                emitRandomRipple()
-            }
-
             // Advance check: floor met AND work settled (or cap blown).
             let workDone = workTask.isCancelled || workSettled
             if (elapsed >= minSeconds && workDone) || elapsed >= maxSeconds {
@@ -171,27 +156,12 @@ final class OnboardingGenesisModel {
 
         // Land the bar and announce.
         withAnimation(.easeInOut(duration: 0.4)) { progressFraction = 1 }
-        pushLine("Done. Meet \(displayName).")
+        pushLine(creationFailed ? "Preview ready." : "Meet \(displayName).")
         hapticTick &+= 1
         try? await Task.sleep(nanoseconds: 900_000_000)
 
-        // Finale: theater components fade out while the pixel grid itself
-        // carries the moment — a wave of ripples marching up the screen —
-        // then the reveal cross-fades in over the still-rippling field.
         withAnimation(.easeOut(duration: 0.45)) { isFinale = true }
-        #if canImport(UIKit)
-        let bounds = UIScreen.main.bounds
-        for i in 0..<4 {
-            let y = bounds.height * (0.85 - 0.22 * CGFloat(i))
-            rippleEmitter.emit(at: CGPoint(
-                x: CGFloat.random(in: bounds.width * 0.25...bounds.width * 0.75),
-                y: y
-            ))
-            try? await Task.sleep(nanoseconds: 240_000_000)
-        }
-        #else
-        try? await Task.sleep(nanoseconds: 960_000_000)
-        #endif
+        try? await Task.sleep(for: .milliseconds(450))
         guard !Task.isCancelled else { return }
         onboarding.advance()
     }
@@ -215,20 +185,16 @@ final class OnboardingGenesisModel {
         }
     }
 
-    private func emitRandomRipple() {
-        #if canImport(UIKit)
-        let bounds = UIScreen.main.bounds
-        let point = CGPoint(
-            x: CGFloat.random(in: bounds.width * 0.1...bounds.width * 0.9),
-            y: CGFloat.random(in: bounds.height * 0.15...bounds.height * 0.85)
-        )
-        rippleEmitter.emit(at: point)
-        #endif
-    }
-
     // MARK: - Real work
 
     private func performRealWork() async {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiScreenshotMode") {
+            teaserPicks = Self.fixturePicks(sports: Set(creation.draft.preferredSports))
+            workSettled = true
+            return
+        }
+        #endif
         async let agentResult: Agent? = createAgentWithRetry()
         async let picksResult: [AgentPick] = fetchTeaserPicks()
 
@@ -249,23 +215,7 @@ final class OnboardingGenesisModel {
             guard !Task.isCancelled else { return nil }
             created = await creation.submit(autoModeForcedOff: false)
         }
-        guard var agent = created else { return nil }
-
-        // `create_agent` has no sprite field — persist the user's chosen
-        // pixel character via update_agent right after creation. Local copy
-        // is patched immediately so the reveal card matches even if the
-        // network write lags/fails.
-        if let sprite = creation.draft.spriteIndex, agent.spriteIndex != sprite {
-            agent.spriteIndexOverride = sprite
-            let agentId = agent.id
-            Task.detached {
-                _ = try? await AgentAuthorizedActionsService.updateAgent(
-                    agentId: agentId,
-                    payload: ["sprite_index": AnyEncodable(sprite)]
-                )
-            }
-        }
-        return agent
+        return created
     }
 
     /// Display-only teaser picks: recent picks from top PUBLIC agents in the

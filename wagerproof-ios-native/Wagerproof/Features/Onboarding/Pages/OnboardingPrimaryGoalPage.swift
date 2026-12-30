@@ -26,8 +26,8 @@ struct OnboardingPrimaryGoalPage: View {
     }
 
     var body: some View {
-        OnboardingPageScaffold(title: "What's your main goal?") {
-            VStack(spacing: 12) {
+        OnboardingPageScaffold(title: "What’s your main goal?") {
+            VStack(spacing: 0) {
                 ForEach(Array(goals.enumerated()), id: \.element.id) { index, goal in
                     OnboardingOptionCard(
                         title: goal.id,
@@ -36,7 +36,7 @@ struct OnboardingPrimaryGoalPage: View {
                         accent: accent,
                         // Equalize 1-line and 2-line titles — every card in
                         // the stack renders the same height.
-                        minHeight: 84
+                        minHeight: 68
                     ) {
                         store.setMainGoal(goal.id)
                     }

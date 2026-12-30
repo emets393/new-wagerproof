@@ -30,6 +30,9 @@ object FootballSlateAnchor {
 
     suspend fun currentWeek(client: SupabaseClient, table: String): Week? {
         val graceIso = Instant.now().minusSeconds(6 * 60 * 60).toString()
+        // A query failure must not masquerade as the end of the season and move
+        // player props to the preview week. Other callers retain their legacy fallback.
+        val strict = table == "nfl_prop_player_pages"
         val upcoming = runCatching {
             client.from(table)
                 .select(columns = Columns.raw("season,week")) {
@@ -38,7 +41,10 @@ object FootballSlateAnchor {
                     limit(1)
                 }
                 .decodeList<Week>()
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            if (strict || it is kotlinx.coroutines.CancellationException) throw it
+            emptyList()
+        }
         upcoming.firstOrNull()?.let { return it }
 
         return runCatching {
@@ -49,6 +55,9 @@ object FootballSlateAnchor {
                     limit(1)
                 }
                 .decodeList<Week>()
-        }.getOrDefault(emptyList()).firstOrNull()
+        }.getOrElse {
+            if (strict || it is kotlinx.coroutines.CancellationException) throw it
+            emptyList()
+        }.firstOrNull()
     }
 }

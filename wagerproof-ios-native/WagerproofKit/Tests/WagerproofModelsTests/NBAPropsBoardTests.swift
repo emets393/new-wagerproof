@@ -26,6 +26,19 @@ final class NBAPropsBoardTests: XCTestCase {
         XCTAssertEqual(form.games, 3)
     }
 
+    func testRepeatedGameDatesPreserveOffsetsAndRecomputeHits() {
+        for value in [10.0, 30.0] {
+            let form = NbaPropCopy.recentForm(row(recent: [
+                NbaRecentGame(date: "2026-10-19T23:30:00-04:00", opp: "NYK", value: value, line: 25),
+                NbaRecentGame(date: "2026-10-20T00:01:00.500Z", opp: "BOS", value: 12, line: 25),
+                NbaRecentGame(date: "2026-10-20", opp: "CHI", value: 12, line: 25),
+                NbaRecentGame(date: "unknown", opp: "MIA", value: 45, line: 25),
+            ]), limit: 3)
+            XCTAssertEqual(form.bars.map(\.opponent), ["CHI", "BOS", "NYK"])
+            XCTAssertEqual(form.hits, value == 30 ? 1 : 0)
+        }
+    }
+
     func testSignalFilterKeepsOnlyFlaggedPlayers() {
         let quiet = row(name: "Quiet", athleteId: "2")
         let flagged = row(name: "Flagged", flags: ["nba_player_ref_over"])

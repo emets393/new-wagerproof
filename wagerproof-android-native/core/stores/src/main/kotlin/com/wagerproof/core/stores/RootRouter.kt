@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.wagerproof.core.stores.homefeed.HomePropsLink
 import com.wagerproof.core.shared.AppGroupKey
 
 /**
@@ -115,20 +116,43 @@ private object AppGroupTestPaywallOverridePersistence : TestPaywallOverridePersi
 }
 
 /** Mirrors the deep-link map in RN `app/(drawer)/_layout.tsx`. */
-enum class DeepLinkRoute {
-    Agents, Outliers, Feed, ResetPassword;
+sealed interface DeepLinkRoute {
+    data object Agents : DeepLinkRoute
+    data object Outliers : DeepLinkRoute
+    data object Feed : DeepLinkRoute
+    data object ResetPassword : DeepLinkRoute
+
+    /**
+     * Player props: Home with its Props filter on. `wagerproof://props` can name a
+     * `sport`, `player`, `market` or `prop_id`.
+     */
+    data class Props(val link: HomePropsLink = HomePropsLink()) : DeepLinkRoute
+
+    /** An Edge Story, opened over whatever tab is showing. `wagerproof://story/<id>`. */
+    data class Story(val id: String) : DeepLinkRoute
 
     companion object {
         fun fromUri(uri: Uri): DeepLinkRoute? {
             if (uri.scheme != "wagerproof") return null
             val host = uri.host ?: uri.pathSegments.firstOrNull()
-            return when (host) {
-                "agents" -> Agents
-                "outliers" -> Outliers
-                "feed" -> Feed
-                "reset-password" -> ResetPassword
-                else -> Feed // matches RN's default
+            return if (host == "props") {
+                fun value(name: String) = uri.getQueryParameter(name)
+                Props(HomePropsLink.of(value("sport"), value("player"), value("market"), value("prop_id")))
+            } else if (host == "story") {
+                // An id that does not look like one is not worth an error screen: open the feed.
+                uri.lastPathSegment?.lowercase()?.takeIf(STORY_ID::matches)?.let(::Story) ?: Feed
+            } else {
+                fromHost(host)
             }
+        }
+
+        private val STORY_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+        private fun fromHost(host: String?): DeepLinkRoute = when (host) {
+            "agents" -> Agents
+            "outliers" -> Outliers
+            "reset-password" -> ResetPassword
+            else -> Feed // "feed", "home", "games", and RN's default
         }
     }
 }

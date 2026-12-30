@@ -12,17 +12,8 @@ struct F5SplitsInsightWidget: View {
     let summary: F5InsightSummary
     let onExpand: () -> Void
 
-    private static let accent = Color(hex: 0x0EA5E9)
-
     var body: some View {
-        InsightWidgetSection(
-            title: "First-5 Innings",
-            systemImage: "baseball.diamond.bases",
-            iconTint: Self.accent,
-            badge: summary.badge,
-            expandLabel: "Full F5 breakdown",
-            onExpand: onExpand
-        ) {
+        MLBMatchupWidget(title: "1st 5 Innings Splits", info: .firstFiveSplits) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(summary.headline)
                     .font(.system(size: 17, weight: .bold))
@@ -50,6 +41,8 @@ struct F5SplitsInsightWidget: View {
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                         )
                 }
+
+                InsightExpandFooter(label: "Full 1st 5 breakdown", action: onExpand)
             }
         }
     }
@@ -72,15 +65,6 @@ private struct F5EvidenceBoard: View {
                 evidenceRow(row)
             }
         }
-        .padding(.horizontal, 12)
-        .background(
-            Color.appSurfaceMuted.opacity(0.30),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.appBorder.opacity(0.45), lineWidth: 0.75)
-        )
     }
 
     private var boardHeader: some View {

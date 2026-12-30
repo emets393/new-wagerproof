@@ -601,7 +601,7 @@ struct WagerBotChatView: View {
             openSheet(forGameId: gameId, sport: sport)
         case "prop":
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            tabStore.select(.props)
+            tabStore.openProps(HomePropsLink(sport: nav.sport, propId: nav.propId))
             dismiss()
         case "agent", "agent_pick":
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()

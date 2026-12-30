@@ -5,6 +5,7 @@ package com.wagerproof.core.models
  * [bestRoi] is percentage points (`+43.2` → `43.2`). Null means the game's
  * signals have a count but no ROI we can read.
  */
+@kotlinx.serialization.Serializable
 data class SignalBoardRank(
     val bestRoi: Double? = null,
     val count: Int = 0,

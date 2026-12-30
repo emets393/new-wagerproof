@@ -10,7 +10,6 @@ const corsHeaders = {
 };
 
 const PRO_MAX_ACTIVE_AGENTS = 10;
-const PRO_MAX_TOTAL_AGENTS = 30;
 const FREE_AGENT_LIMIT = 1;
 
 const EDITABLE_AGENT_FIELDS = new Set([
@@ -100,7 +99,10 @@ serve(async (req) => {
     }
 
     const { isAdmin, entitlement: rcEntitlement, hasPremiumAccess } = await resolvePremiumAccess(serviceClient, userId);
-    if (!isAdmin && rcEntitlement?.isTieredCustomer && !hasPremiumAccess) {
+    // A snapshot returns profile metadata to free viewers. The RPC omits
+    // tickets, generation runs and parlays unless the viewer has Pro.
+    if (action !== 'detail_snapshot' && !isAdmin && !hasPremiumAccess &&
+        (rcEntitlement?.isTieredCustomer || action === 'picks_page')) {
       return errorResponse(403, 'Agent access requires WagerProof Pro.', { requiredTier: 'pro' });
     }
 
@@ -127,6 +129,16 @@ serve(async (req) => {
 
         const augmented = {
           ...(data as any),
+          // An older snapshot RPC may still grant owners their own tickets.
+          // Keep the response safe while the function and database roll out.
+          ...(!hasPremiumAccess && !isAdmin ? {
+            can_view_agent_picks: false,
+            todays_picks: [],
+            todays_parlays: [],
+            weekly_parlays: [],
+            todays_generation_run: null,
+            active_generation_run: null,
+          } : {}),
           _debug: {
             server_has_premium: hasPremiumAccess,
             server_is_admin: isAdmin,
@@ -202,7 +214,7 @@ serve(async (req) => {
             return errorResponse(403, 'Upgrade to Pro to generate picks for this agent.');
           }
           if (error.message?.includes('limit reached')) {
-            return errorResponse(429, 'Daily manual generation limit reached (3 per day)');
+            return errorResponse(429, 'Daily manual generation limit reached (5 per day)');
           }
           return errorResponse(500, 'Failed to enqueue generation request');
         }
@@ -234,7 +246,7 @@ serve(async (req) => {
 
         const allowed = isAdmin
           || (hasPremiumAccess
-            ? counts.totalCount < PRO_MAX_TOTAL_AGENTS && (!requestedActive || counts.activeCount < PRO_MAX_ACTIVE_AGENTS)
+            ? (!requestedActive || counts.activeCount < PRO_MAX_ACTIVE_AGENTS)
             : counts.totalCount < FREE_AGENT_LIMIT && counts.activeCount < FREE_AGENT_LIMIT);
 
         if (!allowed) {
@@ -247,7 +259,7 @@ serve(async (req) => {
           return errorResponse(
             403,
             hasPremiumAccess
-              ? 'You have reached the Pro agent limit (10 active, 30 total).'
+              ? 'You have reached the Pro agent limit (10 active).'
               : 'Free users can create 1 active agent. Upgrade to Pro for more.'
           );
         }
@@ -426,25 +438,19 @@ async function getAuthenticatedUser(
 }
 
 async function getUserAgentCounts(serviceClient: any, userId: string, excludeAgentId?: string) {
-  let query = serviceClient
-    .from('avatar_profiles')
-    .select('id, is_active')
-    .eq('user_id', userId);
-
-  if (excludeAgentId) {
-    query = query.neq('id', excludeAgentId);
+  // Count on the server so large saved rosters cannot hide active agents
+  // beyond the PostgREST page limit.
+  async function count(activeOnly: boolean) {
+    let query = serviceClient.from('avatar_profiles')
+      .select('id', { count: 'exact', head: true }).eq('user_id', userId);
+    if (excludeAgentId) query = query.neq('id', excludeAgentId);
+    if (activeOnly) query = query.eq('is_active', true);
+    const result = await query;
+    if (result.error || result.count == null) throw new Error('Failed to load agent counts');
+    return result.count;
   }
-
-  const { data, error } = await query;
-  if (error) {
-    throw new Error(`Failed to load agent counts: ${error.message}`);
-  }
-
-  const rows = data || [];
-  return {
-    totalCount: rows.length,
-    activeCount: rows.filter((row: { is_active: boolean }) => row.is_active).length,
-  };
+  const [totalCount, activeCount] = await Promise.all([count(false), count(true)]);
+  return { totalCount, activeCount };
 }
 
 function validateCreatePayload(payload: Record<string, unknown>) {

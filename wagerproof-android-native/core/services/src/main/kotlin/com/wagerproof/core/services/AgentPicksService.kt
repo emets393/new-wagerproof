@@ -12,6 +12,9 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,20 +24,47 @@ import kotlinx.serialization.json.put
  * Reads on `avatar_picks` / `avatar_parlays` (Main project, RLS) plus the V3
  * generation kickoff. Port of iOS `AgentPicksService.swift`.
  *
- * Date filters use **device-local** yyyy-MM-dd (parity gotcha #5 — agents are
- * local-day scoped, unlike the ET-keyed outliers/MLB services).
+ * Date filters use the **Eastern** slate date, the same day the detail snapshot
+ * RPC uses. A device-local day hid tonight's games west of New York.
  */
 object AgentPicksService {
+    /** The server's row cap ends an unbounded select, so full reads page. */
+    private const val PAGE_SIZE = 500
 
     /** Recent picks, newest first. Lossy decode — a corrupt row never blanks history. */
-    suspend fun fetchPicks(agentId: String, limit: Int? = null): List<AgentPick> {
-        val response = SupabaseClients.main.from("avatar_picks").select {
-            filter { eq("avatar_id", agentId) }
-            order("game_date", Order.DESCENDING)
-            order("created_at", Order.DESCENDING)
-            if (limit != null) limit(limit.toLong())
+    suspend fun fetchPicks(agentId: String, limit: Int? = null): List<AgentPick> =
+        paged(limit, { AgentPick.decodeLossyArray(raw = it) }) { first, last ->
+            SupabaseClients.main.from("avatar_picks").select {
+                filter { eq("avatar_id", agentId) }
+                order("game_date", Order.DESCENDING)
+                order("created_at", Order.DESCENDING)
+                order("id", Order.DESCENDING)
+                range(first, last)
+            }.data
         }
-        return AgentPick.decodeLossyArray(raw = response.data)
+
+    /**
+     * Reads every page of a query. Performance and achievements need the oldest
+     * days too, even for established agents.
+     */
+    internal suspend fun <T> paged(
+        limit: Int?,
+        decode: (String) -> List<T>,
+        fetch: suspend (first: Long, last: Long) -> String,
+    ): List<T> {
+        val rows = mutableListOf<T>()
+        var offset = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = minOf(PAGE_SIZE, (limit ?: Int.MAX_VALUE) - offset)
+            if (count <= 0) return rows
+            val raw = fetch(offset.toLong(), (offset + count - 1).toLong())
+            rows += decode(raw)
+            // Advance by raw count, including any malformed rows skipped above.
+            val size = (WagerproofJson.parseToJsonElement(raw) as? JsonArray)?.size ?: 0
+            if (size != count) return rows
+            offset += count
+        }
     }
 
     /** Graded picks from prior game dates (excludes today's slate + pending rows). */
@@ -42,7 +72,7 @@ object AgentPicksService {
         val response = SupabaseClients.main.from("avatar_picks").select {
             filter {
                 eq("avatar_id", agentId)
-                lt("game_date", ServiceDates.todayLocal())
+                lt("game_date", ServiceDates.todayET())
                 isIn("result", listOf("won", "lost", "push"))
             }
             order("game_date", Order.DESCENDING)
@@ -57,20 +87,22 @@ object AgentPicksService {
         SupabaseClients.main.from("avatar_picks").select {
             filter {
                 eq("avatar_id", agentId)
-                eq("game_date", ServiceDates.todayLocal())
+                eq("game_date", ServiceDates.todayET())
             }
             order("created_at", Order.DESCENDING)
             limit(25)
         }.decodeList()
 
-    /** Flat feed of upcoming picks (today + next 3 days) from a set of agents. */
+    /**
+     * Flat feed of upcoming picks from a set of agents. No upper date: the home
+     * builder joins these to the loaded board, including the full NFL week.
+     */
     suspend fun fetchUpcomingFeed(agentIds: List<String>, limit: Int = 50): List<AgentPick> {
         if (agentIds.isEmpty()) return emptyList()
         return SupabaseClients.main.from("avatar_picks").select {
             filter {
                 isIn("avatar_id", agentIds)
-                gte("game_date", ServiceDates.todayLocal())
-                lte("game_date", ServiceDates.localDate(3))
+                gte("game_date", ServiceDates.todayET())
             }
             order("created_at", Order.DESCENDING)
             limit(limit.toLong())
@@ -84,22 +116,23 @@ object AgentPicksService {
     private val parlaySelect = Columns.raw("*, legs:avatar_parlay_legs(*)")
 
     /** Recent parlay tickets, newest first. */
-    suspend fun fetchParlays(agentId: String, limit: Int? = null): List<AgentParlay> {
-        val response = SupabaseClients.main.from("avatar_parlays").select(columns = parlaySelect) {
-            filter { eq("avatar_id", agentId) }
-            order("target_date", Order.DESCENDING)
-            order("created_at", Order.DESCENDING)
-            if (limit != null) limit(limit.toLong())
+    suspend fun fetchParlays(agentId: String, limit: Int? = null): List<AgentParlay> =
+        paged(limit, { AgentParlay.decodeLossyArray(it) }) { first, last ->
+            SupabaseClients.main.from("avatar_parlays").select(columns = parlaySelect) {
+                filter { eq("avatar_id", agentId) }
+                order("target_date", Order.DESCENDING)
+                order("created_at", Order.DESCENDING)
+                order("id", Order.DESCENDING)
+                range(first, last)
+            }.data
         }
-        return AgentParlay.decodeLossyArray(response.data)
-    }
 
     /** Graded parlays from prior target dates. */
     suspend fun fetchGradedParlayHistory(agentId: String, limit: Int): List<AgentParlay> {
         val response = SupabaseClients.main.from("avatar_parlays").select(columns = parlaySelect) {
             filter {
                 eq("avatar_id", agentId)
-                lt("target_date", ServiceDates.todayLocal())
+                lt("target_date", ServiceDates.todayET())
                 isIn("result", listOf("won", "lost", "push"))
             }
             order("target_date", Order.DESCENDING)
@@ -114,7 +147,7 @@ object AgentPicksService {
         val response = SupabaseClients.main.from("avatar_parlays").select(columns = parlaySelect) {
             filter {
                 eq("avatar_id", agentId)
-                eq("target_date", ServiceDates.todayLocal())
+                eq("target_date", ServiceDates.todayET())
             }
             order("created_at", Order.DESCENDING)
             limit(25)
@@ -128,8 +161,8 @@ object AgentPicksService {
         val response = SupabaseClients.main.from("avatar_parlays").select(columns = parlaySelect) {
             filter {
                 isIn("avatar_id", agentIds)
-                gte("target_date", ServiceDates.todayLocal())
-                lte("target_date", ServiceDates.localDate(3))
+                gte("target_date", ServiceDates.todayET())
+                lte("target_date", ServiceDates.etDate(3))
             }
             order("created_at", Order.DESCENDING)
             limit(limit.toLong())

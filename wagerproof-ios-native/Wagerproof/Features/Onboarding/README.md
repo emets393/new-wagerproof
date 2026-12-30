@@ -1,16 +1,27 @@
 # Onboarding v2 — flow, value arc, and the post-onboarding paywall
 
-25-step flow: 22 carousel pages (`OnboardingStore.Step` 1–22, one shared
-shell in `OnboardingCarouselContainer`) + 3 full-screen cinematic phases
-(generation 23, reveal 24, value summary + fist bump 25). Page 13
+The iOS wizard has 24 steps. The first 20 share the carousel. Creation (23),
+reveal (24), privacy (14), and summary (25) follow in that order outside the
+carousel. These numbers are stable IDs. IDs 12 and 26 are retired. The two
+clients share 23 analytics positions, excluding the iOS tracking permission.
+Use Secret Settings → Reset Onboarding while the release bypass is enabled.
+
+Page 13
 (`agentLeaderboard`, `Pages/OnboardingLeaderboardPage.swift`) is the
-animated leaderboard pitch: rows deal in, the #1 agent's streak chip counts
-up to W7, and a "7 in a row" callout pops with a success haptic (SAMPLE
-data; Reduce Motion renders the finished board). Order lives in the `Step` enum
+animated leaderboard pitch. Ranked agents appear one by one with sample records
+and seven-day charts. Reduce Motion shows the finished board immediately. Order lives in the `Step` enum
 (`WagerproofKit/Sources/WagerproofStores/OnboardingStore.swift`); page views
 map in `OnboardingCarouselContainer.pageContent(for:)`; per-page CTA copy +
 gating in `OnboardingPageSpec`. Completion → `RootView` presents
 `PostOnboardingPaywall` as a `fullScreenCover` for non-Pro users.
+
+## Agent previews and setup
+
+The shared shell keeps the progress bar and action outside the scrolling content. Survey answers trigger a one-shot expression on the agent. The optional challenges stay in a stable grid with all 12 original answer keys.
+
+Step 10 introduces five Sports Agents. Tap the team to replay the cheer. Step 11 has three slides covering strategies and round-the-clock research, Historical Win Rates, and the expanded example trend card. The notification opens into the six-row Outliers card before the agent explains the pick. It uses a local example and does not request notifications or live picks. QA can open each slide with `-uiScreenshotMode onboardingPage -onboardingStep 11 -onboardingSlide 1`. Slide indices start at zero.
+
+The builder covers sports, strategy, mindset, bet style, data sources, sport rules, custom insights and identity. All eight pages use the live draft. Copy starts with strategy. The pinned preview reacts to draft edits. The creation animation moves through the eight silhouettes and settles on the selected appearance while the existing request runs. The reveal distinguishes sample tickets from the agent’s own picks. Continue goes to the privacy page without returning to setup.
 
 ## The value arc (steps 6–9)
 
@@ -26,7 +37,7 @@ framed as **"in play / at risk"** (turnover, never returns).
 | 6 `researchTime` | `Pages/OnboardingResearchTimePage.swift` | Seven daily time buckets + branched reply. Writes `survey.researchTimeBucket` (raw `ResearchTimeBucket` id — stable strings, never rename; synced to `profiles.onboarding_data.researchTimeBucket`; old weekly values resolve to `.unknown`). |
 | 7 `weeklyStakes` | same file (`OnboardingStakesPage`) | Six weekly bet-amount buckets ("Under $50"…"$1,000+"/"Prefer not to say") + branched reply. Writes `survey.weeklyStakesBucket` (raw `StakesBucket` id). Sizes risk only; "Prefer not to say" resolves to a median. |
 | 8 `researchCost` | `Pages/OnboardingResearchRevealPages.swift` | Staged "bad news", two beats: this year → **N days** + **risk $X**; across your life → **N years** + **risk $Y**. CTA "Fix this" (`hasSeenCostReveal`). |
-| 9 `researchReclaim` | same file | Staged "good news": "WagerProof researches for you" → reclaimed-years floor+"+" + weekly-hours anchor → "**Protect your $X** and spend more time enjoying the games" + disclosure. CTA "Show me how" (`hasSeenReclaimReveal`). |
+| 9 `researchReclaim` | same file | Staged "good news": "WagerProof researches for you" → reclaimed-years floor+"+" + weekly-hours anchor → "**Protect your $X** and spend more time enjoying the games". CTA "Show me how" (`hasSeenReclaimReveal`). |
 
 **All math and copy live in one place: `ResearchTime.swift`** —
 `ResearchTimeBucket`/`ResearchTimeEstimates` (time) and
@@ -35,27 +46,20 @@ betting lifetime of ~46 years at ~16 waking hours/day (the "years of your
 life" basis); 75% of the repetitive checking is what an agent automates;
 yearly action = weekly × 52, lifetime action = yearly × 46. The cost reveal
 is just the user's own reported time/money projected; the reclaim's time is
-scoped to the automatable checking. **Money is quantified as turnover only
-(total wagered), never winnings, losses, or returns** — disclosure always on
-screen. No profit/win language anywhere in the arc.
+scoped to the automatable checking. Money represents total wagers. The two reveals retain the staged numbers and timing. The agent looks down in surprise as the large figures arrive.
 
-The arc's numbers reprise three more times: the `agentValueIntro`
-carousel's first slide (`OnboardingAgentPitchPages.swift`,
-`valueMarkerSlide` — highlighter-marker rows with the user's reclaim years +
-weekly-hours anchor; slide 2 is the win-rate bell-curve comparison, tagged
-ILLUSTRATIVE; slide 3 the Outliers example), the step-25 summary, and the
+The estimates also appear in the step-25 summary and the
 paywall's before/after page (bullet 1 becomes **"Protect your $X in
 projected bets this year"** — `stakesBucketRaw` threads from
 `PostOnboardingPaywall` → `CustomPaywallView` → `CustomPaywallFeaturePages`).
 
 **Step 25 (`timeSummary`)** — `Cinematic/OnboardingTimeSummaryView.swift`:
-"WagerProof will get you back N+ years of your life" + three value cards (the
-third now the money card, **"Protect your $X this year"**),
+The selected agent appears with the time estimate, a weekly breakdown,
+the shortlist explanation and estimated annual wagers,
 then the fist-bump confirmation (`WagerFistBumpExplosion`, ported from
 Orbital Focus: fly-in, wind-up wiggle, punch, 52-emoji radial burst with
 haptic choreography). The fist bump calls `markComplete()`, which is what
-surfaces the paywall — the reveal's CTA now advances here instead of
-completing.
+surfaces the paywall.
 
 Reduce Motion: reveal pages render everything immediately, post a VoiceOver
 announcement, and unlock the CTA at once.
@@ -99,7 +103,7 @@ RevenueCat`, never `RevenueCatUI`):
   suppress the paywall for the next sign-in this session.
 - Layout: compact WagerProof PRO header → unboxed product carousel:
   1 value summary, 2 verified App Store proof, 3 live Agent HQ,
-  4 leaderboard with streak chips, 5 reasoned picks with a high-upside parlay,
+  4 leaderboard with sample seven-day charts, 5 reasoned picks with a high-upside parlay,
   6 stacked value/fade outliers, 7 private Discord plus a multi-AI connector → Yearly /
   Monthly plans → no-commitment reassurance → branded CTA → compact links.
   Copy rule: plain sentences, no em dashes.
@@ -116,11 +120,3 @@ trial toggle, no delayed X. Production onboarding runs HARD (no X) by default
 — Log Out in the header is still available, so the gate never traps an account;
 ship App Review builds with `paywall_close_enabled: true` (soft) if review
 requires a visible dismiss control.
-
-## Achievement showcase
-
-The flow now has 26 pages: 23 carousel pages and three cinematic phases. The new achievement page sits after the leaderboard and before ATT priming. It uses stable step ID 26, while every existing step keeps its raw ID. Navigation and visual progress use declaration order; the shared 24-step analytics funnel continues to exclude the iOS-only ATT and achievement pages.
-
-The page follows Honeydew's `OnboardingTrustV2View`: one interactive 3D hero, an initial swipe demonstration, the selected title, and an interleaved picker for all 35 medals. The gold 25 Win Streak flame is selected first. Personalization is sample-only and never calls achievement RPCs or grants awards. Continue and Back remain in the shared onboarding shell.
-
-The custom paywall has eight feature slides, with achievements third showing the same gold flame gently rocking side to side. It mounts the shared 3D renderer only on that active slide and pauses when backgrounded; Reduce Motion shows it still. Checkout and entitlement behavior are unchanged. QA entry: `-uiScreenshotMode onboardingPage -onboardingStep 26`; paywall: `-uiScreenshotMode customPaywall -paywallPage 2`.

@@ -51,7 +51,7 @@ import com.wagerproof.core.models.NFLPropMarket
 import com.wagerproof.core.models.NFLPropRecentGame
 import com.wagerproof.core.models.NFLPropSignal
 import com.wagerproof.core.models.NFLTeams
-import com.wagerproof.core.stores.PropsStore
+import com.wagerproof.core.models.NFLPropPlayer
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -65,28 +65,23 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun NFLMatchupPropsWidget(
-    awayTeam: String,
-    homeTeam: String,
-    propsStore: PropsStore,
+    players: List<NFLPropPlayer>,
     onSelect: (NFLPlayerPropSelection) -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    com.wagerproof.app.features.paywall.TieredAccessGate(com.wagerproof.core.models.SubscriptionTier.PREMIUM, "Player Props") { NFLMatchupPropsWidgetContent(awayTeam, homeTeam, propsStore, onSelect, onExpand, modifier) }
+    com.wagerproof.app.features.paywall.TieredAccessGate(com.wagerproof.core.models.SubscriptionTier.PREMIUM, "Player Props") { NFLMatchupPropsWidgetContent(players, onSelect, onExpand, modifier) }
 }
 
 @Composable
 private fun NFLMatchupPropsWidgetContent(
-    awayTeam: String,
-    homeTeam: String,
-    propsStore: PropsStore,
+    players: List<NFLPropPlayer>,
     onSelect: (NFLPlayerPropSelection) -> Unit,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val summary = propsStore.nflPropsInsight(awayTeam, homeTeam) ?: return
-    val itemsById = remember(awayTeam, homeTeam, propsStore.nflPlayers) {
-        val players = propsStore.nflPlayers(awayTeam, homeTeam)
+    val summary = remember(players) { com.wagerproof.core.models.NFLPropsInsight.summary(players) } ?: return
+    val itemsById = remember(players) {
         NFLPropFeed.items(players).associateBy { it.player.playerId ?: it.player.playerName }
     }
 

@@ -4,6 +4,9 @@ import UIKit
 /// Widget-local copies of the app's small visual token subset. Keeping these
 /// local avoids linking the full design package (and its Lottie dependency)
 /// into WidgetKit's memory-constrained extension process.
+///
+/// Also compiled into the app, where the widget gallery draws the same cards.
+/// Do not add names here that `WagerproofDesign` already exports.
 enum WidgetPalette {
     static let background = Color(widgetLight: 0xFFFFFF, dark: 0x0A0A0A)
     static let card = Color(widgetLight: 0xF8FAFC, dark: 0x141414)
@@ -13,17 +16,15 @@ enum WidgetPalette {
     static let accent = Color(widgetRGB: 0x22C55E)
     static let win = Color(widgetRGB: 0x22C55E)
     static let loss = Color(widgetRGB: 0xEF4444)
-}
 
-enum WidgetTypography {
-    static let bodyEmphasized = Font.system(size: 15, weight: .semibold)
-    static let caption = Font.system(size: 13, weight: .medium)
-}
-
-enum Spacing {
-    static let xs: CGFloat = 4
-    static let sm: CGFloat = 8
-    static let md: CGFloat = 12
+    // Tints used as text or thin lines. The brand green is too light to read on
+    // white, so light mode gets a darker step of the same hue.
+    static let positive = Color(widgetLight: 0x15803D, dark: 0x22C55E)
+    static let negative = Color(widgetLight: 0xB91C1C, dark: 0xF87171)
+    static let blue = Color(widgetLight: 0x2563EB, dark: 0x60A5FA)
+    static let purple = Color(widgetLight: 0x7C3AED, dark: 0xA78BFA)
+    static let amber = Color(widgetLight: 0xB45309, dark: 0xFBBF24)
+    static let hairline = Color(widgetLight: 0xE2E8F0, dark: 0x262626)
 }
 
 extension Color {

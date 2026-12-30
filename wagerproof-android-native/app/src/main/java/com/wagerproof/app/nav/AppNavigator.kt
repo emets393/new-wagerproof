@@ -1,8 +1,11 @@
 package com.wagerproof.app.nav
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.core.stores.MainTabStore
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 
 /**
  * Thin navigation facade handed to feature screens so they can push/pop routes
@@ -45,6 +48,10 @@ class AppNavigator(
 
     fun openChat() = backStacks.push(currentTab, AppRoute.WagerBotChat)
 
+    /** Opens over whatever tab the prop was tapped on, so back returns there. */
+    fun openPlayerProp(prop: PlayerPropRoute, fromWatchlist: Boolean = false) =
+        backStacks.push(currentTab, AppRoute.PlayerProp(prop, fromWatchlist))
+
     fun popCurrent() {
         backStacks.pop(currentTab)
     }
@@ -66,3 +73,13 @@ class AppNavigator(
 val LocalAppNavigator = staticCompositionLocalOf<AppNavigator> {
     error("LocalAppNavigator not provided — wrap content in MainScaffold")
 }
+
+/**
+ * Opens a prop's player page. Null outside the shell, so shared cards also render in
+ * paywalls, share images and previews. A sheet provides its own to close itself first.
+ */
+val LocalPropOpener = staticCompositionLocalOf<((PlayerPropRoute) -> Unit)?> { null }
+
+/** [LocalPropOpener], or null behind a locked feature, where nothing may be tapped. */
+@Composable
+fun propOpener(): ((PlayerPropRoute) -> Unit)? = LocalPropOpener.current.takeUnless { LocalFeatureGatePreview.current }

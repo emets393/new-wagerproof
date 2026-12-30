@@ -76,12 +76,12 @@ class AppGraph(val application: Application) {
     // --- Shell-scope stores (iOS: created in MainTabView) --------------------
 
     val mainTab = MainTabStore()
-    val games = GamesStore()
+    val games = GamesStore { application.cacheDir }
 
     // Sits beside GamesStore rather than inside it: consensus is one RPC per
     // SLATE (the flag threshold scales with the whole day's pick volume) and it
     // lives on the MAIN project, not CFB. See .claude/docs/18_agent_consensus.md.
-    val agentConsensus = AgentConsensusStore()
+    val agentConsensus = AgentConsensusStore { application.cacheDir }
 
     // Agents family. iOS keeps ONE AgentsStore at the shell (MainTabView:75)
     // and hands it to both AgentsView and SearchView; Android used to build a
@@ -89,7 +89,9 @@ class AppGraph(val application: Application) {
     // that instance's SupervisorJob and refetched from empty on return. The
     // leaderboard / top-picks / favorites siblings are shell-scoped for the same
     // reason — they back the Agents tab's inner tabs.
-    val agents = AgentsStore()
+    val agents = AgentsStore { userId ->
+        com.wagerproof.app.widgets.WidgetSyncCoordinator.agentChanged(application, userId)
+    }
     val agentsLeaderboard = LeaderboardStore()
     val topAgentPicks = TopAgentPicksFeedStore()
     val favoriteAgents = FavoriteAgentsStore()
@@ -109,6 +111,25 @@ class AppGraph(val application: Application) {
     val ncaabModelAccuracy = NCAABModelAccuracyStore()
 
     val props = PropsStore()
+
+    // Drop the prior account's open sheet and undo state even if the next
+    // login belongs to the same user. Saved picks remain in private storage.
+    private var listOwner: String? = null
+    private var listStore: com.wagerproof.app.features.watchlist.WatchlistStore? = null
+    fun bindWatchlist(owner: String?) {
+        if (owner == listOwner) return
+        listOwner = owner
+        listStore = null
+    }
+
+    fun watchlist(owner: String): com.wagerproof.app.features.watchlist.WatchlistStore {
+        bindWatchlist(owner)
+        return listStore ?: com.wagerproof.app.features.watchlist.WatchlistStore(application, owner).also { listStore = it }
+    }
+
+    // Home's filters and built feed survive a deep link or a tab switch.
+    val homeFeed = com.wagerproof.core.stores.homefeed.HomeFeedStore()
+    val agentActivity = com.wagerproof.core.stores.homefeed.AgentActivityStore.shared
     val liveScores = LiveScoresStore()
     val outliers = OutliersStore()
     val outliersTrends = OutliersTrendsStore()

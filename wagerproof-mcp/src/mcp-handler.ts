@@ -15,20 +15,8 @@ import {
   getUserAccessToken,
 } from "./supabase";
 
-/** Best-effort durable use evidence, attributed only to the verified OAuth grant. */
-async function recordSuccessfulResearch(env: Env, userId: string): Promise<void> {
-  if (!env.MAIN_SERVICE_ROLE_KEY || !userId) return;
-  try {
-    const { error } = await createServiceMainClient(env).rpc("record_achievement_service_activity", {
-      p_user_id: userId,
-      activity: "mcp_tool_success",
-    });
-    if (error) console.warn("MCP achievement recording failed");
-  } catch {
-    // An unavailable achievement backend must never change the research result.
-    console.warn("MCP achievement recording failed");
-  }
-}
+import { validate } from "./validation";
+import { accountTag, classify, messages, release, type Outcome } from "./outcome";
 
 const LATEST_PROTOCOL = "2025-06-18";
 
@@ -79,17 +67,30 @@ function corsHeaders(origin: string | null, allowed: Set<string>): Record<string
  */
 async function buildToolContext(tool: Tool, env: Env, props: Props): Promise<ToolContext> {
   const cfb = createCfbClient(env);
-  const cfbService = createCfbServiceClient(env);
+  const cfbService = ["get_sports_schema", "query_sports_database"].includes(tool.name)
+    ? createCfbServiceClient(env) : undefined;
   const today = getTodayInET;
 
   if (tool.scope === "user") {
-    const { accessToken, userId } = await getUserAccessToken(props.grantId, env);
-    return { main: createUserMainClient(env, accessToken), cfb, cfbService, today, userId };
+    const { accessToken, userId } = await getUserAccessToken(props.grantId, env, props.userId);
+    return { strictReads: true, main: createUserMainClient(env, accessToken), cfb, cfbService, today, userId };
   }
-  return { main: createServiceMainClient(env), cfb, cfbService, today };
+  return { strictReads: true, main: createServiceMainClient(env), cfb, cfbService, today };
 }
 
-async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, execution: ExecutionContext): Promise<object | null> {
+// Existing access tokens predate accessTokenProps. Resolve their scope from
+// the verified provider grant, never from caller-supplied MCP arguments.
+async function canRead(request: Request, env: Env, props: Props) {
+  if (!props.userId) return false;
+  if (props.scope) return props.scope.includes("wagerproof:read");
+  const [user, grant] = (request.headers.get("Authorization") ?? "").slice(7).split(":");
+  if (!grant || user !== props.userId) return false;
+  const prior = await env.OAUTH_KV.get<{ scope: string[] }>(`grant:${user}:${grant}`, "json");
+  return Array.isArray(prior?.scope) && (!prior.scope.length || prior.scope.includes("wagerproof:read"));
+}
+
+async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, allowed: () => Promise<boolean>): Promise<object | null> {
+  if (!msg || typeof msg !== "object") return rpcError(null, -32600, "Invalid request");
   const { id, method, params } = msg;
   const isNotification = id === undefined || id === null;
 
@@ -108,24 +109,32 @@ async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, execut
       return ok(id, { tools: TOOLS.map(serializeTool) });
 
     case "tools/call": {
-      const name = params?.name as string;
-      const args = (params?.arguments as Record<string, unknown>) ?? {};
-      const tool = name ? TOOLS_BY_NAME.get(name) : undefined;
-      if (!tool) return rpcError(id, -32602, `Unknown tool: ${name}`);
-
+      const start = Date.now();
+      const tool = typeof params?.name === "string" ? TOOLS_BY_NAME.get(params.name) : undefined;
+      let code: Outcome = "exception";
+      let account: string | undefined;
       try {
+        account = await accountTag(env, props.userId);
+        if (!tool) {
+          code = "unknown";
+          return rpcError(id, -32602, messages.unknown);
+        }
+        if (!await allowed()) throw Error("Missing read scope");
+        const args = validate(tool, params?.arguments === undefined ? {} : params.arguments);
         const ctx = await buildToolContext(tool, env, props);
         const result = await tool.execute(args, ctx);
-        execution.waitUntil(recordSuccessfulResearch(env, props.userId));
-        return ok(id, {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          structuredContent: result,
-          isError: false,
-        });
+        const text = JSON.stringify(result);
+        const data = result as Record<string, unknown> | null;
+        code = data?.partial === true ? "partial" : data?.found === false || data?.total_picks === 0 || data?.count === 0 || data?.row_count === 0 ||
+          data?.table_count === 0 || (data?.message && Object.values(data).some(v => Array.isArray(v) && !v.length))
+          ? "empty" : "ok";
+        return ok(id, { content: [{ type: "text", text }], structuredContent: result, isError: false });
       } catch (err) {
-        // Tool-level failure → tool result with isError, not a protocol error.
-        const message = err instanceof Error ? err.message : String(err);
-        return ok(id, { content: [{ type: "text", text: `Error: ${message}` }], isError: true });
+        code = classify(err);
+        return ok(id, { content: [{ type: "text", text: messages[code] }], isError: true });
+      } finally {
+        console.log({ event: "mcp_attempt", release, tool: tool?.name ?? "unknown",
+          code, duration_ms: Math.max(0, Date.now() - start), account });
       }
     }
 
@@ -173,17 +182,19 @@ export const mcpApiHandler = {
       return Response.json(rpcError(null, -32700, "Parse error"), { status: 400, headers: cors });
     }
 
+    let permission: Promise<boolean> | undefined;
+    const allowedRead = () => permission ??= canRead(request, env, props);
     const jsonHeaders = { ...cors, "content-type": "application/json" };
 
     if (Array.isArray(body)) {
       const responses = (
-        await Promise.all(body.map((m) => handleMessage(m as JsonRpcRequest, env, props, ctx)))
+        await Promise.all(body.map((m) => handleMessage(m as JsonRpcRequest, env, props, allowedRead)))
       ).filter((r): r is object => r !== null);
       if (responses.length === 0) return new Response(null, { status: 202, headers: cors });
       return Response.json(responses, { headers: jsonHeaders });
     }
 
-    const response = await handleMessage(body as JsonRpcRequest, env, props, ctx);
+    const response = await handleMessage(body as JsonRpcRequest, env, props, allowedRead);
     if (response === null) return new Response(null, { status: 202, headers: cors });
     return Response.json(response, { headers: jsonHeaders });
   },

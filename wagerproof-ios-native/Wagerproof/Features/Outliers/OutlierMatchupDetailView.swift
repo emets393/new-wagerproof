@@ -16,7 +16,7 @@ struct OutlierMatchupDetailView: View {
     @State private var trendsSheet: MLBGameTrends?
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Outliers") { tierContent }
+        TieredAccessGate(minimum: .premium, title: "Outliers", enforceForLegacyFree: true) { tierContent }
     }
 
     @ViewBuilder

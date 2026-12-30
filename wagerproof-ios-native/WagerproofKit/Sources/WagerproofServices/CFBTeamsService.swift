@@ -28,8 +28,18 @@ public actor CFBTeamsService {
         }
     }
 
+    private var inFlight: Task<Void, Never>?
+
     public func ensureLoaded() async {
         if didLoad { return }
+        if let inFlight { return await inFlight.value }
+        let task = Task { await load() }
+        inFlight = task
+        await task.value
+        inFlight = nil
+    }
+
+    private func load() async {
         let cfb = await CFBSupabase.shared.client
         guard let rows: [TeamRow] = try? await cfb
             .from("cfb_teams")

@@ -20,6 +20,7 @@ struct NBAGameCarousel: View {
         GameDetailCarousel(
             games: games,
             initialGame: initialGame,
+            respectsHorizontalInsets: true,
             onClose: onClose,
             teamColors: { game in
                 (NBATeams.colorPair(for: game.awayTeam).primary,

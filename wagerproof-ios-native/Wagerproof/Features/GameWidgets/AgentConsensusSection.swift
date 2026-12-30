@@ -70,7 +70,7 @@ struct AgentConsensusSection: View {
     @Environment(ProAccessStore.self) private var tierAccess: ProAccessStore?
 
     var body: some View {
-        if tierAccess?.isTierRestricted(.pro) != true { consensusContent }
+        if tierAccess?.isPro == true { consensusContent }
     }
 
     @ViewBuilder

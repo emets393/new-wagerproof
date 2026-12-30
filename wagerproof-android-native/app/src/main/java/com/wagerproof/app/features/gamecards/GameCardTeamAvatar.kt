@@ -36,13 +36,15 @@ fun GameCardTeamAvatar(
     modifier: Modifier = Modifier,
     colors: TeamColorPair = defaultColors(sport, team),
     logoURL: String? = resolveLogo(sport, team),
+    showsTeamRing: Boolean = true,
+    fallback: String = TeamInitials.from(team),
 ) {
     Box(
         modifier
             .size(diameter)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(colors.primary, colors.secondary)))
-            .border(2.dp, colors.secondary, CircleShape),
+            .then(if (showsTeamRing) Modifier.border(2.dp, colors.secondary, CircleShape) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         RemoteImage(
@@ -51,10 +53,10 @@ fun GameCardTeamAvatar(
             modifier = Modifier.size(diameter).padding(diameter * 0.12f),
             error = {
                 Text(
-                    TeamInitials.from(team),
+                    fallback,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = (diameter.value * 0.36f).sp,
+                    fontSize = (diameter.value * minOf(0.36f, 1.1f / fallback.length.coerceAtLeast(1))).sp, maxLines = 1,
                 )
             },
         )

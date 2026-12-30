@@ -63,6 +63,7 @@ export type NbaSlateProp = {
   flags: string[] | null;
   flag_detail: Record<string, NbaFlagDetail> | null;
   report_status: string | null;
+  game_id?: string | null;
 };
 
 export type NbaPropDef = {
@@ -90,7 +91,7 @@ const SLATE_COLUMNS = [
   'line', 'over_price', 'under_price', 'open_line', 'line_delta', 'gp_prior', 'last_game',
   'l3_avg', 'l5_avg', 'l10_avg', 'szn_avg', 'prior_szn_avg', 'prior_szn_gp', 'min_l5',
   'over_rate_l5', 'over_rate_l10', 'over_rate_szn', 'recent_games', 'baseline', 'baseline_gap',
-  'rank_pos', 'rank_tier', 'flags', 'flag_detail', 'report_status',
+  'rank_pos', 'rank_tier', 'flags', 'flag_detail', 'report_status', 'game_id',
 ].join(',');
 
 const DEF_COLUMNS = 'signal_key, display_name, one_liner, definition, why_it_works, bet_direction, record_text, season_record_text';

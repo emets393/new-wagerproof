@@ -9,8 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import com.wagerproof.app.features.agents.creation.LocalAgentDock
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -35,6 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.wagerproof.app.features.agents.creation.inputs.LocalSetupControlAccent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,27 +47,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.core.design.components.liquidGlassBackground
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.AppTypography
 
-/**
- * Port of iOS `WagerproofDesign/Components/OnboardingPageShell.swift` (custom-
- * chrome variant only — the onboarding carousel always passes
- * `useNativeChrome: false`, and Android has no NavigationStack analog to port).
- *
- * Fixed, FULLY TRANSPARENT chrome over the root pixelwave: a top strip with a
- * centered progress bar + optional Liquid Glass back chevron, and a floating
- * bottom CTA pill. Page content draws in the middle band, inset clear of both
- * so it never sits under the chrome (iOS lets it scroll under; the inset is a
- * cleaner Compose equivalent — FIDELITY-WAIVER #260).
- */
+/** One pinned progress strip and primary button leave the body free to scroll. */
 @Composable
 fun OnboardingPageShell(
     continueTitle: String,
@@ -84,14 +76,15 @@ fun OnboardingPageShell(
     val chromeHeight = statusBarTop + 50.dp
     val ctaHeight = if (continueTitle.isEmpty()) navBarBottom else navBarBottom + 92.dp
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().imePadding()) {
         // --- Content band, inset clear of the transparent chrome ---
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = chromeHeight, bottom = ctaHeight),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            content()
+            CompositionLocalProvider(LocalSetupControlAccent provides Color.White) { content() }
         }
 
         // --- Top chrome strip (progress bar + back chevron), transparent ---
@@ -115,7 +108,6 @@ fun OnboardingPageShell(
                 onClick = onContinue,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .imePadding()
                     .padding(bottom = navBarBottom + 16.dp)
                     .padding(horizontal = 16.dp)
                     .widthIn(max = 720.dp),
@@ -141,11 +133,12 @@ private fun ChromeBand(
         // Centered fixed-width progress bar — reads as one stable element across
         // pages regardless of chevron visibility.
         if (progress != null) {
+            val docked = LocalAgentDock.current?.progress ?: 0f
             OnboardingProgressBar(
                 value = progress,
                 trackColor = Color.White.copy(alpha = 0.12f),
                 fillColor = ctaTint.copy(alpha = 0.9f),
-                modifier = Modifier.width(168.dp),
+                modifier = Modifier.width(174.dp - 54.dp * docked).offset(y = 18.dp * docked),
             )
         }
 
@@ -153,7 +146,7 @@ private fun ChromeBand(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Leading: Liquid Glass back disc (or an equal placeholder so the
+            // Leading back chevron (or an equal placeholder so the
             // centered bar never shifts).
             AnimatedVisibility(
                 visible = canGoBack,
@@ -163,8 +156,7 @@ private fun ChromeBand(
                 Box(
                     modifier = Modifier
                         .padding(start = 12.dp)
-                        .size(40.dp)
-                        .liquidGlassBackground(shape = CircleShape, tint = Color.White.copy(alpha = 0.10f))
+                        .size(48.dp)
                         .onboardingPressable(onClickLabel = "Go back", onClick = onBack),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -172,7 +164,7 @@ private fun ChromeBand(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
                         contentDescription = "Back",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -204,7 +196,7 @@ private fun OnboardingProgressBar(
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
-            .height(10.dp)
+            .height(4.dp)
             .clip(shape)
             .background(trackColor),
     ) {
@@ -268,18 +260,11 @@ private fun ContinueCTAButton(
                 translationY = entranceOffset.toPx()
                 alpha = entranceAlpha * enabledDim
             }
-            .height(60.dp)
+            .heightIn(min = 56.dp)
             // Current iOS carousel keeps the CTA bright white/black while
             // the live accent is reserved for the progress fill.
             .clip(shape)
             .background(OnboardingCarouselCtaSurfaceColor)
-            // Specular highlight — white gradient fading top → mid.
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.22f),
-                    0.5f to Color.White.copy(alpha = 0f),
-                ),
-            )
             .onboardingPressable(
                 enabled = isEnabled && !isLoading,
                 onClickLabel = label,
@@ -304,7 +289,7 @@ private fun ContinueCTAButton(
                     fontWeight = OnboardingCarouselCtaFontWeight,
                 ),
                 color = OnboardingCarouselCtaForegroundColor,
-                modifier = Modifier.wrapContentWidth(),
+                modifier = Modifier.wrapContentWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
     }

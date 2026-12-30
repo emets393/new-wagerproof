@@ -52,6 +52,8 @@ export interface SupabaseLikeClient {
  *  client; for global tools it passes a service-role `main`. `cfb` is always the
  *  global (anon) predictions client. */
 export interface DataContext {
+  /** Opt in to strict primary reads and source-only odds on the MCP surface. */
+  strictReads?: boolean;
   main: SupabaseLikeClient;
   cfb: SupabaseLikeClient;
   /** Service-role CFB client — required only by the raw-SQL exploration tools

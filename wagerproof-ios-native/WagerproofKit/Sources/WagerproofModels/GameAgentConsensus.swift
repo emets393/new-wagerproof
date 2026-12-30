@@ -2,7 +2,7 @@ import Foundation
 
 /// One agent shown in the consensus overlap stack. Drawn from the agents on the
 /// WINNING side only, so the faces match the claim the strip makes.
-public struct ConsensusAvatar: Decodable, Sendable, Hashable, Identifiable {
+public struct ConsensusAvatar: Codable, Sendable, Hashable, Identifiable {
     public let avatarId: String
     public let name: String
     /// Owner-picked pixel character, straight off `avatar_profiles.sprite_index`
@@ -59,7 +59,7 @@ public struct ConsensusAvatar: Decodable, Sendable, Hashable, Identifiable {
 ///
 /// Rows come from the `get_game_agent_consensus` RPC on **MAIN** Supabase.
 /// See `.claude/docs/18_agent_consensus.md` for the calibration behind `flagged`.
-public struct GameAgentConsensus: Decodable, Sendable, Hashable, Identifiable {
+public struct GameAgentConsensus: Codable, Sendable, Hashable, Identifiable {
     public let gameId: String
     public let gameDate: String
     /// Distinct public+active agents with a pick on this game, across every market.

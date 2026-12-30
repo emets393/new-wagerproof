@@ -1,20 +1,3 @@
-// OnboardingTimeSummaryView.swift
-//
-// Step 23: the time-value payoff, ported from Orbital Focus's
-// OnboardingScreenTimeSummary. Two beats in one view:
-//
-//   summary  — "WagerProof will get you back [N+ hours] every year" +
-//              three value cards derived from the research-time bucket,
-//              with a "Let's lock it in with a fist bump" line above the
-//              "👊 Let's Do It" CTA.
-//   fistBump — the CTA's payoff: the fist flies in, winds up, PUNCHES,
-//              and bursts into sport/betting emoji with a haptic pop,
-//              then auto-completes onboarding. RootView sees `isComplete`
-//              flip and presents the paywall, so the fist bump lands the
-//              user directly on the ask while the high is fresh.
-//
-// All figures derive from the persisted research-time bucket.
-
 import SwiftUI
 import WagerproofDesign
 import WagerproofStores
@@ -62,50 +45,63 @@ struct OnboardingTimeSummaryView: View {
 
     private var summaryScreen: some View {
         VStack(spacing: 0) {
-            (Text("WagerProof will get you back ")
-                + Text("\(estimates.reclaimYears)+ \(ResearchTimeEstimates.yearsWord(estimates.reclaimYears))")
-                    .foregroundStyle(
-                        LinearGradient(colors: [accent, accent.opacity(0.65)],
-                                       startPoint: .leading, endPoint: .trailing)
+            ScrollView {
+                VStack(spacing: 10) {
+                    AgentMascot(
+                        index: store.agentDraft.spriteIndex ?? 0,
+                        color: AgentColorPalette.primary(for: store.agentDraft.avatarColor),
+                        size: 90, mode: .featured, identity: "summary", activity: .happy
                     )
-                    .bold()
-                + Text(" of your life"))
-                .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-                .padding(.top, 72)
-                .pageEntrance(index: 0)
-
-            VStack(spacing: 26) {
-                valueCard(
-                    icon: "clock.badge.checkmark",
-                    title: "About \(estimates.reclaimHoursPerWeek) hours back every week",
-                    detail: "Your agents run the score checks, line refreshes, and model reads for you."
-                )
-                .pageEntrance(index: 1)
-                valueCard(
-                    icon: "bolt.fill",
-                    title: "Decide, don't grind",
-                    detail: "Start every slate from a screened shortlist with the reasoning attached."
-                )
-                .pageEntrance(index: 2)
-                valueCard(
-                    icon: "checkmark.shield.fill",
-                    title: "Protect your \(stakes.yearlyActionDisplay) this year",
-                    detail: "Do more with the money you already put in play."
-                )
-                .pageEntrance(index: 3)
+                    .pageAgent()
+                    .frame(height: 122)
+                    Text("Time you could save")
+                        .font(.system(size: 30, weight: .bold)).tracking(-0.6)
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                        .pageEntrance(index: 0)
+                    Text("\(estimates.reclaimYears)+ \(ResearchTimeEstimates.yearsWord(estimates.reclaimYears))")
+                        .font(.system(size: 36, weight: .bold))
+                        .pageEntrance(index: 0)
+                    Text("Based on your research routine over a lifetime")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.66))
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 12)
+                    OnboardingFeatureRow(
+                        icon: "clock.badge.checkmark",
+                        title: "About \(estimates.reclaimHoursPerWeek) hours a week",
+                        text: "Your agents check scores, lines, and model updates."
+                    )
+                    .pageEntrance(index: 1)
+                    OnboardingFeatureRow(
+                        icon: "bolt.fill",
+                        title: "Start with a shortlist",
+                        text: "Review the reasoning behind each pick."
+                    )
+                    .pageEntrance(index: 2)
+                    OnboardingFeatureRow(
+                        icon: "checkmark.shield.fill",
+                        title: "\(stakes.yearlyActionDisplay) in yearly wagers",
+                        text: "Your estimated activity based on your weekly stakes."
+                    )
+                    .pageEntrance(index: 3)
+                    Text("Estimates only. Actual time saved varies.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.62))
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 8)
+                }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 26)
+                .padding(.top, 16)
             }
-            .padding(.horizontal, 26)
-            .padding(.top, 40)
+            .scrollBounceBehavior(.basedOnSize)
 
-            Spacer(minLength: 0)
-
-            Text("Let's lock it in with a fist bump")
+            Text("Finish with a fist bump")
                 .font(.system(size: 15))
-                .foregroundStyle(Color.white.opacity(0.55))
-                .padding(.bottom, 12)
+                .foregroundStyle(Color.white.opacity(0.65))
+                .padding(.vertical, 12)
                 .pageEntrance(index: 4)
 
             ContinueCTAButton(
@@ -122,24 +118,6 @@ struct OnboardingTimeSummaryView: View {
         }
     }
 
-    private func valueCard(icon: String, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: icon)
-                .font(.system(size: 26))
-                .foregroundStyle(accent)
-                .frame(width: 34)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(detail)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.white.opacity(0.6))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-    }
 }
 
 // MARK: - Fist-bump explosion (ported from Orbital Focus)

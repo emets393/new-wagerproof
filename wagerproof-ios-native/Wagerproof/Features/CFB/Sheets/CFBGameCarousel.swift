@@ -20,6 +20,7 @@ struct CFBGameCarousel: View {
         GameDetailCarousel(
             games: games,
             initialGame: initialGame,
+            respectsHorizontalInsets: true,
             onClose: onClose,
             teamColors: { game in
                 (CFBTeamColors.colorPair(for: game.awayTeam).primary,

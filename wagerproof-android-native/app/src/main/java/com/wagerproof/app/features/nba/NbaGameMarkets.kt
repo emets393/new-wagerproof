@@ -1,8 +1,7 @@
 package com.wagerproof.app.features.nba
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -14,76 +13,54 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.components.WidgetCollapsingSection
-import com.wagerproof.core.design.components.EdgeScale
+import com.wagerproof.app.features.gamecards.Matchup
+import com.wagerproof.app.features.gamecards.MatchupCuts
+import com.wagerproof.app.features.gamecards.MatchupMarketContent
+import com.wagerproof.app.features.gamecards.MatchupPick
 import com.wagerproof.core.design.components.PickSignalPillModel
 import com.wagerproof.core.design.components.PickSignalsSection
-import com.wagerproof.core.design.components.SpreadCoverBar
-import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.BasketballSignalMarket
 import com.wagerproof.core.models.NBAFirstHalfMarket
 import com.wagerproof.core.models.NBASlateSignal
 
 @Composable
-fun NbaFirstHalfSection(
-    markets: List<NBAFirstHalfMarket>,
-    signals: List<NBASlateSignal> = emptyList(),
-    homeName: String = "",
-    awayName: String = "",
-) {
-    if (markets.isEmpty()) return
-    WidgetCollapsingSection("First half", icon = AppIcon.fromSystemName("timer"), iconTint = AppColors.appPrimary) {
-        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-            markets.forEach { market ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(market.title, color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        market.tier?.let { Text(it.uppercase(), color = AppColors.appTextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
-                    }
-                    val pick = if (market.id == "h1_spread") spreadPick(market) else null
-                    if (pick != null) {
-                        SpreadCoverBar(
-                            line = pick.line,
-                            modelMargin = pick.modelMargin,
-                            scale = EdgeScale.nba,
-                            pickAbbrev = pick.pick,
-                            opponentAbbrev = pick.opponent,
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        )
-                    } else {
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                            Number("Model", market.modelNumber, false, false, Modifier.weight(1f))
-                            Number("Market", market.marketNumber, false, true, Modifier.weight(1f))
-                        }
-                    }
-                    if (market.trackingOnly) {
-                        Text("Tracking only. The first-half total is never a bet.", color = AppColors.appTextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    val modelNumber = market.modelNumber
-                    val marketNumber = market.marketNumber
-                    val likesOver = if (market.id == "h1_total" && modelNumber != null && marketNumber != null) {
-                        modelNumber > marketNumber
-                    } else null
-                    val likesHome = if (market.id == "h1_spread") spreadPick(market)?.let { it.pick == market.homeAbbr } else null
+fun NbaFirstHalfSection(matchup: Matchup, markets: List<NBAFirstHalfMarket>, signals: List<NBASlateSignal> = emptyList()) {
+    val picks = remember(matchup, markets) { nbaFirstHalfPicks(matchup, markets) }
+    if (picks.isEmpty()) return
+    WidgetCollapsingSection("First Half") {
+        Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            picks.forEach { pick ->
+                MatchupMarketContent(matchup, pick, showsLabel = true) {
                     NbaMarketSignals(
-                        signals = signals.filter { it.market == market.id },
-                        market = market.id,
-                        modelLikesHome = likesHome,
-                        modelLikesOver = likesOver,
-                        homeName = homeName,
-                        awayName = awayName,
-                        homeAbbr = market.homeAbbr.orEmpty(),
-                        awayAbbr = market.awayAbbr.orEmpty(),
+                        signals = signals.filter { it.market == pick.id },
+                        market = pick.id,
+                        modelLikesHome = pick.isHome,
+                        modelLikesOver = pick.isOver,
+                        homeName = matchup.home.name,
+                        awayName = matchup.away.name,
+                        homeAbbr = matchup.home.abbr,
+                        awayAbbr = matchup.away.abbr,
                     )
                 }
             }
         }
     }
+}
+
+/** The numbers are home-side spreads or point totals, as the slate publishes them. */
+internal fun nbaFirstHalfPicks(matchup: Matchup, markets: List<NBAFirstHalfMarket>): List<MatchupPick> = markets.mapNotNull { market ->
+    val note = if (market.trackingOnly) "Tracking only. The first-half total is never a bet." else null
+    val pick = if (market.id == "h1_total") {
+        matchup.total(market.id, "1st Half Total", market.marketNumber, market.modelNumber, MatchupCuts.nbaHalf.total, qualifier = "1st Half", note = note)
+    } else {
+        matchup.spread(market.id, "1st Half Spread", market.marketNumber, market.modelNumber, MatchupCuts.nbaHalf.spread, qualifier = "1st Half", note = note)
+    }
+    if (market.trackingOnly) pick?.tracking() else pick
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,32 +122,5 @@ fun NbaMarketSignals(
                 Text(signal.seasonRecordText ?: "—", color = AppColors.appTextPrimary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 24.dp))
             }
         }
-    }
-}
-
-private data class SpreadPick(val line: Double, val modelMargin: Double, val pick: String, val opponent: String)
-
-/** Same orientation as the full-game cover bar: line and margin are the picked team's. */
-private fun spreadPick(market: NBAFirstHalfMarket): SpreadPick? {
-    val modelHome = market.modelNumber ?: return null
-    val marketHome = market.marketNumber ?: return null
-    val home = market.homeAbbr ?: return null
-    val away = market.awayAbbr ?: return null
-    val pickIsHome = (marketHome - modelHome) > 0
-    val line = if (pickIsHome) marketHome else -marketHome
-    val modelSpread = if (pickIsHome) modelHome else -modelHome
-    return SpreadPick(line, -modelSpread, if (pickIsHome) home else away, if (pickIsHome) away else home)
-}
-
-@Composable
-private fun Number(label: String, value: Double?, signed: Boolean, accent: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text(label, color = AppColors.appTextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        val text = when {
-            value == null -> "—"
-            signed -> String.format("%+.1f", value)
-            else -> String.format("%.1f", value)
-        }
-        Text(text, color = if (accent) Color(0xFF0EA5E9) else AppColors.appTextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }

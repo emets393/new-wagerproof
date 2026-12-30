@@ -1,17 +1,3 @@
-// OnboardingTermsPage.swift
-//
-// Page 1: Terms acceptance. First screen of onboarding (v2 killed the
-// welcome interstitial). Behaviour:
-//   1. ScrollView holds the full terms text.
-//   2. User must scroll to the bottom before the checkbox arms.
-//   3. The checkbox copy folds in the 18+ attestation (the redesign removed
-//      the separate age page) — ticking it enables the shared chrome's CTA
-//      via `OnboardingStore.canAdvance(.terms)`; the CTA's continue action
-//      stamps `termsAcceptedAt` + `overEighteenAttested`.
-//
-// Scroll/checkbox state lives on the store (not view @State) so the pager's
-// windowed unmounting can't force a re-scroll.
-
 import SwiftUI
 import WagerproofDesign
 import WagerproofStores
@@ -21,52 +7,35 @@ struct OnboardingTermsPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            OnboardingFace(size: 58)
             Text("Terms and Conditions")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-                .pageEntrance(index: 0)
-
-            Text("Please read through our terms and conditions before continuing")
-                .font(.system(size: 14))
-                .foregroundStyle(Color.white.opacity(0.8))
+                .font(.system(size: 28, weight: .bold)).tracking(-0.6)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
+                .accessibilityAddTraits(.isHeader)
+                .pageEntrance(index: 0)
+            Text(store.hasScrolledTermsToBottom ? "You’ve reached the end of the terms." : "Scroll to read the full terms before agreeing.")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.68))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
                 .pageEntrance(index: 1)
 
-            if !store.hasScrolledTermsToBottom {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.down")
-                        .foregroundStyle(Color.appPrimary)
-                    Text("Scroll down to continue")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.appPrimary)
-                    Image(systemName: "chevron.down")
-                        .foregroundStyle(Color.appPrimary)
-                }
-                .padding(.vertical, 12)
-                .transition(.opacity)
-            }
-
-            // Capped height (was unbounded — it ate all remaining vertical
-            // space in the VStack) so the box reads as a compact excerpt
-            // rather than dominating the first onboarding screen.
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     Text("**Last Updated: October 15, 2025**")
-                        .font(.system(size: 11))
+                        .font(.footnote)
                         .foregroundStyle(Color.white.opacity(0.7))
                         .padding(.bottom, 2)
 
                     ForEach(termsSections, id: \.title) { section in
                         Text(section.title)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Color.appPrimary)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
                             .padding(.top, 2)
                         ForEach(section.paragraphs, id: \.self) { para in
                             Text(.init(para))
-                                .font(.system(size: 12))
+                                .font(.system(size: 14))
                                 .foregroundStyle(Color.white.opacity(0.9))
                                 .lineSpacing(3)
                         }
@@ -79,15 +48,13 @@ struct OnboardingTermsPage: View {
                         .frame(height: 1)
                         .onAppear { store.setTermsScrolledToBottom() }
                 }
-                .padding(12)
+                .padding(16)
             }
-            .frame(maxHeight: 320)
-            .liquidGlassBackground(
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                tint: Color.white.opacity(0.05)
-            )
-            .padding(.horizontal, 24)
-            .padding(.vertical, 10)
+            .frame(maxHeight: .infinity)
+            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 22)
+            .padding(.vertical, 12)
             .pageEntrance(index: 2)
 
             Button {
@@ -97,20 +64,20 @@ struct OnboardingTermsPage: View {
                     Image(systemName: store.hasCheckedTerms ? "checkmark.square.fill" : "square")
                         .font(.system(size: 24))
                         .foregroundStyle(
-                            store.hasScrolledTermsToBottom ? Color.appPrimary : Color.gray
+                            store.hasCheckedTerms ? Color.appPrimary : Color.white.opacity(0.7)
                         )
 
                     Text("I have read and agree to the Terms and Conditions, and confirm I am 18 or older")
                         .font(.system(size: 14))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .multilineTextAlignment(.leading)
-                        .opacity(store.hasScrolledTermsToBottom ? 1 : 0.7)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(OnboardingPressStyle())
             .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            .padding(.vertical, 8)
+            .accessibilityValue(store.hasCheckedTerms ? "Checked" : "Unchecked")
             .pageEntrance(index: 3)
             .sensoryFeedback(.success, trigger: store.hasCheckedTerms)
         }

@@ -1,0 +1,97 @@
+import { assertEquals } from 'https://deno.land/std@0.168.0/testing/asserts.ts';
+import { draftProblems, numbersIn, unsupportedNumbers, type StoryDraft } from './guard.ts';
+
+const sheet = {
+  subjects: [
+    { label: 'Denver +14.5', facts: { season_record: '61-48 (56.0%) in 2026-27', over_pct: 0.407, wind_mph: 16.8 } },
+    { label: 'Princeton +14.5' },
+    { label: 'Air Force +12' },
+  ],
+};
+const draft = (p: Partial<StoryDraft> = {}): StoryDraft => ({
+  headline: 'Denver has the signal and the money',
+  push_title: '💰 Denver +14.5 has two things going for it',
+  push_body: 'Our 61-48 road-dog signal fires on Denver 🔥',
+  read: ['3 teams fit tonight.'],
+  teaser: 'The agents all landed on the same side of tonight\'s Denver game.',
+  note: 'First pass.',
+  ...p,
+});
+
+Deno.test('reads a record as two numbers and a typographic minus as a minus', () => {
+  assertEquals(numbersIn('61-48, Pacers −2.5, 56%'), ['61', '48', '2.5', '56']);
+});
+
+Deno.test('passes a draft that only quotes the sheet, a subject count and prose words', () => {
+  assertEquals(draftProblems(draft(), sheet, '', 3), []);
+});
+
+Deno.test('flags every number the sheet does not hold', () => {
+  const bad = draft({ push_body: '🔥 This signal is 70-30 and hits 64% of the time.' });
+  assertEquals(unsupportedNumbers(bad, sheet, '', 3), ['70', '30', '64']);
+});
+
+Deno.test('lets a share be quoted as a percent, from either side, and a decimal rounded', () => {
+  const d = draft({ read: ['59% of his games go under, 41% go over, with wind at 17 mph.'] });
+  assertEquals(unsupportedNumbers(d, sheet, '', 3), []);
+});
+
+Deno.test('accepts a number the owner typed in their notes', () => {
+  const d = draft({ push_body: '🔥 He has scored 30 in back-to-back games.' });
+  assertEquals(unsupportedNumbers(d, sheet, 'mention he scored 30 twice in a row', 3), []);
+});
+
+Deno.test('reports an over-long notification title', () => {
+  assertEquals(draftProblems(draft({ push_title: '🔥' + 'x'.repeat(70) }), sheet, '', 3), ['push_title is over 65 characters']);
+});
+
+Deno.test('rejects a teaser that gives away a number', () => {
+  assertEquals(draftProblems(draft({ teaser: 'Take Denver +14.5 tonight.' }), sheet, '', 3),
+    ['teaser must not contain any number']);
+});
+
+Deno.test('a notification without emojis is sent back', () => {
+  const d = draft({ push_title: 'Denver +14.5 has two things going for it', push_body: 'Our 61-48 road-dog signal fires on Denver.' });
+  assertEquals(draftProblems(d, sheet, '', 3), ['push_title must start with an emoji', 'push_body must include at least one emoji']);
+});
+
+Deno.test('a short article can stand alone and still gets number and emoji checks', () => {
+  const section = (heading: string, p: string) => ({ heading, paragraphs: [p] });
+  const good = draft({ article: [section('The signal', 'It is 61-48 this season.'), section('Tonight', '3 teams fit.'), section('Denver', 'Denver +14.5.')] });
+  assertEquals(draftProblems(good, sheet, '', 3), []);
+  const invented = draft({ article: [section('The signal', 'It is 88-13.'), section('Tonight', 'x'), section('Denver', 'y')] });
+  assertEquals(draftProblems(invented, sheet, '', 3), ["these numbers are not in the fact sheet or the owner's notes: 88, 13"]);
+  const thin = draft({ article: [section('Only one', 'x 🔥')] });
+  assertEquals(draftProblems(thin, sheet, '', 3), ['no emojis in read or article']);
+});
+
+Deno.test('a missing body is flagged even if a legacy excerpt is present', () => {
+  for (const article of [[], [{ heading: '', paragraphs: ['  '] }]]) {
+    assertEquals(draftProblems(draft({ article }), sheet, '', 3),
+      ['article needs actual prose in each section; omit empty sections']);
+  }
+});
+
+Deno.test('rejects a list of outcomes and prop spoilers in public copy but allows them in commentary', () => {
+  const facts = { subjects: [{facts: { pick: { title: 'Henry Under 12.5', side: 'under', line: 12.5, price: 101 }, carries: [17, 11, 13] }}] };
+  const clean = draft({ headline: 'Henry faces Cincinnati again', push_title: '🏈 Henry again?', push_body: 'Look at his last game against the Bengals. 👀',
+    teaser: 'I’d love to get that old line again.', read: ['I’d take under 12.5 at +101.'] });
+  assertEquals(draftProblems(clean, facts, '', 1), []);
+  for (const field of ['headline', 'teaser', 'push_title', 'push_body'] as const) {
+    const bad = { ...clean, [field]: clean[field] + ' The under cashed.' };
+    assertEquals(draftProblems(bad, facts, '', 1)[0].startsWith('remove the pick'), true);
+  }
+  const log = { ...clean, article: [{heading:'', paragraphs:['17, 17, 11, 13.']}] };
+  assertEquals(draftProblems(log, facts, '', 1), ['replace the list of numbers with one telling play or game from the sheet']);
+});
+
+Deno.test('sends an inverted under result back for repair', () => {
+  const sheet = { subjects: [{ facts: { current_line_results: {
+    direction: 'under', line: 12.5,
+    comparisons: [{ actual: 17, previous_line: 19, at_previous_line: 'win', at_current_line: 'loss' }],
+  } } }] };
+  const issue = (result: string) => draftProblems(draft({ article: [{ heading: '', paragraphs:
+    [`He had 17 carries. That was enough to ${result} the under at 19.`] }] }), sheet, '', 1);
+  assertEquals(issue('lose')[0], 'check the grading: 17 against under 19 is a win; at 12.5 it is a loss');
+  assertEquals(issue('win').some(w => w.startsWith('check the grading')), false);
+});

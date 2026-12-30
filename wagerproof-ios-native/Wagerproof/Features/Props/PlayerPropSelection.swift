@@ -30,7 +30,7 @@ struct PlayerPropSelection: Identifiable, Hashable {
     let officialDate: String
     let gamePk: Int
     /// When set, the detail page opens on this market (feed market filter).
-    let preferredMarket: String?
+    var preferredMarket: String?
 
     /// The player's prop rows (one per market), already filtered to this
     /// player + role.

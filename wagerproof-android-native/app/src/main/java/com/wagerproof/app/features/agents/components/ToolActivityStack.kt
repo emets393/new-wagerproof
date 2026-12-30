@@ -9,10 +9,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -20,12 +27,16 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.wagerproof.app.features.agents.AgentTicketGeometry
+import com.wagerproof.core.design.tokens.AppColors
 
 /**
  * Fanned deck of blank pick-ticket scaffolds shown while a generation run polls —
@@ -34,8 +45,7 @@ import com.wagerproof.app.features.agents.AgentTicketGeometry
  * run visibly stops dealing while a healthy one keeps growing.
  *
  * Layout contract (matches iOS):
- *   - Left-aligned; the first (oldest) ticket sits at the leading edge and is
- *     FRONTMOST, newer ones fan out behind it to the right.
+ *   - Left-aligned. The latest check slides to the front of the fan.
  *   - Grows at [TOOL_STACK_IDEAL_PEEK] until the fan reaches the trailing edge, then tightens
  *     the overlap to exactly fill the width, never below [TOOL_STACK_MIN_PEEK].
  *   - Even coloring: depth reads from stacking order alone, no dimming/scaling.
@@ -43,12 +53,11 @@ import com.wagerproof.app.features.agents.AgentTicketGeometry
 @Composable
 fun ToolActivityStack(
     count: Int,
-    /** Kept for call-site compatibility (iOS `ToolActivityStack.accent`) — the skeleton cardstock is neutral. */
-    accent: Color = Color.Unspecified,
+    accent: Color = AppColors.appTextPrimary,
     modifier: Modifier = Modifier,
 ) {
-    val cardW = AgentTicketGeometry.MINI_WIDTH
-    val cardH = AgentTicketGeometry.MINI_HEIGHT
+    val cardW = 124.dp
+    val cardH = 110.dp
     val targetIndices = toolActivityVisibleIndices(count)
     // Tickets currently mounted, including ones fading OUT after falling off
     // the 7-card window — a plain list-diff would pop them instantly (iOS fades).
@@ -97,16 +106,20 @@ fun ToolActivityStack(
                     visibleState = visibleState,
                     enter = fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 3 },
                     exit = fadeOut(tween(180)),
-                    modifier = Modifier.zIndex((TOOL_STACK_MAX_VISIBLE - pos).toFloat()).offset(x = x),
+                    modifier = Modifier.zIndex(pos.toFloat()).offset { IntOffset(x.roundToPx(), 0) },
                 ) {
-                    AgentPickMiniTicketSkeleton(
-                        modifier = Modifier.shadow(
-                            elevation = 9.dp,
-                            shape = RoundedCornerShape(AgentTicketGeometry.MINI_CORNER),
-                            ambientColor = Color.Black.copy(alpha = 0.55f),
-                            spotColor = Color.Black.copy(alpha = 0.55f),
-                        ),
-                    )
+                    val shape = pickTicketShape(43.dp, corner = 14.dp, notchRadius = 5.dp)
+                    Column(
+                        Modifier.size(cardW, cardH).shadow(7.dp, shape).clip(shape)
+                            .background(AppColors.appSurfaceMuted).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("#${idx + 1}", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        DashLine(Color.White.copy(alpha = .18f), floatArrayOf(4f, 5f), Modifier.size(96.dp, 1.dp))
+                        Spacer(Modifier.size(46.dp, 6.dp).background(accent.copy(alpha = .8f), CircleShape))
+                        Spacer(Modifier.size(86.dp, 6.dp).background(Color.White.copy(alpha = .14f), CircleShape))
+                        Spacer(Modifier.size(70.dp, 6.dp).background(Color.White.copy(alpha = .14f), CircleShape))
+                    }
                 }
             }
         }

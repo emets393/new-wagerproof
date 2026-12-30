@@ -356,7 +356,7 @@ public struct NbaBookQuote: Decodable, Hashable, Sendable {
     }
 }
 
-public struct NBASlateSignal: Identifiable, Hashable, Sendable {
+public struct NBASlateSignal: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let side: String?
@@ -455,7 +455,7 @@ public enum BasketballSignalMarket {
     }
 }
 
-public struct NBAFirstHalfMarket: Identifiable, Hashable, Sendable {
+public struct NBAFirstHalfMarket: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let modelNumber: Double?
@@ -641,7 +641,7 @@ public enum NbaPropCopy {
         let line = row.line
         let logged = row.recentGames.compactMap { game -> (date: String?, opp: String?, value: Double, stamp: Double)? in
             guard let value = game.value else { return nil }
-            let stamp = game.date.flatMap { isoStamp($0) } ?? .nan
+            let stamp = game.date.map(recentGameStamp) ?? .nan
             return (game.date, game.opp, value, stamp)
         }
         let ordered = logged.sorted { lhs, rhs in
@@ -823,23 +823,42 @@ public enum NbaPropCopy {
         return sorted[mid]
     }
 
+    // Players and markets share the same game dates. Cache the timestamp only,
+    // never the line or result, so changing a quote still recalculates every hit.
+    private static let gameDates: NSCache<NSString, NSNumber> = {
+        let dates = NSCache<NSString, NSNumber>()
+        dates.countLimit = 1024
+        return dates
+    }()
+
+    private static func recentGameStamp(_ raw: String) -> Double {
+        let key = raw as NSString
+        if let cached = gameDates.object(forKey: key) { return cached.doubleValue }
+        let stamp = isoStamp(raw) ?? .nan
+        gameDates.setObject(NSNumber(value: stamp), forKey: key)
+        return stamp
+    }
+
+    private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let plain = ISO8601DateFormatter()
+    private static let gameDay: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
     private static func isoStamp(_ iso: String) -> Double? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: iso) { return date.timeIntervalSince1970 * 1000 }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let date = plain.date(from: iso) { return date.timeIntervalSince1970 * 1000 }
-        if iso.count >= 10 {
-            let formatter = DateFormatter()
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = "yyyy-MM-dd"
-            if let date = formatter.date(from: String(iso.prefix(10))) {
-                return date.timeIntervalSince1970 * 1000
-            }
+        if iso.count > 10, let date = fractional.date(from: iso) ?? plain.date(from: iso) {
+            return date.timeIntervalSince1970 * 1000
         }
-        return nil
+        guard iso.count >= 10 else { return nil }
+        return gameDay.date(from: String(iso.prefix(10))).map { $0.timeIntervalSince1970 * 1000 }
     }
 }

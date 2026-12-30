@@ -250,7 +250,7 @@ Private: `streamTask: Task?` → `Job?`, `currentUserId: UUID?`.
 
 **Purpose:** Freemium/Pro gating for agent creation, pick visibility, leaderboard ranks. Backed by `ProAccessStore` (constructor-injected).
 
-**Constants:** `freeAgentLimit=1`, `proMaxActiveAgents=10`, `proMaxTotalAgents=30`, `freeLeaderboardMinRank=6`, `freeLeaderboardMaxRank=10`, `maxConcurrentActiveAgents=8` (hard "8 desks" cap for any tier).
+**Constants:** `freeAgentLimit=1`, `proMaxActiveAgents=10`, `proMaxTotalAgents=30`, `freeLeaderboardMinRank=6`, `freeLeaderboardMaxRank=10`, `maxConcurrentActiveAgents=proMaxActiveAgents` (10 for roster and profile activation).
 
 **All computed:** `isPro/isAdmin/isLoading` (delegate), `canViewAgentPicks = isPro||isAdmin`, `canCreatePublicAgent`, `canUseAutopilot` (same), `maxActiveAgents` (nil for admin; 10 pro / 1 free), `maxTotalAgents` (nil; 30 / 1).
 **Methods:** `canCreateAnotherAgent(activeCount:totalCount:)` — admin always; pro gates on TOTAL < 30; free gates on ACTIVE < 1. `canViewLeaderboardRank(_ rank:)` — pro/admin all; free only ranks 6–10 (the tease window).
@@ -963,7 +963,7 @@ App Group defaults exist on iOS for widget sharing — on Android a single `Shar
 
 | Android file | Notes |
 |---|---|
-| `AgentConsensusStore.kt` | Games-feed agent consensus keyed by sport → `game_id`; 90s TTL keyed on the slate's sorted date list. Sits beside `GamesStore` in `AppGraph` (that store reads CFB, this reads MAIN). Overlapping calls coalesce on a per-sport `Deferred`; `ensureLoaded(sport, date(s))` widens coverage for surfaces that arrive without a feed (detail from Search/Outliers) instead of shrinking the map to one day. No `LoadState` — a failed fetch is non-fatal and just leaves the strip off. See [18_agent_consensus.md](../../../.claude/docs/18_agent_consensus.md). |
+| `AgentConsensusStore.kt` | Public agent picks by sport and game ID. Shares requests and tracks load state per date. Live results are fresh for 90 seconds. Disk snapshots last 15 minutes and revalidate on restore. See [18_agent_consensus.md](../../../.claude/docs/18_agent_consensus.md). |
 | `InFlightTaskRegistry.kt` | Port of iOS `InFlightTaskRegistry.swift`. Coalesces matching async loads per key so overlapping callers join one request. Work runs on the OWNING STORE's scope (Swift-`Task` semantics), so a caller that goes away cancels only its own `await`. Used by `GamesStore.refresh(sport:)`, whose `lastFetched` TTL stamp is written only after success and so cannot dedupe concurrent cold-start callers. Tested in `app/src/test/.../stores/InFlightTaskRegistryTest.kt` (:core:stores has no test source set). |
 | `ParlayGodStore.kt` | One app-scoped engine/store for generated game tickets, matchup parlays, props legs, pool revision, loading/error state, and remembered MLB ticket selections shared across Outliers, Props, Search, and game detail. |
 | `ReviewPromptCoordinator.kt` | Six high-confidence value triggers with threshold, 120-day, per-version, manual, and quiet-root presentation guards for Play In-App Review. |

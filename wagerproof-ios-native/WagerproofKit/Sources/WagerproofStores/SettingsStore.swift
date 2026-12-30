@@ -46,10 +46,11 @@ public final class SettingsStore {
     /// Refresh the notification permission cache. Called whenever the
     /// settings view appears so a user who changed the system setting
     /// outside the app sees the right toggle state on return.
-    public func refreshNotificationPermission() async {
+    public func refreshNotificationPermission(userId: UUID? = nil) async {
         isCheckingNotificationPermission = true
         let status = await NotificationService.shared.permissionStatus()
-        notificationPermission = NotificationPermission(status)
+        let disabled = userId.map { NotificationService.pushDisabled(for: $0) } ?? false
+        notificationPermission = disabled ? .denied : NotificationPermission(status)
         isCheckingNotificationPermission = false
     }
 
@@ -64,6 +65,7 @@ public final class SettingsStore {
         case .granted, .provisional, .ephemeral:
             notificationPermission = NotificationPermission(current)
             if let userId {
+                NotificationService.setPushDisabled(false, for: userId)
                 await NotificationService.shared.registerPushToken(userId: userId)
             }
             return notificationPermission
@@ -71,6 +73,7 @@ public final class SettingsStore {
             let next = await NotificationService.shared.requestPermission()
             notificationPermission = NotificationPermission(next)
             if next == .granted, let userId {
+                NotificationService.setPushDisabled(false, for: userId)
                 await NotificationService.shared.registerPushToken(userId: userId)
             }
             return notificationPermission
@@ -85,6 +88,7 @@ public final class SettingsStore {
     public func disableNotifications(userId: UUID?) async {
         notificationPermission = .denied
         if let userId {
+            NotificationService.setPushDisabled(true, for: userId)
             await NotificationService.shared.deactivatePushTokens(userId: userId)
         }
     }

@@ -19,6 +19,9 @@ struct SliderInput: View {
     /// Five labels for steps 1...5. Index 0 corresponds to value 1.
     let labels: [String]
 
+    @Environment(\.agentSetupControls) private var setup
+    private var accent: Color { setup ? .primary : .appPrimary }
+
     /// SwiftUI's `Slider(value:in:step:)` wants a binding to a
     /// continuous-domain `Double`; we bridge it back to the discrete
     /// `Int` binding the wizard owns. Without this bridge SwiftUI would
@@ -39,7 +42,7 @@ struct SliderInput: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(label)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(setup ? Font.body.weight(.medium) : .system(size: 16, weight: .bold))
                         .foregroundStyle(Color.appTextPrimary)
                     if let description {
                         Text(description)
@@ -50,36 +53,35 @@ struct SliderInput: View {
                 }
                 Spacer(minLength: 8)
                 Text(currentLabel)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.appPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(Color.appBorder.opacity(0.5))
-                    )
+                    .font(setup ? Font.footnote.weight(.medium) : .system(size: 13, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .multilineTextAlignment(.trailing)
+                    .padding(.horizontal, setup ? 0 : 12)
+                    .padding(.vertical, setup ? 2 : 6)
+                    .background(setup ? .clear : Color.appBorder.opacity(0.5), in: Capsule())
             }
 
-            // Native iOS Slider — discrete 1...5 with step 1 so the thumb
-            // snaps to integer values. Tint paints the active track in
-            // brand green; the inactive track / thumb stay system-managed.
             Slider(value: doubleBinding, in: 1...5, step: 1)
-                .tint(Color.appPrimary)
+                .tint(accent)
+                .accessibilityLabel(label)
+                .accessibilityValue(currentLabel)
 
             // Per-step labels under the track. Tap-to-jump retained so
             // users can target a specific step without dragging.
-            HStack {
+            HStack(alignment: .top, spacing: 4) {
                 ForEach(Array(labels.enumerated()), id: \.offset) { idx, stepLabel in
                     Button {
                         select(idx + 1)
                     } label: {
                         Text(stepLabel)
                             .font(.system(size: 10, weight: (idx + 1) == value ? .semibold : .regular))
-                            .foregroundStyle((idx + 1) == value ? Color.appPrimary : Color.appTextSecondary)
+                            .foregroundStyle((idx + 1) == value ? accent : Color.appTextSecondary)
                             .multilineTextAlignment(.center)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .top)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

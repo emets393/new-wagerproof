@@ -49,7 +49,7 @@ Claude/ChatGPT ──Bearer─▶ POST /mcp (JSON-RPC: initialize / tools/list /
 **Your data** (RLS-scoped): `list_my_agents`, `get_agent_performance`,
 `list_my_agent_picks`, `list_my_follows`, `get_my_community_activity`,
 `get_my_record`.
-**Public analytics**: `get_sport_predictions`, `get_game_detail`, `search_games`,
+**Public analytics**: `get_game_agent_consensus`, `get_sport_predictions`, `get_game_detail`, `search_games`,
 `get_market_odds`, `get_editor_picks`, `get_top_community_agent_picks`,
 `get_game_agent_consensus`.
 
@@ -186,3 +186,45 @@ omitted from tool output; confidence is surfaced as a 1-5 analytic score.
 - Supabase rotates refresh tokens on every refresh — handled in
   `getUserAccessToken` (re-persists the rotated token).
 - Writes are a deliberate v2 seam; this release is read-only by construction.
+
+## Production audit and verification
+
+Use the exact deployed source and lockfiles. Verify the active deployment with
+`npx wrangler deployments status`, run `npm ci` in both packages, typecheck each,
+then run `node --test tests/*.mjs`, `npm run build:assets` and
+`npx wrangler deploy --dry-run` here. Compare version bindings before routing
+traffic. Roll back with `npx wrangler versions deploy <known-good-uuid>@100% -y`.
+Do not republish triggers or replace secrets.
+
+- Count one structured `mcp_attempt` per dispatched tools/call. Use the platform
+  event ID to deduplicate overlapping pages. Each batch element and each retry
+  counts separately. Only ok, empty and partial are successful. Report partial
+  separately. Latency covers dispatch through serialization, excluding OAuth.
+  Group by tool, code and release. Count distinct account HMACs across the full
+  window, excluding absent tags. Key rotation breaks continuity.
+- `mcp_consent` counts successful callback completions, not necessarily token
+  exchange or active grants. `mcp_oauth_failure` includes bearer challenges.
+  Neither enters the tool denominator. The legacy RATE_LIMIT_ENFORCE variable
+  has no consumer in this bundle. No Worker shadow limiter runs. Database SQL
+  budgets remain enforced upstream. Never count warnings as failures.
+- Use Cloudflare Workers Logs, filter scriptName and event, split UTC time ranges
+  below the row cap and reconcile counts with dashboard count aggregates.
+  Inspect sampling intervals, retention and ingestion lag before comparing.
+  There is no per-tool history before audit-1. Never export raw request logs.
+- No achievement RPC is issued. Auth state and existing upstream SQL budget
+  accounting still operate. New access tokens carry grant scope. Legacy tokens
+  consult the provider grant. Omitted scope defaults to read-only consent.
+  User reads require matching grant and Supabase identities. No service-role
+  retry or paid-access override exists. Concurrent refresh is coalesced within
+  one isolate only. KV cannot serialize refresh across regions.
+- strictReads is opt-in for this Worker. Search reports partial coverage, and
+  optional enrichment may remain unavailable. SQL schema and expression errors
+  give bounded guidance without exposing backend text. For setup failures wait
+  for the original user to complete setup and resume only the authorized read.
+
+Keep Workers Logs query-string redaction enabled. Wrangler 4.98's local schema
+does not expose this option. After each rollout or rollback read the Worker
+script-settings API and verify observability.redact_query_string is true.
+If necessary PATCH only observability, copying its live values with that flag
+enabled. Verify a harmless /docs query marker is absent in new invocation URLs.
+This setting cannot sanitize previously retained platform logs.

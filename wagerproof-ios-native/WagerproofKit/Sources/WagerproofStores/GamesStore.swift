@@ -65,7 +65,7 @@ public final class GamesStore {
 
     /// Per-sport cached games + load metadata. Mirrors RN
     /// `cachedData: {nfl: {games, lastFetch}, ...}`.
-    public struct SportFeed: Sendable {
+    public struct SportFeed: Sendable, Codable {
         public var nfl: [NFLPrediction] = []
         public var cfb: [CFBPrediction] = []
         public var nba: [NBAGame] = []
@@ -185,9 +185,86 @@ public final class GamesStore {
         }
     }
 
+    /// Give the visible sport a bounded head start. A slow network must
+    /// never block Search and Outliers from warming the other sports.
+    public func loadAtLaunch() async {
+        let first = selectedSport
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in await self.refresh(sport: first) }
+            group.addTask { try? await Task.sleep(for: .milliseconds(350)) }
+            await group.next()
+            guard !Task.isCancelled else { return }
+            for sport in Sport.allCases where sport != first {
+                group.addTask { @MainActor in await self.refresh(sport: sport) }
+            }
+        }
+    }
+
+    public private(set) var restoredAt: [Sport: Date] = [:]
+    private let snapshots = GamesSnapshotCache()
+
+    private var allowsSnapshots: Bool {
+        #if DEBUG
+        if DummyDataMode.isEnabled { return false }
+        #endif
+        return !slatePreviewEnabled
+    }
+
+    private func snapshot(for sport: Sport) -> GamesSnapshot {
+        var value = GamesSnapshot(saved: Date(), ranks: signalRanks[sport] ?? [:])
+        switch sport {
+        case .nfl: value.feed.nfl = games.nfl
+        case .cfb: value.feed.cfb = games.cfb
+        case .mlb: value.feed.mlb = games.mlb
+        case .ncaab:
+            value.feed.ncaab = games.ncaab
+            value.counts = ncaabSignalCountByGame
+        case .nba:
+            value.feed.nba = games.nba
+            value.signals = nbaSignalsByGame
+            value.signalsByTeam = nbaSignalsByAbbr
+            value.halves = nbaFirstHalfByGame
+            value.halvesByTeam = nbaFirstHalfByAbbr
+        }
+        return value
+    }
+
+    func restore(_ value: GamesSnapshot, for sport: Sport) {
+        guard allowsSnapshots, lastFetched[sport] == nil else { return }
+        switch sport {
+        case .nfl: games.nfl = value.feed.nfl
+        case .cfb:
+            if !CFBTeamAssets.isLoaded {
+                let refs = value.feed.cfb.flatMap { [$0.homeTeamRef, $0.awayTeamRef] }.compactMap { $0 }
+                let teams = Dictionary(refs.map { (CFBTeamAssets.normalize($0.teamName), $0) },
+                                       uniquingKeysWith: { first, _ in first })
+                CFBTeamAssets.install(Array(teams.values))
+            }
+            games.cfb = value.feed.cfb
+        case .mlb: games.mlb = value.feed.mlb
+        case .ncaab:
+            games.ncaab = value.feed.ncaab
+            ncaabSignalCountByGame = value.counts
+        case .nba:
+            games.nba = value.feed.nba
+            nbaSignalsByGame = value.signals
+            nbaSignalsByAbbr = value.signalsByTeam
+            nbaFirstHalfByGame = value.halves
+            nbaFirstHalfByAbbr = value.halvesByTeam
+        }
+        restoredAt[sport] = value.saved
+        storeRanks(sport, value.ranks)
+        markFeedChanged(sport)
+    }
+
     /// The single mutation path behind a coalesced sport request.
     private func performRefresh(sport: Sport) async {
+        let shouldCache = allowsSnapshots
+        let firstLoad = loadState[sport] == .idle
         loadState[sport] = .loading
+        if firstLoad, shouldCache, let saved = await snapshots.read(sport) {
+            restore(saved, for: sport)
+        }
         defer { markFeedChanged(sport) }
         do {
             switch sport {
@@ -198,7 +275,12 @@ public final class GamesStore {
             case .mlb: try await fetchMLB()
             }
             loadState[sport] = .loaded
+            restoredAt[sport] = nil
             lastFetched[sport] = Date()
+            if shouldCache && allowsSnapshots {
+                let value = snapshot(for: sport)
+                Task(priority: .utility) { [snapshots] in await snapshots.write(value, for: sport) }
+            }
         } catch {
             loadState[sport] = .failed("Failed to fetch \(sport.label) games")
         }
@@ -994,55 +1076,64 @@ public final class GamesStore {
     /// Slate mapped onto the card model. Spreads in the contract are
     /// home-relative (negative = home favored) — same convention as the card.
     /// Current (season, week) = soonest upcoming kickoff with a 6h grace.
-    private func fetchNFLSlate(_ cfb: SupabaseClient) async -> [NFLPrediction] {
+    /// Throws when the slate can't be read, so `[]` always means "no slate"
+    /// and only that falls through to the legacy tables.
+    private func fetchNFLSlate(_ cfb: SupabaseClient) async throws -> [NFLPrediction] {
+        async let slateRows = Self.fetchNFLSlateRows(cfb)
         // Team logos/abbrs come from the `nfl_teams` reference table — warm
         // the cache so the cards can read it synchronously.
-        await NFLTeamsService.shared.ensureLoaded()
-        await SportsbookCatalogService.shared.ensureLoaded()
-        guard let slate = await Self.resolveFootballCurrentWeek(cfb, table: "nfl_slate_feed") else {
-            return []
-        }
-        let rows: [NFLSlateGameRow] = (try? await cfb
-            .from("nfl_slate_feed")
-            .select()
-            .eq("season", value: slate.season)
-            .eq("week", value: slate.week)
-            .order("kickoff", ascending: true)
-            .execute()
-            .value) ?? []
-        return rows.map(nflPrediction)
+        async let teams: Void = NFLTeamsService.shared.ensureLoaded()
+        async let books: Void = SportsbookCatalogService.shared.ensureLoaded()
+        // Await the warm-ups first: a slate error must not cancel them mid-load.
+        _ = await (teams, books)
+        return try await slateRows.map(nflPrediction)
         .sorted {
             if $0.topConvictionRank != $1.topConvictionRank { return $0.topConvictionRank < $1.topConvictionRank }
             return ($0.kickoff ?? $0.gameDate) < ($1.kickoff ?? $1.gameDate)
         }
     }
 
+    private static func fetchNFLSlateRows(_ cfb: SupabaseClient) async throws -> [NFLSlateGameRow] {
+        guard let slate = try await resolveFootballCurrentWeek(cfb, table: "nfl_slate_feed") else {
+            return []
+        }
+        return try await cfb
+            .from("nfl_slate_feed")
+            .select()
+            .eq("season", value: slate.season)
+            .eq("week", value: slate.week)
+            .order("kickoff", ascending: true)
+            .execute()
+            .value
+    }
+
     /// Games-feed anchor: soonest upcoming kickoff (6h grace), else latest slate.
+    /// `nil` means the table is empty; a failed lookup throws.
     private static func resolveFootballCurrentWeek(
         _ cfb: SupabaseClient,
         table: String
-    ) async -> (season: Int, week: Int)? {
+    ) async throws -> (season: Int, week: Int)? {
         let grace = Date().addingTimeInterval(-6 * 60 * 60)
         let graceIso = ISO8601DateFormatter().string(from: grace)
-        let upcoming: [SlateWeekRow] = (try? await cfb
+        let upcoming: [SlateWeekRow] = try await cfb
             .from(table)
             .select("season,week,kickoff")
             .gte("kickoff", value: graceIso)
             .order("kickoff", ascending: true)
             .limit(1)
             .execute()
-            .value) ?? []
+            .value
         if let row = upcoming.first, let season = row.season, let week = row.week {
             return (season, week)
         }
-        let latest: [SlateWeekRow] = (try? await cfb
+        let latest: [SlateWeekRow] = try await cfb
             .from(table)
             .select("season,week")
             .order("season", ascending: false)
             .order("week", ascending: false)
             .limit(1)
             .execute()
-            .value) ?? []
+            .value
         if let row = latest.first, let season = row.season, let week = row.week {
             return (season, week)
         }
@@ -1147,9 +1238,19 @@ public final class GamesStore {
     private func fetchNFL() async throws {
         let cfb = await CFBSupabase.shared.client
 
-        let slate = await fetchNFLSlate(cfb)
+        let slate: [NFLPrediction]
+        do {
+            slate = try await fetchNFLSlate(cfb)
+        } catch {
+            // Preserve a populated board on failure. With no cards available,
+            // keep the existing legacy fallback for first-time visitors.
+            guard games.nfl.isEmpty, !(error is CancellationError) else { throw error }
+            slate = []
+        }
         if !slate.isEmpty {
             games.nfl = slate
+            restoredAt[.nfl] = nil
+            markFeedChanged(.nfl)
             storeRanks(.nfl, await nflSignalRanks(cfb, games: slate))
             return
         }
@@ -1161,14 +1262,33 @@ public final class GamesStore {
             .execute()
             .value
 
-        if viewRows.isEmpty { return }
+        if viewRows.isEmpty {
+            games.nfl = []
+            storeRanks(.nfl, [:])
+            return
+        }
 
+        // Steps 2-4 are independent and optional, so they run together.
         // Step 2: predictions, latest run_id only.
-        let predictionRows: [NFLPredictionRow] = (try? await cfb
+        async let predictionQuery: [NFLPredictionRow] = (try? await cfb
             .from("nfl_predictions_epa")
             .select("training_key, home_away_ml_prob, home_away_spread_cover_prob, ou_result_prob, run_id")
             .execute()
             .value) ?? []
+        // Step 3: betting lines, most-recent per training_key.
+        async let bettingQuery: [NFLBettingRow] = (try? await cfb
+            .from("nfl_betting_lines")
+            .select("training_key, home_ml, away_ml, over_line, home_spread, spread_splits_label, ml_splits_label, total_splits_label, as_of_ts, game_date, game_time, home_ml_handle, away_ml_handle, home_ml_bets, away_ml_bets, home_spread_handle, away_spread_handle, home_spread_bets, away_spread_bets, over_handle, under_handle, over_bets, under_bets")
+            .execute()
+            .value) ?? []
+        // Step 4: weather.
+        async let weatherQuery: [WeatherRow] = (try? await cfb
+            .from("production_weather")
+            .select()
+            .execute()
+            .value) ?? []
+        let (predictionRows, bettingRows, weatherRows) = await (predictionQuery, bettingQuery, weatherQuery)
+
         var predictionsMap: [String: NFLPredictionRow] = [:]
         if !predictionRows.isEmpty {
             // Pick the lexicographically-largest run_id (RN sorts desc + takes first).
@@ -1178,12 +1298,6 @@ public final class GamesStore {
             }
         }
 
-        // Step 3: betting lines, most-recent per training_key.
-        let bettingRows: [NFLBettingRow] = (try? await cfb
-            .from("nfl_betting_lines")
-            .select("training_key, home_ml, away_ml, over_line, home_spread, spread_splits_label, ml_splits_label, total_splits_label, as_of_ts, game_date, game_time, home_ml_handle, away_ml_handle, home_ml_bets, away_ml_bets, home_spread_handle, away_spread_handle, home_spread_bets, away_spread_bets, over_handle, under_handle, over_bets, under_bets")
-            .execute()
-            .value) ?? []
         var bettingMap: [String: NFLBettingRow] = [:]
         for row in bettingRows {
             if let existing = bettingMap[row.trainingKey] {
@@ -1197,12 +1311,6 @@ public final class GamesStore {
             }
         }
 
-        // Step 4: weather.
-        let weatherRows: [WeatherRow] = (try? await cfb
-            .from("production_weather")
-            .select()
-            .execute()
-            .value) ?? []
         var weatherMap: [String: WeatherRow] = [:]
         for row in weatherRows {
             if let key = row.trainingKey { weatherMap[key] = row }
@@ -1467,15 +1575,17 @@ public final class GamesStore {
         try await fetchCFBSlate()
     }
 
-    private func fetchCFBSlate() async throws {
-        let cfb = await CFBSupabase.shared.client
-        await CFBTeamsService.shared.ensureLoaded()
-        await SportsbookCatalogService.shared.ensureLoaded()
+    private struct CFBSlateFetch: Sendable {
+        let season: Int
+        let week: Int
+        let rows: [CFBSlateGameRow]
+        let flags: [CFBSlateFlagRow]
+    }
 
-        guard let slate = await Self.resolveFootballCurrentWeek(cfb, table: "cfb_slate_feed") else {
-            games.cfb = []
-            storeRanks(.cfb, [:])
-            return
+    /// `nil` means the slate table is empty; a failed read throws.
+    private static func fetchCFBSlateRows(_ cfb: SupabaseClient) async throws -> CFBSlateFetch? {
+        guard let slate = try await resolveFootballCurrentWeek(cfb, table: "cfb_slate_feed") else {
+            return nil
         }
 
         async let gameRows: [CFBSlateGameRow] = cfb
@@ -1493,17 +1603,34 @@ public final class GamesStore {
             .eq("week", value: slate.week)
             .execute()
             .value
+        return try await CFBSlateFetch(
+            season: slate.season, week: slate.week, rows: gameRows, flags: flagRows
+        )
+    }
 
+    private func fetchCFBSlate() async throws {
+        let cfb = await CFBSupabase.shared.client
+        async let slateFetch = Self.fetchCFBSlateRows(cfb)
+        async let teams: Void = CFBTeamsService.shared.ensureLoaded()
+        async let books: Void = SportsbookCatalogService.shared.ensureLoaded()
         async let signalDefs = CFBSignalDefinitionsService.shared.definitionsBySource()
-        let (rows, flags, definitionsBySource) = try await (gameRows, flagRows, signalDefs)
-        let flagModels = flags.map { row in
+        // Await these first: a slate error would cancel them, and the definitions
+        // service caches an empty glossary for the whole launch when cancelled.
+        let (_, _, definitionsBySource) = await (teams, books, signalDefs)
+
+        guard let slate = try await slateFetch else {
+            games.cfb = []
+            storeRanks(.cfb, [:])
+            return
+        }
+        let flagModels = slate.flags.map { row in
             let flag = row.model
             let definition = CFBSignalDefinitionsService.definition(for: flag.source, in: definitionsBySource)
             return flag.withSignalDefinition(definition)
         }
         let flagsByGame = Dictionary(grouping: flagModels, by: \.gameId)
 
-        let built = rows.map { row in
+        let built = slate.rows.map { row in
             let gameId = row.gameId.value
             let away = row.awayTeam ?? "Away"
             let home = row.homeTeam ?? "Home"
@@ -1612,6 +1739,8 @@ public final class GamesStore {
             )
         }
         games.cfb = built
+        restoredAt[.cfb] = nil
+        markFeedChanged(.cfb)
         let performances = await SignalPerformanceService.shared.performances(for: .cfb, season: slate.season)
         storeRanks(.cfb, cfbSignalRanks(built, performances))
     }
@@ -2669,13 +2798,15 @@ public final class GamesStore {
         let endDate = fmt.string(from: dayAfter)
 
         // Step 1: games today (today + 1 day window — matches RN).
-        let gamesRows: [MLBGamesTodayRow] = (try? await cfb
+        // A failure throws so the cached slate survives; only a real empty
+        // response clears it.
+        let gamesRows: [MLBGamesTodayRow] = try await cfb
             .from("mlb_games_today")
             .select()
             .gte("official_date", value: startDate)
             .lte("official_date", value: endDate)
             .execute()
-            .value) ?? []
+            .value
         if gamesRows.isEmpty {
             games.mlb = []
             storeRanks(.mlb, [:])
@@ -2683,24 +2814,34 @@ public final class GamesStore {
         }
         let pks = gamesRows.compactMap { $0.gamePk }
 
+        // Steps 2-4 are independent and optional, so they run together.
         // Step 2: predictions (model probs / edges / signals — full + F5).
-        let predRows: [MLBPredictionsCurrentRow] = (try? await cfb
+        async let predQuery: [MLBPredictionsCurrentRow] = (try? await cfb
             .from("mlb_predictions_current")
             .select()
             .in("game_pk", values: pks)
             .execute()
             .value) ?? []
+        // Step 3: team mapping for abbreviations + logos.
+        async let mappingQuery: [MLBTeamMapping] = (try? await cfb
+            .from("mlb_team_mapping")
+            .select()
+            .execute()
+            .value) ?? []
+        // Step 4: signals.
+        async let signalsQuery: [MLBSignalsRow] = (try? await cfb
+            .from("mlb_game_signals")
+            .select()
+            .in("game_pk", values: pks)
+            .execute()
+            .value) ?? []
+        let (predRows, mappingRows, signalsRows) = await (predQuery, mappingQuery, signalsQuery)
+
         let predsByPk: [Int: MLBPredictionsCurrentRow] = Dictionary(
             predRows.compactMap { row in row.gamePk.map { ($0, row) } },
             uniquingKeysWith: { a, _ in a }
         )
 
-        // Step 3: team mapping for abbreviations + logos.
-        let mappingRows: [MLBTeamMapping] = (try? await cfb
-            .from("mlb_team_mapping")
-            .select()
-            .execute()
-            .value) ?? []
         let mappingByName: [String: MLBTeamMapping] = Dictionary(
             mappingRows.map { (MLBTeams.normalize($0.teamName), $0) },
             uniquingKeysWith: { a, _ in a }
@@ -2710,12 +2851,6 @@ public final class GamesStore {
             uniquingKeysWith: { a, _ in a }
         )
 
-        // Step 4: signals.
-        let signalsRows: [MLBSignalsRow] = (try? await cfb
-            .from("mlb_game_signals")
-            .select()
-            .execute()
-            .value) ?? []
         let signalsByPk: [Int: MLBSignalsRow] = Dictionary(
             signalsRows.compactMap { row in row.gamePk.map { ($0, row) } },
             uniquingKeysWith: { a, _ in a }

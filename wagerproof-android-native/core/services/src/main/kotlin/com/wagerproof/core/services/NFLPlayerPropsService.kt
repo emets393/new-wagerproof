@@ -11,7 +11,15 @@ import com.wagerproof.core.models.NFLPropTrendsEnrichment
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
-import kotlinx.serialization.Serializable
+import com.wagerproof.core.models.NflBoardLean
+import com.wagerproof.core.models.NflCheatEntry
+import com.wagerproof.core.models.NflSpotlight
+import com.wagerproof.core.models.NFLPropBestQuote
+import com.wagerproof.core.models.NFLSlatePropRow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.roundToInt
 
 /**
  * Fetches the NFL player-props board from the live 2026 tables on the
@@ -22,7 +30,7 @@ import kotlinx.serialization.Serializable
  * - `nfl_player_prop_trends` — prior-season game log (grades + lines).
  * - `nfl_player_game_logs` — real stat totals merged into that log.
  *
- * Slate staging tables are not read.
+ * Best prices and Spotlight are optional. Player pages remain the source of posted lines.
  */
 class NFLPlayerPropsService {
 
@@ -31,11 +39,11 @@ class NFLPlayerPropsService {
         NFLTeamsService.ensureLoaded()
 
         val slate = resolveSlate() ?: return emptyList()
-        val pages = SupabaseClients.cfb
+        val raw = SupabaseClients.cfb
             .from("nfl_prop_player_pages")
             .select(
                 columns = Columns.raw(
-                    "player_id,season,week,player_name,position,team,opponent,is_home,game_label,kickoff,headshot_url,rookie,markets",
+                    "player_id,season,week,player_name,position,team,opponent,is_home,game_label,kickoff,headshot_url,rookie,markets,projection,baseline,fp_cards",
                 ),
             ) {
                 filter {
@@ -44,14 +52,71 @@ class NFLPlayerPropsService {
                 }
             }
             .decodeList<NFLPropPlayerPageRow>()
-            .map { it.toPage() }
 
-        val history = fetchRecentGamesFallback(pages.map { it.playerId })
-        return NFLPlayerProps.players(from = pages, recentGames = history)
+        if (raw.isEmpty()) return emptyList()
+        val pages = raw.map { it.toPage() }
+        return coroutineScope {
+            val spotlights = async {
+                optional {
+                    SupabaseClients.cfb.from("nfl_prop_spotlight")
+                        .select(columns = Columns.raw("season,week,player_id,market,side,n_for")) {
+                            filter { eq("season", slate.first); eq("week", slate.second) }
+                            order("board_rank", Order.ASCENDING)
+                        }.decodeList<NflSpotlight>()
+                }.groupBy { it.playerId }
+            }
+            val books = async {
+                optional {
+                    SupabaseClients.cfb.from("nfl_slate_props")
+                        .select(columns = Columns.raw("player_id,player_name,market,best_over_book,best_over_line,best_over_price,best_under_book,best_under_line,best_under_price")) {
+                            filter { eq("season", slate.first); eq("week", slate.second) }
+                        }.decodeList<NFLSlatePropRow>()
+                }.associateBy { it.playerId to it.market }
+            }
+            val history = fetchRecentGamesFallback(pages.map { it.playerId })
+            val spotlight = spotlights.await()
+            val quotes = books.await()
+            val indexed = raw.zip(pages).associateBy { it.first.playerId }
+            NFLPlayerProps.players(from = pages, recentGames = history).map { player ->
+                val playerId = player.playerId ?: return@map player
+                val (wire, page) = indexed[playerId] ?: return@map player
+                val published = spotlight[playerId]?.firstOrNull()?.boardSide()
+                val markets = player.markets.map market@{ row ->
+                    val book = quotes[playerId to row.market] ?: return@market row
+                    row.copy(
+                        bestOver = NFLPropBestQuote(book.bestOverBook, line = book.bestOverLine, price = book.bestOverPrice?.roundToInt()),
+                        bestUnder = NFLPropBestQuote(book.bestUnderBook, line = book.bestUnderLine, price = book.bestUnderPrice?.roundToInt()),
+                    )
+                }
+                player.copy(markets = markets, boardSide = published ?: NflBoardLean.best(page, wire.baseline, wire.fpCards))
+            }
+        }
     }
 
-    @Serializable
-    private data class SlateRow(val season: Int, val week: Int)
+    private suspend fun <T> optional(block: suspend () -> List<T>): List<T> = try {
+        block()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Read the larger historical and matchup reports only while browsing NFL props. */
+    suspend fun spotlightHistory(): List<NflSpotlight> = optional {
+        SupabaseClients.cfb.from("nfl_prop_spotlight")
+            .select(columns = Columns.raw("season,week,player_id,player_name,market,market_label,side,line,result,actual_value,units")) {
+                order("season", Order.DESCENDING)
+                order("week", Order.DESCENDING)
+                order("board_rank", Order.ASCENDING)
+            }.decodeList<NflSpotlight>()
+    }
+
+    suspend fun cheatSheet(season: Int, week: Int): List<NflCheatEntry> = optional {
+        SupabaseClients.cfb.from("nfl_prop_cheatsheet")
+            .select(columns = Columns.raw("table_key,team,opponent,headline,side,player,metrics")) {
+                filter { eq("season", season); eq("week", week) }
+            }.decodeList<NflCheatEntry>()
+    }
 
     /**
      * The week the props surface shows: soonest UPCOMING kickoff, not max week. The Monday
@@ -77,14 +142,14 @@ class NFLPlayerPropsService {
 
         val trends = mutableListOf<NFLPropTrendsDetail>()
         for (chunk in uniqueIds.chunked(120)) {
-            val rows = runCatching {
+            val rows = optional {
                 SupabaseClients.cfb.from("nfl_player_prop_trends")
                     .select(columns = Columns.raw("player_id,recent_game_log,matchups,splits")) {
                         filter { isIn("player_id", chunk) }
                     }
                     .decodeList<NFLPropTrendsDetailRow>()
                     .map { it.toDetail() }
-            }.getOrDefault(emptyList())
+            }
             trends += rows
         }
         if (trends.isEmpty()) return emptyMap()
@@ -95,7 +160,7 @@ class NFLPlayerPropsService {
 
         val logs = mutableListOf<NFLPlayerGameLogRow>()
         for (chunk in uniqueIds.chunked(120)) {
-            val rows = runCatching {
+            val rows = optional {
                 SupabaseClients.cfb.from("nfl_player_game_logs")
                     .select(
                         columns = Columns.raw(
@@ -109,7 +174,7 @@ class NFLPlayerPropsService {
                         }
                     }
                     .decodeList<NFLPlayerGameLogRow>()
-            }.getOrDefault(emptyList())
+            }
             logs += rows
         }
         val logsByPlayer = logs.groupBy { it.playerId }

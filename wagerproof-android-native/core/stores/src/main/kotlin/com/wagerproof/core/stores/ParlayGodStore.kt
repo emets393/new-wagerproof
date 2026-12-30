@@ -64,7 +64,7 @@ class ParlayGodStore(
     /** Cross-game category tickets for the Outliers + Search rails. */
     var slateTickets: List<ParlayTicket> by mutableStateOf(emptyList()); private set
 
-    /** Player-props-only category tickets for the Props tab rail. */
+    /** Player-props-only category tickets for the rail under Home's Props filter. */
     var propsTickets: List<ParlayTicket> by mutableStateOf(emptyList()); private set
 
     /** Epoch millis of the last refresh where EVERY source landed; null = stale. */

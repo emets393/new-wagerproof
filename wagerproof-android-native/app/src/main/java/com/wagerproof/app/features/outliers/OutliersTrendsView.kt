@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.outliers
 
+import com.wagerproof.app.features.paywall.TierUpgradePrompt
 import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.core.models.SubscriptionTier
@@ -36,6 +37,11 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.wagerproof.app.features.home.PillButton
+import com.wagerproof.app.features.home.SheetHeading
+import com.wagerproof.app.features.home.SheetOption
+import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -115,7 +121,38 @@ fun OutliersTrendsView(
     store: OutliersTrendsStore,
     modifier: Modifier = Modifier,
 ) {
-    TieredAccessGate(SubscriptionTier.PREMIUM, "Betting Trends") { OutliersTrendsViewContent(store, modifier) }
+    val access = appGraph().proAccess
+    if (!LocalFeatureGatePreview.current && !access.isLoading && !access.hasAccess(SubscriptionTier.PREMIUM)) FreeOutliers(modifier)
+    else TieredAccessGate(SubscriptionTier.PREMIUM, "Betting Trends", includesLegacyFree = true) { OutliersTrendsViewContent(store, modifier) }
+}
+
+/** Below Premium: Parlay God stays open, and the filters and trends are behind one gate. */
+@Composable
+private fun FreeOutliers(modifier: Modifier = Modifier) {
+    val parlayGod = appGraph().parlayGod
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf<ParlayTicket?>(null) }
+    LaunchedEffect(Unit) { parlayGod.refreshIfNeeded() }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        item(key = "parlay-god") {
+            ParlayGodRail(
+                title = "Parlay God",
+                tickets = parlayGod.slateTickets,
+                isLoading = parlayGod.isLoading,
+                sports = parlayGod.slateSports,
+                emptyMessage = "No parlays are available yet. Check back when more lines post.",
+                errorMessage = parlayGod.errorMessage,
+                onRetry = { scope.launch { parlayGod.refreshIfNeeded(force = true) } },
+                onTicketClick = { selected = it },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(0.dp),
+            )
+        }
+        item(key = "trends-gate") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TierUpgradePrompt(SubscriptionTier.PREMIUM, "Outlier trends") }
+        }
+    }
+    selected?.let { ParlayGodDetailSheet(ticket = it, onDismiss = { selected = null }) }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -158,21 +195,61 @@ private fun OutliersTrendsViewContent(
             return@LaunchedEffect
         }
         store.onSportChanged()
+        store.subject = store.sport.allowedSubjects.firstOrNull() ?: OutliersTrendsSubject.ALL
         store.refresh()
     }
 
-    val activeQuickFilter = quickFilterText.trim()
-    val query = activeQuickFilter.lowercase()
-    // `store.marketSections` is already memoized store-side (Wave 1, AND-045),
-    // so this only re-runs the per-card text scan when the query — or the
-    // engine's output — actually changes. iOS keys the same derivation on
-    // (revision, sport, matchup, subject, query, sortMode); Android has no sort
-    // control yet (AND-061), and the first four are all folded into
-    // `marketSections`' own identity.
-    val sections = remember(store.marketSections, query) {
-        filteredSections(store.marketSections, query)
+    var activeQuickFilter by remember { mutableStateOf("") }
+    LaunchedEffect(quickFilterText) {
+        if (quickFilterText.isNotBlank()) kotlinx.coroutines.delay(160)
+        activeQuickFilter = quickFilterText.trim()
     }
+    var bySample by remember { mutableStateOf(false) }
+    var market by remember(store.sport) { mutableStateOf<String?>(null) }
+    var showSort by remember { mutableStateOf(false) }
     val gamesById = remember(store.games) { store.games.associateBy { it.id } }
+    val all = store.marketSections
+    val defaultSubject = store.sport.allowedSubjects.firstOrNull() ?: OutliersTrendsSubject.ALL
+    val hasPill = store.subject != defaultSubject || store.matchupFilter != OutliersTrendsMatchupFilter.AllGames || market != null
+    fun reset(clearSearch: Boolean) {
+        store.subject = defaultSubject
+        store.matchupFilter = OutliersTrendsMatchupFilter.AllGames
+        market = null
+        if (clearSearch) { quickFilterText = ""; bySample = false }
+    }
+    LaunchedEffect(all, store.isLoading) {
+        if (!store.isLoading && all.none { it.id == market }) market = null
+    }
+    val source = remember(all, market) {
+        if (market == null) all else all.filter { it.id == market }
+    }
+    val sections by androidx.compose.runtime.produceState(remember(source) { source.map { it.copy(cards = it.cards.take(OutliersTrendsStore.sectionCardCap)) } },
+        source, gamesById, activeQuickFilter, bySample) {
+        val query = HomeFeedFormat.fold(activeQuickFilter)
+        val sample = bySample
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            filteredSections(source, query, gamesById, sample)
+        }
+    }
+    if (showSort) {
+        ModalBottomSheet(onDismissRequest = { showSort = false }, containerColor = AppColors.appSurface) {
+            LazyColumn {
+                item {
+                    SheetHeading("Sort")
+                    SheetOption("Strongest Trend", !bySample) { bySample = false }
+                    SheetOption("Largest Sample", bySample) { bySample = true }
+                    if (all.isNotEmpty()) SheetHeading("Pick types")
+                }
+                items(all) { section ->
+                    SheetOption(section.title, market == section.id) { market = if (market == section.id) null else section.id }
+                }
+                item {
+                    SheetOption("Reset filters", false, AppColors.appLoss) { reset(true) }
+                    SheetOption("Done", false, AppColors.appPrimary) { showSort = false }
+                }
+            }
+        }
+    }
     val onRetry: () -> Unit = { scope.launch { store.refresh() } }
 
     LazyColumn(
@@ -185,13 +262,16 @@ private fun OutliersTrendsViewContent(
                 quickFilterText = quickFilterText,
                 onQuickFilterText = { quickFilterText = it },
                 onOpenMatchup = { showMatchupPicker = true },
+                hasPill = hasPill, defaultSubject = defaultSubject, onReset = { reset(false) },
+                sortActive = bySample || market != null, onSort = { showSort = true },
+                market = market, onMarket = { market = if (market == it) null else it },
             )
         }
 
         // The page-level perfect-streak category leads the content exactly as
         // it does on iOS. A Quick Filter narrows trend cards, so the slate-wide
         // rail gets out of the way while that field is active.
-        if (activeQuickFilter.isEmpty()) {
+        if (activeQuickFilter.isEmpty() && !hasPill) {
             item(key = "parlay-god") {
                 ParlayGodRail(
                     title = "Parlay God",
@@ -223,7 +303,10 @@ private fun OutliersTrendsViewContent(
             store.lastError != null && sections.isEmpty() ->
                 item { ErrorState(store.lastError!!, onRetry) }
 
-            sections.isEmpty() -> item { EmptyState(activeQuickFilter) }
+            sections.isEmpty() -> item {
+                EmptyState(activeQuickFilter)
+                if (hasPill || activeQuickFilter.isNotEmpty()) SheetOption("Clear filters", false, AppColors.appPrimary) { reset(true) }
+            }
 
             else -> {
                 itemsIndexed(sections, key = { _, s -> s.id }) { index, section ->
@@ -288,10 +371,15 @@ private fun OutliersTrendsViewContent(
 internal fun filteredSections(
     sections: List<OutliersTrendsMarketSection>,
     query: String,
+    games: Map<String, OutliersTrendsGame> = emptyMap(),
+    bySample: Boolean = false,
 ): List<OutliersTrendsMarketSection> {
-    if (query.isEmpty()) return sections
+    if (query.isEmpty() && !bySample && sections.all { it.cards.size <= OutliersTrendsStore.sectionCardCap }) return sections
+    val order = if (bySample) compareByDescending<OutliersTrendsCard> { it.trendSampleN }.thenByDescending { it.trendValue }
+                else compareByDescending<OutliersTrendsCard> { it.trendValue }.thenByDescending { it.trendSampleN }
     return sections.mapNotNull { section ->
-        val matching = section.cards.filter { cardMatches(it, query) }
+        val matching = section.cards.filter { query.isEmpty() || cardMatches(it, query, games[it.gameId]) }
+            .sortedWith(order).take(OutliersTrendsStore.sectionCardCap)
         if (matching.isEmpty()) {
             null
         } else {
@@ -307,8 +395,9 @@ internal fun filteredSections(
 }
 
 /** [query] must already be trimmed + lowercased. */
-internal fun cardMatches(card: OutliersTrendsCard, query: String): Boolean {
+internal fun cardMatches(card: OutliersTrendsCard, query: String, game: OutliersTrendsGame? = null): Boolean {
     val searchable = buildString {
+        if (game != null) append(listOf(game.awayTeam, game.homeTeam, game.awayAb, game.homeAb).joinToString(" ")).append(' ')
         append(card.subjectName).append(' ')
         append(card.subjectDetail.orEmpty()).append(' ')
         append(card.teamAbbr.orEmpty()).append(' ')
@@ -326,8 +415,9 @@ internal fun cardMatches(card: OutliersTrendsCard, query: String): Boolean {
             append(line.bookName.orEmpty()).append(' ')
             append(line.teamAbbr.orEmpty()).append(' ')
         }
-    }.lowercase()
-    return searchable.contains(query)
+    }
+    val text = HomeFeedFormat.fold(searchable)
+    return query.split(' ').all { it in text }
 }
 
 // MARK: - Filter pills
@@ -338,27 +428,40 @@ private fun FilterPills(
     quickFilterText: String,
     onQuickFilterText: (String) -> Unit,
     onOpenMatchup: () -> Unit,
+    hasPill: Boolean, defaultSubject: OutliersTrendsSubject, onReset: () -> Unit,
+    sortActive: Boolean, onSort: () -> Unit, market: String?, onMarket: (String) -> Unit,
 ) {
-    // Both rows pin together as the sticky header, matching iOS `outliersHeader`
-    // — re-filtering mid-scroll must not require jumping back to the top.
-    Column(Modifier.fillMaxWidth().padding(top = Spacing.md, bottom = 10.dp)) {
-        QuickFilterField(
-            value = quickFilterText,
-            onValueChange = onQuickFilterText,
-            accessibilityLabel = "Quick filter outliers",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-        )
-        Row(
-            Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg)
-                .padding(top = 10.dp, bottom = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    Column(Modifier.fillMaxWidth().background(AppColors.appSurface).padding(bottom = 4.dp)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            QuickFilterField(
+                value = quickFilterText, onValueChange = onQuickFilterText,
+                accessibilityLabel = "Search outliers", placeholder = "Search teams, players…",
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { focus.clearFocus(); onSort() }, modifier = Modifier.size(48.dp)) {
+                Icon(AppIcon.ARROW_UP_ARROW_DOWN.imageVector, "Sort and filter",
+                    tint = if (sortActive) AppColors.appPrimary else AppColors.appTextSecondary, modifier = Modifier.size(20.dp))
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SportPill(store)
             if (store.sport.hasTrendsData) {
-                if (store.sport.allowedSubjects.size > 1) SubjectPill(store)
-                MatchupPill(store, onOpenMatchup)
+                PillButton("All", !hasPill, "all", true, "outliers", onReset)
+                store.marketSections.firstOrNull { it.id == market }?.let {
+                    PillButton(it.title, true, it.id, namespace = "outliers") { onMarket(it.id) }
+                }
+                store.sport.allowedSubjects.filter { it != defaultSubject }.sortedByDescending { it == store.subject }.forEach { subject ->
+                    PillButton(subject.label, store.subject == subject, subject.name, namespace = "outliers") {
+                        store.subject = if (store.subject == subject) defaultSubject else subject
+                    }
+                }
+                MatchupPill(store) { focus.clearFocus(); onOpenMatchup() }
+                store.marketSections.filter { it.id != market }.forEach {
+                    PillButton(it.title, false, it.id, namespace = "outliers") { onMarket(it.id) }
+                }
             }
         }
     }
@@ -375,23 +478,6 @@ private fun SportPill(store: OutliersTrendsStore) {
                     text = { Text(s.label) },
                     leadingIcon = { Icon(sportIcon(s), null, modifier = Modifier.size(18.dp)) },
                     onClick = { store.sport = s; expanded = false },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SubjectPill(store: OutliersTrendsStore) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        PillLabel(icon = subjectIcon(store.subject), text = store.subject.label) { expanded = true }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            store.sport.allowedSubjects.forEach { subject ->
-                DropdownMenuItem(
-                    text = { Text(subject.label) },
-                    leadingIcon = { Icon(subjectIcon(subject), null, modifier = Modifier.size(18.dp)) },
-                    onClick = { store.subject = subject; expanded = false },
                 )
             }
         }
@@ -438,8 +524,7 @@ private fun PillLabel(icon: ImageVector, text: String, onClick: () -> Unit) {
 @Composable
 private fun PillContainer(onClick: () -> Unit, content: @Composable () -> Unit) {
     Row(
-        // Same capsule material as the QuickFilterField pinned directly above —
-        // see PropsScreen.PillContainer, these two rows must stay identical.
+        // Same capsule material as the QuickFilterField pinned directly above.
         Modifier
             .height(36.dp)
             .liquidGlassCapsule(null)

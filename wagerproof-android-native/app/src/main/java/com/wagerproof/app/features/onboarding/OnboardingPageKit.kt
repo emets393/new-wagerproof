@@ -15,14 +15,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import com.wagerproof.app.di.appGraph
+import com.wagerproof.app.features.agents.AgentAction
+import com.wagerproof.app.features.agents.PageAgent
+import com.wagerproof.app.features.agents.AgentMotionProvider
+import com.wagerproof.core.stores.AgentCreationStore
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,26 +46,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.onboarding.components.onboardingIcon
-import com.wagerproof.core.design.backgrounds.LocalGlyphRippleEmitter
-import com.wagerproof.core.design.components.liquidGlassBackground
-import com.wagerproof.core.design.tokens.AppColors
 import kotlinx.coroutines.delay
 
 // Shared primitives for the onboarding carousel pages — port of iOS
@@ -130,25 +132,6 @@ fun Modifier.stampEntrance(index: Int): Modifier = composed {
         }
 }
 
-// MARK: - Glyph ripple
-
-/**
- * Ripple the shared pixel background at this element's center whenever [active]
- * FLIPS (select AND deselect — any tap should feel alive). Port of iOS
- * `.glyphRipple(on:)`. The onboarding pixelwave fills the window from (0,0), so
- * the element's window-space center maps 1:1 to the field's local coordinates.
- */
-fun Modifier.glyphRipple(active: Boolean): Modifier = composed {
-    val emitter = LocalGlyphRippleEmitter.current
-    var center by remember { mutableStateOf(Offset.Zero) }
-    var last by remember { mutableStateOf(active) }
-    if (active != last) {
-        last = active
-        emitter?.emit(center)
-    }
-    onGloballyPositioned { center = it.boundsInWindow().center }
-}
-
 // MARK: - Press feedback
 
 /**
@@ -195,54 +178,85 @@ fun Modifier.onboardingPressable(
 
 // MARK: - Page scaffold
 
-/**
- * Standard page body: headline + optional subtitle above scrollable content.
- * Keeps typography identical across all survey pages. iOS
- * `OnboardingPageScaffold`.
- */
+/** Reactions follow answer changes. Entering a new page starts in a relaxed pose. */
+@Composable
+fun OnboardingFace(
+    modifier: Modifier = Modifier,
+    size: Dp = 80.dp,
+    draft: AgentCreationStore.Draft? = null,
+) {
+    val store = appGraph().onboarding
+    val step = remember { store.currentStep }
+    val (shape, tint) = when (step) {
+        OnboardingStep.TERMS -> 0 to "#15BC79"
+        OnboardingStep.BETTOR_TYPE -> 3 to "#FF7810"
+        OnboardingStep.BETTING_PITFALLS -> 2 to "#18B9D2"
+        OnboardingStep.ACQUISITION_SOURCE -> 1 to "#437BFA"
+        OnboardingStep.PRIMARY_GOAL -> 4 to "#F261A1"
+        OnboardingStep.RESEARCH_TIME, OnboardingStep.RESEARCH_COST -> 7 to "#945CFF"
+        OnboardingStep.WEEKLY_STAKES, OnboardingStep.RESEARCH_RECLAIM -> 5 to "#15BC79"
+        else -> 0 to "#437BFA"
+    }
+    val input = draft?.hashCode() ?: if (step == OnboardingStep.TERMS) {
+        store.hasCheckedTerms.hashCode()
+    } else {
+        store.survey.hashCode()
+    }
+    var lastInput by remember { mutableIntStateOf(input) }
+    var reactions by remember { mutableIntStateOf(0) }
+    LaunchedEffect(input) {
+        if (lastInput != input) {
+            reactions++
+            lastInput = input
+        }
+    }
+    val action = when {
+        reactions == 0 -> if (step == OnboardingStep.TERMS) AgentAction.Waking else AgentAction.Idle
+        reactions % 3 == 1 -> AgentAction.Wink
+        reactions % 3 == 2 -> AgentAction.Nod
+        else -> AgentAction.Bounce
+    }
+    AgentMotionProvider(LocalOnboardingPageIsActive.current && !LocalOnboardingReduceMotion.current) {
+        Box(modifier.onboardingPressable(onClickLabel = "Play agent animation") { reactions++ }) {
+            PageAgent(
+                draft?.spriteIndex ?: shape, draft?.avatarColor ?: tint, size,
+                identity = "onboarding-${step.raw}", floating = true, action = action, reaction = reactions,
+            )
+        }
+    }
+}
+
 @Composable
 fun OnboardingPageScaffold(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    showFace: Boolean = true,
+    draft: AgentCreationStore.Draft? = null,
     content: @Composable () -> Unit,
 ) {
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
+        modifier.widthIn(max = 580.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        if (showFace) OnboardingFace(Modifier.padding(top = 20.dp, bottom = 18.dp), draft = draft)
         Text(
-            text = title,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            lineHeight = 34.sp,
-            modifier = Modifier
-                .padding(top = 16.dp)
-                .padding(horizontal = 24.dp)
-                .pageEntrance(index = 0),
+            title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            textAlign = TextAlign.Center, lineHeight = 36.sp,
+            modifier = Modifier.padding(horizontal = 24.dp).padding(top = if (showFace) 0.dp else 14.dp)
+                .semantics { heading() }.pageEntrance(0),
         )
         if (subtitle != null) {
             Text(
-                text = subtitle,
-                fontSize = 16.sp,
-                color = Color.White.copy(alpha = 0.7f),
-                textAlign = TextAlign.Center,
-                lineHeight = 22.sp,
-                modifier = Modifier
-                    .padding(horizontal = 28.dp)
-                    .pageEntrance(index = 1),
+                subtitle, fontSize = 16.sp, color = Color.White.copy(alpha = .62f),
+                textAlign = TextAlign.Center, lineHeight = 22.sp,
+                modifier = Modifier.padding(horizontal = 26.dp).padding(top = 8.dp).pageEntrance(1),
             )
         }
+        Spacer(Modifier.size(18.dp))
         content()
     }
 }
-
-// MARK: - Selectable chip (icon + label pill)
 
 @Composable
 fun OnboardingChip(
@@ -250,43 +264,24 @@ fun OnboardingChip(
     isSelected: Boolean,
     modifier: Modifier = Modifier,
     icon: String? = null,
-    accent: Color = AppColors.appPrimary,
+    accent: Color = Color.White,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = modifier
-            .glyphRipple(isSelected)
-            .heightIn(min = 48.dp)
-            .liquidGlassBackground(
-                shape = CircleShape,
-                tint = if (isSelected) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f),
-            )
-            .then(if (isSelected) Modifier.border(1.5.dp, accent, CircleShape) else Modifier)
-            .padding(horizontal = 16.dp)
-            .onboardingPressable(onClickLabel = label, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        modifier.heightIn(min = 50.dp)
+            .background(if (isSelected) accent else Color.White.copy(alpha = .055f), CircleShape)
+            .border(1.dp, if (isSelected) accent else Color.White.copy(alpha = .1f), CircleShape)
+            .semantics { selected = isSelected }
+            .onboardingPressable(onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = onboardingIcon(icon),
-                contentDescription = null,
-                tint = if (isSelected) accent else Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val fg = if (isSelected) Color.Black else Color.White
+        if (icon != null) Icon(onboardingIcon(icon), null, tint = fg, modifier = Modifier.size(17.dp))
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg, textAlign = TextAlign.Center)
     }
 }
-
-// MARK: - Selectable option card (title + detail)
 
 @Composable
 fun OnboardingOptionCard(
@@ -295,50 +290,28 @@ fun OnboardingOptionCard(
     modifier: Modifier = Modifier,
     detail: String? = null,
     icon: String? = null,
-    accent: Color = AppColors.appPrimary,
+    accent: Color = Color.White,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .glyphRipple(isSelected)
-            .liquidGlassBackground(
-                shape = shape,
-                tint = if (isSelected) accent.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.05f),
-            )
-            .then(if (isSelected) Modifier.border(1.5.dp, accent, shape) else Modifier)
-            .padding(vertical = 16.dp, horizontal = 16.dp)
-            .onboardingPressable(onClickLabel = title, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = onboardingIcon(icon),
-                contentDescription = null,
-                tint = if (isSelected) accent else Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+    Column(modifier.fillMaxWidth().semantics { selected = isSelected }
+        .onboardingPressable(role = Role.RadioButton, onClickLabel = title, onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 2.dp, vertical = 15.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-            )
-            if (detail != null) {
-                Text(
-                    text = detail,
-                    fontSize = 14.sp,
-                    color = Color.White.copy(alpha = 0.6f),
-                )
+            if (icon != null) {
+                Icon(onboardingIcon(icon), null, tint = if (isSelected) accent else Color.White.copy(alpha = .62f), modifier = Modifier.size(23.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                if (detail != null) Text(detail, fontSize = 15.sp, color = Color.White.copy(alpha = .62f), lineHeight = 20.sp)
+            }
+            Box(Modifier.size(24.dp)) {
+                if (isSelected) Icon(Icons.Rounded.Check, null, tint = Color.White)
             }
         }
+        HorizontalDivider(color = Color.White.copy(alpha = .09f))
     }
 }
 
@@ -378,96 +351,6 @@ fun parseEmphasisRuns(markdown: String): List<Pair<String, Boolean>> {
     return runs
 }
 
-// MARK: - Marker row (icon + per-line highlighter blobs)
-
-/**
- * A benefit styled like a highlighter swipe: colored copy sitting on dark,
- * soft-edged "marker" blobs that hug each line individually, with a matching
- * colored icon tile that alternates sides row-to-row for a zig-zag. Bold runs
- * render at full color and extra-heavy weight (the stat is the loudest thing on
- * the line) while base copy sits a shade dimmer. Port of iOS `OnboardingMarkerRow`.
- *
- * [lines] is one markdown string per rendered line (`**bold**` for emphasis) —
- * authored explicitly so each line gets its own hugging blob; keep them short so
- * they stay single-line on small screens.
- */
-@Composable
-fun OnboardingMarkerRow(
-    icon: String,
-    lines: List<String>,
-    color: Color,
-    modifier: Modifier = Modifier,
-    /** Flip the icon + text to the trailing edge — alternate per row. */
-    iconTrailing: Boolean = false,
-) {
-    // Charcoal a touch lighter than the backdrop so it reads as a marker swipe;
-    // the slight transparency lets the pixelwave shimmer through.
-    val blobFill = Color(0xFF212121).copy(alpha = 0.9f)
-
-    val iconTile: @Composable () -> Unit = {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .background(blobFill, RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = onboardingIcon(icon),
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(30.dp),
-            )
-        }
-    }
-
-    val markerText: @Composable () -> Unit = {
-        // spacing 0 so the per-line blobs touch and read as one unified marker;
-        // each line steps in from the aligned edge for the reference's stagger.
-        Column(
-            horizontalAlignment = if (iconTrailing) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            lines.forEachIndexed { index, line ->
-                Text(
-                    text = buildAnnotatedString {
-                        parseEmphasisRuns(line).forEach { (text, bold) ->
-                            withStyle(
-                                SpanStyle(
-                                    color = if (bold) color else color.copy(alpha = 0.72f),
-                                    fontWeight = if (bold) FontWeight.Black else FontWeight.SemiBold,
-                                ),
-                            ) { append(text) }
-                        }
-                    },
-                    fontSize = 19.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .offset(x = (index * if (iconTrailing) -24 else 24).dp)
-                        .background(blobFill, RoundedCornerShape(11.dp))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
-            }
-        }
-    }
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (iconTrailing) {
-            Spacer(Modifier.weight(1f))
-            markerText()
-            iconTile()
-        } else {
-            iconTile()
-            markerText()
-            Spacer(Modifier.weight(1f))
-        }
-    }
-}
-
 // MARK: - Feature row (icon + title + copy)
 
 @Composable
@@ -476,51 +359,20 @@ fun OnboardingFeatureRow(
     title: String,
     text: String,
     modifier: Modifier = Modifier,
-    accent: Color = AppColors.appPrimary,
+    accent: Color = Color.White,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .liquidGlassBackground(
-                shape = RoundedCornerShape(16.dp),
-                tint = Color.White.copy(alpha = 0.06f),
-            )
-            .padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .liquidGlassBackground(
-                    shape = RoundedCornerShape(12.dp),
-                    tint = accent.copy(alpha = 0.18f),
-                ),
-            contentAlignment = Alignment.Center,
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Icon(
-                imageVector = onboardingIcon(icon),
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(20.dp),
-            )
+            Icon(onboardingIcon(icon), null, tint = accent.copy(alpha = .76f), modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(text, fontSize = 15.sp, color = Color.White.copy(alpha = .62f), lineHeight = 20.sp)
+            }
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-            )
-            Text(
-                text = text,
-                fontSize = 14.sp,
-                color = Color.White.copy(alpha = 0.7f),
-                lineHeight = 20.sp,
-            )
-        }
+        HorizontalDivider(color = Color.White.copy(alpha = .09f))
     }
 }

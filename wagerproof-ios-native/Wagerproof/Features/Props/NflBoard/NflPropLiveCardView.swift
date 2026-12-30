@@ -7,105 +7,117 @@ import WagerproofStores
 struct NflPropLiveCardView: View {
     let playerId: String
     let board: NflPropBoardStore
+    private let initialMarket: String
     @State private var marketKey: String
     @State private var trends: NFLPropTrendsDetail?
     @State private var fetchedPage: NFLPropPlayerPage?
+    @State private var finished = false
 
     init(selection: NflBoardSelection, board: NflPropBoardStore) {
         self.playerId = selection.playerId
         self.board = board
+        initialMarket = selection.market
         _marketKey = State(initialValue: selection.market)
     }
+
+    #if DEBUG
+    var boardSample: NFLPropPlayerPage?
+    #endif
 
     private var page: NFLPropPlayerPage? { board.page(id: playerId) ?? fetchedPage }
 
     var body: some View {
-        ScrollView(.vertical) {
+        Group {
             if let page {
-                VStack(alignment: .leading, spacing: 14) {
-                    marketChips(page)
-                    if let spot = board.spotlight(playerId: playerId, market: marketKey) {
-                        spotlightCard(spot)
+                let markets = page.markets.filter { $0.key == initialMarket } + page.markets.filter { $0.key != initialMarket }
+                PropDetailPage(name: page.playerName,
+                               subtitle: [page.position, LiveMarketWidget.matchupTitle(page), NflPropBoardCopy.kickoffLabel(page.kickoff)]
+                                   .compactMap { $0 }.joined(separator: " · "),
+                               team: NFLTeamColors.colors(for: page.team ?? "").primary,
+                               opponent: NFLTeamColors.colors(for: page.opponent ?? "").primary,
+                               markets: markets.map { PropMarketOption(id: $0.key, label: $0.label) },
+                               selected: $marketKey) { size in
+                    NFLPlayerHeadshot(playerName: page.playerName, playerId: playerId, headshotUrl: page.headshotUrl, size: size)
+                } content: { key in
+                    if let market = markets.first(where: { $0.key == key }) {
+                        LiveMarketWidget(page: page, market: market, board: board, trends: trends)
                     }
-                    contextBlock(page)
-                    trenchesBlock(page)
-                    coverageBlock(page)
-                    numberBlock(page)
-                    if wheel(page) != nil { usageBlock(page) }
-                    gameLogBlock(page)
-                    matchupBlock(page)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 110)
             } else {
-                ProgressView("Loading the card")
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 40)
+                if finished {
+                    ContentUnavailableView("Player unavailable", systemImage: "person.crop.circle.badge.questionmark")
+                } else {
+                    ProgressView("Loading player")
+                }
             }
         }
-        .background(Color.appSurface.ignoresSafeArea())
-        .navigationTitle(page?.playerName ?? "Player")
-        .navigationBarTitleDisplayMode(.inline)
         .task(id: playerId) {
+            #if DEBUG
+            if ScreenshotHarness.isActive, let sample = boardSample {
+                fetchedPage = sample
+                return
+            }
+            #endif
             let bundle = await NFLPropPageService.shared.detail(playerId: playerId)
             fetchedPage = bundle.page
             trends = bundle.trends
-            if marketKey.isEmpty, let first = (bundle.page ?? page)?.markets.first(where: \.isPosted)?.key {
+            finished = true
+            if let page, !page.markets.contains(where: { $0.key == marketKey }), let first = page.markets.first(where: \.isPosted)?.key ?? page.markets.first?.key {
                 marketKey = first
             }
         }
     }
+}
 
-    private func marketChips(_ page: NFLPropPlayerPage) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(page.markets) { market in
-                    let on = market.key == marketKey
-                    let quote = board.quote(playerId: page.playerId, market: market.key)
-                    Button {
-                        marketKey = market.key
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(NflPropBoardCopy.compactMarket(market.label))
-                                .font(.system(size: 12, weight: .bold))
-                            HStack(spacing: 4) {
-                                if let book = heroBook(market, quote) {
-                                    SportsbookLogoView(logoURL: nil, bookKey: book, bookName: book, style: .compact)
-                                        .frame(width: 14, height: 14)
-                                }
-                                if let line = market.line {
-                                    Text(NflPropBoardCopy.formatLine(line))
-                                        .foregroundStyle(NflCardInk.line)
-                                }
-                                if let over = market.overPrice {
-                                    Text("O \(american(over))")
-                                }
-                                if let under = market.underPrice {
-                                    Text("U \(american(under))")
-                                }
-                            }
-                            .font(.system(size: 11, weight: .semibold))
-                        }
-                        .foregroundStyle(on ? Color.appPrimary : Color.appTextPrimary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .liquidGlassBackground(in: Capsule(), interactive: true)
-                        .overlay(Capsule().stroke(on ? Color.appPrimary : Color.appBorder.opacity(0.35), lineWidth: on ? 1.5 : 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!market.isPosted)
-                }
+private struct LiveMarketWidget: View {
+    let page: NFLPropPlayerPage
+    let market: NFLPropPageMarket
+    let board: NflPropBoardStore
+    let trends: NFLPropTrendsDetail?
+    private var playerId: String { page.playerId }
+    private var marketKey: String { market.key }
+
+    var body: some View {
+        let values = (trends?.recentGameLog ?? []).prefix(10).reversed().compactMap { $0.actuals[marketKey] }
+        let line = marketKey == "player_anytime_td" ? 0.5 : market.line
+        let quote = board.quote(playerId: playerId, market: marketKey)
+        let over = PropLinePrice(line: quote?.overLine, odds: quote?.overPrice.flatMap { Int(exactly: $0.rounded()) }, book: quote?.overBook)
+        let under = PropLinePrice(line: quote?.underLine, odds: quote?.underPrice.flatMap { Int(exactly: $0.rounded()) }, book: quote?.underBook)
+        PropMarketWidget(label: market.label, values: values, threshold: line,
+                         projection: page.projection[marketKey], isTouchdown: marketKey == "player_anytime_td",
+                         canAdjust: market.isPosted, overs: [over].compactMap { $0 }, unders: [under].compactMap { $0 }) { adjustment, scrubber in
+            let team = page.team ?? ""
+            let opponent = page.opponent ?? ""
+            let game = NFLPlayerProps.synthesizedGameId(season: page.season, week: page.week,
+                                                          team: team, opponent: opponent, isHome: page.isHome)
+            PropPrices(sport: .nfl, player: page.playerName, playerID: playerId,
+                       gameID: game, team: team, opponent: opponent,
+                       date: "", time: page.kickoff, market: marketKey, label: market.label,
+                       postedLine: market.isPosted ? market.line : nil, adjustment: adjustment, scrubber: scrubber, over: market.overPrice, under: market.underPrice,
+                       overBook: quote?.overLine == market.line && quote?.overPrice == market.overPrice.map(Double.init) ? quote?.overBook : nil,
+                       underBook: quote?.underLine == market.line && quote?.underPrice == market.underPrice.map(Double.init) ? quote?.underBook : nil)
+        } analysis: { _ in
+            if let spot = board.spotlight(playerId: playerId, market: marketKey) {
+                spotlightCard(spot)
             }
+            numberBlock(page)
+            gameLogBlock(page)
+            contextBlock(page)
+            trenchesBlock(page)
+            coverageBlock(page)
+            if wheel(page) != nil { usageBlock(page) }
+            matchupBlock(page)
         }
     }
 
     @ViewBuilder
     private func spotlightCard(_ spot: NflPropSpotlightRow) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        PropSection(title: "Spotlight" + (spot.boardRank.map { " #\($0)" } ?? ""),
+                    help: "The board ranks these plays using the factors listed below. The result tracks the original selection.") {
             HStack {
-                Text("🔦 Spotlight · #\(spot.boardRank ?? 0)")
-                    .font(.system(size: 13, weight: .bold))
+                if let side = spot.side {
+                    Text([side.capitalized, spot.line.map { NflPropBoardCopy.formatLine($0) }].compactMap { $0 }.joined(separator: " ")).matchupTitle()
+                }
                 Spacer()
                 resultBadge(spot.result)
             }
@@ -123,9 +135,6 @@ struct NflPropLiveCardView: View {
                 }
             }
         }
-        .padding(14)
-        .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(NflCardInk.green, lineWidth: 1.5))
     }
 
     private func contextBlock(_ page: NFLPropPlayerPage) -> some View {
@@ -133,7 +142,7 @@ struct NflPropLiveCardView: View {
         return card("Context") {
             HStack(spacing: 8) {
                 GameCardTeamAvatar(teamName: page.team ?? "", sport: "nfl", size: 28)
-                Text(matchupTitle(page))
+                Text(Self.matchupTitle(page))
                     .font(.system(size: 15, weight: .bold))
                 GameCardTeamAvatar(teamName: page.opponent ?? "", sport: "nfl", size: 28)
             }
@@ -162,7 +171,7 @@ struct NflPropLiveCardView: View {
         let sentence = trenchSentence(page)
         let traits = rankedTraits(page)
         if sentence != nil || !traits.isEmpty {
-            card("The trenches") {
+            card("The Trenches") {
                 if let sentence {
                     Text("The line and the front")
                         .font(.system(size: 13, weight: .bold))
@@ -212,43 +221,17 @@ struct NflPropLiveCardView: View {
         }
     }
 
-    private func numberBlock(_ page: NFLPropPlayerPage) -> some View {
-        let market = page.markets.first { $0.key == marketKey }
-        let quote = board.quote(playerId: page.playerId, market: marketKey)
-        let baseline = baselineValue(page)
-        let line = market?.line
-        let gap = baseline.flatMap { base in line.map { base - $0 } }
-        return card("The number") {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let line {
-                    Text(NflPropBoardCopy.formatLine(line))
-                        .font(.system(size: 34, weight: .black, design: .rounded))
-                        .foregroundStyle(NflCardInk.line)
-                } else {
-                    Text("no line yet")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Color.appTextMuted)
+    @ViewBuilder private func numberBlock(_ page: NFLPropPlayerPage) -> some View {
+        if let baseline = baselineValue(page),
+           let line = page.markets.first(where: { $0.key == marketKey && $0.isPosted })?.line {
+            let gap = baseline - line
+            card("Baseline") {
+                HStack {
+                    Text(NflPropBoardCopy.formatLine(baseline)).matchupTitle()
+                    Spacer()
+                    Text(gap == 0 ? "At the line" : "\(NflPropBoardCopy.formatLine(abs(gap))) \(gap > 0 ? "above" : "below") the line")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
-                if let market, let book = heroBook(market, quote) {
-                    SportsbookLogoView(logoURL: nil, bookKey: book, bookName: book, style: .regular)
-                        .frame(width: 22, height: 22)
-                }
-            }
-            if let market {
-                HStack(spacing: 12) {
-                    if let over = market.overPrice { Text("Over \(american(over))") }
-                    if let under = market.underPrice { Text("Under \(american(under))") }
-                }
-                .font(.system(size: 13, weight: .semibold))
-            }
-            if let gap, let line {
-                let wash = abs(gap) < (marketKey.contains("yds") ? 0.5 : abs(line) * 0.03)
-                Text(wash ? "wash vs his baseline" : "\(gap > 0 ? "+" : "−")\(String(format: "%.1f", abs(gap))) vs his baseline")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(wash ? Color.appTextMuted : (gap > 0 ? NflCardInk.green : NflCardInk.red))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.appSurfaceMuted, in: Capsule())
             }
         }
     }
@@ -275,7 +258,7 @@ struct NflPropLiveCardView: View {
 
     private func gameLogBlock(_ page: NFLPropPlayerPage) -> some View {
         let weeks = gradedWeeks()
-        return card("Every game against that week's number") {
+        return card("Game Log") {
             if weeks.isEmpty {
                 Text("This market is not charted.")
                     .font(.system(size: 13))
@@ -344,15 +327,17 @@ struct NflPropLiveCardView: View {
         }
     }
 
-    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 16, weight: .bold))
-            content()
+    private func card<Content: View>(_ title: String, @ViewBuilder content: @escaping () -> Content) -> some View {
+        let help: String = switch title {
+        case "Context": "Game time, opponent and conditions that can affect playing time and volume."
+        case "The Trenches": "Compare the blocking and defensive fronts. Pressure can change both passing time and rushing lanes."
+        case "Coverage": "These are the looks the defense uses most often. The mix can change with personnel and game situation."
+        case "Baseline": "The gap compares today’s posted line with the player’s historical baseline for this stat."
+        case "Usage": "The share of team opportunities shows how much the offense has depended on this player."
+        case "Game Log": "Each game is compared with the line posted for that week. Different weeks can have different thresholds."
+        default: "This split compares the player’s production in a specific matchup or situation with his normal workload. Check the sample size before drawing conclusions."
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(light: 0xFFFFFF, dark: 0x202024), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.appBorder.opacity(0.6), lineWidth: 1))
+        return PropSection(title: title, help: help, content: content)
     }
 
     private func resultBadge(_ result: String?) -> some View {
@@ -428,27 +413,7 @@ struct NflPropLiveCardView: View {
         return out
     }
 
-    private func american(_ price: Int) -> String {
-        price > 0 ? "+\(price)" : "\(price)"
-    }
-
-    private func heroBook(_ market: NFLPropPageMarket, _ quote: NflPropBookQuote?) -> String? {
-        guard let quote else { return nil }
-        var books: [String] = []
-        if linesMatch(quote.overLine, market.line), let book = quote.overBook { books.append(book) }
-        if linesMatch(quote.underLine, market.line), let book = quote.underBook, book != quote.overBook { books.append(book) }
-        let have = Set(books.map { $0.lowercased() })
-        if have.contains("draftkings") { return "draftkings" }
-        if have.contains("fanduel") { return "fanduel" }
-        return nil
-    }
-
-    private func linesMatch(_ book: Double?, _ page: Double?) -> Bool {
-        guard let book, let page else { return book == nil && page == nil }
-        return book == page
-    }
-
-    private func matchupTitle(_ page: NFLPropPlayerPage) -> String {
+    static func matchupTitle(_ page: NFLPropPlayerPage) -> String {
         let away = page.isHome == true ? (page.opponent ?? "") : (page.team ?? "")
         let home = page.isHome == true ? (page.team ?? "") : (page.opponent ?? "")
         return "\(away) at \(home)"
@@ -633,7 +598,7 @@ struct NflPropLiveCardView: View {
 
     private func gradedWeeks() -> [LogWeek] {
         let games = trends?.recentGameLog ?? []
-        let current = games.filter { $0.season == (page?.season ?? 0) && $0.actuals[marketKey] != nil && $0.lines[marketKey] != nil }
+        let current = games.filter { $0.season == page.season && $0.actuals[marketKey] != nil && $0.lines[marketKey] != nil }
         let source = current.count >= 8 ? current : games
         let weeks = source.compactMap { game -> LogWeek? in
             guard let actual = game.actuals[marketKey], let line = game.lines[marketKey] else { return nil }

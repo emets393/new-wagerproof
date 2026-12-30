@@ -17,7 +17,7 @@
 // =============================================================================
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import {
   ANDROID_CHANNEL_ID,
   EXPO_CHANNEL_ID,
@@ -66,11 +66,11 @@ serve(async (req) => {
     console.log(`[push-notify] Processing run_id=${run_id}`);
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
-    const supabaseClient = createClient(supabaseUrl, serviceKey);
+    const supabaseClient = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
     const { data: run, error: runError } = await supabaseClient
       .from('agent_generation_runs')
-      .select('id, user_id, avatar_id, status, generation_type, picks_generated')
+      .select('id, user_id, avatar_id, status, generation_type, picks_generated, request_idempotency_key')
       .eq('id', run_id)
       .single();
 
@@ -87,6 +87,12 @@ serve(async (req) => {
     if (run.generation_type !== 'auto') {
       console.log(`[push-notify] Run ${run_id} type=${run.generation_type}, skipping`);
       return jsonResponse({ status: 'skipped', reason: 'not_auto_generation' });
+    }
+
+    // First-open research updates Home in place. It does not opt an owner
+    // into the scheduled Autopilot notification channel.
+    if (run.request_idempotency_key?.startsWith('home-open:')) {
+      return jsonResponse({ status: 'skipped', reason: 'home_open' });
     }
 
     if (!run.picks_generated || run.picks_generated <= 0) {
@@ -113,7 +119,7 @@ serve(async (req) => {
 
     const { data: tokens, error: tokensError } = await supabaseClient
       .from('user_push_tokens')
-      .select('id, expo_push_token, platform')
+      .select('id, expo_push_token, platform, apns_env')
       .eq('user_id', run.user_id)
       .eq('is_active', true);
 
@@ -233,7 +239,7 @@ interface NotificationRecord {
 }
 
 async function recordNotification(
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient,
   record: NotificationRecord
 ) {
   try {

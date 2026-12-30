@@ -54,9 +54,7 @@ struct GameRowCard: View {
                 // Agent consensus is the single standardized signal row for
                 // list cards across MLB, NFL, and CFB. It stays separate from
                 // the compact model-prediction pills above.
-                if let consensus = model.consensus {
-                    AgentConsensusStrip(consensus: consensus)
-                }
+                FeedConsensusRow(consensus: model.consensus)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()

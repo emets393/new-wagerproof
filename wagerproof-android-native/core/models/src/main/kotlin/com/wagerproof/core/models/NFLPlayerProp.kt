@@ -230,6 +230,7 @@ data class NFLPropPlayer(
     val practiceStatus: String?,
     /** Markets ordered by `NFLPlayerProps.marketOrder` (then alphabetically). */
     val markets: List<NFLPropMarket>,
+    val boardSide: NflBoardSide? = null,
 ) {
     val id: String get() = "$gameId-${playerId ?: playerName}"
 

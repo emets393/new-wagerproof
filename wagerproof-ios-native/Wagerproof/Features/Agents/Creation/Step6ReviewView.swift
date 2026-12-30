@@ -38,13 +38,8 @@ struct Step6ReviewView: View {
             // Preview / summary Section — avatar + name + archetype + sports.
             Section {
                 HStack(alignment: .center, spacing: 16) {
-                    ZStack {
-                        avatarGradient
-                            .frame(width: 64, height: 64)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        PixelSpriteAvatar(spriteIndex: AgentSpriteIndex.forSeed(store.draft.name))
-                            .padding(4)
-                    }
+                    AgentMascot(index: store.draft.spriteIndex ?? 0,
+                                color: AgentColorPalette.primary(for: store.draft.avatarColor), size: 64)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(store.draft.name.isEmpty ? "Agent Name" : store.draft.name)
                             .font(.system(size: 24, weight: .heavy))
@@ -114,10 +109,10 @@ struct Step6ReviewView: View {
             Section {
                 Toggle(isOn: autoGenerateBinding) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Auto-Generate Picks")
+                        Text("Start on Autopilot")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color.appTextPrimary)
-                        Text("Let this agent automatically generate picks each day based on its settings")
+                        Text("Check when you open the app, or at the backup time if you haven’t opened it yet. Turn off to start paused.")
                             .font(.footnote)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +127,7 @@ struct Step6ReviewView: View {
                         timePickerOpen = true
                     } label: {
                         HStack {
-                            Text("Preferred Time")
+                            Text("Backup time")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Color.appTextPrimary)
                             Spacer()
@@ -140,7 +135,7 @@ struct Step6ReviewView: View {
                                 Image(systemName: "clock")
                                     .font(.system(size: 14))
                                     .foregroundStyle(Color(hex: 0x00E676))
-                                Text("\(store.draft.autoGenerateTime) \(AgentTimezoneOption.abbr(for: store.draft.autoGenerateTimezone))")
+                                Text("\(AgentTimezoneOption.displayTime(store.draft.autoGenerateTime)) \(AgentTimezoneOption.abbr(for: store.draft.autoGenerateTimezone))")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(Color.appTextPrimary)
                             }
@@ -164,7 +159,7 @@ struct Step6ReviewView: View {
                         Text("\(liveAutoAgentsCount)/\(max) live auto agents running")
                             .font(.system(size: 16, weight: .heavy))
                             .foregroundStyle(Color.appTextPrimary)
-                        Text("This new agent will start in manual mode. Turn off one live auto agent to free up a slot later.")
+                        Text("This agent will start paused. Pause another active agent to free up a slot.")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.appTextSecondary)
                     }
@@ -269,28 +264,6 @@ struct Step6ReviewView: View {
     }
 
     // MARK: - Helpers
-
-    private var avatarGradient: some View {
-        gradientView(for: store.draft.avatarColor)
-    }
-
-    @ViewBuilder
-    private func gradientView(for raw: String) -> some View {
-        if raw.hasPrefix("gradient:") {
-            let stripped = String(raw.dropFirst("gradient:".count))
-            let parts = stripped.split(separator: ",")
-            let colors: [Color] = parts.compactMap { Color(hexString: String($0)) }
-            if colors.count >= 2 {
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            } else if let first = colors.first {
-                first
-            } else {
-                Color(hex: 0x6366F1)
-            }
-        } else {
-            Color(hexString: raw) ?? Color(hex: 0x6366F1)
-        }
-    }
 
     private var hasCustomInsights: Bool {
         let i = store.draft.customInsights

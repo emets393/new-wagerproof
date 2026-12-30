@@ -2,7 +2,7 @@ import SwiftUI
 import WagerproofDesign
 import WagerproofStores
 
-/// Shared chrome for the main tab pages (Games · Props · Agents · Outliers).
+/// Shared chrome for the main tab pages (Home · Agents · Outliers).
 ///
 /// The layout the app uses on every main tab:
 ///   - Top-leading: the stylized `WagerProofWordmark` — a passive brand mark

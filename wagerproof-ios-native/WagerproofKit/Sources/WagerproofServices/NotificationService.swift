@@ -118,12 +118,24 @@ public final class NotificationService: @unchecked Sendable {
         #endif
     }
 
+    /// APNs permission can remain granted when someone disables push in
+    /// Settings. Keep that choice across foreground refreshes and token rotation.
+    /// Absence means the user has never explicitly opted out on this device.
+    public static func pushDisabled(for userId: UUID, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: "push.disabled." + userId.uuidString.lowercased())
+    }
+
+    public static func setPushDisabled(_ disabled: Bool, for userId: UUID, defaults: UserDefaults = .standard) {
+        defaults.set(disabled, forKey: "push.disabled." + userId.uuidString.lowercased())
+    }
+
     /// Register the device's APNs token with Supabase. Mirrors the RN
     /// `registerPushToken(userId)` upsert byte-for-byte. The push-token write
     /// is best-effort: if the token isn't ready yet (registerForRemote in
     /// flight) we ask APNs again and skip the upsert — `didRegister` will
     /// retry once the hex token lands.
     public func registerPushToken(userId: UUID) async {
+        guard !Self.pushDisabled(for: userId) else { return }
         guard let token = cachedDeviceToken else {
             await requestRemoteNotificationRegistrationIfPermitted()
             return
@@ -134,11 +146,14 @@ public final class NotificationService: @unchecked Sendable {
             platform: .ios,
             deviceName: PushTokenRegistrar.deviceModelName()
         )
+        // The user could switch off while the registration was in flight.
+        if Self.pushDisabled(for: userId) { await deactivatePushTokens(userId: userId) }
     }
 
     /// Re-ask APNs (token rotation) and upsert if a token is already cached.
     /// Called on sign-in and every foreground `.active`.
     public func refreshRegistrationIfPermitted(userId: UUID) async {
+        guard !Self.pushDisabled(for: userId) else { return }
         await requestRemoteNotificationRegistrationIfPermitted()
         await registerPushToken(userId: userId)
     }

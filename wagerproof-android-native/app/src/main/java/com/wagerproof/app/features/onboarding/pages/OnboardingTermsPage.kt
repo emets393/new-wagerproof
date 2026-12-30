@@ -4,13 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
+import com.wagerproof.app.features.onboarding.OnboardingFace
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,8 +36,6 @@ import com.wagerproof.app.di.appGraph
 import com.wagerproof.app.features.onboarding.components.onboardingIcon
 import com.wagerproof.app.features.onboarding.onboardingPressable
 import com.wagerproof.app.features.onboarding.pageEntrance
-import com.wagerproof.core.design.components.liquidGlassBackground
-import com.wagerproof.core.design.tokens.AppColors
 
 /**
  * Page 1 — Terms acceptance. Port of iOS `OnboardingTermsPage.swift`. User must
@@ -61,20 +60,22 @@ fun OnboardingTermsPage(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.widthIn(max = 580.dp).fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        OnboardingFace(Modifier.padding(top = 10.dp, bottom = 6.dp), size = 56.dp)
         Text(
             text = "Terms and Conditions",
-            fontSize = 22.sp,
+            textAlign = TextAlign.Center,
+            fontSize = 26.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,
             modifier = Modifier.padding(top = 8.dp, bottom = 6.dp).pageEntrance(0),
         )
         Text(
-            text = "Please read through our terms and conditions before continuing",
+            text = "Read the agreement before continuing.",
             fontSize = 14.sp,
-            color = Color.White.copy(alpha = 0.8f),
+            color = Color.White.copy(alpha = 0.62f),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp).pageEntrance(1),
         )
@@ -85,9 +86,9 @@ fun OnboardingTermsPage(modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(onboardingIcon("chevron.down"), null, tint = AppColors.appPrimary, modifier = Modifier.size(16.dp))
-                Text("Scroll down to continue", fontSize = 14.sp, color = AppColors.appPrimary)
-                Icon(onboardingIcon("chevron.down"), null, tint = AppColors.appPrimary, modifier = Modifier.size(16.dp))
+                Icon(onboardingIcon("chevron.down"), null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Text("Scroll down to continue", fontSize = 14.sp, color = Color.White)
+                Icon(onboardingIcon("chevron.down"), null, tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
 
@@ -95,9 +96,9 @@ fun OnboardingTermsPage(modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 320.dp)
+                .weight(1f)
                 .padding(horizontal = 24.dp, vertical = 10.dp)
-                .liquidGlassBackground(shape = RoundedCornerShape(12.dp), tint = Color.White.copy(alpha = 0.05f))
+                .background(Color.White.copy(alpha = .04f), RoundedCornerShape(16.dp))
                 .verticalScroll(scrollState)
                 .padding(12.dp)
                 .pageEntrance(2),
@@ -114,15 +115,15 @@ fun OnboardingTermsPage(modifier: Modifier = Modifier) {
                     text = section.title,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.appPrimary,
+                    color = Color.White,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 section.paragraphs.forEach { para ->
                     Text(
                         text = para,
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.9f),
-                        lineHeight = 20.sp,
+                        fontSize = 14.sp,
+                        color = Color.White.copy(alpha = 0.72f),
+                        lineHeight = 21.sp,
                     )
                 }
             }
@@ -155,7 +156,7 @@ fun OnboardingTermsPage(modifier: Modifier = Modifier) {
             Icon(
                 imageVector = onboardingIcon(if (store.hasCheckedTerms) "checkmark.square.fill" else "square"),
                 contentDescription = null,
-                tint = if (store.hasScrolledTermsToBottom) AppColors.appPrimary else Color.Gray,
+                tint = if (store.hasScrolledTermsToBottom) Color.White else Color.Gray,
                 modifier = Modifier.size(24.dp),
             )
             Text(

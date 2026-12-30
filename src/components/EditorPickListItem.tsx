@@ -389,6 +389,7 @@ export function EditorPickListItem({ pick, gameData, onUpdate, onEdit }: EditorP
            {pick.is_published && (
              <SportsbookButtons
                pickId={pick.id}
+               gameId={pick.game_id}
                gameType={pick.game_type}
                awayTeam={gameData.away_team}
                homeTeam={gameData.home_team}

@@ -17,39 +17,40 @@ below.
 
 ## The post-onboarding gate is remote-configured
 
-`PostOnboardingPaywall` reads two booleans off the **placement offering's
+`PostOnboardingPaywall` reads one boolean off the **placement offering's
 metadata** (`onboarding` placement), so the owner can change behaviour from the
-RevenueCat dashboard with no app release. Both defaults match iOS exactly:
+RevenueCat dashboard with no app release. The default matches iOS:
 
 | Key | Default when absent | Effect |
 |---|---|---|
 | `custom_paywall_enabled` | **true** | `true` → the custom Compose checkout (`CustomPaywallView`). `false` is the kill switch back to the RevenueCatUI template. |
-| `paywall_close_enabled` | **false (HARD)** | `false` → no ✕ **and** back is swallowed. `true` softens the gate (e.g. an App Review build). |
 
 Metadata booleans are parsed by `PaywallPlanResolver.metadataBoolean`, which
 accepts only real booleans and `0`/`1` numbers — the same values iOS's
 `as? Bool` NSNumber bridge accepts. A value typed as the string `"true"`
-resolves to the DEFAULT on both platforms, so a dashboard typo cannot
-accidentally open the hard gate.
+resolves to the DEFAULT on both platforms.
 
-### The hard gate has exactly one escape
+### The gate is soft
 
-`paywall_close_enabled = false` removes the ✕ *and* neuters back. The only
-unconditional way out is the error/timeout surface's **"Continue without
-subscription"**, which fires when the offering fetch fails or exceeds the 10 s
-watchdog — a user must never be stranded on a paywall that could not load.
+Every renderer and the loading state draw an ✕, and the error surface adds
+"Continue without subscription". Metadata can't harden it: `paywall_close_enabled`
+is no longer read. Back does what the ✕ does. `RootHost` handles it, because
+falling through reaches `MainScaffold`'s handler, which is disabled at the Games
+tab root, so back would finish the Activity.
 
-Back is gated in `RootHost` via `onCloseEnabledChanged`, not independently:
+## What a free account sees
 
-```
-ModalOverlay(onBack = { if (paywallCloseEnabled) dismissPaywall() }) { … }
-```
+Both free cohorts (legacy free, `isTieredCustomer = false`, and new free) get the same:
 
-The handler stays **registered** either way. Swallowing back is the point —
-letting it fall through reaches `MainScaffold`'s handler, which is disabled at
-the Games tab root (exactly where a freshly onboarded user lands), so back would
-finish the Activity. `paywallCloseEnabled` starts `false`, so the gate is hard
-while the offering is still loading.
+| Surface | Free | Unlocks with |
+|---|---|---|
+| Home | `HomeFeedStore.freePicks` (five game picks, no agent picks). Search, sort, view and pills open the plan picker | Standard |
+| Outliers | Parlay God, including ticket details | Premium for trends |
+| Agents | Roster, leaderboard and profiles | Pro for all picks, the owner's own included |
+
+`isTierRestricted` is **false for legacy free**, so a gate built on it lets that
+cohort through. Use `hasAccess(tier)`, or `TieredAccessGate(includesLegacyFree = true)`,
+when both cohorts must be locked.
 
 ## Custom checkout
 

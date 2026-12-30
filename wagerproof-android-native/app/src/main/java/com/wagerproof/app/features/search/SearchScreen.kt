@@ -41,15 +41,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.agents.components.AgentRowCard
+import com.wagerproof.app.features.agents.AgentFormScope
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentMotionProvider
+import com.wagerproof.app.features.agents.RosterAgent
 import com.wagerproof.app.features.cfb.CFBGameCard
 import com.wagerproof.app.features.components.QuickFilterField
 import com.wagerproof.app.features.gamecards.GameCardShimmer
@@ -96,6 +97,12 @@ import com.wagerproof.core.stores.ParlayGodStore
 import com.wagerproof.core.stores.PropsStore
 import com.wagerproof.core.stores.SearchStore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.wagerproof.app.features.props.MLBPropFeedFilters
+import com.wagerproof.app.features.home.HomePropDestination
+import com.wagerproof.app.features.home.HomePropPage
+import com.wagerproof.core.stores.SearchMarket
 
 /**
  * Cross-product Search tab. This is the Compose counterpart of iOS
@@ -131,7 +138,37 @@ fun SearchScreen(
     var selectedTrend by remember { mutableStateOf<SearchStore.SearchResult.Trend?>(null) }
     var selectedParlay by remember { mutableStateOf<ParlayTicket?>(null) }
     var showParlayPaywall by remember { mutableStateOf(false) }
-    val hasFullScreenDetail = selectedMlbProp != null || selectedNflProp != null
+    var selectedNBA by remember { mutableStateOf<HomePropDestination.Nba?>(null) }
+    val hasFullScreenDetail = selectedMlbProp != null || selectedNflProp != null || selectedNBA != null
+    val canSeeMarkets = !graph.proAccess.isLoading && graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)
+    val wantsMarkets = canSeeMarkets && (search.debouncedQuery.isNotBlank() || search.browseScope == SearchStore.SearchScope.Players)
+    val searchList = androidx.compose.foundation.lazy.rememberLazyListState()
+    var expanded by remember(search.debouncedQuery, search.browseScope) { mutableStateOf(false) }
+    val searchScope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val games = graph.games.games.nba
+    var indexing by remember(wantsMarkets, graph.props.nflPlayers, graph.props.matchups, graph.homeFeed.nbaRows, games) {
+        mutableStateOf(wantsMarkets)
+    }
+    var index by remember { mutableStateOf(emptyList<SearchMarket>()) }
+    LaunchedEffect(wantsMarkets, graph.props.nflPlayers, graph.props.matchups, graph.homeFeed.nbaRows, games) {
+        if (!wantsMarkets) { index = emptyList(); return@LaunchedEffect }
+        val nfl = graph.props.nflPlayers
+        val mlb = graph.props.matchups
+        val nba = graph.homeFeed.nbaRows
+        index = withContext(Dispatchers.Default) {
+            val teams = games.flatMap { listOf(it.homeAbbr to it.homeTeam, it.awayAbbr to it.awayTeam) }.toMap()
+            SearchMarket.index(nfl, mlb, nba, teams)
+        }
+        indexing = false
+    }
+    LaunchedEffect(wantsMarkets, search.debouncedQuery) {
+        if (wantsMarkets && !graph.homeFeed.isFixture) {
+            searchScope.launch { graph.props.refreshMLB() }
+            searchScope.launch { graph.props.refreshNFL() }
+            searchScope.launch { graph.homeFeed.refreshNba() }
+        }
+    }
 
     LaunchedEffect(hasFullScreenDetail) { onFullScreenChanged(hasFullScreenDetail) }
     DisposableEffect(Unit) {
@@ -144,7 +181,9 @@ fun SearchScreen(
             agents = ownAgents,
             trends = graph.outliersTrends,
             props = graph.props,
+            following = graph.followedAgents,
         )
+        if (graph.followedAgents.userId != null && graph.followedAgents.loadState is LoadState.Idle) graph.followedAgents.refresh()
         // No games.refreshAll() here: Search spans every league, but the shell
         // already hydrated all five sports at launch. Calling it again just
         // raced the shell's fetch on cold start. Only sports that FAILED that
@@ -155,7 +194,7 @@ fun SearchScreen(
         // Search's empty launchpad contains the rail before a user has typed or
         // browsed anything. Hydrate from this always-mounted effect so the rail
         // can transition from shimmer to tickets on a cold Search-tab visit.
-        launch { graph.parlayGod.refreshIfNeeded() }
+        searchScope.launch { graph.parlayGod.refreshIfNeeded() }
     }
 
     LaunchedEffect(userId) {
@@ -170,20 +209,17 @@ fun SearchScreen(
     // Lazy sources start only once the user searches or enters a browse mode.
     // Every call below is idempotent/TTL-guarded by its store.
     LaunchedEffect(search.debouncedQuery, search.browseScope) {
+        if (graph.homeFeed.isFixture) return@LaunchedEffect
         val hasQuery = search.debouncedQuery.isNotBlank()
         val browse = search.browseScope
         if (hasQuery || browse == SearchStore.SearchScope.Agents) {
-            launch { search.loadPublicAgentsIfNeeded() }
-        }
-        if (hasQuery || browse == SearchStore.SearchScope.Players) {
-            launch { graph.props.refreshMLB() }
-            launch { graph.props.refreshNFL() }
+            searchScope.launch { search.loadPublicAgentsIfNeeded() }
         }
         if (hasQuery || browse == SearchStore.SearchScope.Outliers) {
-            launch { graph.outliersTrends.loadSearchIndexIfNeeded() }
+            searchScope.launch { graph.outliersTrends.loadSearchIndexIfNeeded() }
         }
         if (hasQuery || browse == SearchStore.SearchScope.Players || browse == SearchStore.SearchScope.Outliers) {
-            launch { graph.parlayGod.refreshIfNeeded() }
+            searchScope.launch { graph.parlayGod.refreshIfNeeded() }
         }
     }
 
@@ -235,9 +271,14 @@ fun SearchScreen(
 
     // Prop details are local to the Search tab, just as they are local to the
     // iOS Search NavigationStack. Back returns to the exact query/browse state.
-    BackHandler(enabled = selectedMlbProp != null || selectedNflProp != null) {
+    BackHandler(enabled = hasFullScreenDetail) {
+        selectedNBA = null
         selectedMlbProp = null
         selectedNflProp = null
+    }
+    selectedNBA?.let { destination ->
+        HomePropPage(destination, graph.homeFeed) { selectedNBA = null }
+        return
     }
     selectedMlbProp?.let { selection ->
         PlayerPropDetailScreen(selection = selection, onBack = { selectedMlbProp = null })
@@ -273,6 +314,30 @@ fun SearchScreen(
         }
 
         SearchBody(
+            listState = searchList, expanded = expanded, toggle = { expanded = !expanded },
+            marketsLoading = graph.proAccess.isLoading || (wantsMarkets && (indexing || graph.props.isLoadingMLB ||
+                graph.props.isLoadingNFL || graph.homeFeed.isLoadingNba)),
+            index = if (canSeeMarkets) index else emptyList(),
+            onLine = { line ->
+                if (canSeeMarkets) {
+                    when (val source = line.source) {
+                        is SearchMarket.Source.Nba -> graph.homeFeed.nbaRows.firstOrNull { it.id == source.row && !it.isOut && it.line == line.line }?.let {
+                            selectedNBA = HomePropDestination.Nba(it)
+                        }
+                        is SearchMarket.Source.Nfl -> graph.props.nflPlayers.firstOrNull { it.id == source.key && it.markets.any { m -> m.market == line.market && m.closeLine == line.line } }?.let {
+                            selectedNflProp = NFLPlayerPropSelection(it, line.market, line.id)
+                        }
+                        is SearchMarket.Source.Mlb -> graph.props.matchup(source.game)?.takeIf { g ->
+                            g.props.any { it.playerId == source.player && it.market == line.market && com.wagerproof.core.models.MLBPlayerProps.defaultLine(it.lines) == line.line }
+                        }?.let { game ->
+                            selectedMlbProp = PlayerPropFeed.items(listOf(game), MLBPropFeedFilters(market = line.market))
+                                .firstOrNull { it.selection.playerId == source.player }?.selection
+                        }
+                    }
+                    if (selectedNBA != null || selectedMlbProp != null || selectedNflProp != null) search.commitCurrentQueryToRecents()
+                    else android.widget.Toast.makeText(context, "This line is no longer on the current board.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
             store = search,
             games = graph.games,
             props = graph.props,
@@ -356,7 +421,7 @@ private fun SearchHeader(
             onValueChange = { store.query = it },
             accessibilityLabel = "Search games, players, agents, and outliers",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            placeholder = "Search games, players, agents…",
+            placeholder = "Search teams, players, markets, agents…",
             imeAction = ImeAction.Search,
             onSubmit = onSubmit,
             onClear = onClear,
@@ -391,6 +456,10 @@ private fun SearchScopes(store: SearchStore) {
 
 @Composable
 private fun SearchBody(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    expanded: Boolean, toggle: () -> Unit, marketsLoading: Boolean,
+    index: List<SearchMarket>,
+    onLine: (SearchMarket) -> Unit,
     store: SearchStore,
     games: GamesStore,
     props: PropsStore,
@@ -411,46 +480,79 @@ private fun SearchBody(
 ) {
     val isActiveSearch = store.query.isNotBlank() || store.debouncedQuery.isNotBlank()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+    val matches = remember(index, store.debouncedQuery, store.browseScope, store.scope) {
         when {
-            isActiveSearch -> activeSearch(
-                store = store,
-                games = games,
-                props = props,
-                trendsLoading = trendsLoading,
-                onOpenGame = onOpenGame,
-                onOpenAgent = onOpenAgent,
-                onOpenMlbProp = onOpenMlbProp,
-                onOpenNflProp = onOpenNflProp,
-                onOpenTrend = onOpenTrend,
-            )
-            store.browseScope != null -> {
-                exploreRail(store, onBrowse)
-                browseResults(
-                    store = store,
-                    props = props,
-                    ownAgentsState = ownAgentsState,
-                    trendsLoading = trendsLoading,
-                    onExitBrowse = onExitBrowse,
-                    onOpenAgent = onOpenAgent,
-                    onOpenMlbProp = onOpenMlbProp,
-                    onOpenNflProp = onOpenNflProp,
-                    onOpenTrend = onOpenTrend,
-                )
+            store.browseScope == SearchStore.SearchScope.Players -> index.filter { it.source is SearchMarket.Source.Nba }.take(12)
+            store.debouncedQuery.length >= 2 && showsScope(store, SearchStore.SearchScope.Players) ->
+                SearchMarket.results(index, store.debouncedQuery, 24)
+            else -> emptyList()
+        }
+    }
+    val graph = appGraph()
+    val premium = !graph.proAccess.isLoading && graph.proAccess.hasAccess(SubscriptionTier.PREMIUM)
+    // Agent profiles are open to every plan; their picks are locked on the profile.
+    val agents = when {
+        isActiveSearch && showsScope(store, SearchStore.SearchScope.Agents) -> store.agentResults
+        !isActiveSearch && store.browseScope == SearchStore.SearchScope.Agents -> store.browseAgentResults
+        else -> emptyList()
+    }
+    val user = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId?.lowercase()
+    val ids = agents.mapTo(linkedSetOf()) { it.agentId }
+    val publicIds = agents.filter { it.isPublic }.mapTo(linkedSetOf()) { it.agentId }
+    AgentMotionProvider(enabled = ids.isNotEmpty() && graph.mainTab.selected == MainTabStore.Tab.Search) {
+        AgentFormScope(user, java.time.LocalDate.now(), graph.agents.lastRefreshedAt, ids, publicIds) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                when {
+                    isActiveSearch -> activeSearch(
+                        premium = premium, agents = agents,
+                        lines = matches, expanded = expanded, toggle = toggle, onLine = onLine, marketsLoading = marketsLoading,
+                        store = store,
+                        games = games,
+                        props = props,
+                        trendsLoading = trendsLoading,
+                        onOpenGame = onOpenGame,
+                        onOpenAgent = onOpenAgent,
+                        onOpenMlbProp = onOpenMlbProp,
+                        onOpenNflProp = onOpenNflProp,
+                        onOpenTrend = onOpenTrend,
+                    )
+                    store.browseScope != null -> {
+                        exploreRail(store, onBrowse)
+                        val agentBrowse = store.browseScope == SearchStore.SearchScope.Agents
+                        if (!agentBrowse && !premium) {
+                            item { TieredAccessGate(SubscriptionTier.PREMIUM, "Advanced Research", includesLegacyFree = true) {} }
+                            return@LazyColumn
+                        }
+                        if (matches.isNotEmpty()) marketLines(matches, expanded, toggle, onLine)
+                        browseResults(
+                            hasLines = matches.isNotEmpty(), marketsLoading = marketsLoading,
+                            store = store,
+                            props = props,
+                            ownAgentsState = ownAgentsState,
+                            trendsLoading = trendsLoading,
+                            onExitBrowse = onExitBrowse,
+                            onOpenAgent = onOpenAgent,
+                            onOpenMlbProp = onOpenMlbProp,
+                            onOpenNflProp = onOpenNflProp,
+                            onOpenTrend = onOpenTrend,
+                        )
+                    }
+                    else -> launchpad(
+                        store = store,
+                        parlayGod = parlayGod,
+                        parlayAccess = parlayAccess,
+                        onBrowse = onBrowse,
+                        onSelectTab = onSelectTab,
+                        onSelectParlay = onSelectParlay,
+                        onRequestParlayPro = onRequestParlayPro,
+                    )
+                }
             }
-            else -> launchpad(
-                store = store,
-                parlayGod = parlayGod,
-                parlayAccess = parlayAccess,
-                onBrowse = onBrowse,
-                onSelectTab = onSelectTab,
-                onSelectParlay = onSelectParlay,
-                onRequestParlayPro = onRequestParlayPro,
-            )
         }
     }
 }
@@ -464,6 +566,25 @@ private fun androidx.compose.foundation.lazy.LazyListScope.launchpad(
     onSelectParlay: (ParlayTicket) -> Unit,
     onRequestParlayPro: () -> Unit,
 ) {
+    if (store.recentQueries.isNotEmpty()) {
+        item(key = "recent-header") {
+            SectionHeader(
+                title = "Recent",
+                icon = AppIcon.CLOCK_ARROW_CIRCLEPATH.imageVector,
+                action = "Clear",
+                onAction = store::clearRecentQueries,
+            )
+        }
+        item(key = "recent-rail") {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                store.recentQueries.forEach { recent -> RecentChip(recent) { store.applyRecent(recent) } }
+            }
+        }
+    }
+
     exploreRail(store, onBrowse)
 
     // Empty-launchpad only, directly after Explore. Active search and category
@@ -484,25 +605,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.launchpad(
                 onRequestPro = onRequestParlayPro,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             )
-        }
-    }
-
-    if (store.recentQueries.isNotEmpty()) {
-        item(key = "recent-header") {
-            SectionHeader(
-                title = "Recent",
-                icon = AppIcon.CLOCK_ARROW_CIRCLEPATH.imageVector,
-                action = "Clear",
-                onAction = store::clearRecentQueries,
-            )
-        }
-        item(key = "recent-rail") {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                store.recentQueries.forEach { recent -> RecentChip(recent) { store.applyRecent(recent) } }
-            }
         }
     }
 
@@ -567,10 +669,15 @@ private fun androidx.compose.foundation.lazy.LazyListScope.exploreRail(
                     onTap = { onBrowse(SearchStore.SearchScope.Agents) },
                     modifier = Modifier.width(158.dp),
                 ) {
-                    StackedStatCardsGraphic(
-                        items = listOf("100%" to "10/10", "+12.4u" to "Last 30", "73%" to "ATS picks", "58-31" to "Season"),
-                        startDelay = 400,
-                    )
+                    Row(
+                        Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy((-6).dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AgentMascot(1, "#3b82f6", 48.dp, static = true)
+                        AgentMascot(4, "#22c55e", 58.dp, static = true)
+                        AgentMascot(7, "#f97316", 48.dp, static = true)
+                    }
                 }
             }
             item(key = "explore-outliers") {
@@ -586,7 +693,33 @@ private fun androidx.compose.foundation.lazy.LazyListScope.exploreRail(
     }
 }
 
+private fun androidx.compose.foundation.lazy.LazyListScope.marketLines(
+    lines: List<SearchMarket>, expanded: Boolean, toggle: () -> Unit, onLine: (SearchMarket) -> Unit,
+) {
+    item("market-heading") { SectionHeader("Player lines", AppIcon.CHART_LINE_UPTREND.imageVector) }
+    items(if (expanded) lines else lines.take(3), key = { "market-" + it.id }) { line ->
+        Row(Modifier.fillMaxWidth().clickable { onLine(line) }.padding(horizontal = Spacing.lg, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1.4f)) {
+                Text(line.player, color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(line.context, color = AppColors.appTextSecondary, fontSize = 12.sp)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text(line.line.toString().removeSuffix(".0"), color = AppColors.appPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(line.title, color = AppColors.appTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, tint = AppColors.appTextMuted, modifier = Modifier.size(14.dp))
+        }
+    }
+    if (lines.size > 3) item("expand-lines") {
+        Text(if (expanded) "Show fewer lines" else "More lines", color = AppColors.appPrimary,
+            modifier = Modifier.clickable(onClick = toggle).padding(horizontal = Spacing.lg, vertical = 10.dp))
+    }
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.activeSearch(
+    premium: Boolean, agents: List<SearchStore.SearchResult.Agent>,
+    lines: List<SearchMarket>, expanded: Boolean, toggle: () -> Unit, onLine: (SearchMarket) -> Unit, marketsLoading: Boolean,
     store: SearchStore,
     games: GamesStore,
     props: PropsStore,
@@ -597,11 +730,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.activeSearch(
     onOpenNflProp: (NFLPlayerPropSelection) -> Unit,
     onOpenTrend: (SearchStore.SearchResult.Trend) -> Unit,
 ) {
-    val count = visibleResultCount(store)
-    val outlierLoadingForScope = trendsLoading &&
+    val matchups = if (showsScope(store, SearchStore.SearchScope.Games)) store.gameResults else emptyList()
+    val players = if (premium && showsScope(store, SearchStore.SearchScope.Players)) store.playerResults else emptyList()
+    val trends = if (premium && showsScope(store, SearchStore.SearchScope.Outliers)) store.trendResults else emptyList()
+    val count = matchups.size + players.size + agents.size + trends.size + lines.size
+    val outlierLoadingForScope = premium && trendsLoading &&
         (store.scope == SearchStore.SearchScope.All || store.scope == SearchStore.SearchScope.Outliers)
 
-    if (store.isDebouncing && count == 0) {
+    if ((store.isDebouncing || (marketsLoading && showsScope(store, SearchStore.SearchScope.Players))) && count == 0) {
         item(key = "search-loading-matchup-header") { SectionHeader("Matchup", AppIcon.SPORTSCOURT_FILL.imageVector) }
         item(key = "search-loading-game") { GameCardShimmer(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
         item(key = "search-loading-outliers-header") { SectionHeader("Outliers", AppIcon.CHART_LINE_UPTREND.imageVector) }
@@ -613,50 +749,58 @@ private fun androidx.compose.foundation.lazy.LazyListScope.activeSearch(
         item(key = "no-results") {
             SearchEmptyState(
                 title = "No results for “${store.debouncedQuery}”",
-                message = "Try a team, player, agent, matchup, or a broader search scope.",
+                message = "Try both teams with vs, or a player and market.",
             )
+            val all = store.scope == SearchStore.SearchScope.All
+            Text(if (all) "Clear search" else "Search all", color = AppColors.appPrimary,
+                modifier = Modifier.clickable {
+                    if (all) store.applyRecent("")
+                    store.scope = SearchStore.SearchScope.All
+                }.padding(Spacing.lg))
         }
         return
     }
 
-    if (showsScope(store, SearchStore.SearchScope.Games) && store.gameResults.isNotEmpty()) {
+    if (showsScope(store, SearchStore.SearchScope.Games) && matchups.isNotEmpty()) {
         item(key = "game-header") {
-            SectionHeader("Matchup", AppIcon.SPORTSCOURT_FILL.imageVector, store.gameResults.size)
+            SectionHeader("Matchup", AppIcon.SPORTSCOURT_FILL.imageVector, matchups.size)
         }
-        items(store.gameResults, key = { it.id }) { result ->
+        items(matchups, key = { it.id }) { result ->
             SearchGameCard(result, games, onOpenGame, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 
-    if (showsScope(store, SearchStore.SearchScope.Players) && store.playerResults.isNotEmpty()) {
+    if (lines.isNotEmpty()) marketLines(lines, expanded, toggle, onLine)
+    if (showsScope(store, SearchStore.SearchScope.Players) && players.isNotEmpty()) {
         item(key = "player-header") {
-            SectionHeader("Props", AppIcon.FIGURE_BASKETBALL.imageVector, store.playerResults.size)
+            SectionHeader("Props", AppIcon.FIGURE_BASKETBALL.imageVector, players.size)
         }
-        items(store.playerResults, key = { it.id }) { result ->
+        items(players, key = { it.id }) { result ->
             SearchPlayerCard(result, props, onOpenMlbProp, onOpenNflProp)
         }
     }
 
-    if (showsScope(store, SearchStore.SearchScope.Agents) && store.agentResults.isNotEmpty()) {
+    if (showsScope(store, SearchStore.SearchScope.Agents) && agents.isNotEmpty()) {
         item(key = "agent-header") {
-            SectionHeader("Agents", AppIcon.BRAIN_HEAD_PROFILE.imageVector, store.agentResults.size)
+            SectionHeader("Agents", AppIcon.BRAIN_HEAD_PROFILE.imageVector, agents.size)
         }
-        items(store.agentResults, key = { it.id }) { result ->
-            AgentRowCard(
-                agent = result.model,
+        items(agents, key = { it.id }) { result ->
+            RosterAgent(
+                row = result.model,
+                unread = false,
                 onTap = { onOpenAgent(result) },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
     }
 
-    if (showsScope(store, SearchStore.SearchScope.Outliers)) {
+    if (premium && showsScope(store, SearchStore.SearchScope.Outliers)) {
         when {
-            store.trendResults.isNotEmpty() -> {
+            trends.isNotEmpty() -> {
                 item(key = "outlier-header") {
-                    SectionHeader("Outliers", AppIcon.CHART_LINE_UPTREND.imageVector, store.trendResults.size)
+                    SectionHeader("Outliers", AppIcon.CHART_LINE_UPTREND.imageVector, trends.size)
                 }
-                item(key = "outlier-results") { OutlierRail(store.trendResults, onOpenTrend) }
+                item(key = "outlier-results") { OutlierRail(trends, onOpenTrend) }
             }
             trendsLoading -> {
                 item(key = "outlier-loading-header") {
@@ -669,6 +813,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.activeSearch(
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.browseResults(
+    hasLines: Boolean, marketsLoading: Boolean,
     store: SearchStore,
     props: PropsStore,
     ownAgentsState: LoadState,
@@ -689,9 +834,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.browseResults(
                 results.isNotEmpty() -> items(results, key = { it.id }) { result ->
                     SearchPlayerCard(result, props, onOpenMlbProp, onOpenNflProp)
                 }
-                props.isLoadingMLB || props.isLoadingNFL -> items(4) { index ->
+                marketsLoading -> items(4) { index ->
                     PropCardShimmer(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
+                hasLines -> Unit
                 else -> item { BrowseEmpty("No props available", "Player props load in-season. Check back when games are on the board.", onExitBrowse) }
             }
         }
@@ -702,8 +848,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.browseResults(
             }
             when {
                 results.isNotEmpty() -> items(results, key = { it.id }) { result ->
-                    AgentRowCard(
-                        agent = result.model,
+                    RosterAgent(
+                        row = result.model,
+                        unread = false,
                         onTap = { onOpenAgent(result) },
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
@@ -791,7 +938,7 @@ private fun OutlierRail(
 ) {
     // Search renders these cards directly, without entering the gated Outliers tab.
     // Protect both keyword results and Browse Outliers before any card is opened.
-    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers") {
+    TieredAccessGate(SubscriptionTier.PREMIUM, "Outliers", includesLegacyFree = true) {
         LazyRow(
             contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -966,14 +1113,6 @@ private fun SearchAgentSkeleton(modifier: Modifier = Modifier) {
 
 private fun showsScope(store: SearchStore, scope: SearchStore.SearchScope): Boolean =
     store.scope == SearchStore.SearchScope.All || store.scope == scope
-
-private fun visibleResultCount(store: SearchStore): Int = when (store.scope) {
-    SearchStore.SearchScope.All -> store.totalResultCount
-    SearchStore.SearchScope.Games -> store.gameResults.size
-    SearchStore.SearchScope.Players -> store.playerResults.size
-    SearchStore.SearchScope.Agents -> store.agentResults.size
-    SearchStore.SearchScope.Outliers -> store.trendResults.size
-}
 
 private fun sportIcon(sport: SearchStore.GamesStoreSport): ImageVector = when (sport) {
     SearchStore.GamesStoreSport.NFL, SearchStore.GamesStoreSport.CFB -> AppIcon.FOOTBALL_FILL.imageVector

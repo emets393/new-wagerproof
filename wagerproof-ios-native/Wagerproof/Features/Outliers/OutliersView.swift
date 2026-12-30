@@ -16,7 +16,7 @@ struct OutliersView: View {
     @Environment(ParlayGodStore.self) private var parlayGodStore
 
     var body: some View {
-        TieredAccessGate(minimum: .premium, title: "Outliers") { tierContent }
+        tierContent
     }
 
     @ViewBuilder
@@ -25,6 +25,7 @@ struct OutliersView: View {
             ScrollView {
                 OutliersTrendsView(store: trendsStore)
             }
+            .scrollDismissesKeyboard(.immediately)
             .background(Color.appSurface.ignoresSafeArea())
             .navigationTitle("Outliers")
             .navigationBarTitleDisplayMode(.large)
@@ -60,6 +61,7 @@ struct OutliersView: View {
     private var mainToolbar: some ToolbarContent {
         WagerProofLeadingToolbarItem(isActive: tabStore.selected == .outliers)
         ToolbarItemGroup(placement: .topBarTrailing) {
+            WatchlistToolbarButton(auth: auth, anchorsLightning: true)
             SettingsToolbarButton(tabStore: tabStore)
         }
     }

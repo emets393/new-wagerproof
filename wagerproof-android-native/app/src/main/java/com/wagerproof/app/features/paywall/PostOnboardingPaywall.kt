@@ -67,20 +67,15 @@ private const val PAYWALL_SOURCE = "post_onboarding"
  * Mounted by [com.wagerproof.app.nav.RootHost] above the main shell once
  * onboarding finishes and the user isn't yet Pro.
  *
- * The renderer and the gate hardness are remote-configured from the placement
- * offering's metadata (dashboard-editable, no app release):
+ * The gate is soft: every renderer and the loading state draw an ✕, and back does
+ * the same. Offering metadata can't harden it. The renderer is remote-configured
+ * from the placement offering's metadata (dashboard-editable, no app release):
  *  - `custom_paywall_enabled` (default TRUE): the fully custom [CustomPaywallView]
  *    with RevenueCat as data layer only. `false` is the kill switch back to the
  *    RevenueCatUI template.
- *  - `paywall_close_enabled` (default FALSE = HARD): the real onboarding gate
- *    ships hard — no ✕ on either renderer, and back is swallowed. Flip it `true`
- *    to soften the gate (e.g. an App Review build). The error/timeout
- *    "Continue without subscription" escape survives BOTH modes, so a user can
- *    never be stranded on a paywall that failed to load.
  *
- * [isDebugPreview] (Secret Settings) overrides both and always draws a bright red
- * DEBUG close, so a tester can escape the otherwise-non-dismissible gate and can
- * see at a glance that the run is a debug invocation.
+ * [isDebugPreview] (Secret Settings) draws a bright red DEBUG close instead, so a
+ * tester can see at a glance that the run is a debug invocation.
  *
  * The host owns the offering fetch + retry/skip fallbacks and post-purchase
  * finalization (refresh [com.wagerproof.core.stores.RevenueCatStore], fan out
@@ -91,12 +86,6 @@ private const val PAYWALL_SOURCE = "post_onboarding"
 fun PostOnboardingPaywall(
     onUserDismissed: () -> Unit,
     isDebugPreview: Boolean = false,
-    /**
-     * Reports the resolved `paywall_close_enabled` state to the host so the
-     * modal's back handler and the ✕ stay in step. Without this the hard gate
-     * would only be half applied: no ✕, but back still dismissing.
-     */
-    onCloseEnabledChanged: (Boolean) -> Unit = {},
 ) {
     val graph = appGraph()
     val revenueCat = graph.revenueCat
@@ -117,10 +106,7 @@ fun PostOnboardingPaywall(
         try {
             offering = revenueCat.fetchOffering(RevenueCatService.Placement.ONBOARDING)
             // RevenueCat explicitly chose No Offering. Honor that targeting decision.
-            if (offering == null) {
-                onCloseEnabledChanged(true)
-                onUserDismissed()
-            }
+            if (offering == null) onUserDismissed()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -135,11 +121,6 @@ fun PostOnboardingPaywall(
     val current = offering
     val metadata = current?.metadata.orEmpty()
 
-    // Absent key = HARD (no ✕): the real onboarding gate ships hard and a remote
-    // `true` softens it. The debug preview always allows closing.
-    val closeEnabled = isDebugPreview || loadError != null ||
-        PaywallPlanResolver.metadataBoolean(metadata, "paywall_close_enabled", default = false)
-
     // Absent key = custom paywall; explicit `false` = legacy RC template.
     val customPaywallEnabled =
         PaywallPlanResolver.metadataBoolean(metadata, "custom_paywall_enabled", default = true)
@@ -149,8 +130,6 @@ fun PostOnboardingPaywall(
     // own unavailable-plans footer provides recovery without replacing the
     // entire designed paywall with a generic error page.
     val isShowingCustomPaywall = customPaywallEnabled && !isLoadingOffering && current != null && loadError == null
-
-    LaunchedEffect(closeEnabled) { onCloseEnabledChanged(closeEnabled) }
 
     // Impression for the LEGACY template only — the custom paywall fires its own
     // `paywall_presented` (with the plan it actually highlighted) from inside
@@ -206,7 +185,7 @@ fun PostOnboardingPaywall(
     }
 
     if (current?.identifier == TieredPaywallCatalog.OFFERING_ID) {
-        TieredPaywallScreen(offering = current, allowClose = closeEnabled, showsPicksExpiry = true,
+        TieredPaywallScreen(offering = current, allowClose = true, showsPicksExpiry = true,
             source = PAYWALL_SOURCE, onDismiss = onUserDismissed)
         return
     }
@@ -221,7 +200,7 @@ fun PostOnboardingPaywall(
             if (isShowingCustomPaywall) {
                 CustomPaywallView(
                     offering = current,
-                    allowClose = closeEnabled,
+                    allowClose = true,
                     source = PAYWALL_SOURCE,
                     // Monetization stays on the core WagerProof green so plan
                     // selection and purchase always read as the same product.
@@ -237,16 +216,11 @@ fun PostOnboardingPaywall(
                 )
             } else if (current != null && loadError == null) {
                 // Legacy dashboard-owned template (kill-switch path).
-                val options = remember(current, closeEnabled) {
+                val options = remember(current) {
                     // RECONCILE: verify against RevenueCatUI 9.7.0 — PaywallOptions
                     // builder + PaywallListener signatures.
                     PaywallOptions.Builder(
-                        dismissRequest = {
-                            // In hard mode the template's own dismissal request is
-                            // ignored: the only ways out are purchase, restore, or
-                            // the error surface's skip.
-                            if (closeEnabled) onUserDismissed()
-                        },
+                        dismissRequest = { onUserDismissed() },
                     )
                         .setOffering(current)
                         // false, NOT true: [CloseOverlay] below already draws an ✕ in
@@ -314,10 +288,9 @@ fun PostOnboardingPaywall(
         }
 
         // ✕ overlay for the LEGACY branch and the loading state only — the custom
-        // paywall draws its own metadata-gated close in its top bar, so drawing
-        // one here too would double it up. Hidden entirely in hard mode; the
-        // error surface's "Continue without subscription" stays the escape hatch.
-        if (closeEnabled && !isShowingCustomPaywall) {
+        // paywall draws its own close in its top bar, so drawing one here too would
+        // double it up. Hidden while a purchase finalizes, which dismisses itself.
+        if (!isShowingCustomPaywall && !isFinalizing) {
             CloseOverlay(isDebugPreview = isDebugPreview, onClose = onUserDismissed)
         }
     }
@@ -384,7 +357,7 @@ private fun ErrorOverlay(
         Spacer(Modifier.weight(1f))
         GlassButton(title = "Retry", onClick = onRetry)
         Spacer(Modifier.size(Spacing.md))
-        // UNCONDITIONAL escape hatch — survives the hard gate. Keeps the user
+        // Spelled out as well as the ✕. Keeps the user
         // moving when the network is down so onboarding can't strand them on a
         // dead paywall.
         GlassButton(

@@ -50,10 +50,9 @@ class TabBackStacks {
     }
 
     companion object {
-        /** Tabs that own a stack. Games/Props/Agents/Outliers/Search + side-menu Scoreboard. */
+        /** Tabs that own a stack. Home/Agents/Outliers/Search + side-menu Scoreboard. */
         val BAR_TABS = listOf(
             MainTabStore.Tab.Games,
-            MainTabStore.Tab.Props,
             MainTabStore.Tab.Agents,
             MainTabStore.Tab.Outliers,
             MainTabStore.Tab.Search,

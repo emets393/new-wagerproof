@@ -112,13 +112,14 @@ async function getNflCfb(ctx: ToolContext, sport: "nfl" | "cfb", team?: string) 
     // and no nfl_predictions_epa run_id logic). The pipeline delete-then-inserts per
     // (season, week), so the latest (season, week) is the current slate — resolve
     // that anchor, then filter to it.
-    const { data: anchor } = await cfb
+    const { data: anchor, error: anchorError } = await cfb
       .from("nfl_slate_feed")
       .select("season, week")
       .order("season", { ascending: false })
       .order("week", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (ctx.strictReads && anchorError) throw Error(`Anchor failed: ${anchorError.message}`);
     if (!anchor) return { games: [], message: "No NFL predictions available" };
     const { data, error } = await cfb
       .from("nfl_slate_feed")
@@ -131,13 +132,14 @@ async function getNflCfb(ctx: ToolContext, sport: "nfl" | "cfb", team?: string) 
     // CFB now reads the new model's weekly table cfb_slate_feed (lines from The
     // Odds API). The pipeline delete-then-inserts per (season, week), so the latest
     // (season, week) is the current slate — resolve that anchor, then filter to it.
-    const { data: anchor } = await cfb
+    const { data: anchor, error: anchorError } = await cfb
       .from("cfb_slate_feed")
       .select("season, week")
       .order("season", { ascending: false })
       .order("week", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (ctx.strictReads && anchorError) throw Error(`Anchor failed: ${anchorError.message}`);
     if (!anchor) return { games: [], message: "No CFB games found" };
     const { data, error } = await cfb
       .from("cfb_slate_feed")
@@ -280,7 +282,7 @@ async function getNba(ctx: ToolContext, date: string, team?: string) {
     const homeML = (game.home_moneyline as number | null) ?? null;
     const dbAwayML = (game.away_moneyline as number | null) ?? null;
     const awayML =
-      dbAwayML ?? (homeML != null ? (homeML > 0 ? -(homeML + 100) : 100 - homeML) : null);
+      dbAwayML ?? (!ctx.strictReads && homeML != null ? (homeML > 0 ? -(homeML + 100) : 100 - homeML) : null);
     const homeSpread = (game.home_spread as number | null) ?? null;
     const awaySpread = homeSpread != null ? -homeSpread : null;
 
@@ -792,20 +794,23 @@ async function getMlb(ctx: ToolContext, date: string, team?: string) {
   const cfb = ctx.cfb;
 
   let games: Record<string, unknown>[] = [];
-  const { data: strictGames } = await cfb
+  const { data: strictGames, error: slateError } = await cfb
     .from("mlb_games_today")
     .select("*")
     .eq("official_date", date)
     .or("is_active.eq.true,is_active.is.null")
     .or("is_completed.eq.false,is_completed.is.null")
     .order("game_time_et", { ascending: true });
+  if (ctx.strictReads && slateError) throw Error(`MLB slate failed: ${slateError.message}`);
   games = strictGames ?? [];
+  if (ctx.strictReads) games = games.filter(g => g.is_postponed !== true && g.is_completed !== true);
   if (games.length === 0) {
-    const { data: relaxed } = await cfb
+    const { data: relaxed, error: relaxedError } = await cfb
       .from("mlb_games_today")
       .select("*")
       .eq("official_date", date)
       .order("game_time_et", { ascending: true });
+    if (ctx.strictReads && relaxedError) throw Error(`MLB slate failed: ${relaxedError.message}`);
     games = (relaxed ?? []).filter(
       (g) => g.is_postponed !== true && g.is_completed !== true,
     );

@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.colorFromHexString
 import com.wagerproof.app.features.agents.iconVector
 import com.wagerproof.core.design.components.liquidGlassBackground
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.core.models.AgentSpriteIndex
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.services.PresetArchetypeRow
 
@@ -35,6 +38,7 @@ import com.wagerproof.core.services.PresetArchetypeRow
  * Tappable preset archetype tile in Step 1's "Use a Preset" path. Port of iOS
  * `ArchetypeCard`. Accent color = the row's hex color (fallback brand green).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArchetypeCard(
     row: PresetArchetypeRow,
@@ -64,26 +68,10 @@ fun ArchetypeCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .liquidGlassBackground(
-                        shape = RoundedCornerShape(12.dp),
-                        tint = accentColor.copy(alpha = 0.20f),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (spriteIndex == null) {
-                    Text(text = row.emoji, fontSize = 24.sp)
-                } else {
-                    PixelSpriteAvatar(
-                        spriteIndex = spriteIndex,
-                        animated = selected,
-                        modifier = Modifier.size(width = 34.dp, height = 44.dp),
-                    )
-                }
-            }
-
+            AgentMascot(
+                spriteIndex ?: AgentSpriteIndex.forSeed(row.id), row.color, 48.dp,
+                identity = row.id, done = selected,
+            )
             Spacer(Modifier.size(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
@@ -124,7 +112,7 @@ fun ArchetypeCard(
         }
 
         if (row.recommendedSports.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.recommendedSports.forEach { sport ->
                     Row(
                         modifier = Modifier

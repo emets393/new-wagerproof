@@ -18,6 +18,7 @@ struct CustomPaywallView: View {
     let accent: Color
     let agentName: String
     let spriteIndex: Int
+    let avatarColor: String
     let researchBucketRaw: String?
     let stakesBucketRaw: String?
     let onPurchaseFinalized: (StoreTransaction?, CustomerInfo) -> Void
@@ -525,6 +526,7 @@ struct CustomPaywallView: View {
                         accent: accent,
                         agentName: agentName,
                         spriteIndex: spriteIndex,
+                        avatarColor: avatarColor,
                         researchBucketRaw: researchBucketRaw,
                         stakesBucketRaw: stakesBucketRaw,
                         compactHeight: true
@@ -544,6 +546,7 @@ struct CustomPaywallView: View {
                     accent: accent,
                     agentName: agentName,
                     spriteIndex: spriteIndex,
+                    avatarColor: avatarColor,
                     researchBucketRaw: researchBucketRaw,
                     stakesBucketRaw: stakesBucketRaw,
                     compactHeight: true
@@ -561,6 +564,7 @@ struct CustomPaywallView: View {
                     accent: accent,
                     agentName: agentName,
                     spriteIndex: spriteIndex,
+                    avatarColor: avatarColor,
                     researchBucketRaw: researchBucketRaw,
                     stakesBucketRaw: stakesBucketRaw,
                     compactHeight: compactHeight
@@ -588,6 +592,7 @@ struct CustomPaywallView: View {
                     accent: accent,
                     agentName: agentName,
                     spriteIndex: spriteIndex,
+                    avatarColor: avatarColor,
                     researchBucketRaw: researchBucketRaw,
                     stakesBucketRaw: stakesBucketRaw,
                     compactHeight: false
@@ -649,11 +654,7 @@ struct CustomPaywallView: View {
         .frame(height: 44)
     }
 
-    /// Account escape hatch, opposite the wordmark. The real onboarding gate
-    /// ships HARD (no X), so someone signed into the wrong account — or a
-    /// tester who wants a fresh one — would otherwise be trapped here with no
-    /// way back to the login screen.
-    ///
+    /// Account switching is independent of continuing on the free plan.
     /// Deliberately does NOT call `onRequestClose()`: the host's dismiss
     /// closure sets `paywallDismissed = true`, which would suppress the paywall
     /// for whoever signs in next this session. Sign-out alone is enough —

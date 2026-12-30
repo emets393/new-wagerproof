@@ -67,7 +67,7 @@ fun BettingTrendsDetailSheet(
         containerColor = AppColors.appSurface,
         dragHandle = null,
     ) {
-        TieredAccessGate(SubscriptionTier.PREMIUM, "Situational Betting Trends") {
+        TieredAccessGate(SubscriptionTier.PREMIUM, "Situational Betting Trends", includesLegacyFree = true) {
         Column(
             Modifier
                 .fillMaxWidth()

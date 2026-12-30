@@ -3,6 +3,7 @@ package com.wagerproof.core.models
 import com.wagerproof.core.models.serialization.FallbackEnumSerializer
 import com.wagerproof.core.models.serialization.FlexibleDoubleOrOneSerializer
 import com.wagerproof.core.models.serialization.FlexibleDoubleOrZeroSerializer
+import com.wagerproof.core.models.serialization.FlexibleDoubleSerializer
 import com.wagerproof.core.models.serialization.LossyListSerializer
 import com.wagerproof.core.models.serialization.WagerproofJson
 import com.wagerproof.core.models.serialization.decodeLossyList
@@ -43,6 +44,15 @@ data class AgentPick(
     @SerialName("ai_decision_trace") val aiDecisionTrace: JsonElement? = null,
     /** Raw `ai_audit_payload` JSONB (V3 run_id, steering, decision_trace, overrides). */
     @SerialName("ai_audit_payload") val aiAuditPayload: JsonElement? = null,
+    /** `full` | `f5` | `h1`. Null on rows written before periods existed. */
+    val period: String? = null,
+    // Structured prop columns, set only when `bet_type = 'prop'`. The market is
+    // the board's own key (`player_pass_yds`), so it joins without parsing.
+    @SerialName("prop_player") val propPlayer: String? = null,
+    @SerialName("prop_market") val propMarket: String? = null,
+    @Serializable(with = FlexibleDoubleSerializer::class)
+    @SerialName("prop_line") val propLine: Double? = null,
+    @SerialName("prop_direction") val propDirection: String? = null,
 ) {
     @Serializable(with = PickResultStatusSerializer::class)
     enum class PickResultStatus(val raw: String) {

@@ -259,3 +259,40 @@ enum FallbackTeamColor {
         return TeamColorPair(primary: primary, secondary: secondary)
     }
 }
+
+/// Team colors that stay readable on the page and separate from each other.
+@MainActor enum MatchupTeamInk {
+    static func pair(away a: TeamColorPair, home h: TeamColorPair, dark: Bool) -> (away: Color, home: Color) {
+        let awayInk = readable(rgb(a.primary), dark: dark)
+        let homeInk = readable(rgb(h.primary), dark: dark)
+        if distance(awayInk, homeInk) >= 0.36 { return (color(awayInk), color(homeInk)) }
+        let awayAlternate = readable(rgb(a.secondary), dark: dark)
+        if distance(awayAlternate, homeInk) >= 0.36 { return (color(awayAlternate), color(homeInk)) }
+        let homeAlternate = readable(rgb(h.secondary), dark: dark)
+        if distance(awayInk, homeAlternate) >= 0.36 { return (color(awayInk), color(homeAlternate)) }
+        // Two teams with one palette: a neutral keeps the split legible.
+        return (color(awayInk), Color(hex: dark ? 0xC3C7D2 : 0x5B606C))
+    }
+
+    private static func readable(_ value: SIMD3<Double>, dark: Bool) -> SIMD3<Double> {
+        var result = value
+        for _ in 0..<12 {
+            let light = luminance(result)
+            if dark ? light >= 0.55 : light <= 0.43 { break }
+            result += ((dark ? SIMD3(repeating: 1) : SIMD3(repeating: 0)) - result) * 0.13
+        }
+        return result
+    }
+
+    private static func luminance(_ c: SIMD3<Double>) -> Double { 0.299 * c.x + 0.587 * c.y + 0.114 * c.z }
+    private static func distance(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        let d = a - b
+        return (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+    }
+    private static func color(_ c: SIMD3<Double>) -> Color { Color(red: c.x, green: c.y, blue: c.z) }
+    private static func rgb(_ color: Color) -> SIMD3<Double> {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &alpha)
+        return SIMD3(Double(r), Double(g), Double(b))
+    }
+}

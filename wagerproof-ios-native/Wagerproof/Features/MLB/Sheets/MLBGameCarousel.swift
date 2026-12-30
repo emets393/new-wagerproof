@@ -50,6 +50,7 @@ struct MLBGameCarousel: View {
         GameDetailCarousel(
             games: games,
             initialGame: initialGame,
+            respectsHorizontalInsets: true,
             onClose: onClose,
             teamColors: { game in
                 let aw = MLBTeams.colors(for: game.awayTeamName ?? game.awayAbbr)
@@ -84,7 +85,7 @@ struct MLBGameCarousel: View {
             }
         )
         // Player-prop page push — shared across all carousel pages, with the
-        // same zoom transition the Props tab uses.
+        // same zoom transition the prop cards use.
         .navigationDestination(item: $selectedProp) { selection in
             PlayerPropDetailView(selection: selection)
                 .navigationTransition(.zoom(sourceID: selection.transitionID, in: propTransition))

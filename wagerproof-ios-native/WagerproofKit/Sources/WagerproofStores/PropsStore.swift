@@ -3,52 +3,19 @@ import Observation
 import WagerproofModels
 import WagerproofServices
 
-/// Drives the Props tab. Mirrors `GamesStore`'s shape (per-sport selection,
-/// 5-minute cache TTL, pull-to-refresh bypass) but the feed items are
-/// player-prop entities instead of games.
-///
-/// Two sports have props today: MLB (matchups feed with game logs + alt-line
-/// ladders) and NFL (odds-board feed with cross-book price comparison).
-/// Remaining sports render a "coming soon" empty state and never fetch.
+/// The MLB and NFL player-prop slates, shared by Home, Search and the matchup
+/// pages. Each has its own 5-minute cache that pull-to-refresh bypasses. NBA
+/// props load through `NbaPropBoardStore`.
 @Observable
 @MainActor
 public final class PropsStore {
-    /// Sports surfaced in the picker. Order puts MLB first since it carries
-    /// the deepest props data today. No CFB — college player props aren't
-    /// offered (NCAA restrictions), so the segment would be a dead end.
-    public enum Sport: String, CaseIterable, Identifiable, Sendable {
-        case mlb, nfl, nba
-
-        public var id: String { rawValue }
-
-        public var label: String {
-            switch self {
-            case .mlb: return "MLB"
-            case .nfl: return "NFL"
-            case .nba: return "NBA"
-            }
-        }
-
-        /// Whether this sport has a player-props feed yet.
-        public var hasProps: Bool { self == .mlb || self == .nfl }
-
-        /// Mirror the Games tab's selected sport when the user switches to Props.
-        public static func matching(gamesSport: GamesStore.Sport) -> Sport {
-            Sport(rawValue: gamesSport.rawValue) ?? .mlb
-        }
-
-        /// Mirror this Props segment back onto the Games tab.
-        public var gamesSport: GamesStore.Sport {
-            GamesStore.Sport(rawValue: rawValue) ?? .mlb
-        }
-    }
+    public enum Sport: Sendable { case mlb, nfl }
 
     public enum LoadState: Equatable {
         case idle, loading, loaded
         case failed(String)
     }
 
-    public var selectedSport: Sport = .mlb
     public private(set) var matchups: [MLBPropMatchup] = []
     public private(set) var nflPlayers: [NFLPropPlayer] = []
     private var loadState: [Sport: LoadState] = [:]
@@ -73,9 +40,9 @@ public final class PropsStore {
     /// CANNOT live in this module — `PlayerPropFeed` items are an app-target
     /// type, WagerproofKit can't name them — can key off the same invalidation
     /// point instead of inventing their own staleness rule.
-    @ObservationIgnored public private(set) var matchupsVersion: Int = 0
+    public private(set) var matchupsVersion: Int = 0
     /// Same invalidation contract for the app-target NFL feed cache.
-    @ObservationIgnored public private(set) var nflPlayersVersion: Int = 0
+    public private(set) var nflPlayersVersion: Int = 0
     @ObservationIgnored private var nflInsightCache: [String: NFLPropsInsightSummary?] = [:]
 
     /// The only place `matchups` is assigned. Rebuilds the per-game index and
@@ -124,29 +91,28 @@ public final class PropsStore {
     /// 5-minute cache TTL — matches the games feed.
     private let ttl: TimeInterval = 300
 
-    private let service: MLBPlayerPropsService
-    private let nflService: NFLPlayerPropsService
+    // Opening Props replaces the initial SwiftUI task. The shared request must
+    // outlive either caller and publish exactly once, even on a forced refresh.
+    @ObservationIgnored private let refreshTasks = InFlightTaskRegistry<Sport>()
+    private let fetchMatchups: @MainActor () async throws -> [MLBPropMatchup]
+    private let fetchPlayers: @MainActor () async throws -> [NFLPropPlayer]
 
-    public init(service: MLBPlayerPropsService = .shared, nflService: NFLPlayerPropsService = .shared) {
-        self.service = service
-        self.nflService = nflService
+    public convenience init(service: MLBPlayerPropsService = .shared, nflService: NFLPlayerPropsService = .shared) {
+        self.init(fetchMatchups: { try await service.fetchMatchups() }, fetchPlayers: { try await nflService.fetchPlayers() })
     }
 
-    // MARK: - Derived state (selected sport)
+    init(
+        fetchMatchups: @escaping @MainActor () async throws -> [MLBPropMatchup],
+        fetchPlayers: @escaping @MainActor () async throws -> [NFLPropPlayer]
+    ) {
+        self.fetchMatchups = fetchMatchups
+        self.fetchPlayers = fetchPlayers
+    }
 
-    public var isLoading: Bool { loadState[selectedSport] == .loading }
-
-    public var errorMessage: String? {
-        if case let .failed(msg) = loadState[selectedSport] { return msg }
+    /// Why a slate could not load. Nil once any version of it is on hand.
+    public func errorMessage(_ sport: Sport) -> String? {
+        if case let .failed(message) = loadState[sport] { return message }
         return nil
-    }
-
-    public var hasCachedMatchups: Bool {
-        switch selectedSport {
-        case .mlb: return !matchups.isEmpty
-        case .nfl: return !nflPlayers.isEmpty
-        default: return false
-        }
     }
 
     /// Per-game lookup for the MLB game-sheet "Player Props" widget.
@@ -169,22 +135,25 @@ public final class PropsStore {
         return built
     }
 
-    /// MLB-specific load state, independent of the Props tab's selected sport
-    /// — the MLB game sheet reads these for the first-hydrate skeleton rule.
+    /// The MLB game sheet reads these for the first-hydrate skeleton rule.
     public var isLoadingMLB: Bool { loadState[.mlb] == .loading }
     public var hasLoadedMLB: Bool { lastFetched[.mlb] != nil }
 
-    /// MLB-specific hydrate for the game-sheet widget. `refresh()` keys off
-    /// `selectedSport` (the Props tab picker), which may be parked on another
-    /// sport while the user opens an MLB game sheet — so the sheet calls this.
+    /// Loads the MLB slate unless a fresh one is cached.
     public func refreshMLB(force: Bool = false) async {
         if !force, loadState[.mlb] == .loaded, let last = lastFetched[.mlb],
            Date().timeIntervalSince(last) < ttl {
             return
         }
+        await refreshTasks.run(key: .mlb) { [weak self] in
+            await self?.loadMLB()
+        }
+    }
+
+    private func loadMLB() async {
         if matchups.isEmpty { loadState[.mlb] = .loading }
         do {
-            setMatchups(try await service.fetchMatchups())
+            setMatchups(try await fetchMatchups())
             lastFetched[.mlb] = Date()
             loadState[.mlb] = .loaded
         } catch {
@@ -192,15 +161,21 @@ public final class PropsStore {
         }
     }
 
-    /// NFL-specific hydrate for search — mirrors `refreshMLB`.
+    /// Loads the NFL slate unless a fresh one is cached.
     public func refreshNFL(force: Bool = false) async {
         if !force, loadState[.nfl] == .loaded, let last = lastFetched[.nfl],
            Date().timeIntervalSince(last) < ttl {
             return
         }
+        await refreshTasks.run(key: .nfl) { [weak self] in
+            await self?.loadNFL()
+        }
+    }
+
+    private func loadNFL() async {
         if nflPlayers.isEmpty { loadState[.nfl] = .loading }
         do {
-            setNFLPlayers(try await nflService.fetchPlayers())
+            setNFLPlayers(try await fetchPlayers())
             lastFetched[.nfl] = Date()
             loadState[.nfl] = .loaded
         } catch {
@@ -218,40 +193,6 @@ public final class PropsStore {
     /// time; this keeps a stable secondary sort if the API order drifts).
     public func sortedMatchups() -> [MLBPropMatchup] {
         sortedMatchupsCache
-    }
-
-    // MARK: - Fetch
-
-    /// Refresh the selected sport's feed. Sports without props no-op.
-    /// `force` bypasses the cache TTL (pull-to-refresh).
-    /// No Dummy Data Mode branch here — props always come from the live
-    /// tables, so an offseason board is honestly empty.
-    public func refresh(force: Bool = false) async {
-        let sport = selectedSport
-        guard sport.hasProps else { return }
-
-        if !force, loadState[sport] == .loaded, let last = lastFetched[sport],
-           Date().timeIntervalSince(last) < ttl {
-            return
-        }
-        // Don't show the skeleton over a populated cache during a silent
-        // background refresh — only when there's nothing to show.
-        if !hasCachedMatchups { loadState[sport] = .loading }
-
-        do {
-            switch sport {
-            case .mlb:
-                setMatchups(try await service.fetchMatchups())
-            case .nfl:
-                setNFLPlayers(try await nflService.fetchPlayers())
-            default:
-                return
-            }
-            lastFetched[sport] = Date()
-            loadState[sport] = .loaded
-        } catch {
-            loadState[sport] = hasCachedMatchups ? .loaded : .failed(friendlyError(error))
-        }
     }
 
     private func friendlyError(_ error: Error) -> String {

@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.agents.sheets
 
+import com.wagerproof.app.features.agents.AgentMascot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -322,7 +322,7 @@ private fun ReportRow(card: HRReportCard) {
                 )
             }
 
-            Text(card.agent.agent.avatarEmoji, fontSize = 20.sp)
+            AgentMascot(card.agent.agent.spriteIndex, card.agent.agent.avatarColor, 30.dp, static = true)
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(

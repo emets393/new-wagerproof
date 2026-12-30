@@ -6,17 +6,21 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,17 +33,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,17 +74,21 @@ import com.wagerproof.app.features.agents.agentSymbol
 import com.wagerproof.app.features.agents.iconVector
 import com.wagerproof.app.features.agents.ticketColor
 import com.wagerproof.app.features.agents.ticketLabel
-import com.wagerproof.core.design.components.WagerproofShield
-import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.app.features.gamecards.CFBTeamColors
 import com.wagerproof.app.features.gamecards.NBATeams
 import com.wagerproof.app.features.nfl.NFLTeamColors
+import com.wagerproof.core.design.components.WagerproofShield
+import com.wagerproof.core.design.icons.AppIcon
+import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 import com.wagerproof.core.models.AgentPick
 import com.wagerproof.core.models.AgentSport
 import com.wagerproof.core.models.CFBTeamAssets
 import com.wagerproof.core.models.MLBTeams
 import com.wagerproof.core.models.NCAABTeamAssets
 import com.wagerproof.core.models.NFLTeamAssets
+import com.wagerproof.core.models.PickFactor
+import com.wagerproof.core.models.PickReasoning
 import com.wagerproof.core.services.CFBTeamsService
 import com.wagerproof.core.services.NCAABTeamIdentityService
 import com.wagerproof.core.services.NFLTeamsService
@@ -276,180 +300,219 @@ private fun PickTicketBottomStub(
 
 // MARK: - Expanded pass
 
-/**
- * The full pick "pass" shown when a ticket is tapped open. Bigger route header,
- * a ghosted sport glyph in the cardstock, and a detail grid. [onAudit] surfaces
- * the raw data-trace audit; [showsBranding] renders the WagerProof wordmark and
- * trims the long folder "tail" padding.
- */
+/** Single picks and parlays use this layout on screen and in shared images. */
 @Composable
-fun ExpandedAgentPickTicket(
-    pick: AgentPick,
+internal fun AgentPlayTicket(
+    title: String,
+    subtitle: String,
+    result: AgentPick.PickResultStatus,
+    odds: String?,
+    stake: Double,
+    confidence: Int,
+    reasoning: PickReasoning,
+    agent: TicketAgent,
+    /** Draws the matching ball behind the header. Null when legs mix sports. */
+    sport: AgentSport?,
     modifier: Modifier = Modifier,
-    accent: Color = AppColors.appPrimary,
     showsBranding: Boolean = false,
+    /** A shared image keeps the reasons but drops every control. */
+    forSharing: Boolean = false,
+    onFactor: ((PickFactor) -> Unit)? = null,
     onAudit: (() -> Unit)? = null,
+    /** Opens the live player page. Null for anything but an open prop. */
+    onTitle: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    val notchY = 200.dp
-    val shape = pickTicketShape(notchY = notchY)
-    val names = pick.awayHomeNames()
-
+    val ball = sport?.let { rememberVectorPainter(it.iconVector()) }
+    val large = usesLargeText()
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .wrapContentHeight()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(AppColors.ticketExpandedTop, AppColors.ticketCardstockBottom),
-                ),
-            ),
+        // The tear-line notches are punched out of this layer, so the sheet, or
+        // nothing at all in a shared image, shows through them.
+        modifier.fillMaxWidth()
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                shape = RoundedCornerShape(24.dp)
+                clip = true
+            }
+            .background(TicketCard),
     ) {
-        // Top section with ghosted sport glyph + tear line.
-        Box(Modifier.fillMaxWidth().height(notchY)) {
-            // Ghost glyph — top-trailing, non-interactive.
-            Icon(
-                imageVector = pick.sport.iconVector(),
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.05f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 14.dp, end = 6.dp)
-                    .size(110.dp),
-            )
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 22.dp)
-                    .padding(top = 20.dp),
+        Column(
+            Modifier.fillMaxWidth().clipToBounds()
+                .background(Brush.linearGradient(listOf(AppColors.appPrimary.copy(alpha = 0.09f), Color.Transparent)))
+                .drawBehind {
+                    if (ball == null) return@drawBehind
+                    val side = (size.width * 0.58f).coerceIn(175.dp.toPx(), 245.dp.toPx())
+                    translate(size.width * 1.13f - side, 78.dp.toPx() - side / 2) {
+                        with(ball) { draw(Size(side, side), alpha = 0.088f, colorFilter = ColorFilter.tint(Color(0xFFD0F9E0))) }
+                    }
+                }
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    subtitle, Modifier.weight(1f), color = AppColors.appTextSecondary,
+                    fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(6.dp).background(result.ticketColor, CircleShape))
+                    Text(
+                        result.ticketLabel.lowercase().replaceFirstChar { it.uppercase() }, color = result.ticketColor,
+                        fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            val linked = onTitle != null && !forSharing
+            Row(
+                if (linked) Modifier.clickable(role = Role.Button, onClickLabel = "Open player prop") { onTitle?.invoke() }.heightIn(min = 48.dp)
+                else Modifier,
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = PickTicketFormat.gameDate(pick.gameDate),
-                    color = AppColors.appTextPrimary.copy(alpha = 0.9f),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    title, Modifier.weight(1f, fill = false).semantics { heading() }, color = AppColors.appTextPrimary,
+                    fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp, fontWeight = FontWeight.Bold,
                 )
-                Spacer(Modifier.weight(1f))
-                PickRouteLineRow(pick = pick, codeSize = 42.dp, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = names?.first ?: pick.matchup,
-                        color = AppColors.appTextSecondary, fontSize = 13.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = pick.betType.replaceFirstChar { it.uppercase() },
-                        color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = names?.second ?: "",
-                        color = AppColors.appTextSecondary, fontSize = 13.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
+                if (linked) Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, Modifier.size(20.dp), tint = AppColors.appTextSecondary)
             }
-            DashLine(
-                color = Color.White.copy(alpha = 0.16f),
-                dash = floatArrayOf(5f, 5f),
-                modifier = Modifier
-                    .fillMaxWidth().padding(horizontal = 18.dp).height(1.dp)
-                    .align(Alignment.BottomCenter),
+            content()
+            HorizontalDivider(color = TicketDivider)
+            val metrics: List<@Composable (Modifier) -> Unit> = listOf(
+                { TicketMetric("Odds", odds?.takeIf { value -> value.isNotBlank() } ?: "—", large, it) },
+                { TicketMetric("Rec. stake", PickTicketFormat.units(stake), large, it, AppColors.appPrimary, "Recommended stake") },
+                { TicketMetric("Confidence", null, large, it, confidence = confidence) },
             )
+            if (large) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { metrics.forEach { it(Modifier) } }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    metrics.forEach { it(Modifier.weight(1f)) }
+                }
+            }
         }
-
-        // Detail grid.
+        // The notches stay on the tear line even when a pick wraps or a parlay has
+        // many legs. Sharing renders the same variable-height ticket.
+        DashLine(
+            color = Color.White.copy(alpha = 0.23f), dash = floatArrayOf(4f, 5f),
+            modifier = Modifier.fillMaxWidth().height(1.dp)
+                .drawWithContent {
+                    inset(horizontal = 17.dp.toPx(), vertical = 0f) { this@drawWithContent.drawContent() }
+                    val middle = size.height / 2
+                    drawCircle(Color.Black, 9.dp.toPx(), Offset(0f, middle), blendMode = BlendMode.Clear)
+                    drawCircle(Color.Black, 9.dp.toPx(), Offset(size.width, middle), blendMode = BlendMode.Clear)
+                },
+        )
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .padding(top = 18.dp, bottom = if (showsBranding) 22.dp else 110.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 20.dp, bottom = if (onAudit == null) 20.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            val status = pick.result
-            DetailRow(
-                "Market", PickTicketFormat.market(pick), AppColors.appTextPrimary,
-                "Units", PickTicketFormat.units(pick.units), accent,
-            )
-            DetailRow(
-                "Odds", pick.odds?.takeIf { it.isNotEmpty() } ?: "—", AppColors.appTextPrimary,
-                "Confidence", "${pick.confidence}/5", accent,
-            )
-            DetailRow(
-                "Game Date", PickTicketFormat.gameDate(pick.gameDate), AppColors.appTextPrimary,
-                "Result", status.ticketLabel, status.ticketColor,
-            )
-
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Selection", color = AppColors.appTextSecondary, fontSize = 13.sp)
-                Text(
-                    pick.pickSelection, color = AppColors.appTextPrimary,
-                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
-                )
-            }
-
-            if (pick.reasoningText.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("SUMMARY", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(pick.reasoningText, color = AppColors.appTextSecondary, fontSize = 14.sp)
-                }
-            }
-
-            val factors = pick.keyFactors
-            if (!factors.isNullOrEmpty()) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("KEY FACTORS", color = AppColors.appTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    factors.forEach { factor ->
-                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                Modifier
-                                    .padding(top = 6.dp)
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(accent),
-                            )
-                            Text(factor, color = AppColors.appTextSecondary, fontSize = 14.sp)
+            TicketReasons(reasoning, agent, forSharing = forSharing, onFactor = onFactor)
+            if (showsBranding || onAudit != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (showsBranding) WagerproofTicketFooter()
+                    Spacer(Modifier.weight(1f))
+                    if (onAudit != null) {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onAudit).heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Outlined.Analytics, null, Modifier.size(16.dp), tint = AppColors.appTextSecondary)
+                            Text("Data audit", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-            if (onAudit != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = 0.12f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .clickable(onClick = onAudit)
-                        .padding(vertical = 10.dp),
-                ) {
-                    Spacer(Modifier.weight(1f))
-                    Icon(agentSymbol("terminal"), null, tint = accent, modifier = Modifier.size(12.dp))
-                    Text("View data audit", color = accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.weight(1f))
-                }
+@Composable
+private fun TicketMetric(
+    label: String,
+    value: String?,
+    large: Boolean,
+    modifier: Modifier,
+    tint: Color = AppColors.appTextPrimary,
+    spoken: String = label,
+    confidence: Int = 0,
+) {
+    Column(
+        modifier.semantics(mergeDescendants = true) {},
+        horizontalAlignment = if (large) Alignment.Start else Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        val line = with(LocalDensity.current) { 25.sp.toDp() }
+        // The stars share the other values' line height, so the labels line up.
+        Box(Modifier.heightIn(min = line), contentAlignment = Alignment.Center) {
+            if (value == null) {
+                ConfidenceStars(confidence)
+            } else {
+                Text(
+                    value, color = tint, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, style = TabularFigures,
+                )
             }
+        }
+        Text(
+            label, Modifier.semantics { contentDescription = spoken }, color = AppColors.appTextSecondary,
+            fontSize = 12.sp, textAlign = TextAlign.Center,
+        )
+    }
+}
 
-            if (showsBranding) {
-                Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                    WagerproofTicketFooter()
+/** The full ticket shown when a pick is tapped. */
+@Composable
+internal fun ExpandedAgentPickTicket(
+    pick: AgentPick,
+    reasoning: PickReasoning,
+    agent: TicketAgent,
+    modifier: Modifier = Modifier,
+    showsBranding: Boolean = false,
+    forSharing: Boolean = false,
+    onFactor: ((PickFactor) -> Unit)? = null,
+    onAudit: (() -> Unit)? = null,
+    onProp: ((PlayerPropRoute) -> Unit)? = null,
+) {
+    val prop = if (onProp != null) PlayerPropRoute.of(pick) else null
+    AgentPlayTicket(
+        title = pick.pickSelection.ifBlank { PickTicketFormat.market(pick) },
+        subtitle = "${pick.sport.label} · ${PickTicketFormat.market(pick)} · ${PickTicketFormat.gameDate(pick.gameDate)}",
+        result = pick.result, odds = pick.odds, stake = pick.units, confidence = pick.confidence,
+        reasoning = reasoning, agent = agent, sport = pick.sport, modifier = modifier,
+        showsBranding = showsBranding, forSharing = forSharing, onFactor = onFactor, onAudit = onAudit,
+        onTitle = prop?.let { { onProp?.invoke(it) } },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pick.awayHomeNames()?.let { (away, home) ->
+                    val epoch = rememberTeamIdentityEpoch()
+                    val visuals = remember(away, home, pick.sport, epoch) {
+                        PickTicketFormat.teamVisual(away, pick.sport) to PickTicketFormat.teamVisual(home, pick.sport)
+                    }
+                    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
+                        PickTeamAvatar(visuals.first, 34.dp)
+                        PickTeamAvatar(visuals.second, 34.dp)
+                    }
                 }
+                Text(pick.matchup, color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+            }
+            pick.actualResult?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = AppColors.appTextPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
+}
+
+/** Changes once the college and NFL team tables load, so a logo can replace initials. */
+@Composable
+internal fun rememberTeamIdentityEpoch(): Int {
+    var epoch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        CFBTeamsService.ensureLoaded()
+        NCAABTeamIdentityService.ensureLoaded()
+        NFLTeamsService.ensureLoaded()
+        epoch += 1
+    }
+    return epoch
 }
 
 // MARK: - Branding footer
@@ -502,13 +565,7 @@ fun PickRouteLineRow(
 ) {
     val dotColor = pick.result.ticketColor
     val names = pick.awayHomeNames()
-    var identityEpoch by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        CFBTeamsService.ensureLoaded()
-        NCAABTeamIdentityService.ensureLoaded()
-        NFLTeamsService.ensureLoaded()
-        identityEpoch += 1
-    }
+    val identityEpoch = rememberTeamIdentityEpoch()
     val away = remember(names, pick.sport, identityEpoch) {
         PickTicketFormat.teamVisual(names?.first ?: pick.matchup, pick.sport)
     }
@@ -659,30 +716,6 @@ fun PickTicketStamp(label: String, value: String, alignment: TextAlign) {
             fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-private fun DetailRow(
-    leftLabel: String, leftValue: String, leftColor: Color,
-    rightLabel: String, rightValue: String, rightColor: Color,
-) {
-    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(leftLabel, color = AppColors.appTextSecondary, fontSize = 13.sp)
-            Text(
-                leftValue, color = leftColor, fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(rightLabel, color = AppColors.appTextSecondary, fontSize = 13.sp)
-            Text(
-                rightValue, color = rightColor, fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, maxLines = 1,
-            )
-        }
     }
 }
 
@@ -842,7 +875,7 @@ fun pickTicketShape(
     notchRadius: Dp = 9.dp,
 ): Shape = object : Shape {
     override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
+        size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
@@ -860,69 +893,6 @@ fun pickTicketShape(
             val result = Path()
             result.op(base, notches, PathOperation.Difference)
             return Outline.Generic(result)
-        }
-    }
-}
-
-/** The folder FRONT panel: low left brim rising over a chamfer to a raised right tab. */
-fun pickFolderFrontShape(): Shape = object : Shape {
-    override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        with(density) {
-            val r = 18.dp.toPx()
-            val rb = 26.dp.toPx()
-            val brimDrop = 26.dp.toPx()
-            val chamferStart = size.width * 0.46f
-            val chamferEnd = chamferStart + 34.dp.toPx()
-            val maxX = size.width
-            val maxY = size.height
-            val p = Path().apply {
-                moveTo(rb, maxY)
-                quadraticBezierTo(0f, maxY, 0f, maxY - rb)
-                lineTo(0f, brimDrop + r)
-                quadraticBezierTo(0f, brimDrop, r, brimDrop)
-                lineTo(chamferStart, brimDrop)
-                lineTo(chamferEnd, 0f)
-                lineTo(maxX - r, 0f)
-                quadraticBezierTo(maxX, 0f, maxX, r)
-                lineTo(maxX, maxY - rb)
-                quadraticBezierTo(maxX, maxY, maxX - rb, maxY)
-                close()
-            }
-            return Outline.Generic(p)
-        }
-    }
-}
-
-/** The folder BACK flap: a wide left tab, then a chamfer down to the main edge. */
-fun pickFolderTabShape(): Shape = object : Shape {
-    override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        with(density) {
-            val r = 18.dp.toPx()
-            val tabDrop = 30.dp.toPx()
-            val tabEnd = size.width * 0.52f
-            val chamferEnd = tabEnd + 34.dp.toPx()
-            val maxX = size.width
-            val maxY = size.height
-            val p = Path().apply {
-                moveTo(0f, maxY)
-                lineTo(0f, r)
-                quadraticBezierTo(0f, 0f, r, 0f)
-                lineTo(tabEnd, 0f)
-                lineTo(chamferEnd, tabDrop)
-                lineTo(maxX - r, tabDrop)
-                quadraticBezierTo(maxX, tabDrop, maxX, tabDrop + r)
-                lineTo(maxX, maxY)
-                close()
-            }
-            return Outline.Generic(p)
         }
     }
 }

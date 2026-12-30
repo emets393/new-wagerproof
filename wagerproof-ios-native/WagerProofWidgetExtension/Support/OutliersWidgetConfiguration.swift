@@ -17,17 +17,20 @@ struct OutliersMarketEntity: AppEntity, Hashable, Sendable {
 }
 
 struct OutliersMarketQuery: EntityQuery {
+    /// Every id the user has ever chosen resolves, even when that market has no
+    /// rows today. Dropping it would clear their choice and silently switch the
+    /// widget to a different market.
     func entities(for identifiers: [String]) async throws -> [OutliersMarketEntity] {
-        let wanted = Set(identifiers)
-        return availableMarkets.filter { wanted.contains($0.id) }
+        let available = Dictionary(availableMarkets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return identifiers.map { id in
+            available[id] ?? OutliersMarketEntity(id: id, title: OutliersWidgetMarketData.title(forId: id))
+        }
     }
 
+    /// No `defaultResult`: an unset market means "whatever is strongest", which
+    /// is what a new widget should follow.
     func suggestedEntities() async throws -> [OutliersMarketEntity] {
         availableMarkets
-    }
-
-    func defaultResult() async -> OutliersMarketEntity? {
-        availableMarkets.first
     }
 
     private var availableMarkets: [OutliersMarketEntity] {
@@ -40,7 +43,7 @@ struct OutliersMarketQuery: EntityQuery {
 struct OutliersWidgetConfigurationIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Choose Outliers Market"
     static var description = IntentDescription(
-        "Select the Outliers header this widget follows, such as Parlay God or Moneyline."
+        "Pick one market to follow, such as Parlay God or Moneyline. Leave it empty to follow the strongest one."
     )
 
     @Parameter(title: "Market")

@@ -224,6 +224,17 @@ final class ParlayGodEngineTests: XCTestCase {
         XCTAssertFalse(tickets.first?.legs.contains { $0.kind == .team } ?? true)
     }
 
+    func testGameTicketsSeparateAlternateLinesOnTheSameProp() {
+        func hits(_ player: Int, _ line: Double) -> ParlayLeg {
+            ParlayLeg(kind: .prop, category: .alternateLines, gameKey: "g", matchupLabel: "A @ B",
+                      gameTimeEt: nil, subject: "Player", teamAbbr: "A", playerId: player,
+                      propLine: line, propOver: true, betText: "Over \(line) hits", odds: 120,
+                      evidence: "", streakN: 5, marketKey: "batter_hits")
+        }
+        XCTAssertTrue(ParlayGodEngine.conflicts(hits(1, 0.5), hits(1, 1.5)))
+        XCTAssertFalse(ParlayGodEngine.conflicts(hits(1, 0.5), hits(2, 1.5)))
+    }
+
     func testGameTicketsScopeAndCascade() {
         let pool = [
             makeLeg(subject: "A", game: "g", odds: -110, n: 10),

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -17,8 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -26,8 +23,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.wagerproof.app.features.agents.AgentColorPalette
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentSpriteIndex
 
@@ -44,8 +40,7 @@ data class OverlapSummary(
  * Identity [AgentAvatarStack] needs, decoupled from any one row model so the
  * overlap footer and the games-feed consensus strip can share the renderer.
  *
- * Agents are ALWAYS the pixel-office character, never their emoji — the colour
- * is only the halo behind them. Callers resolve [spriteIndex] through
+ * Callers resolve [spriteIndex] through
  * `AgentSpriteIndex.forSeed` when the row carries no explicit override.
  */
 data class AgentAvatarChip(
@@ -172,38 +167,13 @@ private fun AvatarCircle(
     ringWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val primary = AgentColorPalette.primary(chip.color)
-    val secondary = AgentColorPalette.secondary(chip.color)
     Box(
-        modifier
-            .size(diameter)
-            .clip(CircleShape)
-            .then(
-                if (chip.color.startsWith("gradient:")) {
-                    Modifier.background(
-                        Brush.linearGradient(listOf(primary, secondary), start = Offset.Zero, end = Offset.Infinite),
-                    )
-                } else {
-                    Modifier.background(primary)
-                },
-            )
-            .border(ringWidth, ringColor, CircleShape),
+        modifier.size(diameter).background(ringColor, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        // PixelSpriteAvatar is a Canvas and therefore has no intrinsic size.
-        // Giving it only a height used to let Compose measure its width at 0dp,
-        // leaving these as plain colored circles. Match iOS's portrait crop:
-        // an explicitly bounded, frozen sprite shifted down inside the disc.
-        PixelSpriteAvatar(
-            spriteIndex = chip.spriteIndex,
-            animated = false,
-            modifier = Modifier
-                .size(diameter * AgentAvatarPortraitSizeFraction)
-                .offset(y = diameter * AgentAvatarPortraitYOffsetFraction),
+        AgentMascot(
+            chip.spriteIndex, chip.color, diameter - ringWidth,
+            identity = chip.id, static = true,
         )
     }
 }
-
-/** iOS `ConsensusAvatarBubble`: 86% portrait with a 12% downward crop. */
-internal const val AgentAvatarPortraitSizeFraction = 0.86f
-internal const val AgentAvatarPortraitYOffsetFraction = 0.12f

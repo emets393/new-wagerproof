@@ -1,3 +1,4 @@
+import { release } from "./outcome";
 import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { authApp } from "./auth-app";
 import { mcpApiHandler } from "./mcp-handler";
@@ -17,7 +18,14 @@ import { mcpApiHandler } from "./mcp-handler";
  * `offline_access` is advertised so refresh tokens are issued without a later
  * server change.
  */
+
 export default new OAuthProvider({
+  tokenExchangeCallback({ props, scope }) {
+    return { accessTokenProps: { ...props, scope } };
+  },
+  onError({ status }) {
+    console.log({ event: "mcp_oauth_failure", release, status });
+  },
   apiRoute: "/mcp",
   apiHandler: mcpApiHandler as never,
   defaultHandler: authApp as never,

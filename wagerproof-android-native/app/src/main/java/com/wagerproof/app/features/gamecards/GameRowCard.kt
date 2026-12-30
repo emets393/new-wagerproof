@@ -171,7 +171,7 @@ private fun StandardLayout(model: GameRowCardModel) {
         }
         BottomRow(model)
         // Own row, never folded into the scrolling slate-pick row — see AgentConsensusStrip.
-        model.consensus?.let { AgentConsensusStrip(it) }
+        FeedConsensusRow(model.consensus)
     }
 }
 
@@ -271,7 +271,7 @@ private fun BreakdownLayout(model: GameRowCardModel) {
         BreakdownScanRegion(model, bd)
         BottomRow(model)
         // Own row, never folded into the scrolling slate-pick row — see AgentConsensusStrip.
-        model.consensus?.let { AgentConsensusStrip(it) }
+        FeedConsensusRow(model.consensus)
     }
 }
 

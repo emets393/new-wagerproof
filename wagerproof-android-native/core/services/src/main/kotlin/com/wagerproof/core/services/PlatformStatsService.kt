@@ -48,9 +48,11 @@ object PlatformStatsService {
             put("p_min_decided", minDecided)
             put("p_limit", limit)
         }
-        return SupabaseClients.main.postgrest
+        val rows = SupabaseClients.main.postgrest
             .rpc("get_distribution_bin_agents", params)
-            .decodeList()
+            .decodeList<BinAgent>()
+        val sprites = AgentTrendService.readSprites(rows.filter { it.spriteIndex == null }.map { it.avatarId })
+        return rows.map { it.copy(spriteIndex = it.spriteIndex ?: sprites[it.avatarId]) }
     }
 }
 

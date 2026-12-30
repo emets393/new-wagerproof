@@ -25,6 +25,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         Task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-localStoryTest") {
+                _ = await Self.scheduleLocalStory()
+            }
+            #endif
             switch settings.authorizationStatus {
             case .authorized, .provisional, .ephemeral:
                 await MainActor.run {
@@ -73,6 +78,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let userInfo = response.notification.request.content.userInfo
         let raw = (userInfo["route"] as? String) ?? "feed"
+        // A story notification carries which story in its own key.
+        if raw == "story", let id = (userInfo["story_id"] as? String).flatMap(UUID.init(uuidString:)) {
+            deliverPushURL(DeepLinkRoute.story(id).url)
+            return
+        }
         guard let route = DeepLinkRoute(pushRoute: raw) else { return }
         deliverPushURL(route.url)
     }
@@ -85,3 +95,50 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 }
+
+#if DEBUG
+extension AppDelegate {
+    static func scheduleLocalStory() async -> String {
+        let center = UNUserNotificationCenter.current()
+        let content = UNMutableNotificationContent()
+        let storyID: UUID
+        let label: String
+        do {
+            if let latest = try await StoryReaderService.list(limit: 1).first {
+                storyID = latest.id
+                content.title = "Test · " + (latest.title ?? "Edge Story")
+                content.body = latest.teaser ?? "Tap to open the latest article."
+                label = "Latest article"
+            } else if let preview = StoryWebSample.generated {
+                storyID = preview.story.id
+                content.title = "Test · " + preview.pushTitle
+                content.body = preview.pushBody
+                label = "Writer preview"
+            } else {
+                storyID = StoryWebSample.previewID
+                content.title = "🏀 WagerProof test · Big Play"
+                content.body = "All 28 agents who picked the Bucks–Thunder spread took the same side. 👀"
+                label = "Sample article"
+            }
+        } catch {
+            return "Couldn’t check for articles. Retry or open the test article below."
+        }
+        content.sound = .default
+        content.userInfo = ["route": "story", "story_id": storyID.uuidString]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 8, repeats: false)
+        let request = UNNotificationRequest(identifier: "localStoryTest", content: content, trigger: trigger)
+        do {
+            guard try await center.requestAuthorization(options: [.alert, .sound, .badge]) else {
+                print("StoryTest permission denied")
+                return "Allow notifications in iOS Settings"
+            }
+            try await center.add(request)
+            print("StoryTest scheduled \(label)")
+            return "\(label) scheduled in 8 seconds · this iPhone only"
+        } catch {
+            print("StoryTest scheduling failed")
+            return "Scheduling failed"
+        }
+    }
+}
+#endif

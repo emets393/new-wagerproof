@@ -4,6 +4,20 @@ Status of the Android port vs the iOS source of truth. One row per iOS area; a r
 the Android implementation, navigation, loading/error/empty states, and iOS-aligned presentation
 have been audited. Backend-dependent launch gates are listed separately below.
 
+## December 24 integration branch
+
+- The [unified feed](../../.claude/docs/34_home_feed.md) combines games and props, with the matchup view in the same filter row. It includes the NFL cheat sheet and Spotlight history. Agent faces load in visible rows and react as checks finish.
+- [Watchlist](../../.claude/docs/35_watchlist.md) uses Material swipe actions, per-account local storage, exact-line price matching, one included leg per game, a stake slider and the Android share chooser. Same-game tickets save as one unpriced item. The counted-pick footer opens a sportsbook betslip and uses the same logo chip to change books.
+- Props opened from Home, links, agent tickets, parlay legs and the Watchlist go to the player page through `AppRoute.PlayerProp`. The private iOS debug sportsbook experiment is outside this port.
+- My Agents and Following support six shared pins, reordering and discovery previews. The builder suggests names locally using sport, style and risk. It keeps the reacting face visible while editing strategy.
+- Agent profiles share one page for owners and followers: a hero that folds into the top bar, pinned Picks, Performance and Activity tabs, seven days of tickets, full history, and share cards. Owners can pause an agent, expand Check again above existing picks and swipe to delete pending tickets. Opening Check again never starts a job. A second swipe confirms a manual review. The roster and profile use the same ten-agent activation limit as the builder. The activity log reads `agent_generation_runs` for owners only. Speech bubbles use fixed lines, without an on-device model.
+- Grades use settled picks and parlays. The 44 agent achievements appear separately from account achievements. [Return recaps and grouped alerts](../../.claude/docs/agents/26_RESULTS_RECAP_AND_WIN_ALERTS.md) have distinct availability checks. Android alert enrollment requires the server to advertise Android and a registered FCM token.
+- Picks, Agents and Outliers have Glance widgets and a size-aware in-app gallery. The Picks widget reads the latest unfiltered snapshot published by the app.
+
+Use `./gradlew :core:models:test testDebugUnitTest :app:lintDebug :app:assembleDebug :app:lintRelease :app:bundleRelease` for the model, Android and release checks. Debug fixture commands are in the feed notes. They do not establish that a paid agent job, live push delivery or the Play upload works.
+
+## Earlier audits
+
 Legend: ⬜ not started · 🔨 in progress · ✅ source-complete/validated · 🧪 physical-device evidence pending · 🎫 waiver(s) attached
 
 | Area | iOS files | Inventory doc | Status |
@@ -20,9 +34,9 @@ Legend: ⬜ not started · 🔨 in progress · ✅ source-complete/validated · 
 | :core:shared widget-payload store | 2 | 02/08 | ✅ compiles |
 | App shell: RootRouter phases / MainTabView / tab bar / deep links | 5 | 08 | ✅ onboarding enabled; entitlement resolver fails closed before exposing shell |
 | Auth (8) | 8 | 08 | ✅ compiles (🎫 #201 Apple sign-in dropped — owner-confirmed 2026-07-31; adds reset-password screen) |
-| Onboarding (24 steps — 21 carousel pages + 3 cinematics) | 22 | 06 | ✅ research-time/stakes cost/reclaim arc, leaderboard, generation/reveal/time summary; 🎫 ATT omitted |
-| Paywall (6) + RevenueCat | 6 | 08 | ✅ custom checkout + generic gates, default-hard remote gate, exact offer terms, restore/sign-out/error/accessibility paths, customer center, attribution, app-to-web checkout link-out (URL shapes unit-tested in `PaywallPlanResolverTest`) |
-| Games feed + GameCards (universal GameRowCard, CollapsingWidgetScroll) | 21 | 07 | ✅ audited expanded and compact layouts |
+| Onboarding (23 steps, 20 carousel pages + 3 cinematics) | 22 | 06 | ✅ Research estimates, Sports Agents, three pitch slides, leaderboard, eight builder steps and generation/reveal/time summary. Android omits ATT. |
+| Paywall (6) + RevenueCat | 6 | 08 | ✅ custom checkout + generic gates, soft onboarding close (✕ and back), exact offer terms, restore/sign-out/error/accessibility paths, customer center, attribution, app-to-web checkout link-out (URL shapes unit-tested in `PaywallPlanResolverTest`) |
+| Games feed + GameCards (universal GameRowCard, MatchupWidgetScroll) | 21 | 07 | ✅ audited expanded and compact layouts |
 | Sport detail pages: NFL / CFB / NBA / NCAAB / MLB bottom sheets | 31 | 07 | ✅ audited heroes, cards, charts, sheets, locked states, and compact layouts. NBA adds first-half markets from `nba_model_preds_h1` and signal pills from `nba_slate_flags` + `nba_signal_defs`. |
 | Scoreboard (live polling) | 6 | 07 | ✅ compiles |
 | Agents: hub / detail / public / settings / stats | 8 | 05 part1 | ✅ 2026-08-05 parity wave: opaque hero mask + transparent bar, leaderboard/stats pull-to-refresh, sticky Top Picks header, MY AGENTS header + sort menu, full-swipe delete, hub haptics, settings fast-paint, todaysBetItems on public page, 160-pt chart downsampling (🎫 #231, #336) |
@@ -31,16 +45,16 @@ Legend: ⬜ not started · 🔨 in progress · ✅ source-complete/validated · 
 | Agents: office sim, cards, charts, HR/regen/autopilot sheets | 28 | 05 part4 | ✅ generation card visual suite (desk avatar, glyph matrix, thinking verbs, pulse waves), swipe-to-generate pill (#305 resolved), AutoPilot notifications card, office pauses off-tab (🎫 #205 chrome-only, #071, #301) |
 | Chat: WagerBot (SSE, ContentBlocks, threads) | 17 | 06 | ✅ compiles; assistant messages are selectable and copyable |
 | Chat: voice mode (OpenAI Realtime PTT) | | 06 | ✅ retained as developer-only code; no production entry point (owner decision) |
-| Props (16) | 16 | 06 | ✅ compiles (🎫 #240–#242); NFL detail rebuilt 2026-08-15 as the web player-analysis page. NBA board reads `nba_slate_props` + `nba_prop_defs` (both record lines), shop-the-line `nba_player_props_current`, movement `nba_player_props`. NBA game detail reads `nba_slate_flags` + `nba_signal_defs` (record_text and season_record_text) and `nba_model_preds_h1`. The NBA model-accuracy tool is removed. |
-| Outliers (29) | 29 | 06 | ✅ compiles (🎫 #024 carried, #230–#236) |
+| Props (16) | 16 | 06 | MLB, NFL and NBA use [shared market cards](../app/src/main/java/com/wagerproof/app/features/props/README.md), a scrolling index, adjustable lines and double-tap saves. NBA board reads `nba_slate_props` + `nba_prop_defs` (both record lines), shop-the-line `nba_player_props_current`, movement `nba_player_props`. NBA game detail reads `nba_slate_flags` + `nba_signal_defs` (record_text and season_record_text) and `nba_model_preds_h1`. The NBA model-accuracy tool is removed. |
+| Outliers (29) | 29 | 06 | Feed controls, quick search, filters and sorting, expanded play labels, preferred NFL/CFB sportsbook quotes with close fallback. |
 | Analytics / Historical Trends (13) | 13 | 08 | ✅ full filters, MLB route/copy, hero/narrative/share, Saved Systems + leaderboard, NL filter chat |
 | LearnMore (11) | 11 | 08 | ✅ compiles |
 | Settings (9) + Secret Settings | 9 | 08 | ✅ includes server-backed account deletion and comprehensive agent stats |
-| Search (4) | 4 | 08 | ✅ compiles |
+| Search (4) | 4 | 08 | Player lines across MLB, NFL and NBA, matchup queries in either direction, direct market navigation and recent searches. |
 | FeatureRequests (4) | 4 | 08 | ✅ compiles |
 | Roast (6) | 6 | 08 | ✅ compiles (🎫 #061 mic seam carried) |
 | Navigation components (5) | 5 | 08 | ✅ compiles |
-| Widgets ×2 (Glance) | 8 | 08 | ✅ Agent Monitor + per-instance configurable Top Outliers markets; installed-domain sync + Pro-safe Parlay cache/render gate (🎫 #210 gradient, #211 symbols) |
+| Earlier widgets audit (Glance) | 8 | 08 | ✅ Agent Monitor + per-instance configurable Top Outliers markets; installed-domain sync + Pro-safe Parlay cache/render gate (🎫 #210 gradient, #211 symbols) |
 | Visual regression matrix | 40 scenarios | [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) | 🧪 harness exists; Wave 2 captures not run because no Android device is connected |
 | Play-Store build readiness (release bundle, R8 rules, icon, signing docs) | — | — | ✅ locally verifiable; production credentials and store configuration remain launch gates |
 
@@ -76,25 +90,39 @@ Notes on the consensus port:
   `AgentAvatarChip` so the footer and the strip share one renderer at different sizes/rings.
 - Search reuses the same `*GameCard` composables but passes no consensus (the parameter defaults
   to null), so strips stay hidden there — matching iOS.
-- MLB is the only sport exercising this today; the others are offseason.
+- Games reserves a row for loading, empty, failed and populated agent picks on all five sports.
+  The active feed refreshes every 90 seconds. Restored rows expire after 15 minutes on disk
+  and revalidate immediately. Requests for overlapping dates share work with detail.
 - `GameAgentConsensus` decodes `market_agents` / `market_label` (market-scoped agreement, from the
-  iOS/web commit b506e291) ahead of the game-detail widget port, so the model is ready when that
-  surface lands. Both fall back the way web does (`market_agents ?? agents`) for pre-migration rows.
+  iOS/web commit b506e291) for the feed and detail widget. Both fall back the way web does (`market_agents ?? agents`) for pre-migration rows.
 - `AgentConsensusStore.ensureLoaded(sport, date)` now hydrates the shared detail widget; the feed path
   continues using the slate-date list overload.
 
 ## Detail-page audit notes
 
-- The game-detail carousel and all five sport detail hosts share the same safe-area, collapse, and
-  glass-scene behavior. Compact headers retain date, status, both teams, moneylines, spread, and
-  total instead of reducing to logos only.
+- **Shared matchup page (iOS PR 250).** All five sports use `MatchupWidgetScroll`: the hero scrolls away and a
+  one-row odds bar pins beside the back button. Tap the bar to return to the top. The matchup strip hides on
+  scroll down. Sections are open, with a help button from `MatchupHelp`, instead of boxed cards.
+- Each page builds one list of `MatchupPick` (`gamecards/MatchupPick.kt`, plus `*MatchupPicks.kt` per sport).
+  Recommended Plays, the market section and the double-tap save all read that instance, so they cannot name
+  different sides or lines. Add a market there, not in a widget.
+- The check marks the projected winner. The recommended moneyline can be the other team when its price is better.
+- Football leans come only from the published play. A projection without a play shows as Slim, whatever its gap.
+- MLB shows full-game and 1st 5 markets together. The old toggle hid the 1st 5 numbers.
+- CFB quotes a same-game parlay only when the spread and total are both official plays at one book.
+- NBA, NCAAB and MLB use one public board snapshot for betting splits and a separate Line Movement section.
+  NFL and CFB have their own movement feeds. NFL includes ticket and money pies above the detailed splits.
+- Agent agreement uses the number of agents on the same market as its denominator. NFL props and same-game
+  tickets share one game and date filter. NFL, CFB and MLB hero precipitation respects reduced motion.
+- The game-detail carousel and all five sport detail hosts share the same safe-area and collapse
+  behavior. The compact bar keeps both teams, moneylines, spread and total. Date and status stay in the
+  expanded hero.
 - NFL detail includes public betting and head-to-head data; head-to-head is sourced from
   `nfl_matchup_history`. Line movement is a separate source — see the next note.
 - NFL and CFB line-movement charts read the game-keyed `nfl_line_movement` / `cfb_line_movement`
   consensus views by slate `game_id`. The slate's `fg_*_open` is the labelled opener — slate close
   is used only as an explicitly relabelled fallback — and a series with fewer than 2 distinct values
-  is not charted at all. Android is **ahead of iOS** on this widget: iOS still ships the waiver-#033
-  stub.
+  is not charted at all. The chart labels distinguish archived samples from live values.
 - CFB pick cards render `counter_signal_keys` as amber "argues against" chips (2026-08-25,
   mirrors iOS `relevantSignals`; NFL already carried stance via the embedded `signals` jsonb).
   Counter keys always land in the contradicting bucket with the opposite side attached.
@@ -103,13 +131,10 @@ Notes on the consensus port:
   schools missing upstream brand metadata.
 - When a backend table returns no rows, the associated section is intentionally omitted or shows
   the iOS-equivalent unavailable state. This is data absence, not a UI placeholder.
-- The three iOS "threshold vs model, gap highlighted" edge charts (`SpreadCoverBar`,
-  `ModelEdgeRail`, `MoneylineEdgeBar`, all per-sport-scaled via `EdgeScale`) are ported to
-  `core/design/components/`. NFL and CFB wire all three group families (spread, total, moneyline —
-  CFB's moneyline row stays display-only, no chart); NBA/NCAAB wire spread + total, gated on the
-  model-fair-value fields so the classifier-probability fallback (which echoes the market number
-  back as "the model") never draws a chart; MLB wires moneyline + total. Every call site degrades to
-  the old two-box comparison when a raw market or model number is missing.
+- Every market section draws one chart, `MatchupRail` in `gamecards/MatchupParts.kt`: a white dot for the
+  market, a green dot for the model, and the gap between them. It draws nothing unless both numbers exist.
+  The older `SpreadCoverBar`, `ModelEdgeRail` and `MoneylineEdgeBar` in `core/design/components/` are no longer
+  used by matchup pages.
 
 ## Historical Trends notes
 
@@ -142,3 +167,10 @@ with the real distribution identity and external dashboards:
 
 These are external release checks; the side-by-side `.debug` build cannot resolve Play products
 registered only for the production application ID.
+
+## Edge Stories (2026-12-29)
+
+Reader side ported: story notification route, in-app story page, big-play intro with the
+pick picture (run on an emulator), Stories list, Open game / player. Owner screens are not
+ported by the owner's choice (he works from an iPhone). Details and the Android push-registration gap:
+`.claude/docs/36_edge_stories.md` § Android.

@@ -60,6 +60,7 @@ data class OutliersWidgetMarketData(
     val items: List<OutliersWidgetItem>,
     /** Count before the payload's per-market item cap. */
     val totalCount: Int,
+    val updatedAt: Long? = null,
 )
 
 /**
@@ -78,6 +79,9 @@ data class OutliersWidgetItem(
     val hitCount: Int,
     val sampleSize: Int,
     val additionalTrendCount: Int = 0,
+    val trendText: String? = null,
+    val expiresAt: Long? = null,
+    val legCount: Int? = null,
 ) {
     val fractionText: String get() = "$hitCount/$sampleSize"
 }
@@ -189,16 +193,16 @@ data class TopAgentWidgetData(
     val record: String,
     val picks: List<AgentPickForWidget> = emptyList(),
     /**
-     * Owner-picked pixel-office character (0…7). Null in payloads written before
+     * Owner-picked agent shape (0…7). Null in payloads written before
      * the column was projected — read [resolvedSpriteIndex], never this.
      */
     val spriteIndex: Int? = null,
     /**
-     * Cumulative recent graded-pick results (win +1 / loss −1 / push holds) for
-     * the small tile's form sparkline. Empty = draw a flat baseline, never
-     * invented movement.
+     * Cumulative graded results for the last seven local dates. An empty
+     * series hides the chart when there is no graded activity.
      */
     val form: List<Double> = emptyList(),
+    val updatedAt: Long? = null,
 ) {
     /** [spriteIndex] when the payload carries a valid one, else the stable hash of the id. */
     val resolvedSpriteIndex: Int

@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,12 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.wagerproof.app.features.agents.AgentColorPalette
 import com.wagerproof.app.features.agents.creation.inputs.AgentTimezoneOption
 import com.wagerproof.app.features.agents.creation.inputs.TimePickerModal
 import com.wagerproof.app.features.agents.creation.inputs.ToggleInput
 import com.wagerproof.core.design.icons.AppIcon
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
+import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentPersonalityParams
 import com.wagerproof.core.models.AgentSport
@@ -74,9 +71,7 @@ fun Step6ReviewView(
         WizardSectionHeader("AGENT SUMMARY")
         WizardSectionCard {
             Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.size(66.dp).clip(RoundedCornerShape(19.dp)).background(Brush.linearGradient(AgentColorPalette.avatarGradient(draft.avatarColor))), contentAlignment = Alignment.Center) {
-                    PixelSpriteAvatar(sprite, animated = true, modifier = Modifier.size(55.dp))
-                }
+                AgentMascot(sprite, draft.avatarColor, 55.dp, static = true)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(draft.name.ifBlank { "Agent Name" }, color = AppColors.appTextPrimary, fontSize = 23.sp, fontWeight = FontWeight.Black)
                     archetypeRow?.let { Text(it.name, color = AppColors.brandGreenBright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }

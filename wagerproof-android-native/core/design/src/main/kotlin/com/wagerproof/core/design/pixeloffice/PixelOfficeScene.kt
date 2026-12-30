@@ -126,7 +126,8 @@ class PixelOfficeSimulation(private val random: Random = Random.Default) {
     private val claimedPoints = mutableSetOf<String>()
     private var particleTimer = 0f
     private var churnTimer = 0f
-    private var elapsed = 0.0
+    internal var elapsed = 0.0
+        private set
 
     /** Pending staggered initial routes: fire-at-time (s) → agent. */
     private val pendingRoutes = mutableListOf<Pair<Double, PixelOfficeAgent>>()

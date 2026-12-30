@@ -32,6 +32,8 @@ import type {
   OutliersTrendsGame,
   OutliersTrendsSport,
 } from '../types';
+import { BetslipButtons } from '@/features/betslip/BetslipButtons';
+import { hidesBetslipButton } from '@/features/betslip/match';
 
 /** Compact cards show at most this many rows; the rest preview as footer % chips. */
 const COMPACT_ROW_CAP = 3;
@@ -321,6 +323,57 @@ function BettingLineChip({
   );
 }
 
+function outliersSport(sport: OutliersTrendsSport): string {
+  return sport === 'ncaaf' ? 'cfb' : sport;
+}
+
+function outliersTarget(card: TrendCardModel, game?: OutliersTrendsGame): {
+  market: string;
+  selection: 'home' | 'away' | 'over' | 'under';
+  player?: string;
+} | null {
+  if (hidesBetslipButton({ betType: card.marketKey, label: `${card.betTypeLabel} ${card.subjectDetail || ''}` })) {
+    return null;
+  }
+  const label = `${card.betTypeLabel} ${card.subjectDetail || ''} ${card.bettingLines[0]?.label || ''}`.toLowerCase();
+  if (card.subjectKind === 'player') {
+    const selection = label.includes('under') ? 'under' : 'over';
+    return { market: card.marketKey, selection, player: card.subjectName };
+  }
+  if (card.marketKey.includes('total') || label.includes('over') || label.includes('under')) {
+    return { market: 'totals', selection: label.includes('under') ? 'under' : 'over' };
+  }
+  const home = game?.homeAb?.toLowerCase();
+  const team = (card.teamAbbr || '').toLowerCase();
+  const selection = home && team && team === home ? 'home' : 'away';
+  if (card.marketKey.includes('money') || label.includes('ml')) return { market: 'h2h', selection };
+  return { market: 'spreads', selection };
+}
+
+function OutliersBetslip({
+  card,
+  sport,
+  game,
+}: {
+  card: TrendCardModel;
+  sport: OutliersTrendsSport;
+  game?: OutliersTrendsGame;
+}) {
+  const target = outliersTarget(card, game);
+  if (!target) return null;
+  return (
+    <BetslipButtons
+      sport={outliersSport(sport)}
+      gameId={card.gameId}
+      market={target.market}
+      selection={target.selection}
+      player={target.player}
+      label={card.betTypeLabel}
+      compact
+    />
+  );
+}
+
 function BettingLinesBlock({
   lines,
   compact,
@@ -590,6 +643,7 @@ export function OutliersTrendCard({
           </DialogHeader>
           <div className="flex flex-col gap-3">
             <BettingLinesBlock lines={card.bettingLines} compact={false} />
+            <OutliersBetslip card={card} sport={sport} game={game} />
             <div className="flex flex-col gap-2">
               {card.rows.map((row) => (
                 <TrendRow key={row.id} row={row} compact={false} />

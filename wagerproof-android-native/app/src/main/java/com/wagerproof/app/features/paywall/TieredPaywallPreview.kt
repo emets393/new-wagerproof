@@ -16,11 +16,15 @@ fun TieredPaywallPreview(target: String, access: String?, yearly: Boolean) {
     when(target) {
         "historical" -> com.wagerproof.app.features.analytics.historical.HistoricalAnalysisScreen(HistoricalAnalysisSport.MLB)
         "agents" -> com.wagerproof.app.features.agents.AgentsScreen()
-        "props" -> com.wagerproof.app.features.props.PropsScreen()
+        // Props have no page of their own; the gate lives on Home's Props filter.
+        "props" -> {
+            LaunchedEffect(Unit) { graph.homeFeed.open(com.wagerproof.core.stores.homefeed.HomePropsLink()) }
+            com.wagerproof.app.features.games.GamesScreen()
+        }
         "outliers" -> com.wagerproof.app.features.outliers.OutliersScreen()
         else -> TieredPaywallScreen(preview = true,
             initialTier = SubscriptionTier.entries.firstOrNull { it.slug == target } ?: SubscriptionTier.PRO,
-            initialYearly = yearly, showsPicksExpiry = target == "onboarding", allowClose = target != "onboarding", onDismiss = {})
+            initialYearly = yearly, showsPicksExpiry = target == "onboarding", onDismiss = {})
     }
 }
 }

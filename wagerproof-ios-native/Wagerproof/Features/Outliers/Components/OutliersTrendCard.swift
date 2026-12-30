@@ -4,7 +4,7 @@ import WagerproofModels
 import WagerproofServices
 
 struct OutliersTrendCard: View {
-    /// Carousel cards are a fixed-size compact preview; the detail sheet renders
+    /// Carousel cards are a self-sizing compact preview; the detail sheet renders
     /// the same card `.expanded` (all rows, no height cap, no footer).
     enum DisplayMode { case compact, expanded }
 
@@ -18,21 +18,20 @@ struct OutliersTrendCard: View {
     /// The paywall marquee uses the real card at a denser, fixed-height size.
     /// Live compact cards and expanded detail cards keep their existing layout.
     var marqueeStyle = false
+    var linesChanged: (([OutliersTrendsBettingLine]) -> Void)?
     var onExpandPlayers: (() -> Void)?
     /// NFL / CFB Outliers cards carry per-book lines from the same odds capture
     /// as game detail. MLB's feed has one canonical line, so it deliberately
     /// ignores this preference.
     @AppStorage(SportsbookPreference.defaultsKey) private var preferredBookKeysRaw: String = ""
+    @State private var visibleInRail = false
     @State private var liveOdds: SportsbookGameOdds?
 
     /// Compact carousel cards show at most this many trend rows; the rest are
     /// summarized by the "+N more" footer and revealed in the detail sheet.
-    private let compactRowCap = 3
-    /// Every compact card locks to one height so a carousel reads as a tidy,
-    /// uniform row instead of a ragged staircase. Tall enough for the worst case:
-    /// header (title + optional detail + matchup) + a betting-line chip row +
-    /// `compactRowCap` single-line trend rows + the % preview footer.
-    private let compactCardHeight: CGFloat = 240
+    private var compactRowCap: Int { marqueeStyle ? 3 : 2 }
+    /// The common minimum aligns footers while long play names can grow.
+    private let compactCardHeight: CGFloat = 206
 
     private var avatarSport: String {
         switch sport {
@@ -61,8 +60,7 @@ struct OutliersTrendCard: View {
     }
     private var displayedBettingLines: [OutliersTrendsBettingLine] {
         guard sport == .nfl || sport == .ncaaf else { return card.bettingLines }
-        let source = card.bettingLines.isEmpty ? synthesizedBettingLines : card.bettingLines
-        let remapped = source.map(preferredBettingLine)
+        let remapped = card.bettingLines.isEmpty ? synthesizedBettingLines : card.bettingLines.map(preferredBettingLine)
         guard !selectedBookKeys.isEmpty else { return remapped }
         let matches = remapped.filter { line in
             guard let key = SportsbookCatalog.key(forDisplayName: line.bookName) else { return false }
@@ -75,22 +73,6 @@ struct OutliersTrendCard: View {
 
     private var visibleRows: [OutliersTrendsCardRow] {
         isCompact ? Array(card.rows.prefix(compactRowCap)) : card.rows
-    }
-
-    /// Trend rows not shown in the compact body — previewed as % chips in the footer.
-    private var hiddenRows: [OutliersTrendsCardRow] {
-        isCompact ? Array(card.rows.dropFirst(compactRowCap)) : []
-    }
-
-    /// Footer shows at most this many hidden-row % chips; the rest roll into "+N".
-    private let footerPreviewCap = 3
-
-    private var footerPreviewRows: [OutliersTrendsCardRow] {
-        Array(hiddenRows.prefix(footerPreviewCap))
-    }
-
-    private var footerOverflowCount: Int {
-        max(0, hiddenRows.count - footerPreviewCap)
     }
 
     private func strengthText(_ row: OutliersTrendsCardRow) -> String {
@@ -112,32 +94,47 @@ struct OutliersTrendCard: View {
                 cardContent
             }
         }
-        .task(id: "\(sport.rawValue)-\(card.gameId)") {
+        .onChange(of: linesChanged == nil ? [] : displayedBettingLines, initial: true) { _, lines in
+            linesChanged?(lines)
+        }
+        // The rail measures all its cards. Only request quotes for visible ones.
+        .onScrollVisibilityChange(threshold: 0.01) { visibleInRail = $0 }
+        .task(id: "\(sport.rawValue)-\(card.gameId)-\(visibleInRail || !isCompact)") {
+            guard !isCompact || visibleInRail else { return }
             await loadPreferredOdds()
         }
     }
 
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: marqueeStyle ? 6 : 9) {
-            HStack(alignment: .top, spacing: marqueeStyle ? 6 : 8) {
-                header
-                Spacer(minLength: 4)
-                gameScheduleLabel
+            if !marqueeStyle {
+                compactHeader
+            } else {
+                HStack(alignment: .top, spacing: marqueeStyle ? 6 : 8) {
+                    header
+                    Spacer(minLength: 4)
+                    gameScheduleLabel
+                }
             }
-            if !displayedBettingLines.isEmpty {
-                bettingLinesBlock
+            let lines = displayedBettingLines
+            if !lines.isEmpty {
+                let layout = lines.count > 2 || !isCompact
+                    ? AnyLayout(VStackLayout(spacing: 6))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 6))
+                layout {
+                    ForEach(lines) { line in
+                        bettingLineChip(line, paired: isCompact && lines.count > 1)
+                    }
+                }
             } else if let line = card.lineContext {
-                Text(line)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.appPrimary)
+                lineHeadline(line, paired: false)
             }
             VStack(alignment: .leading, spacing: marqueeStyle ? 4 : 6) {
                 ForEach(visibleRows) { row in
                     trendRow(row)
                 }
             }
-            // Pin the footer to the bottom of the fixed-height compact card so
-            // sparse cards still read as deliberate (header top, footer bottom).
+            // Keep sparse cards aligned at the bottom.
             if isCompact {
                 Spacer(minLength: 0)
                 compactFooter
@@ -145,7 +142,8 @@ struct OutliersTrendCard: View {
         }
         .padding(marqueeStyle ? 10 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: marqueeStyle ? 126 : (isCompact ? compactCardHeight : nil), alignment: .top)
+        .frame(minHeight: isCompact && !marqueeStyle ? compactCardHeight : nil, alignment: .top)
+        .frame(height: marqueeStyle ? 126 : nil, alignment: .top)
         // Marquee (paywall) cards sit on the near-black paywall backdrop, so
         // they use a darker fill than the standard elevated surface.
         .background(
@@ -156,7 +154,7 @@ struct OutliersTrendCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.appBorder.opacity(0.35), lineWidth: 0.5)
         )
-        // Make the whole fixed-height frame (incl. the footer gap) the tap target.
+        // Make the whole frame (incl. the footer gap) the tap target.
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -170,14 +168,13 @@ struct OutliersTrendCard: View {
                 .foregroundStyle(trendColor(row.dominantPct))
                 .frame(width: 14, alignment: .center)
                 .padding(.top, isCompact ? 0 : 1)
-            // Compact rows stay single-line so the card height is predictable;
-            // the full text wraps in the expanded detail sheet.
+            // Only the paywall marquee has a fixed height.
             Text(rowDisplayText(row))
                 .font(.system(size: marqueeStyle ? 11 : 12, weight: .medium))
                 .foregroundStyle(Color.appTextSecondary)
-                .lineLimit(usesSingleLineLayout ? 1 : nil)
+                .lineLimit(marqueeStyle ? 1 : nil)
                 .minimumScaleFactor(marqueeStyle ? 0.82 : 1)
-                .fixedSize(horizontal: false, vertical: !usesSingleLineLayout)
+                .fixedSize(horizontal: false, vertical: !marqueeStyle)
             Spacer(minLength: 4)
             Text(strengthText(row))
                 .font(.system(size: marqueeStyle ? 11 : 12, weight: .heavy, design: .rounded))
@@ -186,56 +183,17 @@ struct OutliersTrendCard: View {
         }
     }
 
-    /// Bottom strip of the compact card. When rows are hidden it previews their
-    /// strengths as colored % chips (informative at a glance) next to a "More"
-    /// CTA; with nothing hidden it's just a "View breakdown" CTA. Both signal
-    /// that a tap opens the full card in the detail sheet.
     private var compactFooter: some View {
-        VStack(spacing: 6) {
-            // Hairline divider sets the preview strip apart from the trend rows.
-            Rectangle()
-                .fill(Color.appBorder.opacity(0.25))
-                .frame(height: 0.5)
-            HStack(spacing: 5) {
-                if !footerPreviewRows.isEmpty {
-                    // Leading "+" signals these chips are additional stats beyond
-                    // the rows shown above.
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.appPrimary)
-                    ForEach(footerPreviewRows) { row in
-                        pctPreviewChip(row)
-                    }
-                    if footerOverflowCount > 0 {
-                        Text("+\(footerOverflowCount)")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(Color.appTextMuted)
-                    }
-                    Spacer(minLength: 4)
-                    footerCTA("More")
-                } else {
-                    Spacer(minLength: 0)
-                    footerCTA("View breakdown")
-                }
+        VStack(spacing: 9) {
+            Divider()
+            HStack {
+                Text("\(card.rows.count) \(card.rows.count == 1 ? "trend" : "trends")")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.appTextSecondary)
+                Spacer()
+                footerCTA("View breakdown")
             }
         }
-    }
-
-    /// A hidden trend as a tinted strength chip: its dimension icon (matching the
-    /// row icons) + dominant percentage, so the preview reads at a glance.
-    private func pctPreviewChip(_ row: OutliersTrendsCardRow) -> some View {
-        HStack(spacing: 3) {
-            Image(systemName: Self.rowIcon(for: row.text))
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(trendColor(row.dominantPct))
-            Text(strengthText(row))
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                .foregroundStyle(trendColor(row.dominantPct))
-                .monospacedDigit()
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(trendColor(row.dominantPct).opacity(0.14), in: Capsule())
     }
 
     private func footerCTA(_ label: String) -> some View {
@@ -277,63 +235,51 @@ struct OutliersTrendCard: View {
         )
     }
 
-    private var bettingLinesBlock: some View {
-        let showBookName = displayedBettingLines.count < 2
-        return Group {
-            if displayedBettingLines.count >= 2 {
-                HStack(alignment: .top, spacing: 6) {
-                    ForEach(displayedBettingLines) { line in
-                        bettingLineChip(line, showBookName: false)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-            } else {
-                ForEach(displayedBettingLines) { line in
-                    bettingLineChip(line, showBookName: showBookName)
-                }
-            }
-        }
+    private func lineHeadline(_ text: String, paired: Bool) -> some View {
+        Text(text)
+            .font(.system(size: marqueeStyle ? 12 : (paired ? 17 : 20), weight: .bold))
+            .monospacedDigit()
+            .foregroundStyle(Color.appTextPrimary)
+            .multilineTextAlignment(.leading)
+            .lineLimit(marqueeStyle ? 1 : nil)
+            .fixedSize(horizontal: false, vertical: !marqueeStyle)
     }
 
-    private func bettingLineChip(_ line: OutliersTrendsBettingLine, showBookName: Bool) -> some View {
-        let isOverUnderPair = displayedBettingLines.count >= 2
-        return HStack(alignment: .center, spacing: 8) {
-            if isOverUnderPair {
-                sportsbookTrailingBlock(line: line, showBookName: false)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(overUnderChipLabel(for: line))
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Color.appTextMuted)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    if let teamPrefix = teamPrefix(for: line) {
-                        Text(teamPrefix)
-                            .font(.system(size: 12, weight: .heavy))
-                            .foregroundStyle(Color.appTextPrimary)
-                    }
-                    Text(displayLineText(for: line))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.appTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    if let odds = line.oddsText {
-                        Text(odds)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.appPrimary)
-                    }
+    private func bettingLineChip(_ line: OutliersTrendsBettingLine, paired: Bool) -> some View {
+        let value = displayLineText(for: line)
+        let direction = overUnderChipLabel(for: line)
+        let needsDirection = ["OVER", "UNDER"].contains(direction)
+            && !value.uppercased().contains(direction)
+        let prefix = needsDirection ? direction.capitalized : teamPrefix(for: line)
+        // The moneyline price is the play itself. Other prices are supporting detail.
+        let moneyline = ["moneyline", "h1_ml", "ml", "f5_ml"].contains(card.marketKey)
+        let mainPrice = moneyline ? line.oddsText.flatMap { value.contains($0) ? nil : $0 } : nil
+        let headline = [prefix, value, mainPrice].compactMap { $0 }.joined(separator: " ")
+        let stacked = paired && !marqueeStyle
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            lineHeadline(headline, paired: paired)
+                .layoutPriority(1)
+            HStack(spacing: 5) {
+                if !moneyline, let price = line.oddsText {
+                    Text(price)
+                        .font(.system(size: marqueeStyle ? 12 : 14, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.appTextSecondary)
+                        .fixedSize()
+                }
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    if !paired { sportsbookTrailingBlock(line: line, showBookName: true) }
+                    sportsbookTrailingBlock(line: line, showBookName: false)
                 }
             }
-
-            Spacer(minLength: 0)
-
-            if !isOverUnderPair {
-                sportsbookTrailingBlock(line: line, showBookName: showBookName)
-            }
         }
-        .padding(8)
-        .background(Color.appSurfaceMuted.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.vertical, marqueeStyle ? 4 : 8)
+        .padding(.horizontal, marqueeStyle ? 6 : 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appPrimary.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
@@ -399,11 +345,12 @@ struct OutliersTrendCard: View {
         return text
     }
 
-    /// Coach and referee spread/ML lines need a team tag so the side is obvious.
+    /// Live spread quotes contain only the number. Keep the team beside it.
     private func teamPrefix(for line: OutliersTrendsBettingLine) -> String? {
         guard !isOverUnderMarket else { return nil }
-        guard card.subjectKind == .coach || card.subjectKind == .referee else { return nil }
+        guard card.subjectKind != .player else { return nil }
         guard let abbr = line.teamAbbr ?? card.teamAbbr else { return nil }
+        if card.subjectKind == .team && (abbr.count > 5 || marqueeStyle) { return nil }
         let upper = abbr.uppercased()
         let lineUpper = line.lineText.uppercased()
         if lineUpper.hasPrefix(upper) || lineUpper.contains(" \(upper) ") || lineUpper.contains("\(upper) ML") {
@@ -412,16 +359,21 @@ struct OutliersTrendCard: View {
         return upper
     }
 
+    private func preferredQuote(for market: SportsbookMarket) -> SportsbookQuote? {
+        guard let quote = liveOdds?.quotes(for: market).preferred(selectedBookKeys) else { return nil }
+        if case .moneyline = market { return quote.price == nil ? nil : quote }
+        return quote.line == nil ? nil : quote
+    }
+
     /// Overlay the live preferred-book quote onto a stored Outliers chip.
     /// Player props and MLB stay on the precomputed line.
     private func preferredBettingLine(_ line: OutliersTrendsBettingLine) -> OutliersTrendsBettingLine {
-        guard let liveOdds, let market = sportsbookMarket(for: line) else { return line }
-        guard let quote = liveOdds.quotes(for: market).preferred(selectedBookKeys) else { return line }
+        guard let market = sportsbookMarket(for: line), let quote = preferredQuote(for: market) else { return line }
         return OutliersTrendsBettingLine(
             id: "\(line.id)-\(quote.bookKey)",
             label: line.label,
             lineText: preferredLineText(for: line, quote: quote),
-            oddsText: quote.price.map { GameCardFormatting.formatMoneyline($0) } ?? line.oddsText,
+            oddsText: quote.price.map { GameCardFormatting.formatMoneyline($0) },
             bookName: quote.bookName,
             bookLogoUrl: SportsbookCatalog.logoURL(for: quote.bookKey),
             teamAbbr: line.teamAbbr
@@ -460,24 +412,14 @@ struct OutliersTrendCard: View {
 
     private func synthesizedSideLine() -> OutliersTrendsBettingLine? {
         let market = sportsbookMarket(for: nil)
-        if let liveOdds, let market,
-           let quote = liveOdds.quotes(for: market).preferred(selectedBookKeys) {
+        if let market, let quote = preferredQuote(for: market) {
             return chip(from: quote, label: card.betTypeLabel, sideLabel: nil)
         }
         return closeLineFallback()
     }
 
     private func synthesizedTotalLine(side: String) -> OutliersTrendsBettingLine? {
-        let isOver = side == "OVER"
-        let market: SportsbookMarket? = {
-            switch card.marketKey {
-            case "total": return .total(isOver: isOver)
-            case "h1_total": return sport == .nfl ? .firstHalfTotal(isOver: isOver) : .total(isOver: isOver)
-            default: return nil
-            }
-        }()
-        if let liveOdds, let market,
-           let quote = liveOdds.quotes(for: market).preferred(selectedBookKeys) {
+        if let market = totalMarket(isOver: side == "OVER"), let quote = preferredQuote(for: market) {
             return chip(from: quote, label: side.capitalized, sideLabel: side.capitalized)
         }
         return closeTotalFallback(side: side)
@@ -515,8 +457,7 @@ struct OutliersTrendCard: View {
     /// Last resort when the live board hasn't loaded: the close already sitting
     /// on the game row. No book attribution — this is not a shopped number.
     private func closeLineFallback() -> OutliersTrendsBettingLine? {
-        guard let game else { return nil }
-        let isHome = isHomeSide(nil)
+        guard let game, let isHome = isHomeSide(nil) else { return nil }
         switch card.marketKey {
         case "spread":
             guard let close = game.fgSpreadClose else { return nil }
@@ -524,7 +465,7 @@ struct OutliersTrendCard: View {
             return untitledChip(
                 label: card.betTypeLabel,
                 lineText: GameCardFormatting.formatSpread(number),
-                oddsText: "-110"
+                oddsText: nil
             )
         case "moneyline":
             let price = isHome ? game.nflContext?.homeMl : game.nflContext?.awayMl
@@ -541,7 +482,7 @@ struct OutliersTrendCard: View {
             return untitledChip(
                 label: card.betTypeLabel,
                 lineText: GameCardFormatting.formatSpread(number),
-                oddsText: GameCardFormatting.formatMoneyline(price.map { Int($0.rounded()) })
+                oddsText: price.map { GameCardFormatting.formatMoneyline(Int($0.rounded())) }
             )
         default:
             return nil
@@ -567,7 +508,7 @@ struct OutliersTrendCard: View {
         return untitledChip(
             label: side.capitalized,
             lineText: "\(side.capitalized) \(GameCardFormatting.roundToNearestHalf(number))",
-            oddsText: price.map { GameCardFormatting.formatMoneyline(Int($0.rounded())) } ?? "-110"
+            oddsText: price.map { GameCardFormatting.formatMoneyline(Int($0.rounded())) }
         )
     }
 
@@ -584,22 +525,36 @@ struct OutliersTrendCard: View {
     }
 
     private func sportsbookMarket(for line: OutliersTrendsBettingLine?) -> SportsbookMarket? {
-        let isHome = isHomeSide(line)
-        let isOver = line.map { overUnderChipLabel(for: $0) == "OVER" } ?? false
+        if card.marketKey == "total" || card.marketKey == "h1_total" {
+            guard let line else { return nil }
+            let direction = overUnderChipLabel(for: line)
+            guard direction == "OVER" || direction == "UNDER" else { return nil }
+            return totalMarket(isOver: direction == "OVER")
+        }
+        guard let isHome = isHomeSide(line) else { return nil }
         switch card.marketKey {
         case "spread": return .spread(isHome: isHome)
-        case "h1_spread": return sport == .nfl ? .firstHalfSpread(isHome: isHome) : .spread(isHome: isHome)
-        case "total": return .total(isOver: isOver)
-        case "h1_total": return sport == .nfl ? .firstHalfTotal(isOver: isOver) : .total(isOver: isOver)
-        case "moneyline", "h1_ml": return .moneyline(isHome: isHome)
+        case "h1_spread": return .firstHalfSpread(isHome: isHome)
+        case "moneyline": return .moneyline(isHome: isHome)
         default: return nil
         }
     }
 
-    private func isHomeSide(_ line: OutliersTrendsBettingLine?) -> Bool {
-        guard let game else { return false }
-        let key = (line?.teamAbbr ?? card.teamAbbr ?? "").uppercased()
-        return key == game.homeAb.uppercased() || key == game.homeTeam.uppercased()
+    private func totalMarket(isOver: Bool) -> SportsbookMarket? {
+        switch card.marketKey {
+        case "total": return .total(isOver: isOver)
+        case "h1_total": return .firstHalfTotal(isOver: isOver)
+        default: return nil
+        }
+    }
+
+    // Preserve the snapshot when a team alias cannot be resolved to this matchup.
+    private func isHomeSide(_ line: OutliersTrendsBettingLine?) -> Bool? {
+        guard let game, let team = line?.teamAbbr ?? card.teamAbbr, !team.isEmpty else { return nil }
+        let key = team.uppercased()
+        if key == game.homeAb.uppercased() || key == game.homeTeam.uppercased() { return true }
+        if key == game.awayAb.uppercased() || key == game.awayTeam.uppercased() { return false }
+        return nil
     }
 
     private func loadPreferredOdds() async {
@@ -676,6 +631,30 @@ struct OutliersTrendCard: View {
         let away = NFLTeamAssets.nickname(for: parts[0])
         let home = NFLTeamAssets.nickname(for: parts[1])
         return "\(away) @ \(home)"
+    }
+
+    private var compactHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                avatar
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(card.subjectName).font(.system(size: 15, weight: .bold))
+                    Text(card.betTypeLabel)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.appPrimary)
+                }
+                .foregroundStyle(Color.appTextPrimary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                gameScheduleLabel.fixedSize()
+            }
+            let parts = [displaySubjectDetail, displayMatchupLabel].compactMap { $0 }
+            Text(parts.joined(separator: " · "))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+        }
     }
 
     private var header: some View {

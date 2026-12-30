@@ -30,6 +30,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:models"))
+    implementation(project(":core:design"))
     implementation(project(":core:shared"))
 
     // Compose runtime/unit types that Glance composables reference (Color, sp, dp).

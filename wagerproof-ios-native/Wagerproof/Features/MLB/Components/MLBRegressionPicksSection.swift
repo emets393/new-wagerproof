@@ -15,10 +15,10 @@ struct MLBRegressionPicksSection: View {
     let picks: [MLBSuggestedPick]
 
     var body: some View {
-        // Title + card chrome now live in the hosting `WidgetSection`
-        // ("Regression Picks").
+        // Title + card chrome now live in the hosting
+        // `MLBMatchupWidget`.
         if !picks.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 34) {
                 ForEach(Array(picks.enumerated()), id: \.offset) { _, pick in
                     pickCard(pick)
                 }
@@ -46,10 +46,7 @@ struct MLBRegressionPicksSection: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(confColor, lineWidth: 1))
                     .foregroundStyle(confColor)
             }
-            Text(pick.pick)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color.appTextPrimary)
-                .lineLimit(2)
+            Text(pick.pick).mlbPickText()
             HStack(spacing: 8) {
                 statCell(label: "Edge", value: edgeText(pick))
                 statCell(label: "Bucket", value: bucketText(pick.edgeBucket))
@@ -63,9 +60,6 @@ struct MLBRegressionPicksSection: View {
                     .foregroundStyle(Color.appTextSecondary)
             }
         }
-        .padding(12)
-        .background(Color.appSurfaceMuted.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.appBorder, lineWidth: 1))
     }
 
     @ViewBuilder

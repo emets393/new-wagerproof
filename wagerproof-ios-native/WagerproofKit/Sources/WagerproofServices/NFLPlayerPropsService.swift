@@ -15,12 +15,24 @@ public actor NFLPlayerPropsService {
     public static let shared = NFLPlayerPropsService()
     public init() {}
 
+    // Props Cheats and the feed can ask for the same slate on one tap. Share
+    // only concurrent reads so each store keeps its own freshness policy.
+    private var inFlight: Task<[NFLPropPlayer], Error>?
+
     /// Latest slate's player pages, enriched with L10 game logs.
     public func fetchPlayers() async throws -> [NFLPropPlayer] {
+        if let inFlight { return try await inFlight.value }
+        let task = Task { try await loadSlate() }
+        inFlight = task
+        defer { inFlight = nil }
+        return try await task.value
+    }
+
+    private func loadSlate() async throws -> [NFLPropPlayer] {
         let cfb = await CFBSupabase.shared.client
         await NFLTeamsService.shared.ensureLoaded()
 
-        guard let slate = try await resolveSlate(client: cfb) else { return [] }
+        guard let slate = try await FootballSlateAnchor.propWeek(cfb) else { return [] }
 
         let pages: [NFLPropPlayerPage] = try await cfb
             .from("nfl_prop_player_pages")
@@ -35,21 +47,6 @@ public actor NFLPlayerPropsService {
             playerIds: pages.map(\.playerId)
         )
         return NFLPlayerProps.players(from: pages, recentGames: history)
-    }
-
-    // MARK: Slate
-
-    private struct SlateRow: Decodable {
-        let season: Int
-        let week: Int
-    }
-
-    /// The week the props surface shows: soonest UPCOMING kickoff, not max week. The Monday
-    /// preview build publishes next week's pages while this week's Monday-night props are
-    /// still bettable. Same rule as `NFLPropPageService.resolveSlate` and the web hooks.
-    private func resolveSlate(client: SupabaseClient) async throws -> (season: Int, week: Int)? {
-        guard let slate = await FootballSlateAnchor.currentWeek(client, table: "nfl_prop_player_pages") else { return nil }
-        return (slate.season, slate.week)
     }
 
     // MARK: Trends + game-log enrichment

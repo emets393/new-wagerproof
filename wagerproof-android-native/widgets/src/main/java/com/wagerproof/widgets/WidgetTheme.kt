@@ -41,7 +41,7 @@ internal object WidgetTheme {
      * `Color(widgetHexString:)`. Returns null on malformed input.
      */
     fun parseHex(hexString: String): Color? {
-        var s = hexString.trim()
+        var s = hexString.trim().removePrefix("gradient:").substringBefore(",").trim()
         if (s.startsWith("#")) s = s.substring(1)
         if (s.length != 6) return null
         val value = s.toLongOrNull(16) ?: return null

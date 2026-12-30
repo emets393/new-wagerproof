@@ -8,11 +8,16 @@ import com.wagerproof.core.models.AgentLeaderboardEntry
 import com.wagerproof.core.models.AgentSport
 import com.wagerproof.core.services.AgentPerformanceService
 import com.wagerproof.core.services.BuildFlags
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import com.wagerproof.core.services.AgentPerformanceService.LeaderboardSortMode
 
 /**
  * Port of iOS `LeaderboardStore.swift` (doc §8.11). Public leaderboard list +
@@ -28,6 +33,24 @@ class LeaderboardStore(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // MARK: - State
+
+    var crownRanks by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+
+    suspend fun refreshCrowns() = coroutineScope {
+        val boards = listOf(LeaderboardSortMode.OVERALL, LeaderboardSortMode.RECENT_RUN, LeaderboardSortMode.LONGEST_STREAK)
+            .map { mode -> async { runCatching { service.fetchLeaderboard(sortMode = mode) }.getOrNull() } }
+            .awaitAll().filterNotNull()
+        if (boards.isNotEmpty()) {
+            val ranks = mutableMapOf<String, Int>()
+            boards.forEach { board ->
+                board.forEachIndexed { index, entry ->
+                    val id = entry.avatarId.lowercase()
+                    ranks[id] = minOf(ranks[id] ?: Int.MAX_VALUE, index + 1)
+                }
+            }
+            crownRanks = ranks
+        }
+    }
 
     var entries by mutableStateOf<List<AgentLeaderboardEntry>>(emptyList()); private set
     var loadState by mutableStateOf<LoadState>(LoadState.Idle); private set
@@ -77,22 +100,34 @@ class LeaderboardStore(
 
     val lastError: String? get() = (loadState as? LoadState.Failed)?.message
 
-    /** First-load / pull-to-refresh entry point. */
+    private var revision = 0
+
+    /**
+     * First-load / pull-to-refresh entry point. The My Agents preview and the full
+     * board share it, so an answer for an older filter must not replace a newer
+     * one, and leaving the screen mid-request must not read as a failed load.
+     */
     suspend fun refresh() {
+        val request = ++revision
         loadState = LoadState.Loading
-        runCatching {
-            service.fetchLeaderboard(
+        try {
+            val loaded = service.fetchLeaderboard(
                 limit = 100,
                 sport = sport,
                 sortMode = sortMode,
                 excludeUnder10Picks = excludeUnder10Picks,
                 timeframe = timeframe,
             )
-        }.onSuccess {
-            entries = it
+            if (request != revision) return
+            entries = loaded
             loadState = LoadState.Loaded
             lastRefreshedAt = System.currentTimeMillis()
-        }.onFailure { loadState = LoadState.Failed(it.message.orEmpty().ifEmpty { "Unknown error" }) }
+        } catch (cancellation: CancellationException) {
+            if (request == revision) loadState = LoadState.Idle
+            throw cancellation
+        } catch (error: Throwable) {
+            if (request == revision) loadState = LoadState.Failed(error.message.orEmpty().ifEmpty { "Unknown error" })
+        }
     }
 
     /** Convenience for the Bottom-100 mode used to color-code win rates. */

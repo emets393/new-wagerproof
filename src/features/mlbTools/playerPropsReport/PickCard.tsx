@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import type { PitchHand } from '@/types/mlb-matchups';
 import { formatPropLine, formatPropOdds } from '@/utils/mlbPlayerProps';
 import { TIER_LABEL, tierBorderClass, tierPillClass } from './format';
+import { BetslipButtons } from '@/features/betslip/BetslipButtons';
 
 const OVER_TEXT = 'text-emerald-600 dark:text-emerald-300';
 const UNDER_TEXT = 'text-blue-600 dark:text-blue-300';
@@ -154,6 +155,17 @@ export function PickCard({ pick, context, locked }: PickCardProps) {
           {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
         </span>
       </button>
+
+      <div className="px-3 pb-3">
+        <BetslipButtons
+          sport="mlb"
+          gameId={String(pick.game_pk)}
+          market={pick.market}
+          selection={pick.side === 'under' ? 'under' : 'over'}
+          player={pick.player_name}
+          compact
+        />
+      </div>
 
       {open ? (
         <div className="space-y-4 border-t border-black/5 px-3 py-3 dark:border-white/10">

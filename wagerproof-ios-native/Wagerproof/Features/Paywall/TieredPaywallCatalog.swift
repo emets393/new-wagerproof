@@ -76,7 +76,7 @@ struct TieredPaywallFeature: Identifiable {
         .init(id: "props", icon: "figure.basketball", title: "Player Props", detail: "Research player lines, matchup context, and recent performance.", tier: .premium),
         .init(id: "parlays", icon: "square.stack.3d.up", title: "Parlay God", detail: "Explore curated parlay combinations with the research behind every leg.", tier: .premium),
         .init(id: "cheats", icon: "list.bullet.rectangle", title: "Cheat Sheets", detail: "Find the strongest trends and prop opportunities in a quick, scannable view.", tier: .premium),
-        .init(id: "agents", icon: "person.crop.square", title: "Personal AI Agents", detail: "Build up to 30 agents around your strategies, with 8 active in your office.", tier: .pro),
+        .init(id: "agents", icon: "person.crop.square", title: "Personal AI Agents", detail: "Build unlimited agents and keep up to 10 active each day.", tier: .pro),
         .init(id: "picks", icon: "checkmark.seal", title: "Agent Picks & Autopilot", detail: "Get picks from your agents and let autopilot handle their daily research.", tier: .pro),
         .init(id: "leaderboard", icon: "trophy", title: "Full Agent Leaderboard", detail: "Explore every rank, compare track records, and follow the agents you trust.", tier: .pro),
     ]

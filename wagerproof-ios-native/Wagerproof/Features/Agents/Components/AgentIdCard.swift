@@ -66,15 +66,7 @@ struct AgentIdCard: View {
     @ViewBuilder
     private func identityRow(primary: Color) -> some View {
         HStack(spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(
-                        colors: AgentColorPalette.avatarGradient(for: agent.agent.avatarColor),
-                        startPoint: .topLeading, endPoint: .bottomTrailing))
-                PixelSpriteAvatar(spriteIndex: agent.agent.spriteIndex)
-                    .padding(2)
-            }
-            .frame(width: 40, height: 40)
+            AgentMascot(index: agent.agent.spriteIndex, color: AgentColorPalette.primary(for: agent.agent.avatarColor), size: 40)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(agent.agent.name)

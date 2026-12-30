@@ -1,0 +1,649 @@
+// Edge Stories — the story page.
+//
+// One pure function turns what `get_story` returns into a complete HTML page.
+// A single responsive article for the apps and website. No React and no
+// imports, so the Netlify function that serves it stays tiny and the output is
+// easy to test.
+//
+// The writer supplies sentences only. Every number, chart and list here is
+// drawn from the story's fact sheet, so the page cannot disagree with the data.
+// See .claude/docs/36_edge_stories.md.
+
+export interface StoryTeam { name?: string | null; abbr?: string | null }
+export interface StoryPick {
+  sport?: string | null;
+  starts_at?: string | null;
+  matchup?: string | null;
+  away?: StoryTeam | null;
+  home?: StoryTeam | null;
+  market?: string | null;
+  side?: string | null;
+  line?: number | null;
+  price?: number | null;
+  period?: string | null;
+  player?: string | null;
+  title?: string | null;
+}
+type Facts = Record<string, any>;
+export interface StorySubject {
+  label?: string | null;
+  game?: string | null;
+  sport?: string | null;
+  starts_at?: string | null;
+  reasons?: { kind?: string; text?: string; agrees?: boolean }[] | null;
+  facts?: Facts | null;
+}
+export interface StoryBlock {
+  type: string;
+  paragraphs?: string[];
+  sections?: { heading: string; paragraphs: string[] }[];
+}
+export interface StoryPayload {
+  id: string;
+  situation?: string | null;
+  title?: string | null;
+  published_at?: string | null;
+  teaser?: string | null;
+  has_picks?: boolean;
+  picks?: StoryPick[] | null;
+  picks_locked?: boolean;
+  blocks?: StoryBlock[] | null;
+  facts?: { situation?: string; subjects?: StorySubject[] } | null;
+}
+export interface RenderOptions {
+  /** The page's own public address, for the canonical link and sharing. */
+  url: string;
+}
+
+const GREEN = '#22C55E';
+const SITUATIONS: Record<string, { label: string; color: string }> = {
+  agent_consensus: { label: 'AGENT CONSENSUS', color: '#A855F7' },
+  hot_agent_combo: { label: 'HOT AGENTS', color: '#A855F7' },
+  agents_model: { label: 'AGENTS + MODEL', color: '#A855F7' },
+  top_agent: { label: 'TOP AGENT', color: '#A855F7' },
+  agent_fade: { label: 'AGENT FADE', color: '#F59E0B' },
+  hot_signal: { label: 'HOT SIGNAL', color: GREEN },
+  team_spot: { label: 'TEAM SPOT', color: '#60A5FA' },
+  team_streak: { label: 'STREAK', color: GREEN },
+  sharp_split: { label: 'SHARP MONEY', color: '#F59E0B' },
+  prop_streak: { label: 'PLAYER STREAK', color: GREEN },
+  prop_context: { label: 'MATCHUP EDGE', color: GREEN },
+  ref_lean: { label: 'REFEREE', color: '#F59E0B' },
+  weather: { label: 'WEATHER', color: '#60A5FA' },
+  birthday: { label: 'BIRTHDAY', color: '#F472B6' },
+  star_out: { label: 'STAR OUT', color: '#EF4444' },
+  book_gap: { label: 'BOOK GAP', color: '#F59E0B' },
+  stacked: { label: 'STACKED EDGE', color: GREEN },
+};
+
+export const esc = (v: unknown): string =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const plural = (n: number, word: string) => `${word}${n === 1 ? '' : 's'}`;
+
+/** The owner's rule: a record is only ever shown when it is a winning one. */
+const winning = (w: unknown, l: unknown): boolean => num(w) !== null && num(l) !== null && (w as number) > (l as number);
+
+/** "61-48 (56.0%) in 2026-27" → [61, 48]. */
+export function parseRecord(text: unknown): [number, number] | null {
+  const m = /^\s*([\d,]+)-([\d,]+)/.exec(String(text ?? ''));
+  return m ? [Number(m[1].replace(/,/g, '')), Number(m[2].replace(/,/g, ''))] : null;
+}
+
+// ---------------------------------------------------------------- building blocks
+
+const card = (inner: string) => `<section class="card">${inner}</section>`;
+const kicker = (text: string) => `<div class="kicker">${esc(text)}</div>`;
+const para = (text: unknown) => (text ? `<p class="body">${esc(text)}</p>` : '');
+function big(value: unknown, text: string, sub?: string | null, color = GREEN): string {
+  return `<div class="big"><span class="num" style="color:${color}">${esc(value)}</span><span class="txt">${esc(text)}</span></div>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}`;
+}
+
+// ESPN serves pro logos by a slug that mostly equals the abbreviation.
+const ESPN_SLUG: Record<string, Record<string, string>> = {
+  nba: { GSW: 'gs', NOP: 'no', NYK: 'ny', SAS: 'sa', UTA: 'utah', WAS: 'wsh', PHO: 'phx', BRK: 'bkn', CHO: 'cha' },
+  nfl: { WAS: 'wsh', LA: 'lar', JAC: 'jax' },
+};
+export function logoUrl(sport: unknown, team: StoryTeam | null | undefined): string | null {
+  const league = String(sport ?? '').toLowerCase();
+  const abbr = team?.abbr?.toUpperCase();
+  if (!abbr || (league !== 'nba' && league !== 'nfl')) return null;
+  return `https://a.espncdn.com/i/teamlogos/${league}/500/${ESPN_SLUG[league][abbr] ?? abbr.toLowerCase()}.png`;
+}
+
+const initials = (name: unknown) =>
+  String(name ?? '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
+
+/** Pro teams go by nickname so a matchup fits one line; a school keeps its name. */
+function shortName(sport: unknown, team: StoryTeam | null | undefined): string {
+  const name = team?.name ?? team?.abbr ?? '';
+  const league = String(sport ?? '').toLowerCase();
+  if (league === 'ncaab' || league === 'cfb') return name;
+  const words = name.split(' ');
+  if (words.length < 2) return name;
+  const lastTwo = words.slice(-2).join(' ');
+  return ['Trail Blazers', 'Red Sox', 'White Sox', 'Blue Jays'].includes(lastTwo) ? lastTwo : words[words.length - 1];
+}
+
+function badge(sport: unknown, team: StoryTeam | null | undefined, size: number): string {
+  const url = logoUrl(sport, team);
+  const inner = url
+    ? `<img src="${esc(url)}" alt="${esc(team?.name ?? '')} logo" width="${Math.round(size * 0.78)}" height="${Math.round(size * 0.78)}">`
+    : `<span style="font-size:${Math.round(size * 0.3)}px">${esc(team?.abbr?.toUpperCase() || initials(team?.name))}</span>`;
+  return `<span class="badge" style="width:${size}px;height:${size}px">${inner}</span>`;
+}
+
+function face(url: unknown, name: unknown, size = 60): string {
+  const inner = url
+    ? `<img src="${esc(url)}" alt="${esc(name)}" width="${size}" height="${size}">`
+    : `<span>${esc(initials(name))}</span>`;
+  return `<span class="face" style="width:${size}px;height:${size}px">${inner}</span>`;
+}
+
+function when(iso: unknown): string {
+  const date = iso ? new Date(String(iso)) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const text = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  }).format(date);
+  return `${text} ET`;
+}
+
+const MARKET_LABEL: Record<string, string> = { spread: 'Spread', moneyline: 'Moneyline', total: 'Total', prop: 'Player prop' };
+
+// ---------------------------------------------------------------- graphics, one per trigger
+
+/** A row of squares: one green per win, one grey per loss. */
+function tally(wins: number, losses: number): string {
+  if (wins + losses > 24) return '';
+  const cell = (on: boolean) => `<span class="tile ${on ? 'on' : ''}"></span>`;
+  return `<div class="tally" role="img" aria-label="${wins} wins, ${losses} losses">${cell(true).repeat(wins)}${cell(false).repeat(losses)}</div>`;
+}
+
+function recordCard(title: string, wins: unknown, losses: unknown, text: string): string {
+  return winning(wins, losses) ? card(kicker(title) + big(`${wins}-${losses}`, text) + tally(wins as number, losses as number)) : '';
+}
+
+function agentConsensus(f: Facts): string[] {
+  return [
+    card(kicker('The agents') + big(f.agents_on_side, 'agents are on this pick',
+      f.agreement_pct === 100 ? 'Every agent betting this market took the same side.' : null)),
+    recordCard('How picks like this have done', f.record_wins, f.record_losses, `over the last ${f.record_days} days`),
+  ];
+}
+
+function hotAgentCombo(f: Facts): string[] {
+  const rows = (f.agents ?? []).map((a: Facts) => {
+    const rec = parseRecord(a.last7);
+    return `<div class="row"><span class="dot"></span><span class="grow">${esc(a.agent_name)}</span>${rec && rec[0] > rec[1] ? `<span class="pill">${esc(a.last7)} last 7 days</span>` : ''}</div>`;
+  }).join('');
+  return [
+    card(kicker('Hot agents') + big(f.hot_agents, 'hot agents are on this pick') + rows),
+    recordCard('When hot agents agree', f.record_wins, f.record_losses, `over the last ${f.record_days} days`),
+  ];
+}
+
+function agentsModel(f: Facts): string[] {
+  const model = (f.models ?? [])[0];
+  return [
+    card(kicker('Agents and the model') + big(f.agents_on_side, 'agents are on this pick, and so is our model')),
+    model ? card(kicker('What the model sees') + `<div class="strong">${esc(model.signal_name)}</div>` + para(model.trigger)) : '',
+    recordCard('When agents and the model agree', f.record_wins, f.record_losses, `over the last ${f.record_days} days`),
+  ];
+}
+
+function agentFade(f: Facts): string[] {
+  const signal = (f.signals ?? [])[0];
+  return [
+    card(kicker('The agents') + big(f.agents_on_side, `agents are on ${f.agents_pick}`, 'A signal points the other way.', '#F59E0B')),
+    signal ? card(kicker('The signal says the opposite') + `<div class="strong">${esc(signal.signal_name)}</div>` + para(signal.trigger)) : '',
+    recordCard('Going against the agents here', f.record_wins, f.record_losses, `over the last ${f.record_days} days`),
+  ];
+}
+
+function hotSignal(f: Facts): string[] {
+  const last = String(f.last10 ?? '');
+  const lastWins = [...last].filter((c) => c === 'W').length;
+  const dots = lastWins > last.length - lastWins
+    ? `<div class="kicker" style="margin-top:4px">Last ${last.length}</div><div class="dots" role="img" aria-label="${lastWins} of the last ${last.length} won">${[...last].map((c) => `<span class="res ${c === 'W' ? 'w' : ''}">${c === 'W' ? 'W' : 'L'}</span>`).join('')}</div>`
+    : '';
+  const season = winning(f.season_wins, f.season_losses)
+    ? card(kicker('This season') + big(`${f.season_wins}-${f.season_losses}`, 'this season') + dots) : '';
+  const past = winning(f.backtest_wins, f.backtest_losses)
+    ? card(kicker('Before this season') + big(`${Number(f.backtest_wins).toLocaleString('en-US')}-${Number(f.backtest_losses).toLocaleString('en-US')}`, 'in past seasons')) : '';
+  return [
+    card(kicker('The signal') + `<div class="strong">${esc(f.signal_name)}</div>` + para(f.one_liner)),
+    season, past,
+    f.trigger ? card(kicker('Why it fires here') + para(f.trigger)) : '',
+  ];
+}
+
+const SPOT_WORDS: Record<string, string> = {
+  is_dog: 'as an underdog', is_fav: 'as a favorite', is_home_fav: 'as a home favorite', is_home_dog: 'as a home underdog',
+  is_away_fav: 'as a road favorite', is_away_dog: 'as a road underdog', is_home: 'at home', is_away: 'on the road',
+  is_after_win: 'after a win', is_after_loss: 'after a loss', one_day_off: 'on one day of rest',
+  equal_rest: 'when both teams have the same rest', rest_disadvantage: 'with less rest than the opponent',
+  rest_advantage: 'with more rest than the opponent', back_to_back: 'on the second night of a back-to-back',
+};
+
+function teamSpot(f: Facts): string[] {
+  const parts = String(f.record ?? '').split('-').map(Number);
+  if (parts.length < 2 || parts.some(Number.isNaN)) return [];
+  // An over/under record is stored overs first; read it from the side being bet.
+  const [wins, losses] = f.direction === 'under' ? [parts[1], parts[0]] : [parts[0], parts[1]];
+  if (wins <= losses) return [];
+  const spot = SPOT_WORDS[f.spot] ?? String(f.spot ?? '').replace(/^is_/, 'as ').replace(/_/g, ' ');
+  const text = f.kind === 'ats' ? `against the spread ${spot}`
+    : f.kind === 'ou' ? `to the ${f.direction} ${spot}`
+    : `${spot}`;
+  return [card(kicker(`${f.team} this season`) + big(`${wins}-${losses}`, text) + tally(wins, losses))];
+}
+
+function teamStreak(f: Facts): string[] {
+  const good = f.direction === 'W' || f.direction === 'over' || f.direction === 'O';
+  const noun = f.kind === 'ats' ? (good ? 'straight covers' : 'straight non-covers')
+    : f.kind === 'ou' ? `straight ${good ? 'overs' : 'unders'}`
+    : good ? 'straight wins' : 'straight losses';
+  const games = (f.recent_games ?? []).slice(0, 8).map((g: Facts) =>
+    `<div class="game ${g.result === 'W' ? 'w' : ''}"><span class="opp">${esc(g.opp)}</span><span class="score">${esc(g.team_pts)}-${esc(g.opp_pts)}</span><span class="res-letter">${esc(g.result)}</span></div>`).join('');
+  return [
+    card(kicker(`${f.team}`) + big(f.streak, noun, null, good ? GREEN : '#EF4444')),
+    games ? card(kicker('Most recent games') + `<div class="games">${games}</div>`) : '',
+  ];
+}
+
+function sharpSplit(f: Facts): string[] {
+  const pct = num(f.money_pct_on_money_side);
+  if (pct === null) return [];
+  // A moneyline "move" is in cents of odds, not points, so it is not drawn.
+  const move = f.market === 'spread' || f.market === 'total' ? Math.abs(num(f.move) ?? 0) : 0;
+  return [
+    card(kicker('The money') + big(`${pct}%`, `of the money is on ${f.money_side}`,
+      f.public_side ? `Most bets are on ${f.public_side}. The big money is not.` : null)
+      + `<div class="meter" role="img" aria-label="${pct}% of the money"><span style="width:${Math.min(100, pct)}%"></span></div>`),
+    move ? card(kicker('The line') + big(`${move} ${plural(move, 'point')}`, 'the line has moved since it opened')) : '',
+  ];
+}
+
+// Colour each game against tonight's number (the dashed line) rather
+// than the line that game had, so a green bar always clears the marker.
+function propStreak(f: Facts): string[] {
+  // NFL rows carry the stat as `actual`, the NBA board as `value`.
+  const line = num(f.line);
+  const games: Facts[] = (f.recent_games ?? []).map((g: Facts) => ({
+    ...g, actual: num(g.actual ?? g.value), line: line ?? g.line,
+  })).filter((g: Facts) => g.actual !== null);
+  const under = f.direction === 'under';
+  const hit = (g: Facts) => (under ? g.actual < g.line : g.actual > g.line);
+  const hits = games.filter(hit).length;
+  const historical = num(f.hits_last10);
+  const direction = under ? 'under' : 'over';
+  const top = Math.max(1, ...games.map((g) => Math.max(Number(g.actual) || 0, Number(g.line) || 0)));
+  const bars = games.map((g) => {
+    const h = Math.max(4, Math.round(((Number(g.actual) || 0) / top) * 96));
+    return `<div class="bar"><span class="val ${hit(g) ? '' : 'miss'}">${esc(g.actual)}</span><span class="fill ${hit(g) ? 'on' : ''}" style="height:${h}px"></span><span class="opp">${esc(g.opp)}</span></div>`;
+  }).join('');
+  const marker = line !== null ? `<span class="line" style="bottom:${18 + Math.round((line / top) * 96)}px"><em>${esc(line)}</em></span>` : '';
+  const label = String(f.market ?? '').replace(/^player_/, '').replace(/_/g, ' ');
+  return [
+    historical !== null ? card(kicker('Previous lines') + big(`${historical} of ${f.recent_games?.length || 10}`, `${direction} the line posted for each game`)) : '',
+    games.length ? card(kicker(`${label}, last ${games.length} games`) +
+      (line !== null ? big(`${hits} of ${games.length}`, `${direction} today’s line of ${line}`) : '') +
+      `<div class="bars" role="img" aria-label="${esc(label)} in each of the last ${games.length} games against the line">${bars}${marker}</div>`) : '',
+  ];
+}
+
+const POSITION: Record<string, string> = { G: 'guards', F: 'forwards', C: 'centers' };
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+const REST: Record<string, string> = {
+  '0': 'on the second night of a back-to-back', '1': 'on one day of rest',
+  '2': 'on two days of rest', '3': 'on three or more days of rest',
+};
+
+// One card per piece of context behind a stacked prop story, in the order a
+// reader cares: the defense first, then the player's own history.
+// See scripts/sql/nba_prop_context.sql for what makes a piece count.
+function propContext(f: Facts): string[] {
+  const pieces: Facts[] = Array.isArray(f.pieces) ? f.pieces : [];
+  const opp = String(f.opponent ?? 'this team');
+  const stat = String(f.market_label ?? '').toLowerCase() || 'this stat';
+  const group = POSITION[String(f.position ?? '')] ?? 'players at his position';
+  const went = f.direction === 'under' ? 'under' : 'over';
+  const of = (x: Facts) => `${x.hits} of ${x.games}`;
+  const order = ['position_allowed', 'position_line', 'scorer_rank_line', 'vs_opponent', 'rest', 'venue', 'weekday', 'flag'];
+  const cards = [...pieces]
+    .sort((a, b) => order.indexOf(a.piece) - order.indexOf(b.piece))
+    .map((x) => {
+      switch (x.piece) {
+        case 'position_allowed': {
+          const rank = num(x.rank), teams = num(x.teams) ?? 30;
+          if (rank === null) return '';
+          const soft = went === 'over';
+          const place = soft ? rank : teams - rank + 1;
+          return card(kicker(`${opp} against ${group}`)
+            + big(place === 1 ? (soft ? 'Most' : 'Fewest') : ordinal(place),
+              `${place === 1 ? '' : soft ? 'most ' : 'fewest '}${stat} allowed to ${group} in the league`,
+              num(x.allowed) !== null ? `${x.allowed} a game. The league average is ${x.league_avg}.` : null));
+        }
+        case 'position_line':
+          return card(kicker(`${group} against ${opp}`)
+            + big(of(x), `${group} went ${went} their ${stat} line against ${opp} this season`));
+        case 'scorer_rank_line': {
+          const r = num(x.scorer_rank) ?? 3;
+          const who = r === 1 ? 'top scorers' : r === 2 ? 'second scorers' : 'role players';
+          return card(kicker(`${who} against ${opp}`)
+            + big(of(x), `${who} went ${went} their ${stat} line against ${opp} this season`));
+        }
+        case 'vs_opponent':
+          return card(kicker(`Against ${opp}`) + big(of(x), `${went} tonight's number against ${opp}`,
+            num(x.avg) !== null ? `He averages ${x.avg} against them.` : null));
+        case 'rest':
+          return card(kicker('Rest') + big(of(x), `${went} tonight's number ${REST[String(x.spot)] ?? 'on this rest'}`));
+        case 'venue':
+          return card(kicker(x.spot === 'home' ? 'At home' : 'On the road')
+            + big(of(x), `${went} tonight's number ${x.spot === 'home' ? 'at home' : 'on the road'}`));
+        case 'weekday':
+          return card(kicker(`${x.spot}s`) + big(of(x), `${went} tonight's number on ${x.spot}s`));
+        case 'flag':
+          return winning(x.wins, x.losses)
+            ? recordCard('Signal', x.wins, x.losses, 'this signal on player props this season') : '';
+        default:
+          return '';
+      }
+    });
+  const gap: Facts | null = f.book_gap ?? null;
+  const best = gap && num(gap.line) !== null
+    ? card(kicker('Best number') + big(gap.line, `${went} ${gap.line} at ${gap.book}`, `Most books have ${gap.consensus_line}.`))
+    : '';
+  // The last-ten chart is the same picture a streak story uses.
+  return [...cards, best, propStreak(f)[1] ?? ''];
+}
+
+function refLean(f: Facts): string[] {
+  const over = num(f.over_pct);
+  if (over === null) return [];
+  const under = f.direction === 'under';
+  const pct = Math.round((under ? 1 - over : over) * 100);
+  const crew: string[] = f.crew ?? [];
+  return [
+    card(kicker('The referee') + `<div class="strong">${esc(f.referee)}</div>` + big(`${pct}%`, `of his games go ${under ? 'under' : 'over'}`)
+      + `<div class="gauge" role="img" aria-label="${pct}% ${under ? 'under' : 'over'}"><span class="mid"></span><span class="pin" style="left:${pct}%"></span></div><div class="gauge-labels"><span>Even</span><span>Always ${under ? 'under' : 'over'}</span></div>`),
+    crew.length ? card(kicker("Tonight's crew") + crew.map((n) => `<div class="row"><span class="dot"></span><span class="grow">${esc(n)}</span></div>`).join('')) : '',
+  ];
+}
+
+function weather(f: Facts): string[] {
+  const wind = num(f.wind_mph);
+  if (wind === null) return [];
+  const temp = num(f.temp_f);
+  const band = wind < 10 ? 0 : wind < 15 ? 1 : wind < 20 ? 2 : 3;
+  const bands = ['Calm', 'Breezy', 'Windy', 'Strong'];
+  const yard = Array.from({ length: 9 }, (_, i) => `<line x1="${54.6 + i * 26.6}" y1="0" x2="${54.6 + i * 26.6}" y2="150" stroke="rgba(255,255,255,0.13)"/>`).join('');
+  const gust = (cls: string, d: string, o: number, w: number) => `<path class="gust ${cls}" d="${d}" fill="none" stroke="#BFDBFE" stroke-opacity="${o}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="46 34"/>`;
+  return [card(
+    kicker('At kickoff')
+    + `<div class="big spread"><span><span class="num" style="color:#60A5FA">${Math.round(wind)}</span><span class="txt">mph wind</span></span>${temp !== null ? `<span class="temp">${Math.round(temp)}°F</span>` : ''}</div>`
+    + `<svg class="field" role="img" aria-label="Football field with wind blowing across it" viewBox="0 0 322 150"><rect width="322" height="150" fill="#0E2A1A"/><rect width="28" height="150" fill="#13402A"/><rect x="294" width="28" height="150" fill="#13402A"/>${yard}<line x1="161" y1="0" x2="161" y2="150" stroke="rgba(255,255,255,0.3)" stroke-width="1.5"/><path d="M10 62v26M10 75h8M312 62v26M312 75h-8" stroke="#FACC15" stroke-width="2.5" stroke-linecap="round" fill="none"/>`
+    + gust('g1', 'M-20 26 C 50 10, 110 44, 180 24 S 290 14, 350 30', 0.85, 2)
+    + gust('g2', 'M-30 58 C 40 44, 120 76, 200 54 S 300 46, 350 60', 0.95, 2.5)
+    + gust('g3', 'M-10 92 C 70 78, 130 108, 210 88 S 300 80, 350 94', 0.85, 2)
+    + gust('g1', 'M-40 124 C 30 110, 120 138, 190 120 S 290 112, 350 126', 0.6, 1.5)
+    + `</svg><div class="bands">${bands.map((b, i) => `<span class="${i === band ? 'on' : ''}"><i></i>${b}</span>`).join('')}</div>`,
+  )];
+}
+
+function birthday(f: Facts): string[] {
+  const age = num(f.turning_age);
+  const props: Facts[] = (f.props ?? []).slice(0, 4);
+  return [
+    age !== null ? card(kicker('Birthday game') + big(age, `${f.player ?? 'He'} turns ${age} today`, null, '#F472B6')) : '',
+    props.length ? card(kicker("Today's numbers") + props.map((p) => `<div class="row"><span class="grow">${esc(p.label ?? p.market)}</span><span class="pill">${esc(p.line)}</span></div>`).join('')) : '',
+  ];
+}
+
+function graphics(situation: string | null | undefined, f: Facts): string[] {
+  switch (situation) {
+    case 'agent_consensus': case 'top_agent': return agentConsensus(f);
+    case 'hot_agent_combo': return hotAgentCombo(f);
+    case 'agents_model': return agentsModel(f);
+    case 'agent_fade': return agentFade(f);
+    case 'hot_signal': return hotSignal(f);
+    case 'team_spot': return teamSpot(f);
+    case 'team_streak': return teamStreak(f);
+    case 'sharp_split': return sharpSplit(f);
+    case 'prop_streak': return propStreak(f);
+    case 'prop_context': return propContext(f);
+    case 'ref_lean': return refLean(f);
+    case 'weather': return weather(f);
+    case 'birthday': return birthday(f);
+    // Several triggers on one game: draw each one's own graphic.
+    case 'stacked': {
+      const angles: Facts[] = f.angles ?? [];
+      const hasConsensus = angles.some((a) => a.situation === 'agent_consensus');
+      return angles.flatMap((a) => {
+        const drawn = graphics(a.situation, a.facts ?? {});
+        // "28 agents are on this pick" once is enough: the consensus card already says it.
+        return a.situation === 'agents_model' && hasConsensus ? drawn.slice(1) : drawn;
+      });
+    }
+    // star_out and book_gap have no graphic yet: the header, reasons and read still render.
+    default: return [];
+  }
+}
+
+// ---------------------------------------------------------------- page assembly
+
+function subjectHeader(subject: StorySubject, showPlay: boolean): string {
+  const f = subject.facts ?? {};
+  // A stacked trigger keeps the bet on each of its angles, not at the top.
+  const pick: StoryPick = f.pick ?? (f.angles ?? []).map((a: Facts) => a.facts?.pick).find(Boolean) ?? {};
+  const sport = pick.sport ?? subject.sport;
+  const player = pick.player ?? (f.player && (f.headshot_url || pick.market === 'prop') ? f.player : null);
+  const teams = pick.away?.name && pick.home?.name
+    ? `${badge(sport, pick.away, player ? 22 : 34)}<span>${esc(shortName(sport, pick.away))}</span><span class="at">at</span>${badge(sport, pick.home, player ? 22 : 34)}<span>${esc(shortName(sport, pick.home))}</span>`
+    : esc(subject.game ?? pick.matchup ?? subject.label ?? '');
+  const head = player
+    ? `<div class="who">${face(f.headshot_url, player)}<div><div class="name">${esc(player)}</div><div class="teams small">${teams}</div></div></div>`
+    : `<div class="teams">${teams}</div>`;
+  const marketName = pick.market ? (MARKET_LABEL[pick.market] ?? pick.market) : '';
+  const market = marketName
+    ? `<div class="sub">${esc(pick.period === 'h1' ? `First-half ${marketName.toLowerCase()}` : marketName)}</div>` : '';
+  const title = pick.title ?? '';
+  // The title already carries the odds on the bets that must show them.
+  const price = num(pick.price) !== null && !/\([+\-−]?\d{3,}\)/.test(title)
+    ? `<span class="price">${(pick.price as number) > 0 ? '+' : '−'}${Math.abs(pick.price as number)}</span>` : '';
+  const play = showPlay && title
+    ? `<div class="play"><div><div class="kicker green">${pick.market === 'prop' ? 'Player prop' : 'The play'}</div><div class="pick">${esc(title)}</div></div>${price}</div>` : '';
+  return card(head + market + play);
+}
+
+function reasons(subject: StorySubject): string {
+  // 'matchup' reasons are the pieces of a matchup edge, already drawn as its cards.
+  const items = (subject.reasons ?? []).filter((r) => r.agrees && r.kind !== 'stacked' && r.kind !== 'matchup' && r.text);
+  if (!items.length) return '';
+  const tick = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  return card(kicker('What else points this way') + items.map((r) => {
+    const text = String(r.text).replace(/^Agrees:\s*/i, '');
+    return `<div class="row top">${tick}<span class="grow">${esc(text.charAt(0).toUpperCase() + text.slice(1))}</span></div>`;
+  }).join(''));
+}
+
+function words(story: StoryPayload): string[] {
+  const blocks = story.blocks ?? [];
+  const read = blocks.find((b) => b.type === 'read')?.paragraphs ?? [];
+  const article = blocks.find((b) => b.type === 'article')?.sections ?? [];
+  if (article.length) {
+    return article.map((s) => `<section class="article">${s.heading?.trim() ? `<h2>${esc(s.heading)}</h2>` : ''}${(s.paragraphs ?? []).map(para).join('')}</section>`);
+  }
+  return read.length ? [`<section class="article">${read.map(para).join('')}</section>`] : [];
+}
+
+const STYLE = `
+:root{--green:#22C55E;--ink:#F8FAFC;--mute:#94A3B8;--card:#141414;--edge:#262626}
+*{box-sizing:border-box}html,body{margin:0;background:#0A0A0A;color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:620px;margin:0 auto;padding:22px 18px 40px;display:flex;flex-direction:column;gap:14px}
+.meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.chip{font-size:11px;font-weight:700;letter-spacing:.08em;border:1px solid;border-radius:999px;padding:5px 10px}.meta .when{font-size:12px;color:var(--mute)}
+h1{margin:2px 0 0;font-size:26px;line-height:1.15;font-weight:800;letter-spacing:-.02em}
+h2{margin:0 0 8px;font-size:20px;line-height:1.25;font-weight:800;letter-spacing:-.01em}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.kicker{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--mute);text-transform:uppercase}.kicker.green{color:var(--green)}
+.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.big .num{font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1}.big .txt{font-size:16px;font-weight:600}
+.big.spread{justify-content:space-between}.big.spread>span{display:flex;align-items:baseline;gap:8px}.temp{font-size:15px;font-weight:700;color:var(--mute)}
+.sub{margin:0;font-size:13px;color:var(--mute)}.body{margin:0;font-size:15px;line-height:1.55}.strong{font-size:17px;font-weight:700}
+.teams{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;flex-wrap:wrap}.teams.small{font-size:13px;font-weight:500;color:var(--mute);gap:6px}.at{color:var(--mute);font-weight:500;font-size:13px}
+.badge{flex:none;border-radius:50%;background:#F1F5F9;color:#0A0A0A;font-weight:800;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}.badge img{object-fit:contain}
+.who{display:flex;align-items:center;gap:12px}.name{font-size:18px;font-weight:700;margin-bottom:4px}
+.face{flex:none;border-radius:50%;background:#1F1F1F;color:var(--mute);font-weight:800;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}.face img{object-fit:cover;width:100%;height:100%}
+.play{display:flex;align-items:center;justify-content:space-between;gap:12px;background:rgba(34,197,94,.10);border:1px solid var(--green);border-radius:14px;padding:12px 14px}.pick{font-size:18px;font-weight:700;margin-top:2px}.price{font-size:16px;font-weight:700;color:var(--mute)}
+.row{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}.row.top{align-items:flex-start}.row svg{flex:none;margin-top:1px}.grow{flex:1}.dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
+.pill{font-size:12px;font-weight:700;color:var(--green);background:rgba(34,197,94,.12);border-radius:999px;padding:4px 9px;white-space:nowrap}
+.tally{display:flex;flex-wrap:wrap;gap:5px}.tile{width:18px;height:18px;border-radius:5px;background:#3F3F46}.tile.on{background:var(--green)}
+.dots{display:flex;gap:6px}.res{flex:1;max-width:30px;aspect-ratio:1;border-radius:50%;background:#3F3F46;color:var(--mute);font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}.res.w{background:var(--green);color:#052E16}
+.games{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.game{background:#1C1C1C;border:1px solid var(--edge);border-radius:12px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:3px}.game .opp{font-size:11px;font-weight:700;color:var(--mute)}.game .score{font-size:13px;font-weight:700}.res-letter{font-size:11px;font-weight:800;color:#EF4444}.game.w .res-letter{color:var(--green)}
+.meter{height:10px;border-radius:5px;background:#3F3F46;overflow:hidden}.meter span{display:block;height:100%;background:var(--green);border-radius:5px}
+.bars{position:relative;height:138px;display:flex;align-items:flex-end;gap:5px}.bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}.bar .val{font-size:10px;font-weight:600}.bar .val.miss{color:var(--mute)}.bar .fill{width:100%;border-radius:5px 5px 2px 2px;background:#3F3F46}.bar .fill.on{background:var(--green)}.bar .opp{font-size:9px;font-weight:600;color:var(--mute);height:14px}
+.line{position:absolute;left:0;right:0;border-top:2px dashed #F8FAFC;opacity:.75}.line em{position:absolute;right:0;top:-16px;font-style:normal;font-size:10px;font-weight:700;background:#0A0A0A;padding:0 4px;border-radius:4px}
+.gauge{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,#3F3F46 50%,rgba(34,197,94,.35) 50%)}.gauge .mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mute)}.gauge .pin{position:absolute;top:-5px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:var(--green);border:3px solid #0A0A0A}
+.gauge-labels{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);padding-left:50%}
+.field{width:100%;height:auto;display:block;border-radius:14px}.gust{animation:blow 2.4s linear infinite}.g2{animation-duration:1.8s}.g3{animation-duration:2.9s}@keyframes blow{to{stroke-dashoffset:-80}}
+@media (prefers-reduced-motion:reduce){.gust{animation:none}}
+.bands{display:flex;gap:3px}.bands span{flex:1;display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:500;color:var(--mute)}.bands i{height:8px;border-radius:4px;background:#3F3F46}.bands .on{color:var(--ink);font-weight:700}.bands .on i{background:#60A5FA}
+.lock{align-items:center;text-align:center;border-color:var(--green)}.lock .strong{font-size:18px}
+.cta{display:inline-flex;align-items:center;justify-content:center;height:50px;padding:0 26px;border-radius:14px;background:var(--green);color:#052E16;font-weight:800;font-size:15px;text-decoration:none}
+.article{padding:6px 2px}.article .body+.body{margin-top:12px}.article .body{font-size:16px;line-height:1.65;color:#E2E8F0}
+.also{font-size:13px;font-weight:700;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin-top:8px}
+.foot{font-size:11px;color:var(--mute);text-align:center;padding-top:2px}
+nav{max-width:620px;margin:0 auto;padding:14px 18px 0;display:flex;align-items:center;justify-content:space-between}nav a{color:var(--ink);text-decoration:none;font-weight:800;font-size:17px}nav a.small{font-size:13px;font-weight:600;color:var(--mute)}
+/* Editorial layout shared by the web and both embedded readers. */
+:root{--paper:#f8f9f6;--body:#28352e;--secondary:#57675f;--brand:#087748;--rule:#dae2dc}
+body,html{background:var(--paper);color:#101d16}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+nav{max-width:1080px;padding:20px 22px;border-bottom:1px solid var(--rule);gap:16px}
+nav a{color:inherit;letter-spacing:-.045em}nav a.small{color:var(--brand);letter-spacing:0}
+nav a span{color:var(--brand)}
+main{display:block;max-width:1080px;padding:clamp(28px,5vw,72px) 20px 64px}
+header{max-width:780px;margin:auto}
+.meta{color:var(--brand);font-size:11px;letter-spacing:.12em;font-weight:760}
+.meta .when{color:var(--secondary);letter-spacing:0}
+h1,h2,.dek{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+h1{font-size:clamp(31px,4.2vw,52px);line-height:1.06;letter-spacing:-.048em;margin:18px 0;text-wrap:balance}
+.dek{font-size:clamp(17px,2vw,21px);line-height:1.5;color:var(--secondary);margin:0}
+.byline{display:flex;align-items:center;gap:12px;margin-top:24px;font-size:14px;font-weight:680}
+.byline small{display:block;color:var(--secondary);font-size:13px;font-weight:450;margin-top:3px}
+.seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;color:#64f6ae;border-radius:50%;font-size:22px;font-weight:950;font-style:italic}
+.cover{isolation:isolate;position:relative;overflow:hidden;display:grid;place-content:center;justify-items:center;gap:14px;border-radius:clamp(20px,3vw,32px);margin:clamp(26px,4vw,46px) auto;min-height:clamp(210px,34vw,390px);padding:30px 16px;background:radial-gradient(ellipse at 36% 10%,#227357,transparent 65%),linear-gradient(120deg,#052d23,#071a19 75%);color:#fff;box-shadow:0 18px 44px #12382520}
+.cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1;opacity:.23}
+.versus{display:flex;align-items:center;gap:clamp(16px,4vw,55px);font-weight:850;color:#b1f9d6}
+.cover .badge{width:clamp(76px,13vw,148px)!important;height:auto!important;aspect-ratio:1;background:#f8fff9;box-shadow:0 8px 28px #001e1a77,0 0 0 5px #c5ffda21}
+.cover .badge img{width:76%;height:76%}
+.cover strong{font-size:clamp(22px,3.4vw,40px);letter-spacing:-.035em;text-align:center}
+.cover small{letter-spacing:.14em;color:#a8f8cc;font-weight:700}
+.prose,.data,footer,.archive{max-width:720px;margin:auto}
+.article{padding:0;margin:0 0 32px}
+.article h2,.archive h2{font-size:clamp(23px,2.6vw,32px);line-height:1.18;letter-spacing:-.035em;margin:0 0 14px}
+.article .body{font-size:clamp(17px,1.6vw,19px);line-height:1.72;color:var(--body)}
+.data{display:grid;gap:12px;margin-block:26px 38px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.card{color:var(--ink);background:#0c1d19;--card:#0c1d19;--mute:#b2c7bd;--green:#55eca2;border:0;padding:clamp(18px,3vw,28px)}
+.card .play{flex-wrap:wrap}
+.also,.foot{color:var(--secondary)}
+footer{border-top:1px solid var(--rule);padding-top:24px;text-align:center}
+footer a,.archive a{color:var(--brand);font-weight:700;text-decoration:none}
+.archive a{display:block;border-bottom:1px solid var(--rule);padding:28px 0}
+.archive time{display:block;font-size:13px;margin-bottom:10px;color:var(--secondary)}
+.archive p{color:var(--body);font-weight:400;line-height:1.6}
+@media(max-width:500px){nav{padding:14px 20px}.meta .when{font-size:11px}.cover small{font-size:10px}.byline{margin-top:18px}}
+`;
+
+const navigation = '<nav><a href="/">Wager<span>Proof</span></a><a class="small" href="/stories/">Edge Stories</a></nav>';
+
+function cover(subject: StorySubject | undefined, label: string, sport: string) {
+  const pick: StoryPick | undefined = subject?.facts?.pick;
+  const teams = pick?.away?.name && pick?.home?.name;
+  const headline = teams
+    ? [shortName(sport, pick.away), shortName(sport, pick.home)].join(' at ')
+    : subject?.game || pick?.matchup || label;
+  return `<figure class="cover">
+    <svg viewBox="0 0 1000 400" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#96ffce" stroke-width="2" aria-hidden="true">
+      <g transform="rotate(-16 500 200)"><path d="M500 -200V600 M0 -100H1000V500H0Z"/>
+      <circle cx="500" cy="200" r="104"/><circle cx="500" cy="200" r="350" stroke-dasharray="2 10" stroke-width="16"/>
+      <path d="M0 -40a240 240 0 1 1 0 480M1000 -40a240 240 0 1 0 0 480M0 118H160V282H0M1000 118H840V282H1000"/></g>
+    </svg>
+    ${teams ? `<div class="versus">${badge(sport,pick.away,120)}<span>VS</span>${badge(sport,pick.home,120)}</div>` : ''}
+    <strong>${esc(headline)}</strong><small>WAGERPROOF · ${esc(teams ? label : 'EDGE STORIES')}</small></figure>`;
+}
+
+export function renderArchive(stories: StoryPayload[]) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Edge Stories | WagerProof</title><link rel="canonical" href="https://wagerproof.bet/stories/"><style>${STYLE}</style></head>
+    <body>${navigation}<main><div class="archive"><h1>Edge Stories</h1>
+    ${stories.map(s => `<a href="/stories/${esc(s.id)}"><time datetime="${esc(s.published_at)}">${esc(when(s.published_at))}</time><h2>${esc(s.title)}</h2>${para(s.teaser)}</a>`).join('') || '<p>No stories published yet.</p>'}
+    </div></main></body></html>`;
+}
+
+
+export function renderStoryPage(story: StoryPayload, opts: RenderOptions): string {
+  const situation = story.situation ?? story.facts?.situation ?? '';
+  const meta = SITUATIONS[situation] ?? { label: 'EDGE', color: GREEN };
+  const subjects = story.facts?.subjects ?? [];
+  const lead = story.picks_locked ? undefined : subjects[0];
+  const locked = story.picks_locked === true;
+  const showPlay = story.has_picks === true && !locked;
+  const sport = String(lead?.facts?.pick?.sport ?? lead?.sport ?? '').toUpperCase();
+  const whenText = [sport, when(lead?.facts?.pick?.starts_at ?? lead?.starts_at)].filter(Boolean).join(' · ');
+  const title = story.title ?? '';
+  const read = story.blocks?.find((b) => b.type === 'read')?.paragraphs ?? [];
+  const description = locked ? (story.teaser ?? title) : (read[0] ?? story.teaser ?? title);
+
+  const sections = locked ? [] : words(story);
+  const minutes = Math.max(1, Math.ceil(sections.join(' ').replace(/<[^>]*>/g, ' ').trim().split(/\s+/).length / 210));
+  const date = story.published_at ? new Date(story.published_at).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' }) : 'Preview';
+  const heading = `<header><div class="meta">${esc(meta.label)}<span class="when">${esc(whenText)}</span></div>
+    <h1>${esc(title)}</h1>${story.teaser && story.teaser !== title ? `<p class="dek">${esc(story.teaser)}</p>` : ''}
+    <div class="byline"><span class="seal" aria-hidden="true">W</span><div>WagerProof<small>${date}${locked ? ' · Members only' : ' · ' + minutes + ' min read'}</small></div></div></header>`;
+  const body: string[] = [];
+  if (locked) {
+    // A locked reader got no facts from the server, so there is nothing here to leak.
+    body.push(`<section class="card lock"><div class="kicker green">Members only</div><div class="strong">The pick is for WagerProof Pro members</div><a class="cta" href="https://wagerproof.bet/account">Unlock the pick</a></section>`);
+  } else {
+    subjects.forEach((subject, i) => {
+      if (i === 1) body.push('<div class="also">Also in this story</div>');
+      body.push(subjectHeader(subject, showPlay));
+      const drawn = graphics(situation, subject.facts ?? {}).filter(Boolean);
+      // The lead gets every graphic; the rest get their headline one, so a
+      // five-game story does not become five full pages.
+      body.push(...(i === 0 ? drawn : drawn.slice(0, 1)));
+      if (i === 0) body.push(reasons(subject));
+    });
+    // A story the owner wrote himself has no subjects, so its pick has no
+    // matchup card to sit in. It gets a card of its own.
+    if (!subjects.length && showPlay) {
+      body.push(...(story.picks ?? []).filter((p) => p?.title).map((p) =>
+        card(`<div class="play"><div><div class="kicker green">The play</div><div class="pick">${esc(p.title)}</div></div></div>`)));
+    }
+
+  }
+
+  const leadText = sections.shift() ?? '';
+  const post = `<article>${heading}${locked ? '' : cover(lead,meta.label,sport)}
+    <div class="prose">${leadText}</div>
+    ${body.some(Boolean) ? `<div class="data">${body.filter(Boolean).join('')}</div>` : ''}
+    <div class="prose">${sections.join('')}</div></article>
+    <footer><a href="/stories/">More Edge Stories →</a>${story.published_at ? `<p class="foot">Numbers as of ${esc(when(story.published_at))}. Lines move.</p>` : ''}</footer>`;
+  const jsonLd = `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'BlogPosting', author: { '@type': 'Organization', name: 'WagerProof' }, headline: title, description,
+    datePublished: story.published_at ?? undefined, mainEntityOfPage: opts.url,
+    isAccessibleForFree: !locked,
+    publisher: { '@type': 'Organization', name: 'WagerProof', url: 'https://wagerproof.bet' },
+  }).replace(/</g, '\\u003c')}</script>`;
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
+    + `<title>${esc(title)} | WagerProof</title><meta name="description" content="${esc(description)}">`
+    + `<link rel="canonical" href="${esc(opts.url)}"><meta property="og:type" content="article"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(opts.url)}"><meta name="twitter:card" content="summary">`
+    + `<meta name="theme-color" content="#f8f9f6"><style>${STYLE}</style>${jsonLd}</head><body>${navigation}<main>${post}</main></body></html>`;
+}
+
+/** What a missing or unpublished story gets. */
+export function renderStoryNotFound(): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Story not found | WagerProof</title><style>${STYLE}</style></head><body><main><h1>This story is not available</h1><p class="sub">It may have been taken down, or the link is wrong.</p><a class="cta" href="https://wagerproof.bet/">Go to WagerProof</a></main></body></html>`;
+}

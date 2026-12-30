@@ -110,12 +110,20 @@ public final class TopAgentPicksFeedStore {
         return nil
     }
 
+    // Invalidate late page responses on an account, search or filter change.
+    @ObservationIgnored private var pageRevision = 0
     public init() {}
 
     // MARK: - Lifecycle
 
     public func bind(viewerUserId: String?) {
         if viewerUserId == self.viewerUserId { return }
+        pageRevision &+= 1
+        loadMoreState = .idle
+        lastRefreshedAt = nil
+        localFavoriteIds = []
+        searchText = ""
+        appliedSearchText = ""
         self.viewerUserId = viewerUserId
         self.items = []
         self.cursor = nil
@@ -136,18 +144,23 @@ public final class TopAgentPicksFeedStore {
     /// Pull-to-refresh / filter-flip entry point. Resets pagination and
     /// fetches page 1.
     public func refresh() async {
+        pageRevision &+= 1
+        let revision = pageRevision
+        loadMoreState = .idle
         loadState = .loading
         cursor = nil
         hasMore = false
         items = []
         do {
             let page = try await fetchPage(cursor: nil)
+            guard revision == pageRevision else { return }
             self.items = filterLocally(page)
             self.cursor = nextCursor(from: page)
             self.hasMore = !page.isEmpty && page.count >= pageSize
             self.loadState = .loaded
             self.lastRefreshedAt = Date()
         } catch {
+            guard revision == pageRevision else { return }
             self.loadState = .failed((error as NSError).localizedDescription)
         }
     }
@@ -158,9 +171,11 @@ public final class TopAgentPicksFeedStore {
     public func loadMore() async {
         guard hasMore else { return }
         if case .loading = loadMoreState { return }
+        let revision = pageRevision
         loadMoreState = .loading
         do {
             let page = try await fetchPage(cursor: cursor)
+            guard revision == pageRevision else { return }
             let filtered = filterLocally(page)
             // Dedupe — the RPC's cursor is created_at-based and could
             // overlap on identical timestamps across pages.
@@ -171,6 +186,7 @@ public final class TopAgentPicksFeedStore {
             self.hasMore = !page.isEmpty && page.count >= pageSize
             self.loadMoreState = .loaded
         } catch {
+            guard revision == pageRevision else { return }
             self.loadMoreState = .failed((error as NSError).localizedDescription)
         }
     }

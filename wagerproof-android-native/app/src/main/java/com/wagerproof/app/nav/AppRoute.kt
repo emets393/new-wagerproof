@@ -1,6 +1,7 @@
 package com.wagerproof.app.nav
 
 import com.wagerproof.core.stores.MainTabStore
+import com.wagerproof.core.stores.homefeed.PlayerPropRoute
 
 /**
  * Destinations reachable inside the signed-in shell. iOS models these as per-tab
@@ -20,7 +21,6 @@ sealed interface AppRoute {
 
     // --- Tab roots -----------------------------------------------------------
     data object GamesFeed : AppRoute { override val homeTab = MainTabStore.Tab.Games }
-    data object PropsFeed : AppRoute { override val homeTab = MainTabStore.Tab.Props }
     data object AgentsList : AppRoute { override val homeTab = MainTabStore.Tab.Agents }
     data object OutliersFeed : AppRoute { override val homeTab = MainTabStore.Tab.Outliers }
     data object SearchHome : AppRoute { override val homeTab = MainTabStore.Tab.Search }
@@ -37,6 +37,11 @@ sealed interface AppRoute {
 
     data object AgentCreate : AppRoute { override val homeTab = MainTabStore.Tab.Agents }
 
+    /** One player's market. [fromWatchlist] brings the Watchlist sheet back when this page closes. */
+    data class PlayerProp(val prop: PlayerPropRoute, val fromWatchlist: Boolean = false) : AppRoute {
+        override val homeTab = MainTabStore.Tab.Games
+    }
+
     /** Shell destinations are pushed on whichever tab opened them, as on iOS. */
     data object Settings : AppRoute { override val homeTab = MainTabStore.Tab.Games }
     data object WagerBotChat : AppRoute { override val homeTab = MainTabStore.Tab.Games }
@@ -50,7 +55,6 @@ sealed interface AppRoute {
         /** The home (root) route for a given tab — bottom of that tab's stack. */
         fun home(tab: MainTabStore.Tab): AppRoute = when (tab) {
             MainTabStore.Tab.Games -> GamesFeed
-            MainTabStore.Tab.Props -> PropsFeed
             MainTabStore.Tab.Agents -> AgentsList
             MainTabStore.Tab.Outliers -> OutliersFeed
             MainTabStore.Tab.Search -> SearchHome

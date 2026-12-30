@@ -1,40 +1,30 @@
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
+import WagerproofServices
 import WagerproofStores
 
-/// Native port of `wagerproof-mobile/components/agents/TopAgentPicksFeed.tsx`.
-///
-/// Renders the Top Agent Picks tab as a Spotify-style sectioned feed: each
-/// section is an agent header (rank, avatar emoji bubble, record, net units)
-/// over a horizontally scrollable rail of up to 4 `AgentPickMiniTicket`s (one
-/// per pick — the same boarding-pass card the agent detail's Today's Picks rail
-/// uses, tinted with the agent's brand color). A native segmented `Picker` selects between
-/// Top 10 / Following / Favorites. Search runs through `.searchable` on the
-/// parent and pumps the bound store's `searchText`.
-///
-/// Pagination is cursor-based: when the last section's last row is rendered,
-/// the `.task(id:)` modifier on that row calls `store.loadMore()`. This keeps
-/// pagination on the UI thread without re-implementing FlatList's
-/// `onEndReached` semantics.
-///
-/// The view itself owns nothing — all state lives on the injected
-/// `TopAgentPicksFeedStore` so the AgentsView parent can refresh on tab
-/// activation.
-struct TopAgentPicksFeed: View {
+/// Ranked agents with a horizontal strip of picks apiece.
+/// The last visible section drives cursor-based pagination.
+struct TopAgentPicksFeed<Header: View>: View {
+    @Environment(ProAccessStore.self) private var access
     @Bindable var store: TopAgentPicksFeedStore
     @Environment(FavoriteAgentsStore.self) private var favorites
-    @Environment(\.colorScheme) private var colorScheme
-    /// When false the Top 10/Following/Favorites picker is hidden — the host
-    /// (Outliers tab) lifts it into its pinned glass header instead. Still
-    /// binds to the same `store.filterMode`, so the lifted picker drives this.
+    /// Hide the inline picker when the parent provides a filter menu.
     var showsFilters: Bool = true
-    /// Optional view pinned at the top of the scroll content as a section header
-    /// (the Agents hub passes its tab/filter bar here). Rendered as scroll
-    /// content — NOT a `safeAreaInset` — so the host's large title stays visible.
-    var pinnedHeader: AnyView = AnyView(EmptyView())
+    let header: () -> Header
     var onAgentTap: (String) -> Void
     var onPickTap: (TopAgentPickFeedRow) -> Void
+
+    init(store: TopAgentPicksFeedStore, showsFilters: Bool = true,
+         @ViewBuilder header: @escaping () -> Header = { EmptyView() },
+         onAgentTap: @escaping (String) -> Void, onPickTap: @escaping (TopAgentPickFeedRow) -> Void) {
+        self.store = store
+        self.showsFilters = showsFilters
+        self.header = header
+        self.onAgentTap = onAgentTap
+        self.onPickTap = onPickTap
+    }
 
     @State private var loadingPickId: String?
 
@@ -42,25 +32,22 @@ struct TopAgentPicksFeed: View {
         ScrollView {
             LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
-                    VStack(spacing: 0) {
-                        if showsFilters {
-                            filterRow
-                                .padding(.horizontal, Spacing.lg)
-                                .padding(.top, Spacing.sm)
-                                .padding(.bottom, Spacing.md)
-                        }
-                        content
-                    }
-                    .padding(.bottom, Spacing.xxl)
+                    if access.isPro { content } else { AgentPicksUpgrade() }
                 } header: {
-                    pinnedHeader
+                    if showsFilters {
+                        filterRow
+                            .padding(.horizontal, Spacing.lg)
+                            .padding(.top, Spacing.sm)
+                    } else {
+                        header()
+                    }
                 }
             }
+            .padding(.bottom, Spacing.xxl)
         }
-        // The `.searchable` modifier on the parent (AgentsView) drives
-        // `store.searchText`. We debounce here via `.task(id:)` to avoid
-        // hitting the RPC per keystroke.
+        .scrollDismissesKeyboard(.immediately)
         .task(id: store.searchText) {
+            guard access.isPro else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return }
             await store.applySearchText(store.searchText)
@@ -97,7 +84,7 @@ struct TopAgentPicksFeed: View {
     @ViewBuilder
     private var content: some View {
         switch store.loadState {
-        case .idle, .loading where store.items.isEmpty:
+        case .idle where store.items.isEmpty, .loading where store.items.isEmpty:
             skeletonRows
         case .failed(let msg):
             errorState(msg)
@@ -163,52 +150,28 @@ struct TopAgentPicksFeed: View {
     private var skeletonRows: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(0..<3, id: \.self) { _ in
-                // Mirror AgentSectionView's card shell: glass surface, a header
-                // (square avatar + name + record line), a divider, then the
-                // horizontal mini-ticket strip.
-                let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
-                        SkeletonBlock(width: 48, height: 48, cornerRadius: 13)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 14) {
+                        SkeletonCircle(52)
                         VStack(alignment: .leading, spacing: 5) {
                             SkeletonBlock(width: 140, height: 14)
                             SkeletonBlock(width: 90, height: 11)
                         }
-                        Spacer(minLength: 0)
                     }
                     .shimmering()
-                    .padding(.horizontal, 14)
-                    .padding(.top, 12)
-                    Divider()
-                        .background(Color.appBorder.opacity(0.5))
-                        .padding(.horizontal, 14)
-                        .padding(.top, 10)
+                    .padding(.horizontal, 18)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Spacing.md) {
                             ForEach(0..<3, id: \.self) { _ in
-                                AgentPickMiniTicketSkeleton()
+                                SkeletonBlock(width: 270, height: 130)
                             }
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
-                    }
-                    .scrollClipDisabled()
-                    .padding(.top, 10)
-                    .padding(.bottom, 12)
-                }
-                .background {
-                    ZStack {
-                        shape.fill(.ultraThinMaterial)
-                            .opacity(colorScheme == .dark ? 0.55 : 1)
-                        shape.strokeBorder(Color.appBorder.opacity(0.4), lineWidth: 0.5)
+                        .padding(.horizontal, 18)
                     }
                 }
-                .clipShape(shape)
-                .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
-                .padding(.horizontal, 12)
+                .padding(.vertical, 14)
             }
         }
-        .padding(.top, Spacing.md)
     }
 
     // MARK: - Empty / Error
@@ -268,7 +231,7 @@ struct TopAgentPicksFeed: View {
 
 // MARK: - Per-agent section
 
-private struct AgentSectionView: View {
+struct AgentSectionView: View {
     let section: TopAgentPicksFeedStore.AgentSection
     let loadingPickId: String?
     let isFavorite: Bool
@@ -276,145 +239,239 @@ private struct AgentSectionView: View {
     let onFavoriteToggle: () -> Void
     let onPickTap: (TopAgentPickFeedRow) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     /// First row carries the agent's identity (same for every row in the
     /// section — pulled from the RPC join).
     private var header: TopAgentPickFeedRow? { section.rows.first }
+    @Environment(\.rosterTrends) private var trends
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // Each section adopts the My Agents list-card shell (`AgentRowCard`):
-        // a 26pt Liquid Glass surface, hairline border, soft shadow. The agent
-        // identity sits up top; the picks scroller takes the place of the
-        // card's bottom info bar.
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             agentHeader
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-            Divider()
-                .background(Color.appBorder.opacity(0.5))
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
+                .padding(.horizontal, 18)
+                .padding(.top, 14)
             picksRow
-                .padding(.top, 10)
                 .padding(.bottom, 12)
         }
-        .background {
-            ZStack {
-                // Match AgentRowCard: thin the material in dark mode so the
-                // card reads as more transparent glass.
-                shape.fill(.ultraThinMaterial)
-                    .opacity(colorScheme == .dark ? 0.55 : 1)
-                shape.strokeBorder(Color.appBorder.opacity(0.4), lineWidth: 0.5)
-            }
-        }
-        .clipShape(shape)
-        // Long-press the whole card for the agent actions (the star button was
-        // removed to declutter the identity row).
         .contextMenu {
-            if let row = header {
+            if header != nil {
                 Button(action: onAgentTap) {
                     Label("View Agent", systemImage: "person.crop.circle")
                 }
                 Button(action: onFavoriteToggle) {
                     Label(
-                        isFavorite ? "Unfollow \(row.agentName)" : "Follow \(row.agentName)",
+                        isFavorite ? "Remove from Favorites" : "Add to Favorites",
                         systemImage: isFavorite ? "star.slash" : "star"
                     )
                 }
             }
         }
-        .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
-        .padding(.horizontal, 12)
     }
 
-    /// Identity row mirrors `AgentRowCard`: pixel-sprite avatar, name + the two
-    /// most distinctive strategy chips, and the streak/form chart on the right.
-    /// Net units (the feed's ranking metric) ride along the name; the favorite
-    /// star stays as the trailing control.
     @ViewBuilder
     private var agentHeader: some View {
-        if let row = header {
-            HStack(spacing: 12) {
-                avatar(row: row)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        if row.agentRank != nil {
-                            rankBadge(rank: row.agentRank)
+        if let row = header, let preview = section.profilePreview, let performance = preview.performance {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 14))
+            Button(action: onAgentTap) {
+                layout {
+                    AgentMascot(
+                        index: trends[row.avatarId]?.spriteIndex ?? AgentSpriteIndex.forSeed(row.avatarId),
+                        color: AgentColorPalette.primary(for: row.agentAvatarColor),
+                        size: 52, identity: row.avatarId,
+                        crownRank: row.agentRank
+                    )
+                    .background(AgentAvatarAnchor(id: row.avatarId, surface: .picks))
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            if let rank = row.agentRank {
+                                AgentRankLabel(rank: rank)
+                            }
+                            Text(row.agentName)
+                                .font(.body.weight(.medium))
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         }
-                        Text(row.agentName)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Color.appTextPrimary)
-                            .lineLimit(1)
-                            .layoutPriority(1)
+                        let sports = Set(section.rows.map { $0.sport.label }).sorted().joined(separator: " · ")
+                        let n = section.rows.count
+                        Text("\(sports) · \(n) \(n == 1 ? "pick" : "picks")")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appTextSecondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     }
-                    strategyChipsRow(for: row)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 5) {
+                        Text(performance.currentStreak == 0 ? performance.recordLabel
+                            : "\(performance.recordLabel) · \(performance.currentStreakLabel)")
+                            .font(.subheadline.weight(.medium))
+                        HStack(spacing: 6) {
+                            RosterSparkline(trend: trends[row.avatarId])
+                            Text(performance.netUnitsLabel)
+                                .font(.subheadline)
+                                .foregroundStyle(performance.netUnits >= 0 ? Color.appWin : Color.appLoss)
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-
-                Spacer(minLength: 6)
-
-                AgentFormChart(performance: agentPerformance)
-                    .frame(width: 78, height: 46)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 
-    /// Rounded-square brand-gradient avatar in `AgentRowCard`'s exact style, with
-    /// the agent's pixel-office sprite (derived from the avatar id, same seed the
-    /// My Agents list uses) so the character matches across surfaces.
-    private func avatar(row: TopAgentPickFeedRow) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let primary = AgentColorPalette.primary(for: row.agentAvatarColor)
-        return ZStack {
-            shape
-                .fill(Color.appSurfaceElevated)
-                .overlay(
-                    shape
-                        .fill(
-                            LinearGradient(
-                                colors: AgentColorPalette.avatarGradient(for: row.agentAvatarColor),
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .opacity(0.85)
-                )
-                .overlay(shape.strokeBorder(Color.appSurfaceElevated, lineWidth: 1.5))
-            PixelSpriteAvatar(spriteIndex: AgentSpriteIndex.forSeed(row.avatarId))
-                .padding(3)
+    private var picksRow: some View {
+        let accent = AgentColorPalette.primary(for: header?.agentAvatarColor ?? "#6366f1")
+        return ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(section.rows) { row in
+                    Button { onPickTap(row) } label: {
+                        AgentSlateCard(pick: row.asAgentPick, accent: accent)
+                            .overlay {
+                                if loadingPickId == row.id {
+                                    RoundedRectangle(cornerRadius: 19)
+                                        .fill(Color.black.opacity(0.4))
+                                        .overlay { ProgressView().tint(.white) }
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Open the pick and reasoning")
+                    .containerRelativeFrame(.horizontal) { width, _ in
+                        typeSize >= .xxLarge ? min(380, width - 18) : min(278, width * 0.78)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .scrollTargetLayout()
         }
-        .frame(width: 52, height: 52)
-        .shadow(color: primary.opacity(0.32), radius: 6, x: 0, y: 0)
-        .shadow(color: primary.opacity(0.18), radius: 10, x: 0, y: 2)
-        .contentShape(shape)
-        .onTapGesture(perform: onAgentTap)
+        .contentMargins(.horizontal, 18, for: .scrollContent)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollIndicators(.hidden)
+    }
+}
+
+/// Compact pick used both on the roster and under ranked agents. Keep the
+/// actual selection legible even when the market contains a long player name.
+struct AgentSlateCard: View {
+    let pick: AgentPick
+    let accent: Color
+    var timeLabel: String? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorScheme) private var scheme
+
+    private var ink: Color {
+        scheme == .dark ? accent.mix(with: .white, by: 0.40) : accent.mix(with: .black, by: 0.36)
     }
 
-    // MARK: - Agent reconstruction (for the AgentRowCard-style identity)
+    var body: some View {
+        let teams = PickTicketFormat.splitMatchup(pick.matchup)
+        let flexible = typeSize.isAccessibilitySize
+        let line = flexible ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                if teams.count == 2 {
+                    HStack(spacing: -4) {
+                        ForEach(teams.indices, id: \.self) { index in
+                            PickTeamAvatar(visual: PickTicketFormat.teamVisual(teams[index], sport: pick.sport), size: 24)
+                                .background(Circle().fill(Color.appSurfaceMuted).padding(-1))
+                        }
+                    }.accessibilityHidden(true)
+                    Text(teams.map { PickTicketFormat.teamCode($0, sport: pick.sport) }.joined(separator: " @ "))
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    Text(pick.matchup.isEmpty ? pick.sport.label : pick.matchup).font(.subheadline.weight(.semibold))
+                }
+                Spacer(minLength: 0)
+                Text(timeLabel ?? AgentDay.slate.label(pick.gameDate))
+                    .font(.caption).foregroundStyle(Color.appTextSecondary)
+            }
+            .foregroundStyle(Color.appTextPrimary.opacity(0.86))
+            .fixedSize(horizontal: false, vertical: true)
+            line {
+                Text(pick.pickSelection)
+                    .font(.title3.weight(.bold)).tracking(-0.45)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let odds = pick.odds, !odds.isEmpty {
+                    Text(odds.replacingOccurrences(of: "-", with: "−"))
+                        .font(.headline.monospacedDigit()).fixedSize()
+                }
+            }
+            .foregroundStyle(Color.appTextPrimary)
+            Rectangle().fill(Color.appTextSecondary.opacity(0.16)).frame(height: 1)
+            line {
+                Text("\(PickTicketFormat.market(pick)) · \(PickTicketFormat.units(pick.units))")
+                    .foregroundStyle(Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if pick.result != .pending {
+                    Text(pick.ticketStatus.text).foregroundStyle(pick.ticketStatus.color)
+                } else if (1...5).contains(pick.confidence) {
+                    HStack(spacing: 6) {
+                        HStack(spacing: 3) {
+                            ForEach(1...5, id: \.self) { n in
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(n <= pick.confidence ? ink : Color.appTextSecondary.opacity(0.32))
+                                    .frame(width: 5, height: 11)
+                            }
+                        }
+                        Text("\(pick.confidence)/5").fontWeight(.semibold).monospacedDigit()
+                    }
+                    .fixedSize()
+                    .foregroundStyle(ink)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Confidence \(pick.confidence) of 5")
+                }
+            }
+            .font(.subheadline)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 15).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 130, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .fill(Color.appSurfaceMuted)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .fill(LinearGradient(colors: [accent.opacity(0.15), accent.opacity(0.015)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(Color.appTextSecondary.opacity(0.16))
+                }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 19))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension TopAgentPicksFeedStore.AgentSection {
+    var profilePreview: AgentWithPerformance? {
+        guard let agentSnapshot else { return nil }
+        return AgentWithPerformance(agent: agentSnapshot, performance: agentPerformance)
+    }
 
     /// Rebuild a lightweight `Agent` from the feed row so we can reuse the real
-    /// strategy-tag logic + pixel sprite. The RPC returns the agent's archived
-    /// personality (→ chips) and identity; archetype/sports aren't in the feed,
+    /// strategy-tag logic. The RPC returns the agent's archived
+    /// personality and identity; archetype/sports aren't in the feed,
     /// so they default (archetype nil, sports derived from this agent's picks).
     private var agentSnapshot: Agent? {
-        guard let row = header else { return nil }
-        let sports = Array(Set(section.rows.map(\.sport)))
+        guard let row = rows.first else { return nil }
+        let sports = AgentSport.allCases.filter { sport in rows.contains { $0.sport == sport } }
         return Agent(
             id: row.avatarId, userId: "", name: row.agentName,
             avatarEmoji: row.agentAvatarEmoji, avatarColor: row.agentAvatarColor,
             preferredSports: sports, archetype: nil,
             personalityParams: row.archivedPersonality ?? .default,
-            isActive: true, createdAt: "", updatedAt: ""
+            isPublic: true, isActive: true, createdAt: "", updatedAt: ""
         )
     }
 
-    /// Performance for the form chart — real W/L/P + net units from the feed.
-    /// `currentStreak` is 0 until the feed RPC returns `agent_current_streak`
-    /// (the streak badge then degrades to "—").
     private var agentPerformance: AgentPerformance? {
-        guard let row = header else { return nil }
+        guard let row = rows.first else { return nil }
         return AgentPerformance(
             avatarId: row.avatarId,
             totalPicks: row.agentWins + row.agentLosses + row.agentPushes,
@@ -422,98 +479,16 @@ private struct AgentSectionView: View {
             netUnits: row.agentNetUnits, currentStreak: row.agentCurrentStreak
         )
     }
+}
 
-    private func strategyChipsRow(for row: TopAgentPickFeedRow) -> some View {
-        let tags = Array((agentSnapshot?.strategyTags ?? []).prefix(2))
-        let primary = AgentColorPalette.primary(for: row.agentAvatarColor)
-        return HStack(spacing: 6) {
-            ForEach(Array(tags.enumerated()), id: \.element.id) { idx, tag in
-                chip(tag, primary: primary)
-                    .layoutPriority(idx == 0 ? 0 : 1)
+struct AgentPicksUpgrade: View {
+    @State private var presenting = false
+
+    var body: some View {
+        TierUpgradeCard(minimum: .pro, title: "Agent picks", action: { presenting = true })
+            .frame(maxWidth: 360).padding()
+            .sheet(isPresented: $presenting) {
+                RevenueCatPaywallView(placementId: "tier_upgrade_pro", minimumTier: .pro)
             }
-        }
-    }
-
-    private func chip(_ tag: AgentStrategyTag, primary: Color) -> some View {
-        Text(tag.text)
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(tagColor(tag, primary: primary))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.appSurfaceMuted.opacity(0.6), in: Capsule())
-            .overlay(Capsule().stroke(Color.appBorder.opacity(0.5), lineWidth: 0.5))
-    }
-
-    /// Color per strategy category — mirror of AgentRowCard.tagColor.
-    private func tagColor(_ tag: AgentStrategyTag, primary: Color) -> Color {
-        switch tag.kind {
-        case .archetype: return primary
-        case .risk:
-            switch tag.level {
-            case 1, 2: return Color.appWin
-            case 4, 5: return Color(hex: 0xF97316)
-            default: return Color.appTextSecondary
-            }
-        case .betType: return Color.appAccentBlue
-        case .lean: return Color.appTextSecondary
-        case .value: return Color.appWin
-        case .fade: return Color(hex: 0x8B5CF6)
-        }
-    }
-
-    /// The section's picks as a horizontal rail of `AgentPickMiniTicket`s — the
-    /// same boarding-pass card the agent detail's Today's Picks rail uses, tinted
-    /// with this agent's brand color so the strip reads as "this agent's slate".
-    private var picksRow: some View {
-        let accent = AgentColorPalette.primary(for: header?.agentAvatarColor ?? "#6366f1")
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.md) {
-                ForEach(Array(section.rows.prefix(4).enumerated()), id: \.element.id) { index, row in
-                    AgentPickMiniTicket(pick: row.asAgentPick, accent: accent)
-                        // Dim + spinner while the parent presents the pick sheet,
-                        // preserving the tap feedback the outlier card used to give.
-                        .overlay {
-                            if loadingPickId == row.id {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(Color.black.opacity(0.4))
-                                    .overlay { ProgressView().tint(.white) }
-                            }
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .onTapGesture { onPickTap(row) }
-                        .staggeredAppear(index: index)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)   // room so the ticket drop-shadows aren't clipped
-        }
-        .scrollClipDisabled()
-    }
-
-    private func rankBadge(rank: Int?) -> some View {
-        Group {
-            if let rank {
-                if rank == 1 {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFFD700))
-                } else if rank == 2 {
-                    Image(systemName: "medal.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xC0C0C0))
-                } else if rank == 3 {
-                    Image(systemName: "medal")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xCD7F32))
-                } else {
-                    Text("#\(rank)")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(Color(hex: 0x00E676))
-                }
-            }
-        }
-        .frame(minWidth: 28)
     }
 }

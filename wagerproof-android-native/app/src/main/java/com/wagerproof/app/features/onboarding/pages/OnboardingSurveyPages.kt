@@ -1,10 +1,16 @@
 package com.wagerproof.app.features.onboarding.pages
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,25 +18,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,8 +45,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -49,31 +59,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.onboarding.OnboardingChip
-import com.wagerproof.app.features.onboarding.OnboardingFeatureRow
-import com.wagerproof.app.features.onboarding.OnboardingMarkerRow
-import com.wagerproof.app.features.onboarding.OnboardingOptionCard
-import com.wagerproof.app.features.onboarding.OnboardingPageScaffold
+import com.wagerproof.app.features.agents.AgentAction
+import com.wagerproof.app.features.agents.AgentMascot
+import com.wagerproof.app.features.agents.AgentMotionProvider
 import com.wagerproof.app.features.onboarding.LocalOnboardingPageIsActive
 import com.wagerproof.app.features.onboarding.LocalOnboardingReduceMotion
-import com.wagerproof.app.features.onboarding.OnboardingTheme
-import com.wagerproof.app.features.onboarding.ResearchTimeEstimates
+import com.wagerproof.app.features.onboarding.OnboardingChip
+import com.wagerproof.app.features.onboarding.OnboardingOptionCard
+import com.wagerproof.app.features.onboarding.OnboardingPageScaffold
 import com.wagerproof.app.features.onboarding.components.onboardingIcon
 import com.wagerproof.app.features.onboarding.onboardingPressable
 import com.wagerproof.app.features.onboarding.pageEntrance
-import com.wagerproof.app.features.onboarding.stampEntrance
 import com.wagerproof.app.features.outliers.OutliersTrendCard
 import com.wagerproof.app.features.outliers.OutliersTrendCardMode
-import com.wagerproof.core.design.components.liquidGlassBackground
-import com.wagerproof.core.design.pixeloffice.PixelOffice
-import com.wagerproof.core.design.pixeloffice.PixelSpriteAvatar
 import com.wagerproof.core.models.OutliersTrendsBettingLine
 import com.wagerproof.core.models.OutliersTrendsCard
 import com.wagerproof.core.models.OutliersTrendsCardRow
 import com.wagerproof.core.models.OutliersTrendsSubjectKind
 import com.wagerproof.core.stores.OnboardingStore
-import kotlinx.coroutines.delay
 import kotlin.math.exp
+import kotlinx.coroutines.delay
 
 @Composable
 fun OnboardingBettorTypePage(modifier: Modifier = Modifier) {
@@ -85,17 +90,16 @@ fun OnboardingBettorTypePage(modifier: Modifier = Modifier) {
     )
     OnboardingPageScaffold(
         title = "What kind of bettor are you?",
-        subtitle = "We tune your experience around this.",
+        subtitle = "Choose the description that fits you best.",
         modifier = modifier,
     ) {
-        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp)) {
             options.forEachIndexed { index, option ->
                 OnboardingOptionCard(
                     title = option.title,
                     detail = option.detail,
                     icon = option.icon,
                     isSelected = store.survey.bettorType == option.id,
-                    accent = OnboardingTheme.accent(option.id),
                     modifier = Modifier.pageEntrance(2 + index),
                 ) { store.setBettorType(option.id) }
             }
@@ -110,102 +114,39 @@ private data class BettorOption(
     val icon: String,
 )
 
-private data class Pitfall(val label: String, val icon: String, val color: Color)
-
 private val pitfalls = listOf(
-    Pitfall("Chasing Losses", "arrow.triangle.2.circlepath", Color(0xFF5EB0FF)),
-    Pitfall("Tilt Betting", "flame.fill", Color(0xFF5DDB8A)),
-    Pitfall("Too Many Parlays", "link", Color(0xFF4DD0E1)),
-    Pitfall("No Bankroll Plan", "banknote.fill", Color(0xFF7986CB)),
-    Pitfall("FOMO Bets", "bolt.fill", Color(0xFFFFB24D)),
-    Pitfall("Team Bias", "heart.fill", Color(0xFFC792EA)),
-    Pitfall("Ignoring Odds", "chart.line.downtrend.xyaxis", Color(0xFFFFD54F)),
-    Pitfall("Overbetting", "arrow.up.right.circle.fill", Color(0xFFF48FB1)),
-    Pitfall("Skipping Research", "magnifyingglass", Color(0xFF9FA8FF)),
-    Pitfall("Emotional Bets", "heart.slash.fill", Color(0xFF80CBC4)),
-    Pitfall("Chalk Only", "checkmark.seal.fill", Color(0xFFFF7043)),
-    Pitfall("Missed Injuries", "cross.case.fill", Color(0xFFAED581)),
+    "Chasing Losses", "Tilt Betting", "Too Many Parlays", "No Bankroll Plan",
+    "FOMO Bets", "Team Bias", "Ignoring Odds", "Overbetting",
+    "Skipping Research", "Emotional Bets", "Chalk Only", "Missed Injuries",
 )
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingBettingPitfallsPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
-    val reduceMotion = LocalOnboardingReduceMotion.current
     val haptics = LocalHapticFeedback.current
-    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            "Select Every Pitfall You've Hit 🎯",
-            color = Color.White,
-            fontSize = 28.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp).pageEntrance(0),
-        )
-        Text(
-            "Tap everything that sounds familiar — it helps us tailor your agents.",
-            color = Color.White.copy(alpha = 0.7f),
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp).pageEntrance(1),
-        )
+    OnboardingPageScaffold(
+        title = "What trips you up?",
+        subtitle = "Select any that sound familiar.",
+        modifier = modifier,
+    ) {
         FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             maxItemsInEachRow = 2,
         ) {
             pitfalls.forEachIndexed { index, option ->
-                FallingPitfall(
-                    option = option,
-                    index = index,
-                    selected = option.label in store.survey.bettingPitfalls,
-                    reduceMotion = reduceMotion,
-                    modifier = Modifier.weight(1f),
+                OnboardingChip(
+                    label = option,
+                    isSelected = option in store.survey.bettingPitfalls,
+                    modifier = Modifier.weight(1f).pageEntrance(2 + index),
                 ) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    store.toggleBettingPitfall(option.label)
+                    store.toggleBettingPitfall(option)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun FallingPitfall(
-    option: Pitfall,
-    index: Int,
-    selected: Boolean,
-    reduceMotion: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val fall = remember { Animatable(if (reduceMotion) 0f else -700f - index * 55f) }
-    val rotation = remember { (index % 5 - 2) * 2.2f }
-    LaunchedEffect(Unit) {
-        if (!reduceMotion) {
-            delay(index * 65L)
-            fall.animateTo(0f, spring(dampingRatio = 0.64f, stiffness = 145f))
-        }
-    }
-    Row(
-        modifier = modifier
-            .graphicsLayer { translationY = fall.value; rotationZ = rotation }
-            .heightIn(min = 52.dp)
-            .liquidGlassBackground(
-                RoundedCornerShape(50),
-                if (selected) option.color.copy(alpha = 0.88f) else option.color.copy(alpha = 0.24f),
-            )
-            .border(if (selected) 1.5.dp else 0.dp, if (selected) Color.White.copy(alpha = 0.9f) else Color.Transparent, RoundedCornerShape(50))
-            .onboardingPressable(onClickLabel = option.label, onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-    ) {
-        Icon(onboardingIcon(option.icon), null, tint = if (selected) Color.White else option.color, modifier = Modifier.size(16.dp))
-        Text(option.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -218,7 +159,6 @@ private fun FallingPitfall(
 @Composable
 fun OnboardingPrimaryGoalPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
     val goals = listOf(
         "Find profitable edges faster" to "bolt.fill",
         "Analyze data to improve strategy" to "chart.line.uptrend.xyaxis",
@@ -226,36 +166,14 @@ fun OnboardingPrimaryGoalPage(modifier: Modifier = Modifier) {
         "Get timely alerts for model picks" to "bell.badge.fill",
     )
     OnboardingPageScaffold(title = "What's your main goal?", modifier = modifier) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp)) {
             goals.forEachIndexed { index, (goal, icon) ->
                 OnboardingOptionCard(
                     title = goal,
                     icon = icon,
                     isSelected = store.survey.mainGoal == goal,
-                    accent = accent,
-                    modifier = Modifier.heightIn(min = 84.dp).pageEntrance(2 + index),
+                    modifier = Modifier.pageEntrance(2 + index),
                 ) { store.setMainGoal(goal) }
-            }
-        }
-    }
-}
-
-@Composable
-fun OnboardingAgentHQPage(modifier: Modifier = Modifier) {
-    OnboardingPageScaffold(
-        title = "We created research agents to save you time!",
-        subtitle = "Meet Agent HQ — a team of AI analysts that works the data around the clock so you don't have to.",
-        modifier = modifier,
-    ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp).pageEntrance(2)) {
-            PixelOffice(agents = null, isActive = true, modifier = Modifier.fillMaxWidth())
-            Row(
-                Modifier.padding(10.dp).liquidGlassBackground(CircleShape, Color.White.copy(alpha = 0.08f)).padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(Modifier.size(6.dp).background(Color(0xFF22C55E), CircleShape))
-                Text("Agent HQ — Live", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -264,7 +182,7 @@ fun OnboardingAgentHQPage(modifier: Modifier = Modifier) {
 @Composable
 fun OnboardingAgentPitchIntroPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
+    val accent = ResearchAccent
     val pagerState = rememberPagerState(initialPage = store.agentPitchSlide) {
         OnboardingStore.agentPitchSlideCount
     }
@@ -282,16 +200,38 @@ fun OnboardingAgentPitchIntroPage(modifier: Modifier = Modifier) {
         }
     }
 
-    OnboardingPageScaffold(title = "Not another chatbot", modifier = modifier) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxWidth().height(452.dp).pageEntrance(2),
-        ) { page ->
-            CompositionLocalProvider(LocalOnboardingPageIsActive provides (pagerState.currentPage == page)) {
-                when (page) {
-                    0 -> ValueMarkerSlide(accent)
-                    1 -> WinRateSlide(accent)
-                    else -> OutliersSlide(accent)
+    val slide = store.agentPitchSlide
+    val title = if (slide == 0) "Give each agent a strategy" else "Not another chatbot"
+    OnboardingPageScaffold(title = title, modifier = modifier, showFace = false) {
+        // Keep this view outside the pager so a swipe can morph the same face.
+        ResearchAgent(
+            shape = when (slide) { 0 -> 0; 1 -> 1; else -> 3 },
+            action = when (slide) {
+                0 -> AgentAction.Working
+                1 -> AgentAction.Reading
+                else -> AgentAction.Notifying
+            },
+            size = 96.dp,
+            modifier = Modifier.pageEntrance(1),
+        )
+        val active = LocalOnboardingPageIsActive.current
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val height = when {
+                slide == 2 -> if (maxWidth / scale < 350.dp) 550.dp else 475.dp
+                maxWidth / scale < 350.dp -> 470.dp
+                else -> 388.dp
+            }
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth().height(height * scale).pageEntrance(2),
+            ) { page ->
+                CompositionLocalProvider(LocalOnboardingPageIsActive provides (active && pagerState.currentPage == page)) {
+                    when (page) {
+                        0 -> StrategyExamples()
+                        1 -> HistoricalWinRates()
+                        else -> PickAlertPreview()
+                    }
                 }
             }
         }
@@ -313,7 +253,7 @@ fun OnboardingAgentPitchIntroPage(modifier: Modifier = Modifier) {
                 ) {
                     Box(
                         Modifier
-                            .size(if (isSelected) 9.dp else 7.dp)
+                            .size(width = if (isSelected) 18.dp else 6.dp, height = 6.dp)
                             .background(if (isSelected) accent else Color.White.copy(alpha = 0.25f), CircleShape),
                     )
                 }
@@ -323,153 +263,190 @@ fun OnboardingAgentPitchIntroPage(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ValueMarkerSlide(accent: Color) {
-    val store = appGraph().onboarding
-    val estimates = ResearchTimeEstimates(store.survey.researchTimeBucket)
+private fun StrategyExamples() {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SlideHeading("With WagerProof you can:")
-        Column(Modifier.padding(top = 22.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            OnboardingMarkerRow(
-                icon = "clock.badge.checkmark",
-                lines = listOf("Get back **${estimates.reclaimYears}+ ${ResearchTimeEstimates.yearsWord(estimates.reclaimYears)}**", "of your life"),
-                color = Color(0xFFFF9800),
-                modifier = Modifier.stampEntrance(0),
-            )
-            OnboardingMarkerRow(
-                icon = "calendar.badge.clock",
-                lines = listOf("Hand off **~${estimates.reclaimHoursPerWeek} hrs a week**", "of scores and line checks"),
-                color = Color(0xFF22C55E),
-                iconTrailing = true,
-                modifier = Modifier.stampEntrance(1),
-            )
-            OnboardingMarkerRow(
-                icon = "cpu",
-                lines = listOf("Every slate screened", "**24/7**, five leagues"),
-                color = Color(0xFFEF4444),
-                modifier = Modifier.stampEntrance(2),
-            )
-            OnboardingMarkerRow(
-                icon = "chart.line.uptrend.xyaxis",
-                lines = listOf("Model vs Vegas", "on **every** line"),
-                color = Color(0xFF3B82F6),
-                iconTrailing = true,
-                modifier = Modifier.stampEntrance(3),
-            )
+        Text(
+            "They research games for you 24/7.", color = Color.White, fontSize = 19.sp,
+            lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(bottom = 18.dp),
+        )
+        AgentMotionProvider(enabled = LocalOnboardingPageIsActive.current && !LocalOnboardingReduceMotion.current) {
+            StrategyRow("The Contrarian", "Look for value against the crowd.", 1, "#F261A1", Modifier.pageEntrance(0))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.09f))
+            StrategyRow("Chalk Grinder", "Focus on favorites.", 3, "#15BC79", Modifier.pageEntrance(1))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.09f))
+            StrategyRow("Plus Money Hunter", "Find underdogs at plus odds.", 4, "#FF981F", Modifier.pageEntrance(2))
         }
-        Spacer(Modifier.weight(1f))
-        Text("Time estimates from your answers. Results vary.", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp)
     }
 }
 
 @Composable
-private fun WinRateSlide(accent: Color) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SlideHeading("Picks that actually hit")
-        WinRateChartCard(accent)
+private fun StrategyRow(name: String, strategy: String, shape: Int, tint: String, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(vertical = 17.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AgentMascot(shape, tint, 44.dp, identity = name, action = AgentAction.Idle)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(strategy, fontSize = 16.sp, lineHeight = 21.sp, color = Color.White.copy(alpha = 0.7f))
+        }
+    }
+}
+
+@Composable
+private fun HistoricalWinRates() {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
-            "Most bettors' picks land around a 40% win rate. Our top agents peak far higher. See them on the leaderboard and tail their picks.",
-            color = Color.White.copy(alpha = 0.7f),
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-            lineHeight = 20.sp,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            "Historical Win Rates", fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center, color = Color.White,
         )
+        WinRateChartCard(ResearchAccent)
+        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Benefit("cylinder.split.1x2", "They access exclusive pro data")
+            Benefit("trophy.fill", "They LEARN from the winners")
+        }
+    }
+}
+
+@Composable
+private fun Benefit(icon: String, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(onboardingIcon(icon), null, tint = ResearchAccent, modifier = Modifier.size(22.dp))
+        Text(text, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = Color.White)
     }
 }
 
 @Composable
 private fun WinRateChartCard(accent: Color) {
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .height(250.dp)
-            .liquidGlassBackground(RoundedCornerShape(20.dp), Color.White.copy(alpha = 0.05f)),
-    ) {
-        Canvas(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp)) {
-        fun curve(mean: Float, sigma: Float, color: Color, width: Float) {
-            val line = Path()
-            val area = Path()
-            val baseline = size.height * 0.86f
-            area.moveTo(0f, baseline)
-            for (i in 0..100) {
-                val xValue = 15f + i / 100f * 75f
-                val z = (xValue - mean) / sigma
-                val yValue = exp((-0.5f * z * z).toDouble()).toFloat()
-                val x = i / 100f * size.width
-                val y = baseline - yValue * size.height * 0.56f
-                if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
-                area.lineTo(x, y)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(194.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))) {
+        Canvas(Modifier.fillMaxSize()) {
+            fun curve(mean: Float, sigma: Float, color: Color, width: Float) {
+                val line = Path()
+                val area = Path()
+                val baseline = size.height * 0.86f
+                area.moveTo(0f, baseline)
+                for (i in 0..100) {
+                    val xValue = 15f + i / 100f * 75f
+                    val z = (xValue - mean) / sigma
+                    val yValue = exp((-0.5f * z * z).toDouble()).toFloat()
+                    val x = i / 100f * size.width
+                    val y = baseline - yValue * size.height * 0.56f
+                    if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
+                    area.lineTo(x, y)
+                }
+                area.lineTo(size.width, baseline)
+                area.close()
+                drawPath(area, color.copy(alpha = 0.17f))
+                drawPath(line, color, style = Stroke(width = width, cap = StrokeCap.Round))
             }
-            area.lineTo(size.width, baseline)
-            area.close()
-            drawPath(area, color.copy(alpha = 0.17f))
-            drawPath(line, color, style = Stroke(width = width, cap = StrokeCap.Round))
-        }
-        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
-        listOf(40f to Color.White.copy(alpha = 0.25f), 65f to accent.copy(alpha = 0.5f)).forEach { (value, color) ->
-            val x = (value - 15f) / 75f * size.width
-            drawLine(color, start = androidx.compose.ui.geometry.Offset(x, 34f), end = androidx.compose.ui.geometry.Offset(x, size.height * 0.88f), strokeWidth = 2f, pathEffect = dash)
-        }
-        curve(40f, 9f, Color.White.copy(alpha = 0.45f), 5f)
-        curve(65f, 6.5f, accent, 7f)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))
+            listOf(40f to Color.White.copy(alpha = 0.25f), 65f to accent.copy(alpha = 0.5f)).forEach { (value, color) ->
+                val x = (value - 15f) / 75f * size.width
+                drawLine(color, start = androidx.compose.ui.geometry.Offset(x, 38.sp.toPx()), end = androidx.compose.ui.geometry.Offset(x, size.height * 0.88f), strokeWidth = 2f, pathEffect = dash)
+            }
+            curve(40f, 9f, Color.White.copy(alpha = 0.45f), 2.dp.toPx())
+            curve(65f, 6.5f, accent, 2.5.dp.toPx())
         }
         Text(
-            "Most bettors\n~40%",
-            color = Color.White.copy(alpha = 0.65f),
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Bold,
+            "Civilian\n~40%", color = Color.White.copy(alpha = 0.7f),
+            fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            modifier = Modifier.offset(x = maxWidth * 0.19f, y = 8.dp),
+            modifier = Modifier.align(Alignment.TopCenter).offset(x = -maxWidth / 6),
         )
         Text(
-            "Our agents\n~65%",
-            color = accent,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Black,
+            "Sports Agent\n~65%", color = accent,
+            fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
-            modifier = Modifier.offset(x = maxWidth * 0.55f, y = 8.dp),
+            modifier = Modifier.align(Alignment.TopCenter).offset(x = maxWidth / 6),
         )
-        Text("40%", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = maxWidth * 0.32f, y = (-5).dp))
-        Text("65%", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).offset(x = maxWidth * 0.64f, y = (-5).dp))
-        Text(
-            "ILLUSTRATIVE",
-            color = Color.White.copy(alpha = 0.45f),
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 0.6.sp,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .background(Color.White.copy(alpha = 0.1f), CircleShape)
-                .padding(horizontal = 6.dp, vertical = 3.dp),
-        )
+        Text("40%", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).offset(x = -maxWidth / 6))
+        Text("65%", color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).offset(x = maxWidth / 6))
     }
 }
 
+// A local example. The banner and pick share one expanding surface.
 @Composable
-private fun OutliersSlide(accent: Color) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun PickAlertPreview() {
+    val active = LocalOnboardingPageIsActive.current
+    val reduced = LocalOnboardingReduceMotion.current
+    var expanded by remember(active, reduced) { mutableStateOf(reduced) }
+    var reply by remember(active, reduced) { mutableStateOf(reduced) }
+    LaunchedEffect(active, reduced) {
+        if (!active || reduced) return@LaunchedEffect
+        delay(2_100)
+        expanded = true
+        delay(750)
+        reply = true
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
         SlideHeading("Edges served daily")
-        Spacer(Modifier.weight(1f))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .liquidGlassBackground(RoundedCornerShape(22.dp), accent.copy(alpha = 0.14f))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
-                .padding(10.dp),
-        ) {
-            OutliersTrendCard(
-                card = exampleTrendCard,
-                displayMode = OutliersTrendCardMode.Expanded,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                (fadeIn(tween(320)) togetherWith fadeOut(tween(170)))
+                    .using(SizeTransform { _, _ -> tween(430) })
+            },
+            contentAlignment = Alignment.TopCenter,
+            label = "Expand pick notification",
+        ) { opened ->
+            if (opened) {
+                OutliersTrendCard(
+                    card = exampleTrendCard,
+                    displayMode = OutliersTrendCardMode.Expanded,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                val context = LocalContext.current
+                val appIcon = remember(context) {
+                    context.applicationInfo.loadIcon(context.packageManager).toBitmap(144, 144).asImageBitmap()
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(Color(0xFF292A2E), RoundedCornerShape(26.dp))
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(appIcon, contentDescription = null, modifier = Modifier.size(42.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("WagerProof  ·  now", fontSize = 13.sp, color = Color.White.copy(alpha = 0.72f))
+                        Text("New pick from your agent", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text("Buffalo at Kansas City", fontSize = 15.sp, color = Color.White.copy(alpha = 0.82f))
+                    }
+                }
+            }
         }
-        Spacer(Modifier.weight(1f))
+        AnimatedVisibility(
+            reply, enter = slideInVertically(tween(340)) { it / 3 } + fadeIn(tween(340)),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ResearchAgent(shape = 3, action = AgentAction.Nod, size = 28.dp)
+                Text(
+                    "I like KC −2.5. They’ve covered their last six as favorites.",
+                    color = Color.White, fontSize = 16.sp, lineHeight = 22.sp,
+                    modifier = Modifier.weight(1f)
+                        .background(ResearchAccent.copy(alpha = 0.17f), RoundedCornerShape(19.dp, 19.dp, 19.dp, 5.dp))
+                        .padding(15.dp),
+                )
+            }
+        }
     }
 }
 
@@ -502,25 +479,7 @@ private val exampleTrendCard = OutliersTrendsCard(
 
 @Composable
 private fun SlideHeading(text: String) {
-    Text(text, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-}
-
-@Composable
-fun OnboardingAgentPitchProofPage(modifier: Modifier = Modifier) {
-    val store = appGraph().onboarding
-    val accent = OnboardingTheme.accent(store.survey.bettorType)
-    OnboardingPageScaffold(
-        title = "An analyst who never sleeps",
-        subtitle = "It runs the research grind. You just read the answer.",
-        modifier = modifier,
-    ) {
-        PixelSpriteAvatar(0, Modifier.size(116.dp).padding(top = 2.dp).pageEntrance(2))
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OnboardingFeatureRow("clock.arrow.2.circlepath", "Works while you sleep", "Re-checks every game, every line move, and every injury update. You never start from a blank page.", Modifier.pageEntrance(3), accent)
-            OnboardingFeatureRow("cpu", "Thousands of data points per slate", "Model probabilities, market prices, public money, and matchup stats turned into actual picks.", Modifier.pageEntrance(4), accent)
-            OnboardingFeatureRow("text.magnifyingglass", "Shows its work", "Every pick comes with the reasoning behind it. Tail it or fade it in seconds.", Modifier.pageEntrance(5), accent)
-        }
-    }
+    Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }
 
 // The `attPriming` page was DELETED. It mocked up iOS's App Tracking

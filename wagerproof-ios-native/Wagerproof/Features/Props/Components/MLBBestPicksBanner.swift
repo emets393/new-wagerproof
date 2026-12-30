@@ -3,7 +3,7 @@ import WagerproofDesign
 import WagerproofModels
 import WagerproofStores
 
-/// Tappable banner on the MLB Props tab — opens the Best Picks hub (today's
+/// Tappable banner under Home's Props filter for MLB — opens the Best Picks hub (today's
 /// AI picks + graded performance). Rendered as a `HoneydewOptionCard` so it
 /// reads as a sibling of the Games-page tool banners (e.g. MLB Regression
 /// Report); the subtitle swaps in live graded performance once picks settle.

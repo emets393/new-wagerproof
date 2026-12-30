@@ -1,5 +1,6 @@
 import SwiftUI
 import WagerproofDesign
+import WagerproofStores
 
 // Shared primitives for the onboarding carousel pages: entrance choreography
 // gated on page activation, and the chip/card/feature-row building blocks
@@ -95,38 +96,85 @@ private struct OnboardingStampEntrance: ViewModifier {
 
 // MARK: - Page scaffold
 
-/// Standard page body: headline + optional subtitle above scrollable content.
-/// Keeps typography identical across all 13 pages.
+/// Survey responses drive the same one-shot poses used by the roster.
+/// The first page wakes the lead. Later pages inherit its live pose.
+struct OnboardingFace: View {
+    var size: CGFloat = 80
+    @Environment(OnboardingStore.self) private var store: OnboardingStore?
+    @Environment(\.onboardingPageIsActive) private var isActive
+    @State private var step: OnboardingStep?
+    @State private var reactions = 0
+
+    private var appearance: (Int, String) {
+        switch step ?? store?.currentStep {
+        case .terms: (0, "#15BC79")
+        case .bettorType: (3, "#FF7810")
+        case .bettingPitfalls: (2, "#18B9D2")
+        case .acquisitionSource: (1, "#437BFA")
+        case .primaryGoal: (4, "#F261A1")
+        case .researchTime, .researchCost: (7, "#945CFF")
+        case .weeklyStakes, .researchReclaim: (5, "#15BC79")
+        default: (0, "#437BFA")
+        }
+    }
+
+    private var expression: AgentAction {
+        if reactions == 0 { return (step ?? store?.currentStep) == .terms ? .waking : .idle }
+        return [AgentAction.bounce, .wink, .nod][reactions % 3]
+    }
+
+    var body: some View {
+        let (shape, color) = appearance
+        Button { reactions += 1 } label: {
+            AgentMascot(index: shape, color: AgentColorPalette.primary(for: color), size: size,
+                        mode: .featured, identity: "onboarding-\(shape)", activity: expression, reaction: reactions)
+                .pageAgent()
+                .frame(width: size * 1.4, height: size * 1.4)
+                .environment(\.rosterMotionEnabled, isActive)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Play agent animation")
+        .onAppear { step = store?.currentStep }
+        .onChange(of: store?.hasCheckedTerms) { reactions += 1 }
+        .onChange(of: store?.survey) { reactions += 1 }
+    }
+}
+
 struct OnboardingPageScaffold<Content: View>: View {
     let title: String
     var subtitle: String? = nil
+    var showFace = true
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
+                if showFace {
+                    OnboardingFace().padding(.bottom, 6)
+                }
                 Text(title)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 30, weight: .bold)).tracking(-0.6)
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                    .lineSpacing(4)
-                    .padding(.top, 16)
                     .padding(.horizontal, 24)
+                    .accessibilityAddTraits(.isHeader)
                     .pageEntrance(index: 0)
-
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 16))
-                        .foregroundStyle(Color.white.opacity(0.7))
+                        .foregroundStyle(Color.white.opacity(0.67))
                         .multilineTextAlignment(.center)
-                        .lineSpacing(4)
-                        .padding(.horizontal, 28)
+                        .lineSpacing(3)
+                        .padding(.horizontal, 26)
+                        .padding(.top, 8)
                         .pageEntrance(index: 1)
                 }
-
-                content()
+                VStack(spacing: 16) { content() }
+                    .padding(.top, 18)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: 580).frame(maxWidth: .infinity)
+            .padding(.vertical, showFace ? 8 : 14)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
@@ -134,10 +182,6 @@ struct OnboardingPageScaffold<Content: View>: View {
 
 // MARK: - Press feedback
 
-/// Shared pressed-state for every tappable onboarding element: a quick
-/// scale-down + slight dim with a springy release. Gives chips/cards the
-/// reactive, physical feel of native iOS controls (the Liquid Glass CTA
-/// already gets this from `interactive: true`).
 struct OnboardingPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -158,36 +202,24 @@ struct OnboardingChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isSelected ? accent : Color.white.opacity(0.8))
+                    Image(systemName: icon).font(.system(size: 15, weight: .medium))
                 }
                 Text(label)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    // One line always — a wrapping label ("College Football")
-                    // would make its chip taller than its row siblings.
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.system(size: 15, weight: .medium))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.88)
+                    .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .padding(.horizontal, 16)
-            // Liquid Glass pill; the accent stroke marks selection only.
-            .liquidGlassBackground(
-                in: Capsule(),
-                tint: isSelected ? accent.opacity(0.25) : Color.white.opacity(0.06)
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(isSelected ? accent : Color.clear, lineWidth: 1.5)
-            )
+            .foregroundStyle(isSelected ? .black : Color.white)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 8)
+            .background(isSelected ? .white : Color.white.opacity(0.075), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(OnboardingPressStyle())
-        // The pixel background reacts at this chip whenever its selection
-        // flips (select AND deselect — any tap should feel alive).
-        .glyphRipple(on: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .animation(.appQuick, value: isSelected)
     }
 }
@@ -207,41 +239,38 @@ struct OnboardingOptionCard: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 24))
-                        .foregroundStyle(isSelected ? accent : Color.white.opacity(0.85))
-                        .frame(width: 32)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(isSelected ? .white : Color.white.opacity(0.70))
+                        .frame(width: 25)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(.white)
+                    Text(title).font(.system(size: 17, weight: .semibold))
                     if let detail {
                         Text(detail)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Color.white.opacity(0.6))
-                            .multilineTextAlignment(.leading)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.white.opacity(0.67))
                     }
                 }
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                Image(systemName: isSelected ? "checkmark" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(isSelected ? .white : Color.white.opacity(0.24))
+                    .accessibilityHidden(true)
             }
-            .padding(.vertical, 16)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
-            // Liquid Glass card; the accent stroke marks selection only.
-            .liquidGlassBackground(
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                tint: isSelected ? accent.opacity(0.20) : Color.white.opacity(0.05)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isSelected ? accent : Color.clear, lineWidth: 1.5)
-            )
+            .padding(.vertical, 14)
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity, minHeight: minHeight ?? 56, alignment: .leading)
+            .overlay(alignment: .bottom) { Divider().opacity(0.55) }
+            .contentShape(Rectangle())
         }
         .buttonStyle(OnboardingPressStyle())
-        .glyphRipple(on: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .animation(.appQuick, value: isSelected)
     }
 }
@@ -258,118 +287,22 @@ struct OnboardingFeatureRow: View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: 20))
-                .foregroundStyle(accent)
-                .frame(width: 44, height: 44)
-                .liquidGlassBackground(
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                    tint: accent.opacity(0.18)
-                )
-
-            VStack(alignment: .leading, spacing: 3) {
+                .foregroundStyle(Color.white.opacity(0.84))
+                .frame(width: 26, height: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                 Text(text)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .font(.system(size: 15))
+                    .foregroundStyle(Color.white.opacity(0.68))
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
-        // Liquid Glass surface — the pixelwave refracts through the card
-        // instead of sitting behind a flat panel. No custom rim; the glass
-        // material provides its own edge.
-        .liquidGlassBackground(
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-            tint: Color.white.opacity(0.06)
-        )
-    }
-}
-
-// MARK: - Marker row (icon + per-line highlighter blobs)
-
-/// A benefit styled like a highlighter swipe, matching the onboarding value
-/// reference: colored copy sitting on dark, soft-edged "marker" blobs that hug
-/// each line individually, with a matching colored icon tile that alternates
-/// sides row-to-row for a zig-zag. Bold markdown runs render at full color
-/// while the base copy sits a shade dimmer — echoing the reference's
-/// emphasized numbers/keywords.
-struct OnboardingMarkerRow: View {
-    let icon: String
-    /// One markdown string per rendered line (`**bold**` for emphasis).
-    /// Authored explicitly so each line gets its own hugging blob like the
-    /// reference — keep lines short so they stay single-line on small screens.
-    let lines: [String]
-    let color: Color
-    /// Flip the icon + text to the trailing edge — alternate per row.
-    var iconTrailing: Bool = false
-
-    // Charcoal a touch lighter than the backdrop so it reads as a marker
-    // swipe; the slight transparency lets the pixelwave shimmer through.
-    private var blobFill: Color { Color(white: 0.13).opacity(0.9) }
-
-    private var iconTile: some View {
-        Image(systemName: icon)
-            .font(.system(size: 30, weight: .semibold))
-            .foregroundStyle(color)
-            .frame(width: 64, height: 64)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(blobFill)
-            )
-    }
-
-    // The stat (bold markdown run) is the loudest thing on the line: extra-heavy
-    // weight at full color. Base copy sits a shade dimmer at semibold, matching
-    // the reference where the numbers are what pop.
-    private func styledLine(_ markdown: String) -> AttributedString {
-        var attr = (try? AttributedString(markdown: markdown)) ?? AttributedString(markdown)
-        // Snapshot ranges first — mutating attributes mid-iteration re-segments
-        // the runs collection we'd be walking.
-        let runs = attr.runs.map {
-            (range: $0.range,
-             bold: $0.inlinePresentationIntent?.contains(.stronglyEmphasized) ?? false)
-        }
-        for run in runs {
-            attr[run.range].font = .system(size: 19, weight: run.bold ? .black : .semibold)
-            attr[run.range].foregroundColor = run.bold ? color : color.opacity(0.72)
-        }
-        return attr
-    }
-
-    private var markerText: some View {
-        // spacing 0 so the per-line blobs touch and read as one unified marker;
-        // each line steps in from the aligned edge for the reference's stagger.
-        VStack(alignment: iconTrailing ? .trailing : .leading, spacing: 0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                Text(styledLine(line))
-                    .font(.system(size: 19, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(blobFill)
-                            .blur(radius: 1.2)   // soft, highlighter-like edges
-                    )
-                    .offset(x: CGFloat(index) * (iconTrailing ? -24 : 24))
-            }
-        }
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            if iconTrailing {
-                Spacer(minLength: 0)
-                markerText
-                iconTile
-            } else {
-                iconTile
-                markerText
-                Spacer(minLength: 0)
-            }
-        }
+        .padding(.vertical, 7)
+        .accessibilityElement(children: .combine)
     }
 }

@@ -55,10 +55,6 @@ struct SettingsView: View {
     /// A `Menu` dismisses itself on every tap, which makes selecting more than
     /// one book frustrating. This explicit sheet remains open until dismissal.
     @State private var isSportsbookPickerPresented = false
-    /// Opens the branded walkthrough for WagerProof's remote MCP connector.
-    /// The connector is deliberately available to every signed-in user: it is
-    /// read-only and uses the account they explicitly authorize in Claude.
-    @State private var isClaudeConnectorGuidePresented = false
 
     /// Modal targets — `Identifiable` lets us drive `.sheet(item:)` with a
     /// single state variable instead of one bool per modal. Keeps animations
@@ -80,6 +76,11 @@ struct SettingsView: View {
         string: "https://apps.apple.com/app/id6757089957?action=write-review"
     )!
 
+    @State private var showRelease = false
+    #if DEBUG
+    @State private var localStoryStatus = "Only this iPhone · latest published story or test draft"
+    @State private var schedulingStory = false
+    #endif
     var body: some View {
         // No `NavigationStack` here — Settings is pushed onto the active tab's
         // stack (see MainTabToolbar.wagerProofSettingsDestination), so wrapping
@@ -87,24 +88,13 @@ struct SettingsView: View {
         // pops it.
         ScrollView {
             VStack(spacing: 0) {
-                AchievementDiscoverySection().padding(.horizontal, Spacing.lg)
-
-                claudeConnectorSection
-
-                // Hero banners (kept) double as the "Plan" affordance.
-                VStack(spacing: 10) {
-                    heroCard
-                    if proAccess.hasSubscription && !proAccess.isPro {
-                        Button("Manage subscription", action: handleManageSubscriptionTap)
-                            .font(AppFont.caption)
-                            .foregroundStyle(Color.appTextSecondary)
-                            .disabled(proAccess.isLoading)
-                    }
-                    discordCard
+                #if DEBUG
+                if !ProcessInfo.processInfo.arguments.contains("-notificationSettingsPreview") {
+                    settingsIntro
                 }
-                .padding(.horizontal, Spacing.lg)
-                .padding(.top, Spacing.md)
-
+                #else
+                settingsIntro
+                #endif
                 preferencesSection
                 supportSection
                 legalSection
@@ -121,12 +111,12 @@ struct SettingsView: View {
         // is the system back button, which clears `isSettingsPresented`.
         .toolbar(.hidden, for: .tabBar)
         .task {
-            await settings.refreshNotificationPermission()
+            await settings.refreshNotificationPermission(userId: currentUserId)
         }
         .onAppear {
             // System Settings may have changed permissions while the app was
             // backgrounded — re-poll on every appear.
-            Task { await settings.refreshNotificationPermission() }
+            Task { await settings.refreshNotificationPermission(userId: currentUserId) }
         }
         // Single `.sheet(item:)` powers Discord / iOS Widget / Delete
         // Account modals so SwiftUI only mounts one at a time. The
@@ -157,14 +147,14 @@ struct SettingsView: View {
         )) {
             SecretSettingsView()
         }
+        .sheet(isPresented: $showRelease) {
+            WhatsNewView { showRelease = false }
+        }
         .sheet(isPresented: $isPaywallPresented) {
             RevenueCatPaywallView(placementId: RevenueCatService.Placement.tierUpgradePro)
         }
         .sheet(isPresented: $isCustomerCenterPresented) {
             CustomerCenterView()
-        }
-        .sheet(isPresented: $isClaudeConnectorGuidePresented) {
-            WagerproofClaudeConnectorGuideSheet()
         }
         .sheet(isPresented: $isSportsbookPickerPresented) {
             SportsbookPreferencePicker()
@@ -257,6 +247,29 @@ struct SettingsView: View {
         )
     }
 
+    @ViewBuilder
+    private var settingsIntro: some View {
+        AchievementDiscoverySection().padding(.horizontal, Spacing.lg)
+        ProfileSectionHeader(title: "Connect to AI")
+        AssistantCards()
+            .id(currentUserId)
+            .padding(.horizontal, Spacing.lg)
+
+        // Hero banners (kept) double as the "Plan" affordance.
+        VStack(spacing: 10) {
+            heroCard
+            if proAccess.hasSubscription && !proAccess.isPro {
+                Button("Manage subscription", action: handleManageSubscriptionTap)
+                    .font(AppFont.caption)
+                    .foregroundStyle(Color.appTextSecondary)
+                    .disabled(proAccess.isLoading)
+            }
+            discordCard
+        }
+        .padding(.horizontal, Spacing.lg)
+        .padding(.top, Spacing.md)
+    }
+
     // MARK: - Preferences
     @ViewBuilder
     private var preferencesSection: some View {
@@ -266,6 +279,41 @@ struct SettingsView: View {
             // See ThemeStore (default `.dark`).
             pushNotificationsRow
             rowDivider
+            #if DEBUG
+            ProfileRow(icon: "bell.badge", title: "Trigger Last Article Push",
+                       subtitle: localStoryStatus, accessory: .none) {
+                guard !schedulingStory else { return }
+                schedulingStory = true
+                localStoryStatus = "Looking up the latest article…"
+                Task { @MainActor in
+                    localStoryStatus = await AppDelegate.scheduleLocalStory()
+                    schedulingStory = false
+                    await settings.refreshNotificationPermission(userId: currentUserId)
+                }
+            }
+            .disabled(schedulingStory)
+            .accessibilityIdentifier("notifications.lastArticle")
+            rowDivider
+            ProfileRow(icon: "newspaper", title: "Open Test Article",
+                       subtitle: StoryWebSample.generated?.story.title ?? "Bucks at Thunder") {
+                Task { await StoryPresenter.shared.open(id: StoryWebSample.previewID) }
+            }
+            .accessibilityIdentifier("notifications.openTestArticle")
+            rowDivider
+            #endif
+            // Draws its own divider, and nothing at all until alerts are live.
+            AgentWinAlertsRow(
+                userId: currentUserId,
+                notificationsAllowed: settings.notificationPermission.isEnabled,
+                onPermissionDenied: { notificationDeniedAlert = true },
+                onSaved: { Task { await settings.refreshNotificationPermission(userId: currentUserId) } }
+            )
+            ProfileRow(icon: "sparkles", title: "What’s New") { showRelease = true }
+            rowDivider
+            #if DEBUG
+            ProfileRow(icon: "hammer", title: "Developer") { modal = .secretSettings }
+            rowDivider
+            #endif
             preferredSportsbookRow
             rowDivider
             ProfileRow(
@@ -292,30 +340,6 @@ struct SettingsView: View {
     }
 
     private var selectedBooks: Set<String> { SportsbookPreference.decode(preferredBookKey) }
-
-    // MARK: - WagerProof AI connector
-
-    /// Reuses the multi-provider connector banner from the custom paywall's
-    /// final feature page. Tapping it keeps the existing Claude setup guide as
-    /// the currently supported in-app walkthrough.
-    @ViewBuilder
-    private var claudeConnectorSection: some View {
-        ProfileSectionHeader(title: "AI Connector")
-        claudeConnectorCard
-            .padding(.horizontal, Spacing.lg)
-    }
-
-    private var claudeConnectorCard: some View {
-        Button {
-            isClaudeConnectorGuidePresented = true
-        } label: {
-            AIConnectorBanner(compact: false)
-                .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-        }
-        .buttonStyle(ClaudeConnectorCardButtonStyle())
-        .accessibilityLabel("Connect WagerProof to your AI. Claude, ChatGPT, Gemini, Grok, and Codex.")
-        .accessibilityHint("Opens the Claude custom connector setup guide.")
-    }
 
     /// Push-notification row — bespoke because it carries a `Toggle` (or a
     /// spinner while we re-poll the OS permission) rather than a tap accessory.
@@ -1608,18 +1632,492 @@ private struct WagerproofClaudeConnectorGuideSheet: View {
     }
 }
 
-/// A subtle press treatment keeps the discovery card tactile while respecting
-/// the user's system Reduce Motion preference.
-private struct ClaudeConnectorCardButtonStyle: ButtonStyle {
+// MARK: - Connect to AI
+
+private enum AIAssistant: String, CaseIterable, Identifiable, Codable {
+    case claude
+    case chatgpt
+    case muse
+
+    var id: String { rawValue }
+
+    var name: String {
+        switch self {
+        case .claude: return "Claude"
+        case .chatgpt: return "ChatGPT"
+        case .muse: return "Muse"
+        }
+    }
+    var markAsset: String {
+        switch self {
+        case .claude: return "ConnectorClaudeSymbol"
+        case .chatgpt: return "ConnectorOpenAI"
+        case .muse: return "MuseMark"
+        }
+    }
+
+    var driftSymbols: [String] {
+        switch self {
+        case .claude:
+            return ["sportscourt.fill", "sparkles", "text.bubble.fill", "chart.line.uptrend.xyaxis", "calendar",
+                    "baseball.fill", "football.fill", "basketball.fill", "list.bullet", "wand.and.stars"]
+        case .chatgpt:
+            return ["text.bubble.fill", "sportscourt.fill", "chart.line.uptrend.xyaxis", "sparkles", "calendar",
+                    "basketball.fill", "baseball.fill", "list.bullet", "football.fill", "wand.and.stars"]
+        case .muse:
+            return ["sparkles", "chart.line.uptrend.xyaxis", "sportscourt.fill", "calendar", "text.bubble.fill",
+                    "football.fill", "list.bullet", "baseball.fill", "wand.and.stars", "basketball.fill"]
+        }
+    }
+
+    var driftSeed: Double {
+        switch self {
+        case .claude: return 0.27
+        case .chatgpt: return 0.73
+        case .muse: return 0.51
+        }
+    }
+
+    struct TilePalette {
+        let gradient: [Color]
+        let fade: Color
+        let symbols: Color
+        let title: Color
+        let status: Color
+        let pillFill: Color
+        let pillInk: Color
+        let stroke: Color
+        let shadow: Color
+    }
+
+    func palette(for scheme: ColorScheme) -> TilePalette {
+        switch (self, scheme) {
+        case (.claude, .dark):
+            let g = [Color(hex: 0x4D2D27), Color(hex: 0x9D4C3A), Color(hex: 0xD97757)]
+            return TilePalette(gradient: g, fade: g[0], symbols: g[0],
+                               title: .white, status: .white.opacity(0.9),
+                               pillFill: .white.opacity(0.95), pillInk: Color(hex: 0x4D2D27),
+                               stroke: .white.opacity(0.14), shadow: g[0].opacity(0.16))
+        case (.chatgpt, .dark):
+            let g = [Color(hex: 0x0D0F0E), Color(hex: 0x1F2321), Color(hex: 0x3A403D)]
+            return TilePalette(gradient: g, fade: g[0], symbols: g[0],
+                               title: .white, status: .white.opacity(0.9),
+                               pillFill: .white.opacity(0.95), pillInk: Color(hex: 0x101211),
+                               stroke: .white.opacity(0.14), shadow: g[0].opacity(0.16))
+        case (.muse, .dark):
+            let g = [Color(hex: 0x06163A), Color(hex: 0x0A2F86), Color(hex: 0x0064E0)]
+            return TilePalette(gradient: g, fade: g[0], symbols: g[0],
+                               title: .white, status: .white.opacity(0.9),
+                               pillFill: .white.opacity(0.95), pillInk: Color(hex: 0x06163A),
+                               stroke: .white.opacity(0.14), shadow: g[0].opacity(0.16))
+        case (.claude, _):
+            let g = [Color(hex: 0xFBF7F1), Color(hex: 0xF7E6D9), Color(hex: 0xF0C6AE)]
+            return TilePalette(gradient: g, fade: g[0], symbols: Color(hex: 0xC4623F),
+                               title: Color(hex: 0x3A2621), status: Color(hex: 0x6E5A52),
+                               pillFill: Color(hex: 0xD97757), pillInk: .white,
+                               stroke: .black.opacity(0.06), shadow: Color(hex: 0xD97757).opacity(0.14))
+        case (.chatgpt, _):
+            let g = [Color(hex: 0xFFFFFF), Color(hex: 0xF3F4F3), Color(hex: 0xE3E6E4)]
+            return TilePalette(gradient: g, fade: g[0], symbols: Color(hex: 0x4A504D),
+                               title: Color(hex: 0x0D0F0E), status: Color(hex: 0x5B605D),
+                               pillFill: Color(hex: 0x0D0F0E), pillInk: .white,
+                               stroke: .black.opacity(0.07), shadow: .black.opacity(0.08))
+        case (.muse, _):
+            let g = [Color(hex: 0xF7FAFF), Color(hex: 0xE8F1FF), Color(hex: 0xCFE2FF)]
+            return TilePalette(gradient: g, fade: g[0], symbols: Color(hex: 0x1F6FE0),
+                               title: Color(hex: 0x0A1A3A), status: Color(hex: 0x4A5A78),
+                               pillFill: Color(hex: 0x0064E0), pillInk: .white,
+                               stroke: .black.opacity(0.06), shadow: Color(hex: 0x0064E0).opacity(0.14))
+        }
+    }
+    private var appScheme: String? {
+        switch self {
+        case .claude: return "claude://"
+        case .chatgpt: return "chatgpt://"
+        case .muse: return nil
+        }
+    }
+
+    @MainActor
+    var isAppInstalled: Bool {
+        guard let appScheme, let url = URL(string: appScheme) else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+
+    var setupKind: LocalizedStringKey { self == .muse ? "Muse sets it up" : "Custom connector" }
+
+    static let endpoint = "https://wagerproof-mcp.habib225.workers.dev/mcp"
+    var setup: String {
+        switch self {
+        case .claude: "https://claude.ai/settings/connectors"
+        case .chatgpt: "https://chatgpt.com/plugins"
+        case .muse: "https://muse.ai/chat"
+        }
+    }
+    var instructions: String {
+        switch self {
+        case .claude: "On the web, open Connectors → + → Add custom connector. Name it WagerProof and paste the URL."
+        case .chatgpt: "On the web, enable Developer mode in Settings. Open Plugins, press + and add WagerProof with this URL."
+        case .muse: "Add WagerProof as a custom MCP connector using \(Self.endpoint) and show me how to sign in."
+        }
+    }
+    var payload: String { self == .muse ? instructions : Self.endpoint }
+    func chat(_ prompt: String) -> URL {
+        let base = self == .claude ? "https://claude.ai/new" : self == .chatgpt ? "https://chatgpt.com/" : setup
+        return URL(string: base)!.appending(queryItems: [.init(name: self == .muse ? "prompt" : "q", value: prompt)])
+    }
+}
+
+private struct AssistantCards: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var connected = Set<AIAssistant>()
+    @State private var pending: AIAssistant?
+    @State private var checking: AIAssistant?
+    @State private var unfinished: AIAssistant?
+    @State private var removing: AIAssistant?
+    @State private var message: String?
+    @State private var selected = AIAssistant.claude
+    @State private var sheet: Page?
+    @State private var copied = false
+    private enum Page: String, Identifiable {
+        case setup = "Connect to AI", desktop = "Computer Setup", prompts = "What can I ask?", success = "Connected", guide = "Claude guide"
+        var id: String { rawValue }
+    }
+    private let prompts = [
+        "Use WagerProof to summarize my agents’ picks for today.",
+        "Compare my WagerProof agents’ records over the last 30 days.",
+        "Where do WagerProof’s models disagree most with today’s odds?"
+    ]
+    private var ordered: [AIAssistant] {
+        AIAssistant.allCases.sorted { $0.isAppInstalled && !$1.isAppInstalled }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(ordered) { a in
+                AIAssistantTile(assistant: a, isInstalled: a.isAppInstalled, isConnected: connected.contains(a),
+                    isChecking: checking == a, isUnfinished: unfinished == a,
+                    onConnect: { selected = a; sheet = .setup },
+                    onTryIt: { selected = a; sheet = .prompts },
+                    onDisconnect: { removing = a })
+            }
+            if connected.count < ordered.count {
+                Label("Sign in with the same account you use for WagerProof.", systemImage: "person.crop.circle.badge.checkmark")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                action(.prompts, "text.bubble")
+                action(.desktop, "laptopcomputer")
+            }
+        }
+        .sheet(item: $sheet, onDismiss: { copied = false }) { page in
+            if page == .guide { WagerproofClaudeConnectorGuideSheet() }
+            else { details(page).presentationDetents(page == .success ? [.medium, .large] : [.large]) }
+        }
+        .confirmationDialog("Disconnect \(removing?.name ?? "") from WagerProof?", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { a in
+            Button("Disconnect", role: .destructive) { Task { await refresh(removing: a) } }
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            let target = pending
+            checking = target
+            defer { checking = nil }
+            for attempt in 0..<(target == nil ? 1 : 4) {
+                if attempt > 0 { try? await Task.sleep(for: .seconds(2)) }
+                guard !Task.isCancelled, await refresh() else { return }
+                if let target, connected.contains(target) {
+                    selected = target
+                    pending = nil
+                    unfinished = nil
+                    sheet = .success
+                    return
+                }
+            }
+            unfinished = target
+        }
+    }
+
+    private func action(_ page: Page, _ icon: String) -> some View {
+        Button {
+            selected = ordered.first { connected.contains($0) == (page == .prompts) } ?? ordered[0]
+            sheet = page
+        } label: {
+            Label(page.rawValue, systemImage: icon).font(.footnote.bold()).minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, minHeight: 44).background(.secondary.opacity(0.1), in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private func details(_ page: Page) -> some View {
+        NavigationStack {
+            List {
+                if page == .success {
+                    HStack(spacing: 12) {
+                        Image(selected.markAsset).resizable().scaledToFit().padding(9)
+                            .frame(width: 44, height: 44)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 13))
+                        Text("Connected to \(selected.name) 🎉").font(.title2.bold())
+                    }
+                    Text("\(selected.name) can now read your agents’ picks and records. Tap a prompt to try it.")
+                } else {
+                    Picker("Assistant", selection: $selected) {
+                        ForEach(ordered) { Text($0.name).tag($0) }
+                    }.pickerStyle(.segmented).onChange(of: selected) { copied = false }
+                }
+                if page == .prompts || page == .success {
+                    Section("Try in \(selected.name)") {
+                        ForEach(prompts, id: \.self) { prompt in
+                            Button { launch(prompt) } label: { Label(prompt, systemImage: "arrow.up.right") }
+                                .contextMenu { Button("Copy") { UIPasteboard.general.string = prompt } }
+                        }
+                    }
+                    Text("Access is read-only. Hold a connected tile to disconnect.").font(.footnote)
+                } else {
+                    Section("1. Set up \(selected.name)") {
+                        Text(selected == .muse ? "Paste this message into a new Muse chat and send it." : selected.instructions)
+                        Text(selected.payload).font(.footnote.monospaced()).textSelection(.enabled)
+                        Button(copied ? "Copied ✓" : selected == .muse ? "Copy prompt" : "Copy URL") {
+                            UIPasteboard.general.string = selected.payload
+                            copied = true
+                        }
+                    }
+                    Section("2. Sign in and approve read-only access") {
+                        Text("Use your WagerProof account, then return here to check the connection.")
+                        Button("Copy and open \(selected.name) ↗") { launch(nil) }
+                        ShareLink(item: "Connect WagerProof to \(selected.name)\n\(selected.setup)\n\(selected.instructions)\n\(selected == .muse ? "" : AIAssistant.endpoint)\nSign in with your WagerProof account and approve read-only access.", label: { Label("Share setup instructions", systemImage: "square.and.arrow.up") })
+                        if selected == .claude { Button("View illustrated guide") { sheet = .guide } }
+                        Link("More MCP clients", destination: URL(string: "https://wagerproof.bet/mcp")!)
+                    }
+                }
+            }.navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { sheet = nil } }
+        }
+    }
+
+    private func launch(_ prompt: String?) {
+        let a = selected
+        UIPasteboard.general.string = prompt ?? a.payload
+        if prompt == nil { pending = a }
+        sheet = nil
+        openURL(prompt.map(a.chat) ?? (a == .muse ? a.chat(a.payload) : URL(string: a.setup)!))
+    }
+
+    @discardableResult
+    private func refresh(removing: AIAssistant? = nil) async -> Bool {
+        struct Result: Decodable { let providers: [String] }
+        do {
+            let session = try await MainSupabase.shared.client.auth.session
+            var url = URL(string: "https://wagerproof-mcp.habib225.workers.dev/app/connections")!
+            if let removing { url.append(path: removing.rawValue) }
+            var request = URLRequest(url: url, timeoutInterval: 10)
+            request.httpMethod = removing == nil ? "GET" : "DELETE"
+            request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            try Task.checkCancellation()
+            connected = Set(try JSONDecoder().decode(Result.self, from: data).providers.compactMap(AIAssistant.init(rawValue:)))
+            if removing != nil { pending = nil }
+            message = nil
+            return true
+        } catch {
+            if !Task.isCancelled && (pending != nil || removing != nil) {
+                message = removing == nil ? "Couldn’t verify the connection. Check in your AI app." : "Couldn’t disconnect. Please try again."
+            }
+            return false
+        }
+    }
+}
+
+private struct AIAssistantTile: View {
+    let assistant: AIAssistant
+    let isInstalled: Bool
+    let isConnected: Bool
+    let isChecking: Bool
+    let isUnfinished: Bool
+    let onConnect: () -> Void
+    let onTryIt: () -> Void
+    let onDisconnect: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var palette: AIAssistant.TilePalette { assistant.palette(for: colorScheme) }
+
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+
+    private var motionEnabled: Bool {
+        !reduceMotion
+    }
+
+    var body: some View {
+        Button(action: isConnected ? onTryIt : onConnect) {
+            HStack(spacing: 12) {
+                Image(assistant.markAsset)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(8)
+                    .frame(width: 40, height: 40)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.96))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.black.opacity(colorScheme == .dark ? 0 : 0.08), lineWidth: 1)
+                    )
+                    .overlay(alignment: .bottomTrailing) {
+                        if isConnected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color(hex: 0x2E9E5B))
+                                .background(Circle().fill(.white).padding(2))
+                                .offset(x: 5, y: 5)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(assistant.name)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(palette.title)
+                        .lineLimit(1)
+                    statusLine
+                }
+                .layoutPriority(1)
+
+                Spacer(minLength: 8)
+
+                actionPill
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background {
+                ZStack {
+                    LinearGradient(colors: palette.gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    OptionCardIconChrome(
+                        primaryColor: palette.symbols,
+                        symbols: assistant.driftSymbols,
+                        seed: assistant.driftSeed,
+                        speedFactor: 0.9,
+                        yJitter: 0,
+                        motionEnabled: motionEnabled
+                    )
+                    LinearGradient(
+                        stops: [
+                            .init(color: palette.fade, location: 0.0),
+                            .init(color: palette.fade, location: 0.42),
+                            .init(color: palette.fade.opacity(0), location: 1.0),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                }
+                .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            .overlay(shape.stroke(palette.stroke, lineWidth: 1))
+            .background {
+                shape
+                    .fill(palette.shadow)
+                    .padding(.horizontal, 21)
+                    .padding(.top, 6)
+                    .offset(y: 7)
+                    .blur(radius: 7)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(ConnectToAITileButtonStyle())
+        .disabled(isChecking)
+        .contextMenu {
+            Button {
+                onConnect()
+            } label: {
+                if assistant == .muse {
+                    Label("Ask \(assistant.name) to connect", systemImage: "arrow.up.right.square")
+                } else {
+                    Label("Open \(assistant.name) setup", systemImage: "arrow.up.right.square")
+                }
+            }
+            if isConnected {
+                Button(role: .destructive) {
+                    onDisconnect()
+                } label: {
+                    Label("Disconnect", systemImage: "xmark.circle")
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityHint(isConnected
+                           ? Text("Opens example prompts for \(assistant.name). Touch and hold to disconnect.")
+                           : assistant == .muse
+                             ? Text("Shows how to ask \(assistant.name) so it can connect WagerProof.")
+                             : Text("Opens WagerProof's setup in \(assistant.name) to connect."))
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 4) {
+            if isChecking {
+                ProgressView().controlSize(.mini).tint(palette.status)
+                Text("Checking…")
+            } else if isConnected {
+                Image(systemName: "checkmark.circle.fill")
+                Text("Connected")
+            } else if isUnfinished {
+                Image(systemName: "exclamationmark.circle.fill")
+                Text("Not connected yet · tap to finish")
+            } else if isInstalled {
+                Image(systemName: "puzzlepiece.extension.fill")
+                Text("App on this iPhone")
+            } else {
+                Image(systemName: "puzzlepiece.extension.fill")
+                Text(assistant.setupKind)
+            }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(palette.status)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+    }
+
+    private var actionPill: some View {
+        HStack(spacing: 5) {
+            Text(isConnected ? "Try it" : "Connect")
+            Image(systemName: isConnected ? "sparkles" : "arrow.up.right")
+                .font(.system(size: 12, weight: .bold))
+        }
+        .font(.system(size: 14, weight: .bold))
+        .foregroundStyle(palette.pillInk)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(palette.pillFill))
+        .fixedSize()
+        .opacity(isChecking ? 0.5 : 1)
+    }
+
+    private var accessibilityLabel: Text {
+        if isConnected {
+            return Text("\(assistant.name), connected.")
+        }
+        return Text("Connect WagerProof to \(assistant.name)")
+    }
+}
+
+private struct ConnectToAITileButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.94 : 1)
-            .animation(
-                reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78),
-                value: configuration.isPressed
-            )
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78),
+                       value: configuration.isPressed)
     }
 }

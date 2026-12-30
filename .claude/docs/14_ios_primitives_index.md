@@ -192,7 +192,7 @@ The report is a feed of per-entity cards — each renders one block of the
 
 ---
 
-## 2. Props (Props tab) — MLB + NFL player props
+## 2. Player props (rows in Home)
 
 Two feeds behind one sport picker: MLB (game-log trends + alt-line ladder, via the
 `get_mlb_player_props_l10` RPC) and NFL (consensus close + season trends, via the
@@ -202,15 +202,11 @@ line/prices across books, point-in-time game logs, defense matchup index, P-flag
 `headshot_url`). NBA/NCAAB show "coming soon"; there is no CFB segment (college player
 props aren't offered).
 
-### 2a. Props list — `Features/Props/PropsView.swift`
+### 2a. Props list — Home's Props filter
 
-| Primitive | Tier | File | Renders from |
-|---|---|---|---|
-| **PropPlayerCard** (Prop Line Item) | 1 | `Props/Components/PropPlayerCard.swift:15` | `PlayerPropFeedItem` — i.e. **player id + headline market** |
-| PlayerHeadshot | 3 | `Props/Components/PlayerHeadshot.swift:7` | MLB player id |
-| RecentFormStrip (L10 mini bars) | 3 | `PropPlayerCard.swift:221` | `[(cleared, value)]` + line |
-| O/U pill, info item, time pill, avatar+glow | 3 | `PropPlayerCard.swift:100–207` | formatted strings/colors |
-| PropCardShimmer | 3 | `Props/Components/PropCardShimmer.swift:14` | — |
+There is no props page. Every posted prop is a row in Home (`HomePickRow`), built by
+`HomeFeedBuilder`. See [34_home_feed.md](34_home_feed.md). `PropPlayerCard` and
+`NFLPropPlayerCard` remain for Search's player results.
 
 ### 2b. Prop detail — `Features/Props/Detail/PlayerPropDetailView.swift`
 
@@ -229,7 +225,7 @@ Data hierarchy: `MLBPropMatchup` (game) → `PlayerPropSelection` (player, all m
 `MLBPlayerPropRow` (one market) → `MLBPlayerPropLineEntry` (alt lines) +
 `MLBPropComputedAtLine` (derived at chosen line).
 
-### 2c. NFL props (trend board) — list rows in `PropsView`, detail `Features/Props/Detail/NFLPropDetailView.swift`
+### 2c. NFL props — detail `Features/Props/Detail/NFLPropDetailView.swift`
 
 | Primitive | Tier | File | Renders from |
 |---|---|---|---|
@@ -245,9 +241,9 @@ inline) ⨝ `nfl_slate_feed` (gameday + slot) → `NFLPropPlayer` (player × gam
 map); team logos/abbrs from the `nfl_teams` reference table via `NFLTeamAssets`
 (`WagerproofModels/NFLTeamAssets.swift`, hydrated by `WagerproofServices/NFLTeamsService.swift`);
 service `WagerproofServices/NFLPlayerPropsService.swift`. NFL gets the same L10 hit-rate
-sort as MLB. No Dummy Data Mode branch — props always fetch live. Harness slugs
-`nflPropsLoaded` / `nflPropDetail` seed from `PropsFixtures.nflBoard` (screenshot parity
-only), or run live via `-uiScreenshotMode mainTabs -tab props -propsSport nfl`
+sort as MLB. No Dummy Data Mode branch — props always fetch live. Harness slugs:
+`propsLoaded` and `nflPropsLoaded` open Home's fixture slate with Props selected;
+`nflPropDetail` seeds from `PropsFixtures.nflBoard`. Or run live via `-uiScreenshotMode mainTabs -tab props -propsSport nfl`
 (`-tab games -gamesSport nfl` for the games slate).
 
 ---
@@ -257,7 +253,7 @@ only), or run live via `-uiScreenshotMode mainTabs -tab props -propsSport nfl`
 > **Current hub (`outliers-trends-ios`):** `OutliersView` mounts `OutliersTrendsView(store: OutliersTrendsStore)` —
 > a **"Parlay God" rail** on top (`ParlayGodRail` / `ParlayGodCard` in `Outliers/Components/ParlayGodCard.swift`,
 > Pro-gated perfect-streak parlays from the shell-hoisted `ParlayGodStore` — see `.claude/docs/16_parlay_god.md`;
-> the same rail renders in Search's empty state and, props-only as "Props Cheats", atop the Props tab), then
+> the same rail renders in Search's empty state and, props-only as "Props Cheats", under Home's Props filter), then
 > pinned filter pills (sport / subject / matchup) over per-market section carousels of **`OutliersTrendCard`**
 > (`Outliers/Components/OutliersTrendCard.swift`, width 300), grouped by `OutliersTrendsMarketSection`. Each card is a
 > **fixed-height compact preview** (`compactCardHeight`, `compactRowCap` = 3 single-line trend rows). Its footer previews
@@ -336,6 +332,7 @@ Sheet: `LiveScoreDetailModal`.
 | Primitive | Tier | File | Renders from |
 |---|---|---|---|
 | **AgentPickCard** / **AgentPickItem** (pick line item) | 1 | `Agents/Components/AgentPickCard.swift:12`, `AgentPickItem.swift:12` | `AgentPick` — i.e. **agent pick id** |
+| **AgentPickFocusView** (ticket drawer) + TicketReasons / TicketFactorDetail | 2 | `Agents/Components/AgentPickFocusView.swift`, `AgentPickReasons.swift` | `[AgentBetItem]` + agent name, color and sprite index, read through `PickReasoning` |
 | AgentGlassHero + AgentPixelWaveBackground + AgentStatStrip | 3 | `Agents/Components/AgentDetailHero.swift:35,20,177` | `Agent` + `AgentPerformance` + progress |
 | AgentPerformanceCharts | 2 | `Agents/Components/AgentPerformanceCharts.swift:13` | `[AgentPick]` history |
 | AgentTimeline | 2 | `Agents/Components/AgentTimeline.swift:10` | agent + picks + run summary |
@@ -527,8 +524,8 @@ The entity types a search index needs, with the primitive to render and the key 
 |---|---|---|---|
 | Game (upcoming) | GameRowCard or chat `game` component | sport + game id | Games tab → sport carousel |
 | Game facet (weather, injuries, public betting, polymarket, projection, trends, accuracy) | chat `appComponents` equivalent | game id + facet | game detail sheet widget (no scroll-to-widget anchor yet — deferred from the insight-widget pass) |
-| Player prop (MLB) | PropPlayerCard or chat `prop` component (also a Search Players result) | player id (+ market) | Props tab → PlayerPropDetailView |
-| Player prop (NFL) | NFLPropPlayerCard | player id + event id | Props tab (NFL) → NFLPropDetailView |
+| Player prop (MLB) | PropPlayerCard or chat `prop` component (also a Search Players result) | player id (+ market) | Matchup page → pinned prop → PlayerPropDetailView |
+| Player prop (NFL) | NFLPropPlayerCard | player id + event id | Matchup page → pinned prop → NFLPropDetailView |
 | Prop market | Market widget (MLB) / NFL market widget (book board) | player id + market key | prop detail (market picker) |
 | Agent | AgentRowCard or chat `agent` component | agent id | Agents tab → AgentDetailView |
 | Agent pick | AgentPickItem or chat `agent_pick` | agent pick id | agent detail picks list |

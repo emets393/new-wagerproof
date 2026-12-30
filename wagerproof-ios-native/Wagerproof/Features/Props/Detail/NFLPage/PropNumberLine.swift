@@ -71,6 +71,13 @@ struct PropNumberLine: View {
             let primaryX = x(primaryFraction, width: width)
             let secondaryX = secondaryFraction.map { x($0, width: width) }
 
+            // Offset only the labels when the true data points almost coincide.
+            let margin = min(58, width / 4)
+            let left = min(max(margin, min(primaryX, secondaryX ?? primaryX)), width - 3 * margin)
+            let right = max(left + 2 * margin, min(width - margin, max(primaryX, secondaryX ?? primaryX)))
+            let first = primaryX <= (secondaryX ?? primaryX)
+            let primaryLabel = secondaryX == nil ? clampLabelX(primaryX, width: width) : (first ? left : right)
+            let secondaryLabel = first ? right : left
             ZStack(alignment: .topLeading) {
                 // Rail.
                 Capsule()
@@ -78,6 +85,14 @@ struct PropNumberLine: View {
                     .frame(width: width * 0.9, height: 4)
                     .position(x: width / 2, y: railY)
 
+                Path { path in
+                    path.move(to: CGPoint(x: primaryLabel, y: 55))
+                    path.addLine(to: CGPoint(x: primaryX, y: railY))
+                    if let secondaryX {
+                        path.move(to: CGPoint(x: secondaryLabel, y: 55))
+                        path.addLine(to: CGPoint(x: secondaryX, y: railY))
+                    }
+                }.stroke(Color.secondary.opacity(0.55), lineWidth: 1)
                 // Connector between the two markers.
                 if let secondaryX {
                     let left = min(primaryX, secondaryX)
@@ -91,7 +106,7 @@ struct PropNumberLine: View {
                 if let secondary, let secondaryX {
                     markerColumn(secondary, emphasized: false, valueSize: 15)
                         .frame(width: 110)
-                        .position(x: clampLabelX(secondaryX, width: width), y: 0)
+                        .position(x: secondaryLabel, y: 0)
                         .offset(y: labelColumnOffset)
                     markerDot(color: Self.slate, glow: false)
                         .position(x: secondaryX, y: railY)
@@ -99,7 +114,7 @@ struct PropNumberLine: View {
 
                 markerColumn(primary, emphasized: true, valueSize: primaryValueSize)
                     .frame(width: 120)
-                    .position(x: clampLabelX(primaryX, width: width), y: 0)
+                    .position(x: primaryLabel, y: 0)
                     .offset(y: labelColumnOffset)
                 markerDot(color: Self.amber, glow: true)
                     .position(x: primaryX, y: railY)
@@ -149,7 +164,13 @@ struct PropNumberLine: View {
 
     private func markerColumn(_ marker: PropNumberLineMarker, emphasized: Bool, valueSize: CGFloat) -> some View {
         VStack(spacing: 2) {
-            Text(marker.label.uppercased())
+            Group {
+                if marker.label == "WagerProof" {
+                    MatchupMarkerLabel(model: true)
+                } else {
+                    Text(marker.label.uppercased())
+                }
+            }
                 .font(.system(size: 9, weight: .black))
                 .tracking(0.5)
                 .foregroundStyle(emphasized ? Self.amber : Color.appTextMuted)
@@ -172,9 +193,6 @@ struct PropNumberLine: View {
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.appTextMuted)
             }
-            Rectangle()
-                .fill((emphasized ? Self.amber : Self.slate).opacity(0.6))
-                .frame(width: 1, height: 14)
         }
     }
 

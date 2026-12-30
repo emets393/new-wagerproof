@@ -37,7 +37,7 @@ ORIENTATION
 """
 import datetime as dt, json, os, re, sys, time
 from pathlib import Path
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -220,6 +220,7 @@ def collect(sport, cfg, okey, skey):
     events = r.json()
 
     rows, unmatched, matched = [], [], 0
+    mappings = []
     for ev in events:
         eh, ea = ev.get("home_team"), ev.get("away_team")
         rh = resolve(eh, alias, names)
@@ -230,6 +231,10 @@ def collect(sport, cfg, okey, skey):
             continue
         matched += 1
         gid, our_h, our_a = hit
+        # Keep a refresh target even for games that have no usable outcomes yet.
+        if ev.get("id") and ev.get("commence_time"):
+            mappings.append(dict(sport=sport, game_id=gid, oddsapi_event_id=ev["id"],
+                                 commence_time=ev["commence_time"]))
         # Which of OUR sides is this Odds API side? Decided by name, not orientation.
         side_of = {norm(eh): ("home" if rh == norm(our_h) else "away"),
                    norm(ea): ("home" if ra == norm(our_h) else "away")}
@@ -267,18 +272,20 @@ def collect(sport, cfg, okey, skey):
                         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                     })
     stats = dict(slate=len(games), events=len(events), matched=matched,
-                 unmatched=unmatched, rows=len(rows), cost=cost)
+                 unmatched=unmatched, rows=len(rows), cost=cost, mappings=mappings)
     return rows, stats
 
 
 def main():
     okey, skey = _env("ODDS_API_KEY"), _env("SUPABASE_SERVICE_KEY")
     total, spend = [], 0
+    mappings = []
     for sport, cfg in SPORTS.items():
         if ONLY and sport != ONLY:
             continue
         rows, st = collect(sport, cfg, okey, skey)
         if st:
+            mappings.extend(st.get("mappings", []))
             spend += int(st["cost"]) if str(st["cost"]).isdigit() else 0
             print(f"  [{sport}] slate={st['slate']} apiEvents={st['events']} "
                   f"matched={st['matched']} rows={st['rows']} cost={st['cost']}")
@@ -293,6 +300,19 @@ def main():
         if total:
             print(json.dumps(total[0], indent=2))
         return
+
+    if mappings:
+        try:
+            # Reject ambiguous doubleheaders instead of attaching one game's links to another.
+            counts = Counter((m["sport"], m["game_id"]) for m in mappings)
+            unique = [m for m in mappings if counts[(m["sport"], m["game_id"])] == 1]
+            if unique:
+                response = requests.post(f"{SUPA}/betslip_event_map",
+                    headers={**hdrs(skey), "Prefer": "resolution=merge-duplicates,return=minimal"},
+                    json=unique, timeout=10)
+                response.raise_for_status()
+        except Exception as error:
+            print(f"[betslip] event map unavailable ({type(error).__name__})")
 
     if not total:
         # Nothing matched anywhere. Upserting nothing is fine; PRUNING on an empty

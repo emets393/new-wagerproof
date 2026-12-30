@@ -36,12 +36,16 @@ class AgentCreationStoreTest {
             captured = input
             agent(name = input.name)
         }
-        store.draft = validDraft(name = "  The Oracle  ")
+        store.draft = validDraft(name = "  The Oracle  ").copy(
+            avatarEmoji = "🦉", avatarColor = "gradient:#6366f1,#ec4899",
+        )
 
         val result = store.submit(autoModeForcedOff = false)
 
         assertNotNull(result)
         assertEquals("The Oracle", captured?.name)
+        assertEquals("🦉", captured?.avatarEmoji)
+        assertEquals("gradient:#6366f1,#ec4899", captured?.avatarColor)
         store.close()
     }
 
@@ -55,6 +59,15 @@ class AgentCreationStoreTest {
         assertEquals(source.id, draft.copySource?.agentId)
         assertEquals("Public Sharp", draft.copySource?.name)
         assertEquals(5, draft.copySource?.spriteIndex)
+    }
+
+    @Test
+    fun copyWithoutSavedIndexCarriesTheSourceFallbackToTheNewId() {
+        val source = agent(name = "Public Sharp").copy(avatarColor = "gradient:#8b5cf6,#ec4899")
+        val draft = AgentCreationStore.Draft.copying(fromPublicAgent = source)
+        assertEquals(source.spriteIndex, draft.spriteIndex)
+        assertEquals(source.spriteIndex, draft.copySource?.spriteIndex)
+        assertEquals(source.avatarColor, draft.avatarColor)
     }
 
     private fun validDraft(name: String) = AgentCreationStore.Draft(

@@ -153,9 +153,20 @@ public struct OnboardingPageShell<Content: View, Background: View>: View {
         self.onSkip = onSkip
     }
 
+    @Environment(\.solidContinueButton) private var solid
+
     public var body: some View {
         if useNativeChrome {
             nativeChromeBody
+        } else if solid {
+            // The opaque action and its hit area must stay clear of the
+            // scrolling controls, including when the keyboard is visible.
+            VStack(spacing: 0) {
+                chromeBand
+                content().frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                if !continueTitle.isEmpty { ctaBar.padding(.top, 10) }
+            }
+            .background { background().ignoresSafeArea() }
         } else {
             customChromeBody
         }
@@ -288,9 +299,9 @@ public struct OnboardingPageShell<Content: View, Background: View>: View {
                 OnboardingProgressBar(
                     value: progress,
                     widthFraction: 1.0,
-                    height: 10,
+                    height: solid ? 5 : 10,
                     trackColor: Color.white.opacity(0.12),
-                    fillColor: ctaTint.opacity(0.9)
+                    fillColor: solid ? .white.opacity(0.9) : ctaTint.opacity(0.9)
                 )
                 .frame(width: 168)
             }

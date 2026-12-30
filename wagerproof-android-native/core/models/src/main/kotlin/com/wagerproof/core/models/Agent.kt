@@ -36,7 +36,7 @@ data class Agent(
     var name: String,
     @SerialName("avatar_emoji") var avatarEmoji: String = "🤖",
     @SerialName("avatar_color") var avatarColor: String = "#6366f1",
-    /** Owner-picked pixel-office character (0…7). Null = legacy hash-of-id character. */
+    /** Owner-picked agent shape (0…7). Null uses the stable ID fallback. */
     @SerialName("sprite_index") var spriteIndexOverride: Int? = null,
     @SerialName("preferred_sports") var preferredSports: List<AgentSport> = emptyList(),
     @Serializable(with = AgentArchetypeSerializer::class)
@@ -62,7 +62,7 @@ data class Agent(
     val updatedAt: String get() = updatedAtRaw ?: createdAt
 
     /**
-     * Pixel-office character index (0…7) — the owner's pick (`sprite_index`)
+     * Agent shape index (0…7) — the owner's pick (`sprite_index`)
      * when valid, else the legacy stable hash of the id.
      */
     val spriteIndex: Int

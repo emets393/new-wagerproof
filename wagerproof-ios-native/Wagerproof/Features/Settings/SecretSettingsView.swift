@@ -12,7 +12,7 @@ import UserNotifications
 ///
 /// Reached via the 2-tap shortcut on the App Version row in `SettingsView`.
 /// Surfaces dev-only toggles + diagnostics:
-///   - Simulate Freemium (force `RevenueCatStore.forceFreemiumMode = true`)
+///   - Simulate Freemium (uses the session preview when available)
 ///   - Admin Mode toggle (only shown when `adminMode.canEnableAdminMode`)
 ///   - WagerBot Voice (incubating — moved here from the public Settings page)
 ///   - Push diagnostics / register & test
@@ -35,7 +35,9 @@ struct SecretSettingsView: View {
     @State private var isTieredPaywallPresented = false
     @State private var isTieredPurchaseTestPresented = false
     @State private var isVoicePresented = false
+    @State private var showRelease = false
     @State private var isWeatherPreviewPresented = false
+    @State private var isUpdatePromptPreviewPresented = false
     #if DEBUG
     @State private var isGenerationPreviewPresented = false
     @AppStorage("tieredOnboardingPreview") private var tieredOnboardingPreview = false
@@ -69,6 +71,11 @@ struct SecretSettingsView: View {
         NavigationStack {
             Form {
                 if ProAccessStore.previewAvailable { entitlementPreviewSection }
+                Section("Release tour") {
+                    Button("Replay What’s New") { showRelease = true }
+                        .accessibilityIdentifier("developer.whatsNew")
+                }
+                if adminMode.isAdmin { storiesSection }
                 testingTogglesSection
                 uiPreviewsSection
                 analyticsSection
@@ -105,6 +112,9 @@ struct SecretSettingsView: View {
                     }
                 )
             }
+            .sheet(isPresented: $showRelease) {
+                WhatsNewView { showRelease = false }
+            }
             .sheet(isPresented: $isPaywallPresented) {
                 RevenueCatPaywallView(placementId: RevenueCatService.Placement.genericFeature)
             }
@@ -135,6 +145,17 @@ struct SecretSettingsView: View {
             }
             .fullScreenCover(isPresented: $isVoicePresented) {
                 WagerBotVoiceView()
+            }
+            .overlay {
+                if isUpdatePromptPreviewPresented {
+                    // Sample data: the real card reads the App Store's own notes.
+                    AppUpdatePromptView(update: AppUpdate(
+                        version: "9.9.9",
+                        currentVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0",
+                        releaseNotes: "Edge alerts you can open like a present\nFaster game cards\nBug fixes",
+                        storeURL: URL(string: "https://apps.apple.com")!
+                    )) { isUpdatePromptPreviewPresented = false }
+                }
             }
             .fullScreenCover(isPresented: $isWeatherPreviewPresented) {
                 WeatherPrecipitationPreviewView()
@@ -193,6 +214,18 @@ struct SecretSettingsView: View {
     private var uiPreviewsSection: some View {
         Section {
             Button {
+                isUpdatePromptPreviewPresented = true
+            } label: {
+                row(
+                    icon: "arrow.down.circle.fill",
+                    iconColor: Color(hex: 0x22C55E),
+                    iconBackground: Color(hex: 0xE9F8F0),
+                    title: "Update Pop-up Preview",
+                    subtitle: "See the new-version card with sample notes"
+                )
+            }
+            .buttonStyle(.plain)
+            Button {
                 isWeatherPreviewPresented = true
             } label: {
                 row(
@@ -226,6 +259,12 @@ struct SecretSettingsView: View {
     @ViewBuilder
     private var entitlementPreviewSection: some View {
         Section {
+            Toggle("Simulate Freemium", isOn: Binding(
+                get: { proAccess.previewMode == .legacyFree || proAccess.previewMode == .newFree || revenueCat.forceFreemiumMode },
+                set: { proAccess.previewMode = $0 ? .legacyFree : .actual }
+            ))
+            .tint(Color.appPrimary)
+            .accessibilityIdentifier("developer.simulateFreemium")
             Toggle("Preview subscription access", isOn: Binding(
                 get: { proAccess.isPreviewing },
                 set: { proAccess.previewMode = $0 ? .standard : .actual }
@@ -258,6 +297,25 @@ struct SecretSettingsView: View {
             Text("Subscription preview")
         } footer: {
             Text("Changes the app's gates and plan labels for this session. Admin access is ignored during preview. Purchases open a non-purchasing preview; your subscription and server permissions stay real. Resets on restart or sign-out.")
+        }
+    }
+
+    // Edge Stories owner tools. Admin role only; the tables behind it are
+    // RLS-gated to admins as well. See .claude/docs/36_edge_stories.md.
+    @ViewBuilder
+    private var storiesSection: some View {
+        Section("Stories") {
+            NavigationLink {
+                StoryInboxView()
+            } label: {
+                rowLabel(
+                    icon: "bolt.badge.clock",
+                    iconColor: Color(hex: 0x22C55E),
+                    iconBackground: Color(hex: 0xE9F8F0),
+                    title: "Story triggers",
+                    subtitle: "Review today's triggers and pick what ships"
+                )
+            }
         }
     }
 

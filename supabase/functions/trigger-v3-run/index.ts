@@ -120,7 +120,7 @@ serve(async (req) => {
         return errorResponse(400, 'Weekly parlays require NFL or College Football');
       }
       if (enqueueError?.message?.includes('limit reached')) {
-        return errorResponse(429, 'Daily manual generation limit reached (3 per day)');
+        return errorResponse(429, 'Daily manual generation limit reached (5 per day)');
       }
       return errorResponse(500, 'Failed to create generation run');
     }
