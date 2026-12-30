@@ -145,7 +145,7 @@ fun AIConnectorBanner(
 
 /** Faint glyph wash in the card's top-right corner (iOS `OptionCardIconChrome`). */
 @Composable
-private fun ChromeScatter() {
+internal fun ChromeScatter() {
     val glyphs = listOf(
         AppIcon.LINK,
         AppIcon.SPARKLES,

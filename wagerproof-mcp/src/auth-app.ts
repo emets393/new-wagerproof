@@ -15,6 +15,58 @@ import { ICON_PNG_BASE64 } from "./icon";
  */
 export const authApp = new Hono<{ Bindings: Env }>();
 
+// Use the callback chosen for the grant, never a self-reported display name.
+function assistantForCallback(uri: string): string | null {
+  try {
+    const url = new URL(uri);
+    if (url.protocol !== "https:") return null;
+    const matches = (domain: string) => url.hostname === domain || url.hostname.endsWith("." + domain);
+    if (matches("claude.ai") || matches("anthropic.com")) return "claude";
+    if (matches("chatgpt.com") || matches("openai.com")) return "chatgpt";
+    if (matches("muse.ai") || matches("meta.ai")) return "muse";
+  } catch { /* Ignore invalid callbacks. */ }
+  return null;
+}
+
+// The native apps authenticate with their Supabase session. Only return known
+// assistant names, never the grant metadata, email or tokens.
+authApp.on(["GET", "DELETE"], "/app/connections/:provider?", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const token = c.req.header("Authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+  const user = token && await verifyAccessToken(token, c.env).catch(() => null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+
+  const remove = c.req.method === "DELETE" ? c.req.param("provider") : undefined;
+  if (c.req.method === "DELETE" && !["claude", "chatgpt", "muse"].includes(remove ?? "")) {
+    return c.json({ error: "unknown_provider" }, 400);
+  }
+  const oauth = c.env.OAUTH_PROVIDER;
+  const providers = new Set<string>();
+  const revoke: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await oauth.listUserGrants(user.userId, { cursor });
+    for (const grant of page.items) {
+      if (grant.userId !== user.userId) continue;
+      let provider = grant.metadata?.assistant;
+      if (provider === undefined) {
+        // Legacy grants predate the assistant field. Only attribute a client
+        // if all its registered callbacks identify the same assistant.
+        const client = await oauth.lookupClient(grant.clientId);
+        const choices = new Set(client?.redirectUris.map(assistantForCallback));
+        provider = choices.size === 1 ? [...choices][0] : null;
+      }
+      if (!provider) continue;
+      if (provider === remove) revoke.push(grant.id);
+      else providers.add(provider);
+    }
+    cursor = page.cursor;
+  } while (cursor);
+  // Finish pagination before changing the collection.
+  for (const id of revoke) await oauth.revokeGrant(id, user.userId);
+  return c.json({ providers: [...providers] });
+});
+
 const AUTHREQ_TTL_SECONDS = 600;
 const authReqKey = (ls: string) => `authreq:${ls}`;
 
@@ -97,7 +149,10 @@ authApp.post("/callback", async (c) => {
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request: oauthReq,
     userId: verified.userId,
-    metadata: { label: verified.email ?? verified.userId },
+    metadata: {
+      label: verified.email ?? verified.userId,
+      assistant: assistantForCallback(oauthReq.redirectUri),
+    },
     scope: oauthReq.scope,
     props: { userId: verified.userId, grantId, email: verified.email },
   });

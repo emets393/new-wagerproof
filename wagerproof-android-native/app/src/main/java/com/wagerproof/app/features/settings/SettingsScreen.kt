@@ -158,15 +158,10 @@ fun SettingsScreen(
         ) {
             com.wagerproof.app.features.achievements.AchievementDiscovery()
 
-            // --- AI Connector ---
-            // First section on purpose (matches iOS): the connector is a shipped
-            // cross-platform surface most users never discover, and it is open to
-            // every signed-in user because it is read-only.
-            ProfileSectionHeader("AI Connector")
-            AIConnectorBanner(
-                modifier = Modifier.padding(horizontal = Spacing.lg),
-                onClick = { modal = SettingsModal.Connector },
-            )
+            ProfileSectionHeader("Connect to AI")
+            androidx.compose.runtime.key(userId) {
+                AssistantCards { modal = SettingsModal.Connector }
+            }
 
             // --- Hero banners ---
             Column(
