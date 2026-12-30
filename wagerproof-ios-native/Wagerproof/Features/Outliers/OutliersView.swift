@@ -61,6 +61,7 @@ struct OutliersView: View {
     private var mainToolbar: some ToolbarContent {
         WagerProofLeadingToolbarItem(isActive: tabStore.selected == .outliers)
         ToolbarItemGroup(placement: .topBarTrailing) {
+            WatchlistToolbarButton(auth: auth, anchorsLightning: true)
             SettingsToolbarButton(tabStore: tabStore)
         }
     }

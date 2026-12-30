@@ -111,6 +111,7 @@ public struct ParlayLeg: Identifiable, Hashable, Sendable {
     /// MLB player id for headshots on prop legs.
     public let playerId: Int?
     /// Preserve the source identity and line. The short display name isn't unique.
+    public let fullPlayerName: String?
     public let propPlayerID: String?
     public let propLine: Double?
     /// Preserve the actual bet, including threshold-style copy such as "2+ Hits".
@@ -143,6 +144,7 @@ public struct ParlayLeg: Identifiable, Hashable, Sendable {
         subject: String,
         teamAbbr: String?,
         playerId: Int?,
+        fullPlayerName: String? = nil,
         propPlayerID: String? = nil,
         propLine: Double? = nil,
         propOver: Bool? = nil,
@@ -167,6 +169,7 @@ public struct ParlayLeg: Identifiable, Hashable, Sendable {
         self.subject = subject
         self.teamAbbr = teamAbbr
         self.playerId = playerId
+        self.fullPlayerName = fullPlayerName
         self.propPlayerID = propPlayerID ?? playerId.map(String.init)
         self.propLine = propLine
         self.propOver = propOver

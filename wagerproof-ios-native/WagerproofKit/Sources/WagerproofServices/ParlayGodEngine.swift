@@ -327,12 +327,12 @@ public enum ParlayGodEngine {
         let oppNick = NFLTeams.nickname(for: isHome ? game.awayTeam : game.homeTeam)
 
         func build(subject: String, subjectAbbr: String, bet: String, odds: Double?,
-                   evidence: String, backed: String?, totalsFam: String? = nil, totalsSide: String? = nil) -> ParlayLeg? {
+                   evidence: String, backed: String?, line: Double? = nil, totalsFam: String? = nil, totalsSide: String? = nil) -> ParlayLeg? {
             guard let odds, oddsOk(Int(odds.rounded())) else { return nil }
             return ParlayLeg(
                 kind: .team, sport: .nfl, category: category, gameKey: game.id, matchupLabel: game.label,
                 gameTimeEt: game.kickoff, subject: subject, teamAbbr: subjectAbbr, playerId: nil,
-                betText: bet, odds: Int(odds.rounded()), evidence: evidence, streakN: n,
+                teamLine: line, betText: bet, odds: Int(odds.rounded()), evidence: evidence, streakN: n,
                 marketKey: market, backedTeamAbbr: backed, totalsFamily: totalsFam, totalsSide: totalsSide
             )
         }
@@ -355,12 +355,12 @@ public enum ParlayGodEngine {
                 let spread = isHome ? close : -close
                 let juice = isH1 ? (isHome ? ctx.h1SpreadHomePrice : ctx.h1SpreadAwayPrice) : nflDefaultJuice
                 return build(subject: teamNick, subjectAbbr: abbr, bet: "\(pfx)\(abbr) \(spreadText(spread))", odds: juice,
-                             evidence: "Covered \(hits) straight \(contextText)", backed: abbr)
+                             evidence: "Covered \(hits) straight \(contextText)", backed: abbr, line: spread)
             }
             let spread = isHome ? -close : close
             let juice = isH1 ? (isHome ? ctx.h1SpreadAwayPrice : ctx.h1SpreadHomePrice) : nflDefaultJuice
             return build(subject: oppNick, subjectAbbr: oppAbbr, bet: "\(pfx)\(oppAbbr) \(spreadText(spread))", odds: juice,
-                         evidence: "\(abbr) failed to cover \(hits) straight \(contextText)", backed: oppAbbr)
+                         evidence: "\(abbr) failed to cover \(hits) straight \(contextText)", backed: oppAbbr, line: spread)
         case "total", "h1_total":
             guard let total = isH1 ? ctx.h1TotalClose : game.fgTotalClose else { return nil }
             let family = isH1 ? "h1_total" : "total"
@@ -368,12 +368,12 @@ public enum ParlayGodEngine {
                 return build(subject: teamNick, subjectAbbr: abbr, bet: "\(pfx)Over \(lineText(total))",
                              odds: isH1 ? ctx.h1TotalOverPrice : nflDefaultJuice,
                              evidence: "Over hit \(hits) straight \(abbr) \(contextText)", backed: nil,
-                             totalsFam: family, totalsSide: "over")
+                             line: total, totalsFam: family, totalsSide: "over")
             }
             return build(subject: teamNick, subjectAbbr: abbr, bet: "\(pfx)Under \(lineText(total))",
                          odds: isH1 ? ctx.h1TotalUnderPrice : nflDefaultJuice,
                          evidence: "Under hit \(hits) straight \(abbr) \(contextText)", backed: nil,
-                         totalsFam: family, totalsSide: "under")
+                         line: total, totalsFam: family, totalsSide: "under")
         default:
             return nil
         }
@@ -402,7 +402,7 @@ public enum ParlayGodEngine {
                     return ParlayLeg(
                         kind: .prop, category: category, gameKey: gameKey, matchupLabel: label,
                         gameTimeEt: matchup.gameTimeEt, subject: name, teamAbbr: teamAbbr,
-                        playerId: row.playerId, propLine: line, propOver: over, betText: propBetText(market: row.market, line: line, over: over),
+                        playerId: row.playerId, fullPlayerName: row.playerName, propLine: line, propOver: over, betText: propBetText(market: row.market, line: line, over: over),
                         odds: odds, evidence: evidence, streakN: n, marketKey: row.market
                     )
                 }
@@ -502,7 +502,7 @@ public enum ParlayGodEngine {
                         kind: .prop, sport: .nfl, category: category, gameKey: player.gameId, matchupLabel: label,
                         gameTimeEt: player.kickoff ?? (player.gameDate.isEmpty ? nil : player.gameDate),
                         subject: name, teamAbbr: team, playerId: nil,
-                        propPlayerID: player.playerId ?? player.playerName, propLine: line, propOver: over, headshotUrl: player.headshotUrl,
+                        fullPlayerName: player.playerName, propPlayerID: player.playerId ?? player.playerName, propLine: line, propOver: over, headshotUrl: player.headshotUrl,
                         betText: "\(over ? "Over" : "Under") \(lineText(line)) \(marketLabel)",
                         odds: odds, evidence: evidence, streakN: n, marketKey: market.market
                     )

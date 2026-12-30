@@ -2,8 +2,8 @@ import SwiftUI
 import WagerproofDesign
 
 /// Skeleton placeholder for `OutliersTrendCard`'s compact carousel layout —
-/// reproduces the fixed 240pt card chrome (header avatar + title block, a
-/// betting-line chip, three trend rows, and the footer divider) so the
+/// reproduces the minimum 206pt card chrome (header avatar + title block, a
+/// betting-line chip, two trend rows, and the footer divider) so the
 /// crossfade to real cards never shifts the carousel's layout. Shared by
 /// `OutliersTrendsView` (the Outliers tab) and Search's "Outliers" rail —
 /// both render `OutliersTrendCard` in `.compact` mode.
@@ -11,8 +11,8 @@ import WagerproofDesign
 /// Uses the unified `.shimmering()` sweep, applied to the inner placeholder
 /// group only — the card chrome (fill + border) stays solid, added after.
 struct OutliersTrendCardShimmer: View {
-    private let compactRowCap = 3
-    private let compactCardHeight: CGFloat = 240
+    private let compactRowCap = 2
+    private let compactCardHeight: CGFloat = 206
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -66,9 +66,7 @@ struct OutliersTrendCardShimmer: View {
                 .fill(Color.appBorder.opacity(0.25))
                 .frame(height: 0.5)
             HStack(spacing: 5) {
-                SkeletonCapsule(width: 36, height: 16)
-                SkeletonCapsule(width: 36, height: 16)
-                SkeletonCapsule(width: 36, height: 16)
+                SkeletonBlock(width: 52, height: 11)
                 Spacer(minLength: 4)
                 SkeletonBlock(width: 60, height: 11)
             }
