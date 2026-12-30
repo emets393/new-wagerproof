@@ -45,6 +45,9 @@ class MainTabStore {
      */
     var isFeatureRequestsPresented by mutableStateOf(false)
 
+    /** The Stories list, presented from the shell like Feature Requests. */
+    var isStoriesPresented by mutableStateOf(false)
+
     /** Roast full-screen cover; same chained-dismissal pattern. */
     var isRoastPresented by mutableStateOf(false)
 
@@ -92,5 +95,6 @@ class MainTabStore {
         DeepLinkRoute.Feed -> { selected = Tab.Games; Tab.Games }
         is DeepLinkRoute.Props -> { openProps(route.link); Tab.Games }
         DeepLinkRoute.ResetPassword -> null // auth router's concern
+        is DeepLinkRoute.Story -> null // presented over the shell by the app module
     }
 }

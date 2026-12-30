@@ -24,7 +24,7 @@ Run the same checks as CI with:
 
 ## Production configuration
 
-- Firebase/FCM: register Android package `com.wagerproof.mobile` in the existing Firebase project and place the console-issued `google-services.json` at `app/google-services.json` (the file is gitignored). Credential-free local builds intentionally skip the Google Services plugin; push registration becomes active when the file is present. CI expects the file as the base64-encoded `GOOGLE_SERVICES_JSON_BASE64` secret.
+- Firebase/FCM: register Android package `com.wagerproof.mobile` in the existing Firebase project and place the console-issued `google-services.json` at `app/google-services.json` (the file is gitignored). Credential-free local builds intentionally skip the Google Services plugin; push registration becomes active when the file is present. A **signed release** build fails without the file (override: `-PWAGERPROOF_ALLOW_NO_PUSH=true`), because such a build uploads fine and can never receive a notification. CI expects the file as the base64-encoded `GOOGLE_SERVICES_JSON_BASE64` secret.
 - Release signing: provide `WAGERPROOF_RELEASE_STORE_FILE`, `WAGERPROOF_RELEASE_STORE_PASSWORD`, `WAGERPROOF_RELEASE_KEY_ALIAS`, and `WAGERPROOF_RELEASE_KEY_PASSWORD` as environment variables or Gradle properties. A local release build without them is unsigned and never falls back to the debug key.
 - Google Sign-In: the package name and release SHA fingerprints must be registered against the existing Google Cloud OAuth project. The client uses the existing web/server client ID as its ID-token audience.
 - RevenueCat: the native app uses the existing Android public SDK key and entitlement `WagerProof Pro`; offerings for the onboarding and generic placements must remain configured in the RevenueCat dashboard.
@@ -65,7 +65,7 @@ publish until they are added:
 | `WAGERPROOF_RELEASE_KEY_PASSWORD` | keystore key password |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Cloud service-account JSON, granted "Release to production" in Play Console → Users and permissions |
 | `FACEBOOK_APP_ID` / `FACEBOOK_CLIENT_TOKEN` | Not needed — committed defaults in `app/build.gradle.kts`. Set only to target a different Meta app |
-| `GOOGLE_SERVICES_JSON_BASE64` | Firebase console (optional; FCM push stays inactive without it) |
+| `GOOGLE_SERVICES_JSON_BASE64` | Firebase console (required by the release workflow; FCM push is dead without it) |
 
 The Play Developer API cannot create a package's first release — `com.wagerproof.mobile`
 already exists on Play, so this is satisfied.

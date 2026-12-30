@@ -76,6 +76,7 @@ public enum StorySituation {
 
     public static func label(_ situation: String) -> String {
         switch situation {
+        case "custom": return "Your story"
         case "sharp_split": return "Sharp money"
         case "hot_signal": return "Hot signal"
         case "prop_signal": return "Prop signal"
@@ -107,5 +108,94 @@ public enum StorySituation {
             return .agents
         default: return .game
         }
+    }
+}
+
+// MARK: - Editor thread
+
+/// What the writer returned: the words only. Every stat and chart on the story
+/// page is drawn by the app from the fact sheet, never from this.
+public struct StoryDraft: Codable, Hashable, Sendable {
+    public let headline: String
+    public let pushTitle: String
+    public let pushBody: String
+    public let read: [String]
+    /// What a non-subscriber sees when the pick is locked. Absent on drafts
+    /// written before teasers existed.
+    public let teaser: String?
+    public let note: String
+
+    enum CodingKeys: String, CodingKey {
+        case headline, read, teaser, note
+        case pushTitle = "push_title"
+        case pushBody = "push_body"
+    }
+}
+
+public struct StoryMessage: Codable, Identifiable, Hashable, Sendable {
+    public let id: UUID
+    /// `owner` or `writer`.
+    public let role: String
+    public let body: String?
+    public let draft: StoryDraft?
+
+    public var isOwner: Bool { role == "owner" }
+}
+
+/// The one bet a story is about, as the worker standardised it (`facts.pick`).
+/// Only the title is needed on the owner side.
+public struct StoryPickSummary: Codable, Hashable, Sendable {
+    public let title: String?
+}
+
+public struct EdgeStory: Codable, Identifiable, Hashable, Sendable {
+    public let id: UUID
+    public let candidateId: UUID?
+    public let situation: String
+    public let status: String
+    public let title: String?
+    public let pushTitle: String?
+    public let pushBody: String?
+    public let teaser: String?
+    public let error: String?
+    /// Empty for an information-only story.
+    public var picks: [StoryPickSummary]
+    /// Owner switch: off publishes the story with no pick, whatever the trigger carried.
+    public var includePicks: Bool
+    /// `everyone` or `pro`.
+    public var pickAccess: String
+    /// Who gets the notification: `all`, `pro` or `free`.
+    public var targetSubscription: String
+    public var targetPlatforms: [String]
+    /// Plays the hold-to-open intro before the story. For big plays only.
+    public var dramaticIntro: Bool
+    /// The owner's words for the intro: "Big Play", "Huge Edge", "Major Insight".
+    public var introTitle: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, situation, status, title, teaser, error, picks
+        case candidateId = "candidate_id"
+        case pushTitle = "push_title"
+        case pushBody = "push_body"
+        case includePicks = "include_picks"
+        case pickAccess = "pick_access"
+        case targetSubscription = "target_subscription"
+        case targetPlatforms = "target_platforms"
+        case dramaticIntro = "dramatic_intro"
+        case introTitle = "intro_title"
+    }
+}
+
+/// One round trip with the writer: the story as it now stands, the whole
+/// thread, and anything the number check still objects to in the latest draft.
+public struct StoryThread: Codable, Hashable, Sendable {
+    public let story: EdgeStory
+    public let messages: [StoryMessage]
+    public let warnings: [String]
+
+    public init(story: EdgeStory, messages: [StoryMessage], warnings: [String]) {
+        self.story = story
+        self.messages = messages
+        self.warnings = warnings
     }
 }

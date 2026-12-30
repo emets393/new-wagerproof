@@ -73,6 +73,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let userInfo = response.notification.request.content.userInfo
         let raw = (userInfo["route"] as? String) ?? "feed"
+        // A story notification carries which story in its own key.
+        if raw == "story", let id = (userInfo["story_id"] as? String).flatMap(UUID.init(uuidString:)) {
+            deliverPushURL(DeepLinkRoute.story(id).url)
+            return
+        }
         guard let route = DeepLinkRoute(pushRoute: raw) else { return }
         deliverPushURL(route.url)
     }

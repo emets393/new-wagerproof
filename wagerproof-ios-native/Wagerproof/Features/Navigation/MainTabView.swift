@@ -120,6 +120,52 @@ struct MainTabView: View {
         #endif
     }
 
+    private func openDeepLink(_ route: DeepLinkRoute) {
+        // A story opens over the shell; every other route picks a tab.
+        if case .story(let id) = route {
+            Task { await StoryPresenter.shared.open(id: id) }
+            return
+        }
+        tabStore.apply(deepLink: route)
+    }
+
+    /// The feed already holds a photo for every player on today's prop boards.
+    private func storyHeadshot(_ pick: StoryPick) -> URL? {
+        guard let player = pick.player else { return nil }
+        return homeFeedStore.picks
+            .first { $0.prop?.playerName.caseInsensitiveCompare(player) == .orderedSame }?
+            .prop?.headshotURL.flatMap { URL(string: $0) }
+    }
+
+    /// A story's Open game button: the player's prop page for a prop, the game
+    /// card for everything else. The story has already closed.
+    private func openStoryGame(_ pick: StoryPick) {
+        guard let sport = StoryPickActions.sport(pick) else { return }
+        if pick.market == "prop", let player = pick.player {
+            tabStore.openProps(HomePropsLink(sport: sport.rawValue, player: player, market: pick.propMarket))
+            return
+        }
+        // `select` on the tab already showing means "scroll to top", so only switch.
+        if tabStore.selected != .games { tabStore.select(.games) }
+        guard let key = pick.gameKey?.lowercased() else { return }
+        func hit(_ id: String) -> Bool { HomeFeedStore.gameKey(sport, id) == key }
+        switch sport {
+        case .nfl:
+            if let game = gamesStore.games.nfl.first(where: { hit(GameConsensusKey.nfl($0)) }) { return nflSheetStore.openGameSheet(game) }
+        case .cfb:
+            if let game = gamesStore.games.cfb.first(where: { hit(GameConsensusKey.cfb($0)) }) { return cfbSheetStore.openGameSheet(game) }
+        case .nba:
+            if let game = gamesStore.games.nba.first(where: { hit(GameConsensusKey.nba($0)) }) { return nbaSheetStore.openGameSheet(game) }
+        case .ncaab:
+            if let game = gamesStore.games.ncaab.first(where: { hit(GameConsensusKey.ncaab($0)) }) { return ncaabSheetStore.openGameSheet(game) }
+        case .mlb:
+            if let game = gamesStore.games.mlb.first(where: { hit(GameConsensusKey.mlb($0)) }) { return mlbSheetStore.openGameSheet(game) }
+        }
+        // Not on the loaded slate (it finished, or that league has not loaded):
+        // land them on its feed rather than nowhere.
+        homeFeedStore.filter.sport = sport
+    }
+
     var body: some View {
         @Bindable var binding = tabStore
         TabView(selection: $binding.selected) {
@@ -245,6 +291,16 @@ struct MainTabView: View {
         // present it from the tab shell as a sheet so the side menu can
         // dismiss itself first and then flip the flag — sheets can't be
         // chained inside another sheet without flicker.
+        .sheet(isPresented: $binding.isStoriesPresented) {
+            // The reader is a full-screen cover on this same shell, and iOS
+            // will not put one over an open sheet: close the list, then open.
+            StoryListView { id in
+                tabStore.isStoriesPresented = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    Task { await StoryPresenter.shared.open(id: id) }
+                }
+            }
+        }
         .sheet(isPresented: $binding.isFeatureRequestsPresented) {
             FeatureRequestsView()
                 .environment(tabStore)
@@ -256,6 +312,9 @@ struct MainTabView: View {
             RoastView()
                 .environment(tabStore)
         }
+        // Edge Stories: the intro and story page sit over the whole shell, and
+        // their Open game button hands back to it. See .claude/docs/36_edge_stories.md.
+        .modifier(StoryCover(user: WatchlistStore.user(auth), headshot: storyHeadshot, onOpen: openStoryGame))
         .sheet(item: $celebratedAchievement, onDismiss: {
             if let id = celebratingId { achievements.acknowledgeCelebration(id) }
             celebratingId = nil
@@ -298,13 +357,13 @@ struct MainTabView: View {
         .onChange(of: rootRouter.phase, initial: true) { _, newPhase in
             guard newPhase == .ready else { return }
             if let route = rootRouter.consumePendingDeepLink() {
-                tabStore.apply(deepLink: route)
+                openDeepLink(route)
             }
         }
         .onChange(of: rootRouter.pendingDeepLinkRoute) { _, route in
             guard rootRouter.phase == .ready, route != nil else { return }
             if let consumed = rootRouter.consumePendingDeepLink() {
-                tabStore.apply(deepLink: consumed)
+                openDeepLink(consumed)
             }
         }
         .sensoryFeedback(.selection, trigger: tabStore.selected)

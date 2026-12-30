@@ -128,6 +128,8 @@ public enum DeepLinkRoute: Equatable, Sendable {
     /// is ours, and it re-presents the paywall rather than selecting a tab.
     case picksHold
     case resetPassword
+    /// An Edge Story, opened over whatever tab is showing. `wagerproof://story/<id>`.
+    case story(UUID)
 
     public init?(url: URL) {
         guard url.scheme == "wagerproof" else { return nil }
@@ -141,6 +143,10 @@ public enum DeepLinkRoute: Equatable, Sendable {
             func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
             self = .props(HomePropsLink(sport: value("sport"), player: value("player"), market: value("market"), propId: value("prop_id")))
         case "picks-hold": self = .picksHold
+        case "story":
+            // An id that does not parse is not worth an error screen: open the feed.
+            guard let id = UUID(uuidString: url.lastPathComponent) else { self = .feed; return }
+            self = .story(id)
         case "reset-password": self = .resetPassword
         default: self = .feed   // matches RN's default
         }
@@ -175,6 +181,7 @@ public enum DeepLinkRoute: Equatable, Sendable {
             if !items.isEmpty { parts.queryItems = items }
             return parts.url!
         }
+        if case .story(let id) = self { return URL(string: "wagerproof://story/\(id.uuidString.lowercased())")! }
         let host: String = switch self {
         case .agents: "agents"
         case .outliers: "outliers"
@@ -182,6 +189,7 @@ public enum DeepLinkRoute: Equatable, Sendable {
         case .props: "props"
         case .picksHold: "picks-hold"
         case .resetPassword: "reset-password"
+        case .story: "story"
         }
         return URL(string: "wagerproof://\(host)")!
     }

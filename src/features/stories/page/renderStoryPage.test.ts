@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { logoUrl, parseRecord, renderStoryNotFound, renderStoryPage, type StoryPayload } from './renderStoryPage';
+
+const pick = {
+  sport: 'nba', starts_at: '2026-12-30T01:10:00+00:00', matchup: 'MIL @ OKC',
+  away: { name: 'Milwaukee Bucks', abbr: 'MIL' }, home: { name: 'Oklahoma City Thunder', abbr: 'OKC' },
+  market: 'spread', side: 'away', line: 12.5, price: -111, period: 'full', player: null, title: 'Bucks Spread (+12.5)',
+};
+const story = (over: Partial<StoryPayload> = {}, facts: Record<string, unknown> = {}, situation = 'agent_consensus'): StoryPayload => ({
+  id: '7b0b7c1e-5c0b-4f5e-9b43-0d6e6e7b8a11', situation, title: 'Every agent is on the Bucks', published_at: '2026-12-29T21:40:00Z',
+  teaser: 'Something rare lined up tonight.', has_picks: true, picks_locked: false,
+  blocks: [
+    { type: 'read', paragraphs: ['Short read.'] },
+    { type: 'article', sections: [{ heading: 'What the edge is', paragraphs: ['Long article paragraph.'] }] },
+  ],
+  facts: { situation, subjects: [{ label: 'Milwaukee Bucks +12.5', game: 'MIL @ OKC', sport: 'nba', starts_at: pick.starts_at,
+    reasons: [{ kind: 'model', text: 'Agrees: our model (MIL +12.5)', agrees: true }, { kind: 'signal', text: 'Against: a signal', agrees: false }],
+    facts: { pick, agents_on_side: 28, agreement_pct: 100, record_wins: null, record_losses: null, ...facts } }] },
+  ...over,
+});
+const app = { mode: 'app' as const, url: 'https://wagerproof.bet/stories/x' };
+const web = { mode: 'web' as const, url: 'https://wagerproof.bet/stories/x' };
+
+describe('renderStoryPage', () => {
+  it('draws the play, the headline number and only the reasons that agree', () => {
+    const html = renderStoryPage(story(), app);
+    expect(html).toContain('Bucks Spread (+12.5)');
+    expect(html).toContain('>28</span><span class="txt">agents are on this pick');
+    expect(html).toContain('Our model (MIL +12.5)');
+    expect(html).not.toContain('Against: a signal');
+    expect(html).toContain('teamlogos/nba/500/mil.png');
+  });
+
+  it('gives the app the short read and the website the long article', () => {
+    expect(renderStoryPage(story(), app)).toContain('Short read.');
+    expect(renderStoryPage(story(), app)).not.toContain('Long article paragraph.');
+    const site = renderStoryPage(story(), web);
+    expect(site).toContain('Long article paragraph.');
+    expect(site).toContain('application/ld+json');
+    expect(site).toContain('<link rel="canonical" href="https://wagerproof.bet/stories/x">');
+  });
+
+  it('shows a locked reader the teaser and nothing about the bet', () => {
+    const html = renderStoryPage(story({ picks_locked: true, facts: null, blocks: [] }), web);
+    expect(html).toContain('Something rare lined up tonight.');
+    expect(html).toContain('Unlock the pick');
+    expect(html).not.toContain('The play');
+    expect(html).not.toContain('12.5');
+  });
+
+  it('leaves the play off an information-only story even though the facts carry one', () => {
+    const html = renderStoryPage(story({ has_picks: false }), app);
+    expect(html).not.toContain('The play');
+    expect(html).toContain('agents are on this pick');
+  });
+
+  it('never shows a losing or flat record', () => {
+    const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
+    expect(losing).not.toContain('4-9');
+    const flat = renderStoryPage(story({}, { season_wins: 5, season_losses: 5, signal_name: 'S', backtest_wins: 1049, backtest_losses: 871 }, 'hot_signal'), app);
+    expect(flat).not.toContain('5-5');
+    expect(flat).toContain('1,049-871');
+  });
+
+  it('reads an over/under spot record from the side being bet', () => {
+    const html = renderStoryPage(story({}, { kind: 'ou', spot: 'is_after_loss', direction: 'under', record: '4-12-0', team: 'Golden State' }, 'team_spot'), app);
+    expect(html).toContain('>12-4</span><span class="txt">to the under after a loss');
+  });
+
+  it('does not call a moneyline price change a move in points', () => {
+    const ml = renderStoryPage(story({}, { market: 'ml', move: -40, money_pct_on_money_side: 96, money_side: 'Ohio', public_side: 'ND State' }, 'sharp_split'), app);
+    expect(ml).toContain('96%');
+    expect(ml).not.toContain('40 points');
+    const spread = renderStoryPage(story({}, { market: 'spread', move: -1, money_pct_on_money_side: 82, money_side: 'Denver' }, 'sharp_split'), app);
+    expect(spread).toContain('1 point</span>');
+  });
+
+  it('escapes text that came from a person or a feed', () => {
+    const html = renderStoryPage(story({ title: '<script>alert(1)</script>' }), app);
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
+  });
+
+  it('falls back to initials for a school with no logo, and still renders an unknown trigger', () => {
+    expect(logoUrl('ncaab', { name: 'UTSA', abbr: null })).toBeNull();
+    expect(logoUrl('nba', { name: 'Utah Jazz', abbr: 'UTA' })).toContain('/utah.png');
+    expect(renderStoryPage(story({}, {}, 'something_new'), app)).toContain('Every agent is on the Bucks');
+  });
+
+  it('parses records and renders the not-found page', () => {
+    expect(parseRecord('1,049-871 (54.6%) backing road dogs')).toEqual([1049, 871]);
+    expect(parseRecord('n/a')).toBeNull();
+    expect(renderStoryNotFound()).toContain('noindex');
+  });
+
+  it('shows the pick of a story the owner wrote himself, and nothing when there is none', () => {
+    const own = { id: 'x', situation: 'custom', title: 'Why Boston is different at home', has_picks: true, picks_locked: false,
+      picks: [{ title: 'Celtics Moneyline (-250)' }], facts: { situation: 'custom', subjects: [] },
+      blocks: [{ type: 'read', paragraphs: ['First paragraph.', 'Second paragraph.'] }] };
+    const html = renderStoryPage(own as never, { mode: 'app', url: 'https://wagerproof.bet/stories/x' });
+    expect(html).toContain('Celtics Moneyline (-250)');
+    expect(html).toContain('Second paragraph.');
+    const info = renderStoryPage({ ...own, has_picks: false, picks: [] } as never, { mode: 'app', url: 'u' });
+    expect(info).not.toContain('The play');
+    const locked = renderStoryPage({ ...own, picks_locked: true, picks: [], blocks: [], facts: null, teaser: 'Inside.' } as never, { mode: 'app', url: 'u' });
+    expect(locked).not.toContain('Celtics');
+  });
+});

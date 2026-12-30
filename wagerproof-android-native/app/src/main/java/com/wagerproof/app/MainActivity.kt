@@ -40,7 +40,9 @@ class MainActivity : ComponentActivity() {
                 WagerproofTheme {
                     val achievementPreview = if (BuildConfig.DEBUG) intent.getStringExtra("achievement_preview") else null
                     val tierPreview = if (BuildConfig.DEBUG) intent.getStringExtra("tier_preview") else null
-                    if (tierPreview != null) com.wagerproof.app.features.paywall.TieredPaywallPreview(tierPreview,
+                    val storyPreview = if (BuildConfig.DEBUG) intent.getStringExtra("story_preview") else null
+                    if (storyPreview != null) com.wagerproof.app.features.stories.StoryIntroPreview(storyPreview, intent.getStringExtra("story_title"))
+                    else if (tierPreview != null) com.wagerproof.app.features.paywall.TieredPaywallPreview(tierPreview,
                         intent.getStringExtra("access_preview"), intent.getBooleanExtra("yearly", false))
                     else if (achievementPreview != null) com.wagerproof.app.features.achievements.AchievementPreview(achievementPreview)
                     else RootHost()
@@ -61,8 +63,9 @@ class MainActivity : ComponentActivity() {
         // FCM background notifications arrive as launcher extras. Accept only
         // known in-app destinations here, never an arbitrary URL from a push.
         if (intent?.action == Intent.ACTION_MAIN) {
-            val route = intent.getStringExtra("route")?.trim('/')
-            if (route in setOf("agents", "feed", "outliers")) {
+            val raw = intent.getStringExtra("route")
+            if (raw != null) {
+                val route = WagerproofMessagingService.pushRoute(raw, intent.getStringExtra("story_id"))
                 intent.removeExtra("route")
                 graph.rootRouter.handle(Uri.parse("wagerproof://$route"))
             }

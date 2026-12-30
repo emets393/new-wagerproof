@@ -1,9 +1,10 @@
 # 36. Edge Stories
 
 > **STATUS: PARTIALLY BUILT.** The detection layer and candidate queue below are written
-> and tested against live data, and the first two owner screens exist on iOS (see
-> "Owner screens"). Story writing (OpenAI), the writer chat, the send screen, the
-> user-facing story page and the push send are **not built** — the sections marked
+> and tested against live data. The owner inbox, trigger and writer-chat screens exist on
+> iOS, and the `story-writer` edge function is written but **not deployed** (see "Owner
+> screens" and "The writer"). The send screen, create-my-own, the user-facing story
+> page and the push send are **not built** — the sections marked
 > PROPOSAL describe intent, not code.
 >
 > **Installed 2026-12-29:** the detector functions (sports DB) and the tables + agent
@@ -95,6 +96,237 @@ name match), system-fired, Parlay God, receipts (needs published stories to grad
 but short team names for `sharp_split` and full names for `agent_consensus`, so those
 two do not yet count toward a stack.
 
+## The standard pick (`facts.pick`)
+
+Triggers key games by whatever their source uses (ESPN id, Action id, a team
+abbreviation), which the app cannot save or open. After scoring, the worker
+(`agents-v3/src/stories/picks.ts`) joins every trigger to the app's own game feed and
+writes one object into its fact sheet:
+
+| Field | Meaning |
+|---|---|
+| `game_id`, `game_key` | The feed's id; `game_key` is `<sport>|<id>`, the key the feed and Watchlist use |
+| `market`, `side`, `line`, `price` | `spread` / `moneyline` / `total` / `prop`; `away` / `home` / `over` / `under`; American odds |
+| `period` | `full` or `h1`. A first-half bet keeps its own line and never borrows the full-game one |
+| `player`, `prop_market` | Props only |
+| `title` | How it reads to a user: `Bucks Spread (+12.5)`, `Hawks Moneyline (-216)`, `Under 226.5 (-109)` |
+| `away`, `home`, `matchup`, `starts_at` | For the page header and the game link |
+
+Two sports-DB functions feed it: `story_slate_games` (the NBA, NCAAB and NFL feeds with
+current spread, total and moneylines) and `story_slate_prices` (Action's consensus spread
+and total with the price per side, matched to feed games by team name).
+
+Rules the code holds to:
+
+- **The pick is today's posted line, not the line the trigger saw** (owner call
+  2026-12-29). Agents and signals stay on their side when a line moves, and a user can
+  only bet what is posted now. Full-game spreads and totals take the consensus line and
+  its price, then the feed's line; the trigger's own number is the last resort and is
+  kept in `trigger_line` when it differs.
+- **Nothing is invented.** No game match means no `pick`. A game with no posted line, or a
+  moneyline with no price, gives a `pick` with the game but `market: null`.
+- **Odds are required only where they are the bet** (owner call 2026-12-29): a moneyline
+  or an anytime touchdown with no price is not a pick. A spread, total, first-half line
+  or other prop may show its number alone.
+- First-half bets keep the trigger's own line and have no price: no feed carries one.
+- A streak or spot is ridden: a run of losses or non-covers points at the other team.
+- Triggers with no bet of their own (birthday, star out) get the game and player only.
+
+On 2026-12-29's live triggers: 65 of 68 found their game, 56 got a full bet, 36 a price
+(the 20 without are 19 college first-half bets and one CFB pick).
+The misses were games with no line posted yet and three college games outside the feed.
+CFB agent picks keep their game id and line but have no feed row, so no price.
+
+## Audience and pick access
+
+Set per story on the **Audience** screen (`StoryAudienceView.swift`, from the writer chat)
+and stored on the `stories` row (migration `20261230100000_story_audience.sql`, installed).
+
+| Setting | Column | Values |
+|---|---|---|
+| Who gets the alert | `target_subscription` | `all`, `pro`, `free` |
+| Which phones | `target_platforms` | `ios`, `android` |
+| Include the pick | `include_picks` | off = information only |
+| Who sees the pick | `pick_access` | `pro` (default) or `everyone` |
+| Dramatic intro | `dramatic_intro` | off by default; on plays the hold-to-open intro first |
+| What the intro says | `intro_title` | free text, 1-24 characters, default `Big Play` |
+
+- **A story may have no pick.** `stories.picks` is each subject's `facts.pick`, snapshotted
+  when the story is first written; a birthday or an owner-written article leaves it empty.
+  Such a story has no Save pick button and nothing to lock.
+- **Locking is enforced by the database, not the app.** The story page is meant to be a
+  public web page too, so the `stories` table is admin-only and every other reader goes
+  through `get_story(id)`, callable signed out. When the pick is locked for the caller it
+  returns the headline and `teaser` only, with `picks_locked: true`: no picks, no fact
+  sheet and no write-up, since the write-up names the bet. Subscribers
+  (`profiles.subscription_active`) and admins get everything.
+- **The teaser** is written by the story writer alongside each draft and shown to the
+  owner in the chat. The guard rejects a teaser containing any number.
+
+Not built: the send itself. These settings are saved but nothing reads
+`target_subscription` / `target_platforms` yet.
+
+## Sending a story
+
+Migration `20261230130000_story_publish.sql` (installed in MAIN). A story's notification
+is an ordinary `push_broadcasts` row with `deep_link_route = 'story'` and
+`extra_data.story_id`, so it rides the existing leased sender, cron and kill switch
+(`cancel_push_broadcast`). No second sender exists.
+
+| Function | What it does |
+|---|---|
+| `prepare_story_broadcast(story)` | Admin. Creates or refreshes the story's DRAFT broadcast from its push text and audience. Sends nothing. |
+| `publish_story(story, notify default true)` | Admin. One transaction: story → `published`, trigger → `sent`, and (if `notify`) the broadcast is queued. Refuses a story that is not `ready`, so a second tap cannot send twice. |
+| `get_story(id)` | Now also returns a `ready` story to an admin, for previews and test notifications. |
+| `list_stories(limit)` | Public. Published stories, newest first: title, teaser, time. No picks. |
+
+On iPhone, `Admin/StorySendView.swift` ("Review & send" from the writer chat) shows the
+notification as it will land, who gets it with a live count, the pick's access and how it
+opens, then: Preview the story, Send a test to my phone, Send now (confirmed, with the
+count), or Publish without a notification. A tapped story notification reaches
+`AppDelegate`, becomes `DeepLinkRoute.story(id)` (`wagerproof://story/<id>`), and
+`MainTabView.openDeepLink` hands it to `StoryPresenter.open(id:)`. App builds from before
+stories read the unknown route as `feed` and open the home feed.
+
+The owner can rewrite the notification on that screen ("Edit the header and message":
+header up to 65 characters, message up to 240, live counts). It saves straight to
+`stories.push_title` / `push_body`, and what is stored is what sends. The writer's emoji
+rule does not apply to the owner's own wording. Asking the writer for another draft in
+the chat overwrites both lines again, so edit the notification last.
+
+**Not live, and not proven end to end.** The database functions were exercised inside
+rolled-back transactions (publish, refuse a second publish, queue for an audience, lock
+for anon). No story has been sent. Still needed before a real send works: the website
+deployed (the page the app loads), `admin-push-broadcast` redeployed for test sends to
+carry the story id, and an app build with this code. Preview:
+`-uiScreenshotMode mainTabs -offlineBackend -storySendPreview` (add `-storySendEditing`
+for the notification editor).
+
+### A story the owner writes himself
+
+`Admin/StoryComposeView.swift`, from the pencil button on the trigger inbox: headline, the
+story, and an optional pick typed as it should read ("Celtics Moneyline (-250)"). No pick
+means information only. Two ways on:
+
+- **Use my words** calls `create_manual_story(title, body, pick_title)` (migration
+  `20261230140000_story_manual.sql`, installed in MAIN). No model call. The story is
+  stored `source = 'manual'`, `situation = 'custom'`, `ready`, with blank lines as
+  paragraph breaks and a notification drafted from the headline and first paragraph, then
+  opens Review & send. When there is a pick, the teaser is a fixed neutral line, because
+  the opening paragraph may name the pick and the teaser is what a locked reader sees.
+- **Have AI write it from my notes** calls the writer's `start_manual` action and opens
+  the usual chat. His notes are the whole fact sheet. Needs `story-writer` deployed.
+
+The page draws a typed pick as its own "The play" card (it has no matchup to sit in, so
+no logos, and no Save pick or Open game in the app: a typed pick names no game).
+
+### The Stories list (iPhone)
+
+`Reader/StoryListView.swift`, opened from the side menu's "Stories" row
+(`MainTabStore.isStoriesPresented`). It reads `list_stories` and shows each story's type,
+title, teaser, age, and "Big play" / "Pick inside" tags. Tapping a row closes the list and
+then opens the story, because the reader is a full-screen cover on the same shell and iOS
+will not present one over an open sheet. Closing a story therefore returns to the tab, not
+the list. Only checked with sample rows (`-storyListPreview`); no story is published yet,
+so the real list is empty.
+
+## The story page
+
+One pure function, `src/features/stories/page/renderStoryPage.ts`, turns what `get_story`
+returns into a complete HTML page. `netlify/functions/story-page.mts` serves it at
+`/stories/<anything>-<story id>`, rendered on request rather than at build time like
+`/guides`, because a story has to exist the moment the owner sends it.
+
+| | In the apps (`?view=app`) | On the website |
+|---|---|---|
+| Words | the short `read` block | the long `article` block (falls back to `read`) |
+| Chrome | none (the app draws its own) | site header, sign-up card, Article JSON-LD, canonical |
+| Locked pick | app passes the user's token, so a subscriber sees it | teaser and "Unlock the pick" |
+
+The writer supplies sentences only. Every number and graphic is drawn from the story's
+fact sheet: agents count, hot-agent list, model card, signal record with last-10 dots,
+team-spot tally, streak game tiles, money meter, prop bar chart against the line, referee
+gauge, wind field. Rules the renderer enforces, each with a test: a record is drawn only
+when it is winning; an over/under spot record is read from the side being bet; a
+moneyline price change is never called a move in points; an information-only story shows
+no play even though its facts carry one; a locked reader's page contains nothing about
+the bet (the server sent no facts). `star_out` and `book_gap` have no graphic yet and
+render header, reasons and words only.
+
+**Not live:** the route ships with the website, so it exists only after this branch
+reaches production, and no story is published yet. Tests:
+`npx vitest run src/features/stories`.
+
+## Story reader (iOS)
+
+`Reader/StoryFlowView.swift` is a story from start to finish: the big-play intro when
+`dramatic_intro` is on, then the story page. `StoryPresenter.shared.current` is the one
+story on screen; the tab shell presents it full screen through the `StoryCover` modifier
+(`MainTabView`). The page loads underneath the intro, so it is ready when the intro ends.
+
+The page is a web page shown in the app (`Reader/StoryWebView.swift`, `WKWebView`) under a
+native header (close, address, share) and a native bottom bar. Links inside the page are
+refused so the user cannot wander off. The page never has to know it is in an app,
+because everything that touches the app is a native button:
+
+| Button | What it does |
+|---|---|
+| **Save pick** | `StoryPickActions.watchlistPick` turns the standard pick into a `WatchlistPick` with the same builders the game cards use, so a pick saved here and the same pick saved from its game card are one entry. Tapping again removes it. The button reads Saved from the Watchlist itself. Several picks: "Save all N picks". |
+| **Open game** | Closes the story and opens the game card (`MainTabView.openStoryGame`, matched on `game_key`). A game that is not on the loaded slate lands on that league's feed. |
+| **Open player** | For a prop: closes the story and opens the player's prop page (`tabStore.openProps`). |
+| **Unlock the pick** | Shown instead of Save pick when `get_story` returns `picks_locked`. Closes the story and opens the paywall. |
+
+A story about several games gets "Open games" and a chooser. An information-only story
+has no Save pick button.
+
+`StoryReaderService.fetch(id:)` reads a story through `get_story` into `StoryPage`.
+`StoryPresenter.open(id:)` does the same and loads the page from
+`wagerproof.bet/stories/<id>?view=app` with the user's token. **Nothing calls it yet:**
+there is no notification route and no published story, so the only caller of the flow is
+the preview, which shows a saved copy of a real rendered page. To watch it: launch with
+`-uiScreenshotMode mainTabs -offlineBackend -storyFlowPreview` (add
+`-storyRevealArt team|player|over|under`). The preview plays the intro and saves the pick
+by itself; Open game needs a tap.
+
+## Big-play intro (iOS)
+
+`Reader/StoryRevealView.swift`. Only for stories the owner switches it on for; every other
+alert opens the story directly. The sequence:
+
+1. The owner's phrase slams in while streaks race into the centre. It is `stories.intro_title`
+   (default "Big Play", 24 characters at most), set on the Audience screen with quick picks
+   for Big Play, Huge Edge, Major Insight, Sharp Alert and Lock In. The same phrase is the
+   small label above the prompt and above the pick.
+2. A charging core with **HOLD TO UNLOCK** in large type directly above it. The user
+   holds for three seconds: a 3-2-1 count replaces the bolt, the ring fills, rays lengthen,
+   streaks accelerate, the screen shakes harder and the haptic ticks tighten, with a thud
+   on each count. Letting go early resets it.
+3. It detonates: white flash, four shockwaves, 260 streaks.
+4. **The pick is the hero** ("THE PLAY" over the pick title), the headline is the tag line
+   under it, and a **Read the full story** button appears. There is no auto-advance: the
+   button is the only way on, so the pick stays up as long as they want it.
+
+The reveal carries one picture so a glance says what the play is (`StoryRevealView.Art`):
+a spread or moneyline shows the **team logo**, a player prop shows the **player's face**
+with a small over/under arrow, and a total shows **both teams' logos** (a total names no
+team, so without them nobody knows which game it is) with a **green up arrow** (over) or
+a **red down arrow** (under). The view takes image addresses; choosing them from a real pick is
+part of the notification wiring, which is not built.
+
+The hold is timed against the clock (`holdSeconds = 3`), not counted in timer ticks: a
+busy main thread fires the timer late, and counting ticks stretched it to about six
+seconds. Measured at 3.0s in a simulator recording.
+
+An information-only or locked story has no pick, so the headline is the hero. With Reduce
+Motion on, the field, flash and shake are dropped and the count and ring still work.
+The picture is chosen from the pick by `StoryPickActions.art`: team logos from the
+app's own logo tables (a school with no logo on file shows its short name), and the
+player's photo from today's prop boards (initials when the player is not on one). A story
+with several picks leads with the first and adds "+N more picks inside".
+
+**Not wired to a notification yet.** To watch it: launch with
+`-uiScreenshotMode mainTabs -offlineBackend -storyRevealPreview` (holds itself).
+
 ## Owner screens (iOS)
 
 Admin-only, reached from Developer settings → Stories → Story triggers. The row is
@@ -108,8 +340,42 @@ hidden unless `AdminModeStore.isAdmin`, and the tables are RLS-gated to admins a
 - `WagerproofServices/StoryAdminService.swift` reads and updates the tables directly;
   there is no RPC in front of them. Models are in `WagerproofModels/EdgeStory.swift`.
 
-Not built: notes to the writer, "Write it up", the chat, send, and create-my-own.
-Android has none of this yet.
+- The trigger screen also has the notes box and **Write it up**, which opens
+  `StoryWriterChatView.swift`: the owner's notes, each draft (headline, the notification
+  as it will arrive, the read), "Use this one" on earlier drafts, and a reply box.
+
+Not built: send, and create-my-own. Android has none of this yet.
+
+## The writer
+
+`supabase/functions/story-writer/` — JWT + `has_role('admin')`. **Written, not deployed**;
+until it is, Write it up fails with a function-not-found error. Needs `OPENAI_API_KEY`
+(already set for other functions); `STORY_WRITER_MODEL` overrides the default
+`gpt-5.6-luna`. It calls `/v1/responses` with a strict JSON schema.
+
+| Action | Body | Does |
+|---|---|---|
+| `start` | `candidate_id`, `notes` | Snapshots the fact sheet into `stories.facts`, writes the first draft. A trigger that already has a story continues its thread instead |
+| `reply` | `story_id`, `message` | Replays the thread and writes a new full draft |
+| `use_draft` | `story_id`, `message_id` | Makes an earlier draft the current one, no model call |
+
+Nothing calls it on a schedule: a story is written only when the owner asks.
+
+The model returns words only: `headline`, `push_title`, `push_body`, `read[]`, `note`.
+`guard.ts` then checks every digit in the draft against the fact sheet and the owner's
+notes (a share may be quoted as a percent from either side, a decimal rounded). A draft
+that fails gets one repair pass; whatever still fails is returned as `warnings` and shown
+to the owner in an amber card rather than hidden. Spelled-out numbers are not checked.
+Tests: `deno test supabase/functions/story-writer/guard.test.ts` (6).
+
+**Notification text.** The owner's rule is that every notification carries emojis and
+reads as a tagline people want to tap, without him asking. The prompt says so and the
+guard enforces it: `push_title` must start with an emoji and `push_body` must contain
+one, or the draft goes back for its one repair pass. `read` and `article` must have none.
+
+**Two lengths.** Each draft carries `read` (2-3 short paragraphs, shown in the apps) and
+`article` (4-6 headed sections, shown on the website). Both are held to the fact sheet's
+numbers. They are stored as two entries in `stories.blocks`.
 
 ## Agent combination triggers
 
@@ -212,3 +478,28 @@ are readable by any signed-in user.
 On 2026-12-29 `user_push_tokens` held 394 iOS tokens and 1 Android token. Android is
 not registering devices for push, so a story push would reach almost no Android users
 until that is fixed.
+
+## Android
+
+STATUS: the reader side is ported. The intro was run on an emulator (2026-12-29); the story
+page, Save pick, Open game and the Stories list are compile-checked only. The owner's
+screens are deliberately NOT ported: the owner runs everything from an iPhone.
+
+| Piece | Android | Where |
+|---|---|---|
+| Story notification opens the story | built | `WagerproofMessagingService.pushRoute`, `MainActivity`, `DeepLinkRoute.Story`, `RootHost` |
+| Story page inside the app (WebView, links refused, Share, Save pick, Unlock) | built | `features/stories/StoryFlowScreen.kt` |
+| Big-play intro (3-second hold, owner's phrase, burst, pick, button into the story) | built, with the pick picture (team logo; player face; both teams with a green up / red down arrow on totals). Plainer burst than iPhone | same file |
+| Stories list from the side menu | built | `features/stories/StoryListScreen.kt` |
+| Open game / Open player from a story | built | `openPick` in `StoryFlowScreen.kt` |
+| Owner screens (trigger inbox, writer chat, audience, review & send, write a story) | not ported, by the owner's choice | |
+
+**Android cannot receive any notification today.** Firebase is skipped when
+`app/google-services.json` is absent, the release workflow has never run, and hand builds
+had no such file: on 2026-12-29 `user_push_tokens` held one Android row (inactive)
+against 394 iOS. A signed release now fails to build without the file
+(`app/build.gradle.kts`). Getting Android users registered needs the file from the
+Firebase console and a new Play release.
+
+Debug preview of the intro: launch `MainActivity` with `--es story_preview team|player|over|under`
+and optionally `--es story_title 'Huge Edge'`.

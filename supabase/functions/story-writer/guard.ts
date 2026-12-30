@@ -1,0 +1,106 @@
+// Edge Stories — checks a draft before the owner ever sees it.
+//
+// Pure functions, no imports, so they run the same under Deno and in a unit
+// test. The rule they enforce is the one the retired widget-headline pipeline
+// broke: the model writes sentences, it never supplies a number. Every number
+// in a draft must already be in the fact sheet or in the owner's own notes.
+// See .claude/docs/36_edge_stories.md.
+
+export interface StoryDraft {
+  headline: string;
+  push_title: string;
+  push_body: string;
+  /** Two or three short paragraphs for the story page in the app. */
+  read: string[];
+  /** The longer version for the website. Absent on drafts written before it existed. */
+  article?: ArticleSection[];
+  /** Shown to non-subscribers when the pick is locked. Sells the story, never names the bet. */
+  teaser: string;
+  /** One line to the owner on what this draft does or changed. */
+  note: string;
+}
+
+export interface ArticleSection {
+  heading: string;
+  paragraphs: string[];
+}
+
+export const PUSH_TITLE_MAX = 65;
+export const PUSH_BODY_MAX = 240;
+
+/** True when the text opens with an emoji (a flag or a keycap counts). */
+export function startsWithEmoji(text: string): boolean {
+  return /^\s*(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u.test(text ?? '');
+}
+
+export function hasEmoji(text: string): boolean {
+  return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text ?? '');
+}
+
+export function articleText(draft: StoryDraft): string[] {
+  return (draft.article ?? []).flatMap((s) => [s.heading ?? '', ...(s.paragraphs ?? [])]);
+}
+
+/** Numbers as a reader sees them: "61-48" is 61 and 48, "+14.5" is 14.5, "56%" is 56. */
+export function numbersIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.replace(/[−–]/g, '-').matchAll(/\d+(?:\.\d+)?/g)) out.push(m[0]);
+  return out;
+}
+
+/**
+ * Numbers in the draft that the fact sheet and notes do not contain.
+ * The count of subjects is allowed ("3 games tonight"): it is a count of the sheet,
+ * not a stat. Spelled-out numbers are deliberately NOT checked — "two things going
+ * for it" is prose, and flagging it sent good drafts back for repair.
+ */
+export function unsupportedNumbers(draft: StoryDraft, factSheet: unknown, notes: string, subjectCount: number): string[] {
+  const allowed = new Set<string>();
+  const add = (n: string) => {
+    allowed.add(n);
+    const f = Number(n);
+    // 0.593 on the sheet supports "59%" and "59.3%"; 16.8 supports "17".
+    if (Number.isFinite(f)) {
+      allowed.add(String(Math.round(f)));
+      if (f > 0 && f < 1) {
+        allowed.add(String(Math.round(f * 100)));
+        allowed.add((f * 100).toFixed(1));
+        // A lean is quoted from the side that leans: 0.407 over is "59% under".
+        allowed.add(String(Math.round((1 - f) * 100)));
+      }
+      allowed.add(String(Math.abs(f)));
+    }
+  };
+  for (const n of numbersIn(JSON.stringify(factSheet ?? {}))) add(n);
+  for (const n of numbersIn(notes ?? '')) add(n);
+  allowed.add(String(subjectCount));
+
+  const text = [draft.headline, draft.push_title, draft.push_body, ...(draft.read ?? []), ...articleText(draft)].join(' \n ');
+  const bad = new Set<string>();
+  for (const n of numbersIn(text)) if (!allowed.has(n) && !allowed.has(String(Number(n)))) bad.add(n);
+  return [...bad];
+}
+
+/** Everything wrong with a draft, in words the model can act on. Empty = usable. */
+export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: string, subjectCount: number): string[] {
+  const problems: string[] = [];
+  if (!draft.headline?.trim()) problems.push('headline is empty');
+  if (!draft.push_title?.trim()) problems.push('push_title is empty');
+  if (!draft.push_body?.trim()) problems.push('push_body is empty');
+  if ([...(draft.push_title ?? '')].length > PUSH_TITLE_MAX) problems.push(`push_title is over ${PUSH_TITLE_MAX} characters`);
+  if ([...(draft.push_body ?? '')].length > PUSH_BODY_MAX) problems.push(`push_body is over ${PUSH_BODY_MAX} characters`);
+  // The notification is the only thing most people ever see. The owner's rule:
+  // it always carries emojis, without him having to ask.
+  if (draft.push_title?.trim() && !startsWithEmoji(draft.push_title)) problems.push('push_title must start with an emoji');
+  if (draft.push_body?.trim() && !hasEmoji(draft.push_body)) problems.push('push_body must include at least one emoji');
+  if (!draft.read?.length) problems.push('read has no paragraphs');
+  if (draft.article && draft.article.filter((s) => s.paragraphs?.length).length < 3) problems.push('article needs at least 3 sections with paragraphs');
+  if (hasEmoji(articleText(draft).join(' ')) || hasEmoji((draft.read ?? []).join(' '))) problems.push('no emojis in read or article');
+  if (!draft.teaser?.trim()) problems.push('teaser is empty');
+  // The teaser is what a locked-out reader sees. Any number in it is the line,
+  // the price or the record, so the simplest safe rule is: no numbers at all.
+  else if (numbersIn(draft.teaser).length) problems.push('teaser must not contain any number');
+  const bad = unsupportedNumbers(draft, factSheet, notes, subjectCount);
+  if (bad.length) problems.push(`these numbers are not in the fact sheet or the owner's notes: ${bad.join(', ')}`);
+  return problems;
+}

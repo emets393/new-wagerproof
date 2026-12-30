@@ -178,7 +178,11 @@ fun RootHost(modifier: Modifier = Modifier) {
                 resetPasswordPresented = true
             }
             router.phase == RootRouter.Phase.Ready -> {
-                router.consumePendingDeepLink()?.let { route -> graph.mainTab.apply(route) }
+                router.consumePendingDeepLink()?.let { route ->
+                    // A story opens over the shell; every other route picks a tab.
+                    if (route is DeepLinkRoute.Story) com.wagerproof.app.features.stories.StoryPresenter.open(route.id)
+                    else graph.mainTab.apply(route)
+                }
             }
         }
     }

@@ -13,6 +13,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildAgentCombos, type AgentMajority, type SignalSide } from "./agentCombos";
+import { attachPicks, priceSlate, type SlateGame, type SlatePriceRow } from "./picks";
 import { scoreDetections, type TeamDirectoryRow } from "./scoring";
 
 export interface Detection {
@@ -151,6 +152,23 @@ export async function runStoryDetectors(opts: { date?: string; days?: number } =
     })()
   );
 
+  // The app's own game feed, so every trigger can carry a pick the app can save.
+  // A failure here is not fatal: triggers still ingest, just without `facts.pick`.
+  let slate: SlateGame[] = [];
+  let slatePrices: SlatePriceRow[] = [];
+  jobs.push(
+    (async () => {
+      const { data, error } = await cfb.rpc("story_slate_games", args);
+      if (error) failed.push({ situation: "slate_games", error: error.message });
+      else slate = (data ?? []) as SlateGame[];
+    })(),
+    (async () => {
+      const { data, error } = await cfb.rpc("story_slate_prices", args);
+      if (error) failed.push({ situation: "slate_prices", error: error.message });
+      else slatePrices = (data ?? []) as SlatePriceRow[];
+    })()
+  );
+
   await Promise.all(jobs);
 
   if (majorities && signalSides) {
@@ -158,7 +176,7 @@ export async function runStoryDetectors(opts: { date?: string; days?: number } =
     rows.push(...buildAgentCombos(majorities, signalSides, today));
   }
 
-  const scored = scoreDetections([...rows, ...evidence], directory);
+  const scored = attachPicks(scoreDetections([...rows, ...evidence], directory), priceSlate(slate, slatePrices));
 
   // ranSituations tells the ingest which situations it may mark "stopped
   // firing". A detector that errored is left out, so its existing candidates
