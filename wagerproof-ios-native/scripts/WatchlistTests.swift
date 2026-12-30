@@ -249,10 +249,11 @@ private func checkPropAndTicketResults() throws {
 
 private func checkCoverage() throws {
     func link(_ book: BetslipBook, _ id: String, point: Double? = nil, market: String = "h2h",
-              selection: String = "home", player: String = "", valid: Bool = true) throws -> BetslipLinkRow {
+              selection: String = "home", player: String = "", valid: Bool = true, price: Int? = nil) throws -> BetslipLinkRow {
         var data: [String: Any] = ["bookmaker_key": book.rawValue, "selection": selection, "market": market,
                                   "player": player, "link": "https://example.org/?marketId=1&selectionId=\(id)", "sid": valid ? id : ""]
         if let point { data["point"] = point }
+        if let price { data["price"] = price }
         return try JSONDecoder().decode(BetslipLinkRow.self, from: JSONSerialization.data(withJSONObject: data))
     }
     let full = (1...4).map { pick("ML \($0)", game: "g\($0)", price: -110) }
@@ -274,12 +275,22 @@ private func checkCoverage() throws {
     try equal(offer.omitted, [half], "first half stays out of full game")
     try equal(offer.issues[half.id], .missing, "first half links are separate")
     let period = try link(.draftkings, "period", point: 21.5, market: "totals_h1", selection: "over")
-    let changed = try link(.fanduel, "moved", point: 22.5, market: "totals_h1", selection: "over")
+    let changed = try link(.fanduel, "moved", point: 22.5, market: "totals_h1", selection: "over", price: -114)
     links["g5"]?.append(contentsOf: [period, changed])
     try equal(coverage().selected.rows.last?.sid, "period", "recover exact legacy first half")
-    try equal(coverage(.fanduel).selected.issues[half.id], .moved, "do not chase moved half line")
-    try equal(coverage(.fanduel).selected.warning(for: half), "FanDuel now 22.5 · Estimate only", "explain missing leg")
-    try equal(coverage(.draftkings).selected.warning(for: half), nil, "only the changed book gets a warning")
+    let fd = coverage(.fanduel).selected
+    try equal(fd.count, 5, "keep the moved first half in the parlay")
+    try equal(fd.lineChanges[half.id], "22.5", "show the new threshold")
+    try expect(fd.url?.query?.contains("selectionIds=fd0,fd1,fd2,fd3,moved") == true, "outgoing FanDuel parlay includes moved outcome")
+    try equal(coverage(.draftkings).selected.lineChanges[half.id], nil, "line display follows the book")
+    try equal(fd.priced(half).price, -114, "use sportsbook odds")
+    try equal(half.price, -110, "preserve stored odds")
+    let priced = picks.map(fd.priced)
+    let estimate = WatchlistEstimate(priced)
+    try close(estimate.decimal, pow(1 + 100.0 / 110, 4) * (1 + 100.0 / 114), "combined estimate uses new odds")
+    let shared = WatchlistShare.text(priced, estimate: estimate, wager: 10, price: price,
+                                     lineChanges: fd.lineChanges, priceSource: fd.priceSource) { _ in "Today" }
+    try expect(shared.contains("Over 21.5 1H → now 22.5 (-114)"), "share uses updated threshold")
     try equal(pick("KC Over 21.5 1H", game: "g5", price: -110, market: .custom, side: .over).linkTarget?.market,
               nil, "team total must not become game total")
     try equal(pick("Under 21.5 1H", game: "g5", price: -110, market: .custom, side: .over).linkTarget?.market,
@@ -301,7 +312,19 @@ private func checkCoverage() throws {
     }
     try equal(single().count, 1, "exact line")
     links["g5"] = [try link(.draftkings, "moved", point: 22.5, market: "totals", selection: "over")]
-    try equal(single().issues[total.id], .moved, "changed line is not the saved pick")
+    try equal(single().rows.first?.sid, "moved", "use new total")
+    links["g5"]?.append(try link(.draftkings, "alternate", point: 23.5, market: "totals", selection: "over"))
+    try equal(single().count, 0, "do not guess among alternate lines")
+    links["g5"]?.append(try link(.draftkings, "exact", point: 21.5, market: "totals", selection: "over"))
+    try equal(single().rows.first?.sid, "exact", "prefer exact match when available")
+    links["g5"] = [try link(.draftkings, "under", point: 22.5, market: "totals", selection: "under")]
+    try equal(single().count, 0, "do not change direction")
+    links["g5"] = [try link(.draftkings, "empty", market: "totals", selection: "over")]
+    try equal(single().count, 0, "never substitute a missing threshold")
+    let spread = pick("BUF +3", game: "g5", price: -110, market: .spread, side: .home, line: 3)
+    links["g5"] = [try link(.draftkings, "spread", point: 2.5, market: "spreads")]
+    let spreadOffer = WatchlistCoverage.Offer(book: .draftkings, picks: [spread], links: links, failed: [])
+    try equal(spreadOffer.lineChanges[spread.id], "+2.5", "retain the sign on positive spreads")
     links["g5"] = [try link(.draftkings, "bad", point: 21.5, market: "totals", selection: "over", valid: false)]
     try equal(single().url, nil, "missing id")
     let all = WatchlistCoverage(picks: full, links: links, failed: [], chosen: nil, preferred: .fanduel).selected
@@ -316,6 +339,11 @@ private func checkCoverage() throws {
     try equal(partial.rows.first?.sid, "ast", "player market matches")
     try equal(partial.url?.absoluteString, partial.rows.first?.link, "one remaining leg uses single URL")
     try expect(partial.partial, "one of two still requires review")
+    links["pg"] = [try link(.draftkings, "other", point: 4.5, market: "player_assists", selection: "under", player: "Other"),
+                   try link(.draftkings, "ast2", point: 4.5, market: "player_assists", selection: "under", player: "Marcus Smart")]
+    let propOffer = WatchlistCoverage.Offer(book: .draftkings, picks: [player], links: links, failed: [])
+    try equal(propOffer.rows.first?.sid, "ast2", "moved player prop stays on the same player")
+    try equal(propOffer.lineChanges[player.id], "4.5", "prop shows updated line")
     let malformed = try JSONDecoder().decode(BetslipLinkRow.self, from: Data(#"{"bookmaker_key":"fanduel","market":"h2h","selection":"home","sid":"broken","link":"https://example.org/"}"#.utf8))
     links["g1"] = [malformed]
     let combo = WatchlistCoverage.Offer(book: .fanduel, picks: full, links: links, failed: [])

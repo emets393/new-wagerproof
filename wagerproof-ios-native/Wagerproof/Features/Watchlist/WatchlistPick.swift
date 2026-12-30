@@ -225,7 +225,8 @@ enum WatchlistWager {
 enum WatchlistShare {
     /// `when` must always name the day, because the text is read later.
     static func text(_ picks: [WatchlistPick], estimate: WatchlistEstimate, wager: Int,
-                     price: (Int) -> String, when: (WatchlistPick) -> String) -> String {
+                     price: (Int) -> String, lineChanges: [String: String] = [:],
+                     priceSource: String = "saved prices", when: (WatchlistPick) -> String) -> String {
         func leg(_ pick: WatchlistPick, _ mark: String) -> String {
             let context = [pick.matchup, pick.sportLabel, when(pick)].filter { !$0.isEmpty }.joined(separator: " · ")
             if let ticket = pick.sameGameTicket {
@@ -234,7 +235,8 @@ enum WatchlistShare {
                 return "\(mark) \(pick.title)\n   \(context)\n\(lines)\n   Individual prices\(source). No combined quote."
             }
             let odds = pick.price.map { " (\(price($0)))" } ?? ""
-            return "\(mark) \(pick.title)\(odds)" + (context.isEmpty ? "" : "\n   \(context)")
+            let change = lineChanges[pick.id].map { " → now \($0)" } ?? ""
+            return "\(mark) \(pick.title)\(change)\(odds)" + (context.isEmpty ? "" : "\n   \(context)")
         }
         let counted = picks.filter { estimate.countedIDs.contains($0.id) }
         let others = picks.filter { !estimate.countedIDs.contains($0.id) }
@@ -254,7 +256,7 @@ enum WatchlistShare {
             parts.append("\(heading):\n" + others.map { leg($0, "•") }.joined(separator: "\n"))
         }
         parts.append(counted.isEmpty ? "Check current prices at your sportsbook."
-            : "Worked out from saved prices. Not a sportsbook quote or a prediction. Check current prices at your sportsbook.")
+            : "Worked out from \(priceSource). Not a sportsbook quote or a prediction. Check current prices at your sportsbook.")
         return parts.joined(separator: "\n\n")
     }
 }

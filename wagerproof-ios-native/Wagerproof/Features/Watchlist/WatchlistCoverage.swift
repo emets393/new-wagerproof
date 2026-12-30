@@ -56,11 +56,10 @@ extension WatchlistPick {
 }
 
 /// One snapshot drives the picker, the badges and the actual outgoing URL.
-/// Only the user's counted picks participate. A book never changes the estimate.
+/// Each offer keeps the saved selection separate from the book's current line and price.
 struct WatchlistCoverage {
     enum Issue: String {
         case unsupported = "Link unavailable"
-        case moved = "Line changed"
         case missing = "No link at this book"
         case failed = "Couldn’t check link"
         case incompatible = "Can’t combine at this book"
@@ -71,15 +70,23 @@ struct WatchlistCoverage {
         let included: [WatchlistPick]
         let omitted: [WatchlistPick]
         let issues: [String: Issue]
-        private var movedLines: [String: Double] = [:]
+        let lineChanges: [String: String]
+        private let quotes: [String: BetslipLinkRow]
 
-        func warning(for pick: WatchlistPick) -> String? {
-            guard let issue = issues[pick.id] else { return nil }
-            guard issue == .moved else { return issue.rawValue }
-            guard let point = movedLines[pick.id] else { return "Line changed · Estimate only" }
-            let sign = point > 0 && pick.linkTarget?.market.hasPrefix("spreads") == true ? "+" : ""
-            let value = point.formatted(.number.precision(.fractionLength(0...3)))
-            return "\(book.title) now \(sign)\(value) · Estimate only"
+        /// Only presentation copies get the book's price. Saved picks retain
+        /// their original identity, selection and grading threshold.
+        func priced(_ pick: WatchlistPick) -> WatchlistPick {
+            guard let row = quotes[pick.id], let price = WatchlistPick.valid(row.price) else { return pick }
+            var copy = pick
+            copy.price = price
+            copy.priceAt = row.updatedAt
+            return copy
+        }
+
+        var priceSource: String {
+            let count = rows.filter { WatchlistPick.valid($0.price) != nil }.count
+            if count == 0 { return "saved prices" }
+            return count == total ? "\(book.title) prices" : "\(book.title) prices where available, otherwise saved prices"
         }
 
         let rows: [BetslipLinkRow]
@@ -108,19 +115,17 @@ struct WatchlistCoverage {
                     market: pick.market == .prop ? "prop" : target.market, selection: target.side.rawValue,
                     player: prop?.first.map(String.init), propMarket: prop?.last.map(String.init)
                 )
-                // The feed may replace a saved line with a new main line. Never
-                // silently send a different spread, total or player threshold.
-                let exact = candidates.filter { target.line == $0.point }
-                guard let row = exact.first(where: { row in
+                // The feed has one main line per book, period, market, player and
+                // side. Prefer an exact line if present. Never guess among alternates.
+                let usable = candidates.filter { row in
                     guard let url = BetslipLinksService.url(book: book.rawValue, legs: [row]) else { return false }
                     return url.scheme == "https" && url.host != nil
-                }) else {
-                    if exact.isEmpty, let current = candidates.first?.point, target.line != nil {
-                        movedLines[pick.id] = current
-                        issues[pick.id] = .moved
-                    } else {
-                        issues[pick.id] = .missing
-                    }
+                }
+                let exact = usable.first { target.line == $0.point }
+                let current = usable.count == 1 && target.line != nil && usable.first?.point?.isFinite == true
+                    ? usable.first : nil
+                guard let row = exact ?? current else {
+                    issues[pick.id] = .missing
                     continue
                 }
                 matches.append((pick, row))
@@ -139,6 +144,12 @@ struct WatchlistCoverage {
                 for (pick, _) in matches { issues[pick.id] = .incompatible }
                 matches.removeAll()
             }
+            quotes = Dictionary(uniqueKeysWithValues: matches.map { ($0.0.id, $0.1) })
+            lineChanges = Dictionary(uniqueKeysWithValues: matches.compactMap { pick, row -> (String, String)? in
+                guard let point = row.point, point != pick.linkTarget?.line else { return nil }
+                let sign = point > 0 && row.market.hasPrefix("spreads") ? "+" : ""
+                return (pick.id, sign + point.formatted(.number.precision(.fractionLength(0...3))))
+            })
             self.url = url
             self.issues = issues
             included = matches.map { $0.0 }
