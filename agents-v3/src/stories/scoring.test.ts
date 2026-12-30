@@ -25,11 +25,18 @@ describe("propKey", () => {
 });
 
 describe("scoreDetections", () => {
-  it("ranks a matchup-edge story by how many pieces of context agree", () => {
+  it("scores every piece of a matchup edge, so three agreeing pieces outranks a lone trigger", () => {
+    const piece = { piece: "vs_opponent", direction: "under", hits: 3, games: 4 };
     const mk = (id: string, n: number) => det({ situation: "prop_context", subject_key: `nba:${id}:player_rebounds`,
-      game_label: "CLE @ BOS", score: n, facts: { player: `Player ${id}`, market: "player_rebounds", direction: "under", pieces_count: n } });
-    const rows = scoreDetections([mk("1", 3), mk("2", 5)], DIR);
-    expect(byKey(rows, "nba:2:player_rebounds").score).toBeGreaterThan(byKey(rows, "nba:1:player_rebounds").score);
+      game_label: "CLE @ BOS", score: n, facts: { player: `Player ${id}`, market: "player_rebounds", market_label: "Rebounds",
+        direction: "under", opponent: "BOS", position: "G", pieces_count: n,
+        pieces: [{ piece: "position_allowed", direction: "under", rank: 29, teams: 30 }, ...Array(n - 1).fill(piece)] } });
+    const rows = scoreDetections([mk("1", 3), mk("2", 4)], DIR);
+    const three = byKey(rows, "nba:1:player_rebounds"), four = byKey(rows, "nba:2:player_rebounds");
+    expect(three.priority).toBeGreaterThanOrEqual(60);
+    expect(four.priority).toBeGreaterThanOrEqual(three.priority + 8);
+    expect(three.confluence).toHaveLength(3);
+    expect(three.confluence.map((c) => c.text)).toContain("Agrees: BOS allow the 2nd fewest rebounds to guards");
   });
 
   it("lifts a prop streak when a flag on the same player points the same way", () => {
