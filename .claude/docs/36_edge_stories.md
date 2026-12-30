@@ -285,11 +285,12 @@ returns into a complete HTML page. `netlify/functions/story-page.mts` serves it 
 `/stories/<anything>-<story id>`, rendered on request rather than at build time like
 `/guides`, because a story has to exist the moment the owner sends it.
 
-| | In the apps (`?view=app`) | On the website |
-|---|---|---|
-| Words | the short `read` block | the long `article` block (falls back to `read`) |
-| Chrome | none (the app draws its own) | site header, sign-up card, Article JSON-LD, canonical |
-| Locked pick | app passes the user's token, so a subscriber sees it | teaser and "Unlock the pick" |
+Both native readers load the same responsive blog post as the website. The canonical
+URL is `/stories/<id>`. Legacy links with `?view=app` return the same markup. Posts
+use the long article, falling back to the read block for manual and older stories.
+The archive at `/stories/` and its sitemap at `/stories/sitemap.xml` use the latest
+100 published summaries. The app passes the user's token for protected picks.
+Post responses are private and never cached. The public archive uses anonymous access.
 
 The writer supplies sentences only. Every number and graphic is drawn from the story's
 fact sheet: agents count, hot-agent list, model card, signal record with last-10 dots,
@@ -313,8 +314,7 @@ story on screen; the tab shell presents it full screen through the `StoryCover` 
 (`MainTabView`). The page loads underneath the intro, so it is ready when the intro ends.
 
 The page is a web page shown in the app (`Reader/StoryWebView.swift`, `WKWebView`) under a
-native header (close, address, share) and a native bottom bar. Links inside the page are
-refused so the user cannot wander off. The page never has to know it is in an app,
+native header (close, address, share) and a native bottom bar. Tapped HTTPS links open externally without the reader token. The page never has to know it is in an app,
 because everything that touches the app is a native button:
 
 | Button | What it does |
@@ -329,9 +329,11 @@ has no Save pick button.
 
 `StoryReaderService.fetch(id:)` reads a story through `get_story` into `StoryPage`.
 `StoryPresenter.open(id:)` does the same and loads the page from
-`wagerproof.bet/stories/<id>?view=app` with the user's token. **Nothing calls it yet:**
-there is no notification route and no published story, so the only caller of the flow is
-the preview, which shows a saved copy of a real rendered page. To watch it: launch with
+`wagerproof.bet/stories/<id>` with the user's token. Notification taps and the
+Stories list both use this presenter. In Debug builds, Settings → Test Edge Story
+on this iPhone schedules a local notification with an offline article fixture.
+This tests the hold, reveal and reader independently of APNs and publication.
+For an automated preview, launch with
 `-uiScreenshotMode mainTabs -offlineBackend -storyFlowPreview` (add
 `-storyRevealArt team|player|over|under`). The preview plays the intro and saves the pick
 by itself; Open game needs a tap.
@@ -421,8 +423,8 @@ reads as a tagline people want to tap, without him asking. The prompt says so an
 guard enforces it: `push_title` must start with an emoji and `push_body` must contain
 one, or the draft goes back for its one repair pass. `read` and `article` must have none.
 
-**Two lengths.** Each draft carries `read` (2-3 short paragraphs, shown in the apps) and
-`article` (4-6 headed sections, shown on the website). Both are held to the fact sheet's
+**Two lengths.** Each draft carries `read` (2-3 short paragraphs, used as a fallback) and
+`article` (4-6 headed sections, shown in all readers). Both are held to the fact sheet's
 numbers. They are stored as two entries in `stories.blocks`.
 
 ## Agent combination triggers

@@ -18,8 +18,8 @@ const story = (over: Partial<StoryPayload> = {}, facts: Record<string, unknown> 
     facts: { pick, agents_on_side: 28, agreement_pct: 100, record_wins: null, record_losses: null, ...facts } }] },
   ...over,
 });
-const app = { mode: 'app' as const, url: 'https://wagerproof.bet/stories/x' };
-const web = { mode: 'web' as const, url: 'https://wagerproof.bet/stories/x' };
+const app = { url: 'https://wagerproof.bet/stories/x' };
+const web = { url: 'https://wagerproof.bet/stories/x' };
 
 describe('renderStoryPage', () => {
   it('draws the play, the headline number and only the reasons that agree', () => {
@@ -31,9 +31,9 @@ describe('renderStoryPage', () => {
     expect(html).toContain('teamlogos/nba/500/mil.png');
   });
 
-  it('gives the app the short read and the website the long article', () => {
-    expect(renderStoryPage(story(), app)).toContain('Short read.');
-    expect(renderStoryPage(story(), app)).not.toContain('Long article paragraph.');
+  it('renders the full blog post for every reader', () => {
+    expect(renderStoryPage(story(), app).split('<body>')[1]).not.toContain('Short read.');
+    expect(renderStoryPage(story(), app)).toContain('BlogPosting');
     const site = renderStoryPage(story(), web);
     expect(site).toContain('Long article paragraph.');
     expect(site).toContain('application/ld+json');
@@ -131,12 +131,12 @@ describe('renderStoryPage', () => {
     const own = { id: 'x', situation: 'custom', title: 'Why Boston is different at home', has_picks: true, picks_locked: false,
       picks: [{ title: 'Celtics Moneyline (-250)' }], facts: { situation: 'custom', subjects: [] },
       blocks: [{ type: 'read', paragraphs: ['First paragraph.', 'Second paragraph.'] }] };
-    const html = renderStoryPage(own as never, { mode: 'app', url: 'https://wagerproof.bet/stories/x' });
+    const html = renderStoryPage(own as never, { url: 'https://wagerproof.bet/stories/x' });
     expect(html).toContain('Celtics Moneyline (-250)');
     expect(html).toContain('Second paragraph.');
-    const info = renderStoryPage({ ...own, has_picks: false, picks: [] } as never, { mode: 'app', url: 'u' });
+    const info = renderStoryPage({ ...own, has_picks: false, picks: [] } as never, { url: 'u' });
     expect(info).not.toContain('The play');
-    const locked = renderStoryPage({ ...own, picks_locked: true, picks: [], blocks: [], facts: null, teaser: 'Inside.' } as never, { mode: 'app', url: 'u' });
+    const locked = renderStoryPage({ ...own, picks_locked: true, picks: [], blocks: [], facts: null, teaser: 'Inside.' } as never, { url: 'u' });
     expect(locked).not.toContain('Celtics');
   });
 });

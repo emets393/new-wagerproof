@@ -80,6 +80,9 @@ struct SettingsView: View {
         string: "https://apps.apple.com/app/id6757089957?action=write-review"
     )!
 
+    #if DEBUG
+    @State private var localStoryStatus = "Test Edge Story on this iPhone"
+    #endif
     var body: some View {
         // No `NavigationStack` here — Settings is pushed onto the active tab's
         // stack (see MainTabToolbar.wagerProofSettingsDestination), so wrapping
@@ -87,6 +90,15 @@ struct SettingsView: View {
         // pops it.
         ScrollView {
             VStack(spacing: 0) {
+                #if DEBUG
+                Button(localStoryStatus) {
+                    Task { @MainActor in
+                        localStoryStatus = await AppDelegate.scheduleLocalStory()
+                        try? await Task.sleep(nanoseconds: 9_000_000_000)
+                        localStoryStatus = "Test Edge Story on this iPhone"
+                    }
+                }.buttonStyle(.borderedProminent).padding()
+                #endif
                 AchievementDiscoverySection().padding(.horizontal, Spacing.lg)
 
                 claudeConnectorSection

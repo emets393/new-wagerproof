@@ -113,8 +113,6 @@ object StoryReaderService {
 
 object StoryLinks {
     fun page(id: String) = "https://wagerproof.bet/stories/$id"
-    /** The same page without the site's own header and footer, for the in-app reader. */
-    fun appPage(id: String) = "${page(id)}?view=app"
 }
 
 /** Holds the story being shown over the shell. A tapped notification and the Stories list both land here. */

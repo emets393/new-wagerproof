@@ -130,10 +130,15 @@ private fun StoryWebPage(id: String, modifier: Modifier) {
             // The weather graphic is animated SVG; nothing on the page needs more.
             settings.javaScriptEnabled = true
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    request.url != Uri.parse(StoryLinks.appPage(id))
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url == Uri.parse(StoryLinks.page(id))) return false
+                    if (request.isForMainFrame && request.hasGesture() && request.url.scheme == "https") {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+                    }
+                    return true
+                }
             }
-            loadUrl(StoryLinks.appPage(id), token?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap())
+            loadUrl(StoryLinks.page(id), token?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap())
         }
     })
 }

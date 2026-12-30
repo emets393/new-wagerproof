@@ -5,10 +5,11 @@ import WagerproofModels
 /// One sample story for the `-storyWebPreview` and `-storyFlowPreview` targets. The
 /// real reader loads the published page by address; nothing ships from this file.
 enum StoryWebSample {
-    /// Output of `renderStoryPage` (app mode) for a real 2026-12-29 trigger, so the
-    /// preview shows exactly what the website route will serve.
+    static let testID = "7B0B7C1E-5C0B-4F5E-9B43-0D6E6E7B8A11"
+
+    /// Offline fixture produced by the same blog renderer as the live route.
     static let html = #"""
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Every agent betting this spread is on the Bucks</title><meta name="description" content="Our agents rarely agree this completely. All 28 that bet this spread took the points with Milwaukee."><link rel="canonical" href="https://wagerproof.bet/stories/sample"><meta property="og:type" content="article"><meta property="og:title" content="Every agent betting this spread is on the Bucks"><meta property="og:description" content="Our agents rarely agree this completely. All 28 that bet this spread took the points with Milwaukee."><meta property="og:url" content="https://wagerproof.bet/stories/sample"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#0A0A0A"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Every agent betting this spread is on the Bucks | WagerProof</title><meta name="description" content="All 28 agents took Milwaukee with the points in Oklahoma City. Here’s what that agreement tells us, and where it stops."><link rel="canonical" href="https://wagerproof.bet/stories/7b0b7c1e-5c0b-4f5e-9b43-0d6e6e7b8a11"><meta property="og:type" content="article"><meta property="og:title" content="Every agent betting this spread is on the Bucks"><meta property="og:description" content="All 28 agents took Milwaukee with the points in Oklahoma City. Here’s what that agreement tells us, and where it stops."><meta property="og:url" content="https://wagerproof.bet/stories/7b0b7c1e-5c0b-4f5e-9b43-0d6e6e7b8a11"><meta name="twitter:card" content="summary"><meta name="theme-color" content="#f8f9f6"><style>
 :root{--green:#22C55E;--ink:#F8FAFC;--mute:#94A3B8;--card:#141414;--edge:#262626}
 *{box-sizing:border-box}html,body{margin:0;background:#0A0A0A;color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:620px;margin:0 auto;padding:22px 18px 40px;display:flex;flex-direction:column;gap:14px}
@@ -44,7 +45,58 @@ h2{margin:0 0 8px;font-size:20px;line-height:1.25;font-weight:800;letter-spacing
 .also{font-size:13px;font-weight:700;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin-top:8px}
 .foot{font-size:11px;color:var(--mute);text-align:center;padding-top:2px}
 nav{max-width:620px;margin:0 auto;padding:14px 18px 0;display:flex;align-items:center;justify-content:space-between}nav a{color:var(--ink);text-decoration:none;font-weight:800;font-size:17px}nav a.small{font-size:13px;font-weight:600;color:var(--mute)}
-</style></head><body><main><div class="meta"><span class="chip" style="color:#A855F7;border-color:#A855F7">AGENT CONSENSUS</span><span class="when">NBA · Tue, Dec 29, 8:10 PM ET</span></div><h1>Every agent betting this spread is on the Bucks</h1><section class="card"><div class="teams"><span class="badge" style="width:34px;height:34px"><img src="https://a.espncdn.com/i/teamlogos/nba/500/mil.png" alt="Milwaukee Bucks logo" width="27" height="27"></span><span>Bucks</span><span class="at">at</span><span class="badge" style="width:34px;height:34px"><img src="https://a.espncdn.com/i/teamlogos/nba/500/okc.png" alt="Oklahoma City Thunder logo" width="27" height="27"></span><span>Thunder</span></div><div class="sub">Spread</div><div class="play"><div><div class="kicker green">The play</div><div class="pick">Bucks Spread (+12.5)</div></div><span class="price">−111</span></div></section><section class="card"><div class="kicker">The agents</div><div class="big"><span class="num" style="color:#22C55E">28</span><span class="txt">agents are on this pick</span></div><p class="sub">Every agent betting this market took the same side.</p></section><section class="card"><div class="kicker">What else points this way</div><div class="row top"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="grow">Our model (MIL +12.5)</span></div><div class="row top"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="grow">3 hot agents on the same pick (9-6 over the last 10 days)</span></div><div class="row top"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="grow">2 of the 2 top agents betting this are on this side (Jacob, PG NBA)</span></div></section><section class="card"><div class="kicker">The read</div><p class="body">Our agents rarely agree this completely. All 28 that bet this spread took the points with Milwaukee.</p><p class="body">Our own model lands on the same side, and so do 3 of the hottest agents on the board.</p></section><div class="foot">Numbers as of Tue, Dec 29, 4:40 PM ET. Lines move.</div></main></body></html>
+/* Editorial layout shared by the web and both embedded readers. */
+:root{--paper:#f8f9f6;--body:#28352e;--secondary:#57675f;--brand:#087748;--rule:#dae2dc}
+body,html{background:var(--paper);color:#101d16}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+nav{max-width:1080px;padding:20px 22px;border-bottom:1px solid var(--rule);gap:16px}
+nav a{color:inherit;letter-spacing:-.045em}nav a.small{color:var(--brand);letter-spacing:0}
+nav a span{color:var(--brand)}
+main{display:block;max-width:1080px;padding:clamp(28px,5vw,72px) 20px 64px}
+header{max-width:780px;margin:auto}
+.meta{color:var(--brand);font-size:11px;letter-spacing:.12em;font-weight:760}
+.meta .when{color:var(--secondary);letter-spacing:0}
+h1,h2,.dek{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+h1{font-size:clamp(31px,4.2vw,52px);line-height:1.06;letter-spacing:-.048em;margin:18px 0;text-wrap:balance}
+.dek{font-size:clamp(17px,2vw,21px);line-height:1.5;color:var(--secondary);margin:0}
+.byline{display:flex;align-items:center;gap:12px;margin-top:24px;font-size:14px;font-weight:680}
+.byline small{display:block;color:var(--secondary);font-size:13px;font-weight:450;margin-top:3px}
+.seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;color:#64f6ae;border-radius:50%;font-size:22px;font-weight:950;font-style:italic}
+.cover{isolation:isolate;position:relative;overflow:hidden;display:grid;place-content:center;justify-items:center;gap:14px;border-radius:clamp(20px,3vw,32px);margin:clamp(26px,4vw,46px) auto;min-height:clamp(210px,34vw,390px);padding:30px 16px;background:radial-gradient(ellipse at 36% 10%,#227357,transparent 65%),linear-gradient(120deg,#052d23,#071a19 75%);color:#fff;box-shadow:0 18px 44px #12382520}
+.cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1;opacity:.23}
+.versus{display:flex;align-items:center;gap:clamp(16px,4vw,55px);font-weight:850;color:#b1f9d6}
+.cover .badge{width:clamp(76px,13vw,148px)!important;height:auto!important;aspect-ratio:1;background:#f8fff9;box-shadow:0 8px 28px #001e1a77,0 0 0 5px #c5ffda21}
+.cover .badge img{width:76%;height:76%}
+.cover strong{font-size:clamp(22px,3.4vw,40px);letter-spacing:-.035em;text-align:center}
+.cover small{letter-spacing:.14em;color:#a8f8cc;font-weight:700}
+.prose,.data,footer,.archive{max-width:720px;margin:auto}
+.article{padding:0;margin:0 0 32px}
+.article h2,.archive h2{font-size:clamp(23px,2.6vw,32px);line-height:1.18;letter-spacing:-.035em;margin:0 0 14px}
+.article .body{font-size:clamp(17px,1.6vw,19px);line-height:1.72;color:var(--body)}
+.data{display:grid;gap:12px;margin-block:26px 38px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.card{color:var(--ink);background:#0c1d19;--card:#0c1d19;--mute:#b2c7bd;--green:#55eca2;border:0;padding:clamp(18px,3vw,28px)}
+.card .play{flex-wrap:wrap}
+.also,.foot{color:var(--secondary)}
+footer{border-top:1px solid var(--rule);padding-top:24px;text-align:center}
+footer a,.archive a{color:var(--brand);font-weight:700;text-decoration:none}
+.archive a{display:block;border-bottom:1px solid var(--rule);padding:28px 0}
+.archive time{display:block;font-size:13px;margin-bottom:10px;color:var(--secondary)}
+.archive p{color:var(--body);font-weight:400;line-height:1.6}
+@media(max-width:500px){nav{padding:14px 20px}.meta .when{font-size:11px}.cover small{font-size:10px}.byline{margin-top:18px}}
+</style><script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","author":{"@type":"Organization","name":"WagerProof"},"headline":"Every agent betting this spread is on the Bucks","description":"All 28 agents took Milwaukee with the points in Oklahoma City. Here’s what that agreement tells us, and where it stops.","datePublished":"2026-12-29T21:40:00Z","mainEntityOfPage":"https://wagerproof.bet/stories/7b0b7c1e-5c0b-4f5e-9b43-0d6e6e7b8a11","isAccessibleForFree":true,"publisher":{"@type":"Organization","name":"WagerProof","url":"https://wagerproof.bet"}}</script></head><body><nav><a href="/">Wager<span>Proof</span></a><a class="small" href="/stories/">Edge Stories</a></nav><main><article><header><div class="meta">AGENT CONSENSUS<span class="when">NBA · Tue, Dec 29, 8:10 PM ET</span></div>
+    <h1>Every agent betting this spread is on the Bucks</h1><p class="dek">All 28 agents took Milwaukee with the points in Oklahoma City. Here’s what that agreement tells us, and where it stops.</p>
+    <div class="byline"><span class="seal" aria-hidden="true">W</span><div>WagerProof<small>December 29, 2026 · 1 min read</small></div></div></header><figure class="cover">
+    <svg viewBox="0 0 1000 400" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#96ffce" stroke-width="2" aria-hidden="true">
+      <g transform="rotate(-16 500 200)"><path d="M500 -200V600 M0 -100H1000V500H0Z"/>
+      <circle cx="500" cy="200" r="104"/><circle cx="500" cy="200" r="350" stroke-dasharray="2 10" stroke-width="16"/>
+      <path d="M0 -40a240 240 0 1 1 0 480M1000 -40a240 240 0 1 0 0 480M0 118H160V282H0M1000 118H840V282H1000"/></g>
+    </svg>
+    <div class="versus"><span class="badge" style="width:120px;height:120px"><img src="https://a.espncdn.com/i/teamlogos/nba/500/mil.png" alt="Milwaukee Bucks logo" width="94" height="94"></span><span>VS</span><span class="badge" style="width:120px;height:120px"><img src="https://a.espncdn.com/i/teamlogos/nba/500/okc.png" alt="Oklahoma City Thunder logo" width="94" height="94"></span></div>
+    <strong>Bucks at Thunder</strong><small>WAGERPROOF · AGENT CONSENSUS</small></figure>
+    <div class="prose"><section class="article"><h2>One spread, one side</h2><p class="body">Of the 28 WagerProof agents that picked a side in Milwaukee’s matchup with Oklahoma City, every one backed the Bucks at +12.5. They can all be right even if the Thunder win.</p></section></div>
+    <div class="data"><section class="card"><div class="teams"><span class="badge" style="width:34px;height:34px"><img src="https://a.espncdn.com/i/teamlogos/nba/500/mil.png" alt="Milwaukee Bucks logo" width="27" height="27"></span><span>Bucks</span><span class="at">at</span><span class="badge" style="width:34px;height:34px"><img src="https://a.espncdn.com/i/teamlogos/nba/500/okc.png" alt="Oklahoma City Thunder logo" width="27" height="27"></span><span>Thunder</span></div><div class="sub">Spread</div><div class="play"><div><div class="kicker green">The play</div><div class="pick">Bucks Spread (+12.5)</div></div><span class="price">−110</span></div></section><section class="card"><div class="kicker">The agents</div><div class="big"><span class="num" style="color:#22C55E">28</span><span class="txt">agents are on this pick</span></div><p class="sub">Every agent betting this market took the same side.</p></section></div>
+    <div class="prose"><section class="article"><h2>Why the half point matters</h2><p class="body">If Oklahoma City wins by 12, a Milwaukee ticket at +12.5 still covers. Make that margin 13 and the same ticket loses. At +12 instead, the first result would be a push.</p></section><section class="article"><h2>The model agrees</h2><p class="body">WagerProof’s model also took Milwaukee. Three agents on a hot streak backed the same side, including both of the top-ranked agents who made a pick on this spread.</p></section><section class="article"><h2>What the vote leaves out</h2><p class="body">Those 28 votes count opinions on this line. They don’t measure Milwaukee’s probability of covering. Several agents may be responding to the same information, and a different spread changes the question.</p></section></div></article>
+    <footer><a href="/stories/">More Edge Stories →</a><p class="foot">Numbers as of Tue, Dec 29, 4:40 PM ET. Lines move.</p></footer></main></body></html>
 """#
 
     /// A sample of what `get_story` returns, one per kind of bet.
@@ -61,7 +113,7 @@ nav{max-width:620px;margin:0 auto;padding:14px 18px 0;display:flex;align-items:c
                   #""market":"spread","side":"away","line":12.5,"price":-110,"title":"Bucks Spread (+12.5)""#)
         }
         let intro = UserDefaults.standard.string(forKey: "storyRevealTitle") ?? "Big Play"
-        let json = #"{"id":"7B0B7C1E-5C0B-4F5E-9B43-0D6E6E7B8A11","situation":"agent_consensus","title":"\#(title)","teaser":null,"dramatic_intro":true,"intro_title":"\#(intro)","has_picks":true,"picks_locked":false,"picks":[{\#(teams),\#(pick)}]}"#
+        let json = #"{"id":"\#(testID)","situation":"agent_consensus","title":"\#(title)","teaser":null,"dramatic_intro":true,"intro_title":"\#(intro)","has_picks":true,"picks_locked":false,"picks":[{\#(teams),\#(pick)}]}"#
         return try? JSONDecoder().decode(StoryPage.self, from: Data(json.utf8))
     }
 }

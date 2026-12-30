@@ -25,8 +25,15 @@ final class StoryPresenter {
     /// Opens a published story by id: what a tapped notification will call.
     /// Does nothing when the story is gone or not published.
     func open(id: UUID) async {
+        #if DEBUG
+        if id.uuidString == StoryWebSample.testID, let sample = StoryWebSample.story("team") {
+            current = .init(story: sample, page: .html(StoryWebSample.html, baseURL: URL(string: "https://wagerproof.bet")), shareURL: StoryLinks.page(id))
+            print("StoryTest opened")
+            return
+        }
+        #endif
         guard let story = try? await StoryReaderService.fetch(id: id) else { return }
-        var request = URLRequest(url: StoryLinks.appPage(id))
+        var request = URLRequest(url: StoryLinks.page(id))
         // The page is public; the token is what lets the site show a subscriber
         // a pick that everyone else sees locked.
         if let token = await StoryReaderService.accessToken() {
@@ -39,8 +46,6 @@ final class StoryPresenter {
 /// Where a story lives on the website (`netlify/functions/story-page.mts`).
 enum StoryLinks {
     static func page(_ id: UUID) -> URL { URL(string: "https://wagerproof.bet/stories/\(id.uuidString.lowercased())")! }
-    /// The short version with no site header, for showing inside the app.
-    static func appPage(_ id: UUID) -> URL { URL(string: "\(page(id).absoluteString)?view=app")! }
 }
 
 /// A story from start to finish: the big-play intro when the owner switched

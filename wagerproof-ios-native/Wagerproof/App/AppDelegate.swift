@@ -25,6 +25,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         Task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-localStoryTest") {
+                _ = await Self.scheduleLocalStory()
+            }
+            #endif
             switch settings.authorizationStatus {
             case .authorized, .provisional, .ephemeral:
                 await MainActor.run {
@@ -90,3 +95,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
     }
 }
+
+#if DEBUG
+extension AppDelegate {
+    static func scheduleLocalStory() async -> String {
+        let center = UNUserNotificationCenter.current()
+        let content = UNMutableNotificationContent()
+        content.title = "🏀 WagerProof test · Big Play"
+        content.body = "Every agent betting this spread is on the Bucks. Tap for the sample story."
+        content.sound = .default
+        content.userInfo = ["route": "story", "story_id": StoryWebSample.testID]
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 8, repeats: false)
+        let request = UNNotificationRequest(identifier: "localStoryTest", content: content, trigger: trigger)
+        do {
+            guard try await center.requestAuthorization(options: [.alert, .sound, .badge]) else {
+                print("StoryTest permission denied")
+                return "Allow notifications in iOS Settings"
+            }
+            try await center.add(request)
+            print("StoryTest scheduled")
+            return "Scheduled in 8 seconds"
+        } catch {
+            print("StoryTest scheduling failed")
+            return "Scheduling failed"
+        }
+    }
+}
+#endif

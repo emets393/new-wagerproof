@@ -1,8 +1,7 @@
 // Edge Stories — the story page.
 //
 // One pure function turns what `get_story` returns into a complete HTML page.
-// The same page is shown inside the apps (short: `mode: 'app'`) and lives on
-// the website for search and sharing (long: `mode: 'web'`). No React and no
+// A single responsive article for the apps and website. No React and no
 // imports, so the Netlify function that serves it stays tiny and the output is
 // easy to test.
 //
@@ -52,8 +51,6 @@ export interface StoryPayload {
   facts?: { situation?: string; subjects?: StorySubject[] } | null;
 }
 export interface RenderOptions {
-  /** `app`: the short version inside the apps. `web`: the long public page. */
-  mode: 'app' | 'web';
   /** The page's own public address, for the canonical link and sharing. */
   url: string;
 }
@@ -468,14 +465,14 @@ function reasons(subject: StorySubject): string {
   }).join(''));
 }
 
-function words(story: StoryPayload, mode: 'app' | 'web'): string {
+function words(story: StoryPayload): string[] {
   const blocks = story.blocks ?? [];
   const read = blocks.find((b) => b.type === 'read')?.paragraphs ?? [];
   const article = blocks.find((b) => b.type === 'article')?.sections ?? [];
-  if (mode === 'web' && article.length) {
-    return article.map((s) => `<section class="article"><h2>${esc(s.heading)}</h2>${(s.paragraphs ?? []).map(para).join('')}</section>`).join('');
+  if (article.length) {
+    return article.map((s) => `<section class="article"><h2>${esc(s.heading)}</h2>${(s.paragraphs ?? []).map(para).join('')}</section>`);
   }
-  return read.length ? card(kicker('The read') + read.map(para).join('')) : '';
+  return read.length ? [`<section class="article">${read.map(para).join('')}</section>`] : [];
 }
 
 const STYLE = `
@@ -514,14 +511,78 @@ h2{margin:0 0 8px;font-size:20px;line-height:1.25;font-weight:800;letter-spacing
 .also{font-size:13px;font-weight:700;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin-top:8px}
 .foot{font-size:11px;color:var(--mute);text-align:center;padding-top:2px}
 nav{max-width:620px;margin:0 auto;padding:14px 18px 0;display:flex;align-items:center;justify-content:space-between}nav a{color:var(--ink);text-decoration:none;font-weight:800;font-size:17px}nav a.small{font-size:13px;font-weight:600;color:var(--mute)}
+/* Editorial layout shared by the web and both embedded readers. */
+:root{--paper:#f8f9f6;--body:#28352e;--secondary:#57675f;--brand:#087748;--rule:#dae2dc}
+body,html{background:var(--paper);color:#101d16}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+nav{max-width:1080px;padding:20px 22px;border-bottom:1px solid var(--rule);gap:16px}
+nav a{color:inherit;letter-spacing:-.045em}nav a.small{color:var(--brand);letter-spacing:0}
+nav a span{color:var(--brand)}
+main{display:block;max-width:1080px;padding:clamp(28px,5vw,72px) 20px 64px}
+header{max-width:780px;margin:auto}
+.meta{color:var(--brand);font-size:11px;letter-spacing:.12em;font-weight:760}
+.meta .when{color:var(--secondary);letter-spacing:0}
+h1,h2,.dek{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+h1{font-size:clamp(31px,4.2vw,52px);line-height:1.06;letter-spacing:-.048em;margin:18px 0;text-wrap:balance}
+.dek{font-size:clamp(17px,2vw,21px);line-height:1.5;color:var(--secondary);margin:0}
+.byline{display:flex;align-items:center;gap:12px;margin-top:24px;font-size:14px;font-weight:680}
+.byline small{display:block;color:var(--secondary);font-size:13px;font-weight:450;margin-top:3px}
+.seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;color:#64f6ae;border-radius:50%;font-size:22px;font-weight:950;font-style:italic}
+.cover{isolation:isolate;position:relative;overflow:hidden;display:grid;place-content:center;justify-items:center;gap:14px;border-radius:clamp(20px,3vw,32px);margin:clamp(26px,4vw,46px) auto;min-height:clamp(210px,34vw,390px);padding:30px 16px;background:radial-gradient(ellipse at 36% 10%,#227357,transparent 65%),linear-gradient(120deg,#052d23,#071a19 75%);color:#fff;box-shadow:0 18px 44px #12382520}
+.cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1;opacity:.23}
+.versus{display:flex;align-items:center;gap:clamp(16px,4vw,55px);font-weight:850;color:#b1f9d6}
+.cover .badge{width:clamp(76px,13vw,148px)!important;height:auto!important;aspect-ratio:1;background:#f8fff9;box-shadow:0 8px 28px #001e1a77,0 0 0 5px #c5ffda21}
+.cover .badge img{width:76%;height:76%}
+.cover strong{font-size:clamp(22px,3.4vw,40px);letter-spacing:-.035em;text-align:center}
+.cover small{letter-spacing:.14em;color:#a8f8cc;font-weight:700}
+.prose,.data,footer,.archive{max-width:720px;margin:auto}
+.article{padding:0;margin:0 0 32px}
+.article h2,.archive h2{font-size:clamp(23px,2.6vw,32px);line-height:1.18;letter-spacing:-.035em;margin:0 0 14px}
+.article .body{font-size:clamp(17px,1.6vw,19px);line-height:1.72;color:var(--body)}
+.data{display:grid;gap:12px;margin-block:26px 38px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.card{color:var(--ink);background:#0c1d19;--card:#0c1d19;--mute:#b2c7bd;--green:#55eca2;border:0;padding:clamp(18px,3vw,28px)}
+.card .play{flex-wrap:wrap}
+.also,.foot{color:var(--secondary)}
+footer{border-top:1px solid var(--rule);padding-top:24px;text-align:center}
+footer a,.archive a{color:var(--brand);font-weight:700;text-decoration:none}
+.archive a{display:block;border-bottom:1px solid var(--rule);padding:28px 0}
+.archive time{display:block;font-size:13px;margin-bottom:10px;color:var(--secondary)}
+.archive p{color:var(--body);font-weight:400;line-height:1.6}
+@media(max-width:500px){nav{padding:14px 20px}.meta .when{font-size:11px}.cover small{font-size:10px}.byline{margin-top:18px}}
 `;
 
+const navigation = '<nav><a href="/">Wager<span>Proof</span></a><a class="small" href="/stories/">Edge Stories</a></nav>';
+
+function cover(subject: StorySubject | undefined, label: string, sport: string) {
+  const pick: StoryPick | undefined = subject?.facts?.pick;
+  const teams = pick?.away?.name && pick?.home?.name;
+  const headline = teams
+    ? [shortName(sport, pick.away), shortName(sport, pick.home)].join(' at ')
+    : subject?.game || pick?.matchup || label;
+  return `<figure class="cover">
+    <svg viewBox="0 0 1000 400" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#96ffce" stroke-width="2" aria-hidden="true">
+      <g transform="rotate(-16 500 200)"><path d="M500 -200V600 M0 -100H1000V500H0Z"/>
+      <circle cx="500" cy="200" r="104"/><circle cx="500" cy="200" r="350" stroke-dasharray="2 10" stroke-width="16"/>
+      <path d="M0 -40a240 240 0 1 1 0 480M1000 -40a240 240 0 1 0 0 480M0 118H160V282H0M1000 118H840V282H1000"/></g>
+    </svg>
+    ${teams ? `<div class="versus">${badge(sport,pick.away,120)}<span>VS</span>${badge(sport,pick.home,120)}</div>` : ''}
+    <strong>${esc(headline)}</strong><small>WAGERPROOF · ${esc(teams ? label : 'EDGE STORIES')}</small></figure>`;
+}
+
+export function renderArchive(stories: StoryPayload[]) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Edge Stories | WagerProof</title><link rel="canonical" href="https://wagerproof.bet/stories/"><style>${STYLE}</style></head>
+    <body>${navigation}<main><div class="archive"><h1>Edge Stories</h1>
+    ${stories.map(s => `<a href="/stories/${esc(s.id)}"><time datetime="${esc(s.published_at)}">${esc(when(s.published_at))}</time><h2>${esc(s.title)}</h2>${para(s.teaser)}</a>`).join('') || '<p>No stories published yet.</p>'}
+    </div></main></body></html>`;
+}
+
+
 export function renderStoryPage(story: StoryPayload, opts: RenderOptions): string {
-  const web = opts.mode === 'web';
   const situation = story.situation ?? story.facts?.situation ?? '';
   const meta = SITUATIONS[situation] ?? { label: 'EDGE', color: GREEN };
   const subjects = story.facts?.subjects ?? [];
-  const lead = subjects[0];
+  const lead = story.picks_locked ? undefined : subjects[0];
   const locked = story.picks_locked === true;
   const showPlay = story.has_picks === true && !locked;
   const sport = String(lead?.facts?.pick?.sport ?? lead?.sport ?? '').toUpperCase();
@@ -530,15 +591,16 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   const read = story.blocks?.find((b) => b.type === 'read')?.paragraphs ?? [];
   const description = locked ? (story.teaser ?? title) : (read[0] ?? story.teaser ?? title);
 
-  const body: string[] = [
-    `<div class="meta"><span class="chip" style="color:${meta.color};border-color:${meta.color}">${esc(meta.label)}</span>${whenText ? `<span class="when">${esc(whenText)}</span>` : ''}</div>`,
-    `<h1>${esc(title)}</h1>`,
-  ];
-
+  const sections = locked ? [] : words(story);
+  const minutes = Math.max(1, Math.ceil(sections.join(' ').replace(/<[^>]*>/g, ' ').trim().split(/\s+/).length / 210));
+  const date = story.published_at ? new Date(story.published_at).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' }) : 'Preview';
+  const heading = `<header><div class="meta">${esc(meta.label)}<span class="when">${esc(whenText)}</span></div>
+    <h1>${esc(title)}</h1>${story.teaser && story.teaser !== title ? `<p class="dek">${esc(story.teaser)}</p>` : ''}
+    <div class="byline"><span class="seal" aria-hidden="true">W</span><div>WagerProof<small>${date}${locked ? ' · Members only' : ' · ' + minutes + ' min read'}</small></div></div></header>`;
+  const body: string[] = [];
   if (locked) {
     // A locked reader got no facts from the server, so there is nothing here to leak.
-    body.push(card(para(story.teaser)));
-    body.push(`<section class="card lock"><div class="kicker green">Members only</div><div class="strong">The pick is for WagerProof Pro members</div>${web ? '<a class="cta" href="https://wagerproof.bet/account">Unlock the pick</a>' : ''}</section>`);
+    body.push(`<section class="card lock"><div class="kicker green">Members only</div><div class="strong">The pick is for WagerProof Pro members</div><a class="cta" href="https://wagerproof.bet/account">Unlock the pick</a></section>`);
   } else {
     subjects.forEach((subject, i) => {
       if (i === 1) body.push('<div class="also">Also in this story</div>');
@@ -555,28 +617,26 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
       body.push(...(story.picks ?? []).filter((p) => p?.title).map((p) =>
         card(`<div class="play"><div><div class="kicker green">The play</div><div class="pick">${esc(p.title)}</div></div></div>`)));
     }
-    body.push(words(story, opts.mode));
+
   }
 
-  if (web) {
-    body.push('<section class="card lock"><div class="strong">Get every edge the moment it fires</div><p class="sub">WagerProof watches the agents, the models and the money, and tells you when they line up.</p><a class="cta" href="https://wagerproof.bet/account">Get WagerProof</a></section>');
-  }
-  if (story.published_at) body.push(`<div class="foot">Numbers as of ${esc(when(story.published_at))}. Lines move.</div>`);
-
-  const jsonLd = web ? `<script type="application/ld+json">${JSON.stringify({
-    '@context': 'https://schema.org', '@type': 'Article', headline: title, description,
+  const leadText = sections.shift() ?? '';
+  const post = `<article>${heading}${locked ? '' : cover(lead,meta.label,sport)}
+    <div class="prose">${leadText}</div>
+    ${body.some(Boolean) ? `<div class="data">${body.filter(Boolean).join('')}</div>` : ''}
+    <div class="prose">${sections.join('')}</div></article>
+    <footer><a href="/stories/">More Edge Stories →</a>${story.published_at ? `<p class="foot">Numbers as of ${esc(when(story.published_at))}. Lines move.</p>` : ''}</footer>`;
+  const jsonLd = `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'BlogPosting', author: { '@type': 'Organization', name: 'WagerProof' }, headline: title, description,
     datePublished: story.published_at ?? undefined, mainEntityOfPage: opts.url,
     isAccessibleForFree: !locked,
     publisher: { '@type': 'Organization', name: 'WagerProof', url: 'https://wagerproof.bet' },
-  }).replace(/</g, '\\u003c')}</script>` : '';
+  }).replace(/</g, '\\u003c')}</script>`;
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
-    + `<title>${esc(title)}${web ? ' | WagerProof' : ''}</title><meta name="description" content="${esc(description)}">`
+    + `<title>${esc(title)} | WagerProof</title><meta name="description" content="${esc(description)}">`
     + `<link rel="canonical" href="${esc(opts.url)}"><meta property="og:type" content="article"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(opts.url)}"><meta name="twitter:card" content="summary">`
-    + `<meta name="theme-color" content="#0A0A0A"><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">`
-    + `<style>${STYLE}</style>${jsonLd}</head><body>`
-    + (web ? '<nav><a href="https://wagerproof.bet/">WagerProof</a><a class="small" href="https://wagerproof.bet/guides/">Guides</a></nav>' : '')
-    + `<main>${body.filter(Boolean).join('')}</main></body></html>`;
+    + `<meta name="theme-color" content="#f8f9f6"><style>${STYLE}</style>${jsonLd}</head><body>${navigation}<main>${post}</main></body></html>`;
 }
 
 /** What a missing or unpublished story gets. */

@@ -180,10 +180,13 @@ private struct StoryWebContent: UIViewRepresentable {
             }
         }
 
-        // The story is the only page this view shows. A tapped link would take
-        // the user somewhere with no way back and no app chrome, so it is refused.
+        // Keep the action bar bound to this post. Never forward the bearer to a tapped link.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            action.navigationType == .linkActivated ? .cancel : .allow
+            guard action.navigationType == .linkActivated else { return .allow }
+            if let url = action.request.url, url.scheme == "https" {
+                await UIApplication.shared.open(url)
+            }
+            return .cancel
         }
     }
 }
