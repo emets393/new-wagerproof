@@ -78,20 +78,10 @@ final class WatchlistStore {
 
     func dismissUndo(_ id: UUID) { if undo?.id == id { undo = nil } }
 
-    /// Ticking a pick swaps it in for whatever else counts from its game.
-    /// Unticking leaves the whole game out, so nothing takes its place unasked.
     func setCounted(_ pick: WatchlistPick, _ counted: Bool, for user: String) {
-        guard pick.canCount else { return }
+        guard pick.sameGameTicket == nil, pick.side != .undecided else { return }
         var saved = picks(for: user)
-        for index in saved.indices where saved[index].gameKey == pick.gameKey && saved[index].sameGameTicket == nil {
-            if !counted {
-                saved[index].isExcluded = true
-                saved[index].chosenAt = nil
-            } else if saved[index].id == pick.id {
-                saved[index].isExcluded = false
-                saved[index].chosenAt = Date()
-            }
-        }
+        WatchlistPick.select(pick, counted: counted, in: &saved)
         write(saved, for: user)
     }
 

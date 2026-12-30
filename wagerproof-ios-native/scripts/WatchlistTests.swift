@@ -14,7 +14,8 @@ private func equal<T: Equatable>(_ got: T, _ want: T, _ what: String) throws {
     try expect(got == want, "\(what): got \(got), want \(want)")
 }
 
-private func close(_ got: Double, _ want: Double, _ what: String) throws {
+private func close(_ got: Double?, _ want: Double, _ what: String) throws {
+    guard let got else { throw Failure(description: "No value for " + what) }
     try expect(abs(got - want) < 0.005, "\(what): got \(got), want \(want)")
 }
 
@@ -60,8 +61,12 @@ private func checkSafety() throws {
     let sameGame = [pick("Over", game: "1", price: -110, market: .total, side: .over, line: 44, saved: 1),
                     pick("Home", game: "1", price: -150, saved: 2)]
     let estimate = WatchlistEstimate(sameGame)
-    try equal(estimate.count, 1, "one pick per game")
-    try equal(estimate.american, -110, "same-game prices are never multiplied")
+    try equal(estimate.count, 2, "total and moneyline can be selected together")
+    try equal(estimate.american, nil, "same-game prices are never multiplied")
+    try equal(estimate.profit(wager: 10), nil, "no invented payout")
+    try equal(estimate.impliedChance, nil, "no invented probability")
+    let text = share(sameGame)
+    try expect(text.contains("2. Home") && !text.contains("to win") && !text.contains("Implied chance"), "share both legs without pricing")
 
     var left = pick("Left out", game: "1", price: 300)
     left.isExcluded = true
@@ -168,7 +173,7 @@ private func checkMoney() throws {
 
 private func checkShare() throws {
     let text = share([pick("Chiefs ML", game: "1", price: -110), pick("Bills ML", game: "2", price: -110),
-                      pick("Jets ML", game: "3", price: nil), pick("Over 44", game: "2", price: -105, saved: 9)], wager: 25)
+                      pick("Jets ML", game: "3", price: nil), pick("Bills +2", game: "2", price: -105, market: .spread, line: 2, saved: 9)], wager: 25)
     try equal(text, """
     WagerProof Watchlist
 
@@ -184,7 +189,7 @@ private func checkShare() throws {
     Also saved, not in these odds:
     • Jets ML
        KC @ BUF · NFL · Sun, Dec 27
-    • Over 44 (-105)
+    • Bills +2 (-105)
        KC @ BUF · NFL · Sun, Dec 27
 
     Worked out from saved prices. Not a sportsbook quote or a prediction. Check current prices at your sportsbook.
@@ -245,6 +250,53 @@ private func checkPropAndTicketResults() throws {
     try equal(ticket.outcome(final), .won, "all legs won")
     try equal(ticket.outcome(WatchlistFinal(home: 24, away: 21, stats: [stat])), .lost, "losing leg")
     try equal(ticket.outcome(WatchlistFinal(home: 21, away: 24, stats: [other])), .ungraded, "other player id")
+}
+
+private func checkSameGameMarkets() throws {
+    func nba(_ title: String, _ market: WatchlistPick.Market, _ side: WatchlistPick.Side,
+             _ line: Double?, _ prop: String? = nil, price: Int? = -110) -> WatchlistPick {
+        WatchlistPick(id: title, sport: "nba", sportLabel: "NBA", gameKey: "nba|123",
+            market: market, side: side, line: line, propKey: prop, title: title, matchup: "GSW @ HOU",
+            away: .init(name: "Golden State Warriors", abbr: "GSW"), home: .init(name: "Houston Rockets", abbr: "HOU"),
+            price: price, savedPrice: price, priceAt: nil, startsAt: nil, dateKey: "2027-01-01", savedAt: Date())
+    }
+    let assists = nba("Smith Under 4.5 assists", .prop, .under, 4.5, "smith|player_assists")
+    let half = nba("1st Half Rockets -2.5", .custom, .home, -2.5, price: nil)
+    let saves = [assists, half]
+    let rows = try JSONDecoder().decode([BetslipLinkRow].self, from: Data("""
+    [{"bookmaker_key":"draftkings","market":"player_assists","player":"Smith","selection":"under","point":4.5,"price":-110,"sid":"assist","link":"https://example.org/a"},
+     {"bookmaker_key":"draftkings","market":"spreads_h1","selection":"home","point":-3.5,"price":-115,"sid":"half","link":"https://example.org/b"},
+     {"bookmaker_key":"draftkings","market":"spreads","selection":"home","point":-2.5,"price":-102,"sid":"full","link":"https://example.org/c"},
+     {"bookmaker_key":"fanduel","market":"player_assists","player":"Smith","selection":"under","point":4.5,"price":-120,"sid":"fd","link":"https://example.org/d?marketId=99"}]
+    """.utf8))
+    let coverage = WatchlistCoverage(picks: saves, links: [half.gameKey: rows], failed: [], chosen: nil, preferred: .fanduel)
+    try equal(coverage.selected.url?.query, "outcomes=assist,half", "both same-game legs, correct period")
+    try equal(coverage.selected.lineChanges[half.id], "-3.5", "live half spread")
+    try expect(coverage.offers.first { $0.book == .fanduel }?.partial == true, "other book cannot silently drop a leg")
+    var unselected = saves
+    WatchlistPick.select(half, counted: false, in: &unselected)
+    let reduced = WatchlistCoverage(picks: unselected, links: [half.gameKey: rows], failed: [], chosen: .draftkings, preferred: .draftkings)
+    try equal(reduced.selected.count, 1, "unchecked half stays off the slip")
+    try equal(reduced.selected.priced(half).price, -115, "the unchecked leg retains its live quote")
+    var priced = saves.map(coverage.selected.priced)
+    try equal(priced[1].price, -115, "live price makes previously unpriced half selectable")
+    try equal(WatchlistEstimate(priced).count, 2, "keep prop and first half")
+    try expect(half.price == nil && half.line == -2.5, "saved pick unchanged")
+    let full = nba("HOU ML", .moneyline, .home, nil)
+    let opposite = nba("Smith Over 4.5 assists", .prop, .over, 4.5, "smith|player_assists")
+    let points = nba("Smith Under points", .prop, .under, 18.5, "smith|player_points")
+    let other = nba("Jones Under assists", .prop, .under, 4.5, "jones|player_assists")
+    priced += [full, opposite, points, other]
+    try equal(WatchlistEstimate(priced).count, 5, "different players, stats and periods can coexist")
+    WatchlistPick.select(opposite, counted: true, in: &priced)
+    try equal(WatchlistEstimate(priced).countedIDs, [opposite.id, half.id, full.id, points.id, other.id], "swap only that player's assists")
+    WatchlistPick.select(opposite, counted: false, in: &priced)
+    try equal(WatchlistEstimate(priced).countedIDs, [half.id, full.id, points.id, other.id], "no implicit alternate or lost markets")
+    let mixed = priced + [pick("Elsewhere", game: "other", price: 150)]
+    try equal(WatchlistEstimate(mixed).american, nil, "mixed slip still requires a joint quote")
+    let spread = nba("HOU -3", .spread, .home, -3)
+    try equal(WatchlistEstimate([full, spread]).countedIDs, [spread.id], "avoid overlapping result bets")
+    try equal(WatchlistEstimate([assists, nba("Under 3.5", .prop, .under, 3.5, "smith|player_assists")]).count, 1, "one alternate per player stat")
 }
 
 private func checkCoverage() throws {
@@ -371,6 +423,7 @@ private enum WatchlistTests {
         test("profit", checkProfit)
         test("combined odds", checkCombined)
         test("unpriced and same-game picks", checkSafety)
+        test("same-game markets and NBA halves", checkSameGameMarkets)
         test("same-game identity", checkTicketIdentity)
         test("same-game safety", checkTicketSafety)
         test("same-game storage and sharing", checkTicketStorage)

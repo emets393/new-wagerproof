@@ -26,7 +26,7 @@ export function marketsFor(sport: string, requested: unknown): string[] | null {
   ) return null;
   const allowed = [
     ...game,
-    ...(sport === "cfb" || sport === "nfl" ? half : []),
+    ...(sport === "cfb" || sport === "nfl" || sport === "nba" ? half : []),
     ...(props[sport] ?? []),
   ];
   if (!requested.every((m) => allowed.includes(m))) return null;
