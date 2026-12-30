@@ -1,6 +1,7 @@
 // get_game_detail — deep dive on one matchup: the sport's full input row plus
 // any Polymarket markets for that game. Ported from chat get_game_detail.ts.
 
+import { slateDate } from "../../date.js";
 import { readOnly, asOptString, asString, asSport, type Tool } from "../../types.js";
 
 export const getGameDetail: Tool = {
@@ -40,7 +41,8 @@ export const getGameDetail: Tool = {
     let games: Record<string, unknown>[] = [];
     switch (sport) {
       case "nba": {
-        const { data } = await cfb.from("nba_input_values_view").select("*").eq("game_date", date);
+        const { data, error } = await cfb.from("nba_input_values_view").select("*").eq("game_date", date);
+        if (ctx.strictReads && error) throw Error(`Game lookup failed: ${error.message}`);
         games = data ?? [];
         break;
       }
@@ -48,19 +50,21 @@ export const getGameDetail: Tool = {
         // NFL reads the new model's weekly table nfl_slate_feed (lines from The
         // Odds API; predictions + lines in one row). Latest (season, week) =
         // current slate — anchor then filter.
-        const { data: anchor } = await cfb
+        const { data: anchor, error: anchorError } = await cfb
           .from("nfl_slate_feed")
           .select("season, week")
           .order("season", { ascending: false })
           .order("week", { ascending: false })
           .limit(1)
           .maybeSingle();
+        if (ctx.strictReads && anchorError) throw Error(`Anchor failed: ${anchorError.message}`);
         if (anchor) {
-          const { data } = await cfb
+          const { data, error } = await cfb
             .from("nfl_slate_feed")
             .select("*")
             .eq("season", (anchor as Record<string, unknown>).season)
             .eq("week", (anchor as Record<string, unknown>).week);
+          if (ctx.strictReads && error) throw Error(`Game lookup failed: ${error.message}`);
           games = data ?? [];
         }
         break;
@@ -68,34 +72,42 @@ export const getGameDetail: Tool = {
       case "cfb": {
         // CFB reads the new model's weekly table cfb_slate_feed (lines from The
         // Odds API). Latest (season, week) = current slate — anchor then filter.
-        const { data: anchor } = await cfb
+        const { data: anchor, error: anchorError } = await cfb
           .from("cfb_slate_feed")
           .select("season, week")
           .order("season", { ascending: false })
           .order("week", { ascending: false })
           .limit(1)
           .maybeSingle();
+        if (ctx.strictReads && anchorError) throw Error(`Anchor failed: ${anchorError.message}`);
         if (anchor) {
-          const { data } = await cfb
+          const { data, error } = await cfb
             .from("cfb_slate_feed")
             .select("*")
             .eq("season", (anchor as Record<string, unknown>).season)
             .eq("week", (anchor as Record<string, unknown>).week);
+          if (ctx.strictReads && error) throw Error(`Game lookup failed: ${error.message}`);
           games = data ?? [];
         }
         break;
       }
       case "ncaab": {
-        const { data } = await cfb.from("v_cbb_input_values").select("*").eq("game_date_et", date);
+        const { data, error } = await cfb.from("v_cbb_input_values").select("*").eq("game_date_et", date);
+        if (ctx.strictReads && error) throw Error(`Game lookup failed: ${error.message}`);
         games = data ?? [];
         break;
       }
       case "mlb": {
-        const { data } = await cfb.from("mlb_games_today").select("*").eq("official_date", date);
+        const { data, error } = await cfb.from("mlb_games_today").select("*").eq("official_date", date);
+        if (ctx.strictReads && error) throw Error(`Game lookup failed: ${error.message}`);
         games = data ?? [];
         break;
       }
     }
+
+    const weekly = sport === "nfl" || sport === "cfb";
+    const gameDay = (g: Record<string, unknown>) => slateDate(g.gameday ?? g.kickoff);
+    if (ctx.strictReads && weekly && input.date) games = games.filter(g => gameDay(g) === date);
 
     const teamsOf = (g: Record<string, unknown>) => ({
       gAway: String(g.away_team ?? g.away_team_name ?? "").toLowerCase(),
@@ -103,6 +115,7 @@ export const getGameDetail: Tool = {
     });
     const matches = (g: Record<string, unknown>, a: string, h: string) => {
       const { gAway, gHome } = teamsOf(g);
+      if (ctx.strictReads && (!gAway || !gHome)) return false;
       return (
         (gAway.includes(a) || a.includes(gAway)) && (gHome.includes(h) || h.includes(gHome))
       );
@@ -155,6 +168,6 @@ export const getGameDetail: Tool = {
       }
     }
 
-    return { found: true, game: match, polymarket, injuries, sport, date };
+    return { found: true, game: match, polymarket, injuries, sport, date: ctx.strictReads && weekly ? gameDay(match) ?? null : date };
   },
 };

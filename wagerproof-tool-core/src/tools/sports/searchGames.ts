@@ -1,6 +1,7 @@
 // search_games — find games across all five leagues by team name. Ported from
 // chat search_games.ts. Useful when the user names a team without a league.
 
+import { slateDate } from "../../date.js";
 import { readOnly, asOptString, asString, type Tool } from "../../types.js";
 
 export const searchGames: Tool = {
@@ -33,13 +34,14 @@ export const searchGames: Tool = {
       (async () => {
         // NFL reads the new model's weekly table nfl_slate_feed; latest
         // (season, week) = current slate. game_date → gameday.
-        const { data: anchor } = await cfb
+        const { data: anchor, error: anchorError } = await cfb
           .from("nfl_slate_feed")
           .select("season, week")
           .order("season", { ascending: false })
           .order("week", { ascending: false })
           .limit(1)
           .maybeSingle();
+        if (ctx.strictReads && anchorError) throw Error(`Anchor failed: ${anchorError.message}`);
         if (!anchor) return { data: null, error: null };
         return cfb
           .from("nfl_slate_feed")
@@ -50,13 +52,14 @@ export const searchGames: Tool = {
       (async () => {
         // CFB reads the new model's weekly table cfb_slate_feed; latest
         // (season, week) = current slate. game_date → kickoff.
-        const { data: anchor } = await cfb
+        const { data: anchor, error: anchorError } = await cfb
           .from("cfb_slate_feed")
           .select("season, week")
           .order("season", { ascending: false })
           .order("week", { ascending: false })
           .limit(1)
           .maybeSingle();
+        if (ctx.strictReads && anchorError) throw Error(`Anchor failed: ${anchorError.message}`);
         if (!anchor) return { data: null, error: null };
         return cfb
           .from("cfb_slate_feed")
@@ -71,6 +74,12 @@ export const searchGames: Tool = {
         .eq("official_date", date),
     ]);
 
+    const failures = [nba, nfl, cfbRes, ncaab, mlb].filter(
+      r => r.status === "rejected" || r.value.error,
+    ).length;
+    if (ctx.strictReads && failures === 5) throw Error("Search failed: unavailable");
+    const partial = ctx.strictReads && failures ? { partial: true, warning: "Some leagues were unavailable." } : {};
+
     const collect = (
       league: string,
       settled: PromiseSettledResult<{ data: Record<string, unknown>[] | null }>,
@@ -82,6 +91,9 @@ export const searchGames: Tool = {
       for (const g of settled.value.data) {
         const away = String(g[awayKey] ?? "").toLowerCase();
         const home = String(g[homeKey] ?? "").toLowerCase();
+        if (ctx.strictReads && input.date && (league === "NFL" || league === "CFB") &&
+            slateDate(g[dateKey]) !== date) continue;
+        if (ctx.strictReads && (!away || !home)) continue;
         if (away.includes(q) || home.includes(q) || q.includes(away) || q.includes(home)) {
           results.push({
             league,
@@ -99,8 +111,8 @@ export const searchGames: Tool = {
     collect("MLB", mlb as never, "away_team_name", "home_team_name", "official_date");
 
     if (results.length === 0) {
-      return { results: [], message: `No games found matching "${input.query}" on ${date}` };
+      return { ...partial, results: [], message: `No games found matching "${input.query}" on ${date}` };
     }
-    return { results, count: results.length, search_query: input.query, date };
+    return { ...partial, results, count: results.length, search_query: input.query, date };
   },
 };

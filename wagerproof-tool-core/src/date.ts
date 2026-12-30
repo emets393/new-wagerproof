@@ -20,3 +20,10 @@ export function getDateInET(date: Date): string {
     day: "2-digit",
   }).format(date);
 }
+
+/** Preserve calendar-only fields and convert timestamped kickoffs to ET. */
+export function slateDate(value: unknown): string | undefined {
+  if (typeof value !== "string") return;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  if (Number.isFinite(Date.parse(value))) return getDateInET(new Date(value));
+}

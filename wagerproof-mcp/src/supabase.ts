@@ -30,13 +30,14 @@ export interface VerifiedUser {
  */
 export async function verifyAccessToken(accessToken: string, env: Env): Promise<VerifiedUser> {
   const res = await fetch(`${env.MAIN_URL}/auth/v1/user`, {
+    signal: AbortSignal.timeout(10000),
     headers: {
       apikey: env.MAIN_ANON_KEY,
       Authorization: `Bearer ${accessToken}`,
     },
   });
   if (!res.ok) {
-    throw new Error(`Access token verification failed: ${res.status} ${await res.text()}`);
+    throw new Error(`Access token verification failed: ${res.status}`);
   }
   const user = (await res.json()) as { id?: string; email?: string | null };
   if (!user.id) throw new Error("Verified user response missing id");
@@ -56,7 +57,7 @@ async function importEncKey(env: Env): Promise<CryptoKey | null> {
 
 async function encryptSecret(value: string, env: Env): Promise<string> {
   const key = await importEncKey(env);
-  if (!key) return value; // no key → plaintext (Cloudflare still encrypts KV at rest)
+  if (!key) throw Error("Token encryption not configured");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(
     await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value)),
@@ -99,47 +100,68 @@ interface RefreshResponse {
  * /auth/v1/token when the cached one is stale. Supabase ROTATES the refresh
  * token on every refresh, so we re-persist it.
  */
-export async function getUserAccessToken(
-  grantId: string,
-  env: Env,
-): Promise<{ accessToken: string; userId: string }> {
-  const cached = await env.OAUTH_KV.get(accessCacheKey(grantId), "json");
-  if (cached && typeof cached === "object") {
-    const c = cached as { accessToken?: string; userId?: string };
-    if (c.accessToken && c.userId) return { accessToken: c.accessToken, userId: c.userId };
-  }
+type Session = { accessToken: string; userId: string };
+const pending = new Map<string, Promise<Session>>();
+
+export async function getUserAccessToken(grantId: string, env: Env, owner: string): Promise<Session> {
+  const key = JSON.stringify([grantId, owner]);
+  const active = pending.get(key);
+  if (active) return active;
+  const task = loadSession(grantId, env, owner);
+  pending.set(key, task);
+  try { return await task; } finally { pending.delete(key); }
+}
+
+async function loadSession(grantId: string, env: Env, owner: string): Promise<Session> {
+  const cached = await env.OAUTH_KV.get<Session & { expiresAt?: number }>(accessCacheKey(grantId), "json");
+  if (cached?.accessToken && cached.userId !== owner) throw Error("Identity mismatch");
+  if (cached?.accessToken && cached.expiresAt && cached.expiresAt > Date.now() + 30000) return cached;
 
   const stored = await env.OAUTH_KV.get(grantKey(grantId));
   if (!stored) throw new Error("No refresh token for grant (re-authentication required)");
   const refreshToken = await decryptSecret(stored, env);
 
   const res = await fetch(`${env.MAIN_URL}/auth/v1/token?grant_type=refresh_token`, {
+    signal: AbortSignal.timeout(10000),
     method: "POST",
     headers: { "content-type": "application/json", apikey: env.MAIN_ANON_KEY },
     body: JSON.stringify({ refresh_token: refreshToken }),
   });
   if (!res.ok) {
-    throw new Error(`Supabase token refresh failed: ${res.status} ${await res.text()}`);
+    throw new Error(`Supabase token refresh failed: ${res.status}`);
   }
   const data = (await res.json()) as RefreshResponse;
 
-  // Rotate the stored refresh token (Supabase issues a new one each refresh).
-  if (data.refresh_token && data.refresh_token !== refreshToken) {
-    await env.OAUTH_KV.put(grantKey(grantId), await encryptSecret(data.refresh_token, env));
+  if (!data.access_token || !data.refresh_token || !(data.expires_in > 30)) {
+    throw Error("Supabase token refresh failed: invalid session");
   }
-
-  // Derive userId: prefer the refresh response, else verify the new access token.
   const userId = data.user?.id ?? (await verifyAccessToken(data.access_token, env)).userId;
+  if (userId !== owner) throw Error("Identity mismatch");
+  if (data.refresh_token !== refreshToken) await storeGrantRefreshToken(grantId, data.refresh_token, env);
 
-  const result = { accessToken: data.access_token, userId };
-  const ttl = Math.max(60, Number(data.expires_in || 3600) - 300);
-  await env.OAUTH_KV.put(accessCacheKey(grantId), JSON.stringify(result), { expirationTtl: ttl });
+  const result = { accessToken: data.access_token, userId, expiresAt: Date.now() + data.expires_in * 1000 };
+  const ttl = Math.floor(data.expires_in) - 60;
+  if (ttl >= 60) await env.OAUTH_KV.put(accessCacheKey(grantId), JSON.stringify(result), { expirationTtl: ttl });
   return result;
 }
 
 // ---- client factories ------------------------------------------------------
 
-const NO_PERSIST = { auth: { persistSession: false, autoRefreshToken: false } } as const;
+const boundedFetch: typeof fetch = async (input, init) => {
+  const signal = AbortSignal.timeout(15000);
+  let response: Response;
+  try {
+    response = await fetch(input, { ...init, signal });
+  } catch {
+    throw Error(signal.aborted ? "Data timeout" : "Data failed: unavailable");
+  }
+  // PostgREST normally converts HTTP errors to result.error.message. Supply
+  // stable markers for auth and throttling even when the body is empty.
+  const reason = ({401: "JWT expired", 403: "permission denied", 429: "rate limit",
+    408: "timeout", 504: "timeout"} as Record<number, string>)[response.status];
+  return reason ? Response.json({ message: reason }, { status: response.status }) : response;
+};
+const NO_PERSIST = { global: { fetch: boundedFetch }, auth: { persistSession: false, autoRefreshToken: false } } as const;
 
 function toLike(client: SupabaseClient): SupabaseLikeClient {
   // The real client structurally satisfies the tool-core seam; cast at the boundary
@@ -152,7 +174,7 @@ export function createUserMainClient(env: Env, accessToken: string): SupabaseLik
   return toLike(
     createClient(env.MAIN_URL, env.MAIN_ANON_KEY, {
       ...NO_PERSIST,
-      global: { headers: { Authorization: `Bearer ${accessToken}` } },
+      global: { fetch: boundedFetch, headers: { Authorization: `Bearer ${accessToken}` } },
     }),
   );
 }

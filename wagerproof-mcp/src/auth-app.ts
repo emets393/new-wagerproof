@@ -1,3 +1,4 @@
+import { accountTag, release } from "./outcome";
 import { Hono } from "hono";
 import type { Env } from "./types";
 import { storeGrantRefreshToken, verifyAccessToken } from "./supabase";
@@ -76,6 +77,14 @@ authApp.get("/authorize", async (c) => {
   const env = c.env;
   const oauthReq = await env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
 
+  // An omitted scope defaults to the read-only consent shown on this page.
+  if (!oauthReq.scope.length) oauthReq.scope = ["wagerproof:read"];
+  if (!oauthReq.scope.includes("wagerproof:read") ||
+      oauthReq.scope.some(s => s !== "wagerproof:read" && s !== "offline_access")) {
+    console.log({ event: "mcp_oauth_failure", release, status: 400 });
+    return c.json({ error: "invalid_scope" }, 400);
+  }
+
   // Carry login state in the URL (an opaque `ls` id in KV), not a cookie —
   // cross-site OAuth redirects drop cookies.
   const ls = crypto.randomUUID();
@@ -119,6 +128,12 @@ interface CallbackBody {
   refresh_token?: string;
 }
 
+
+authApp.onError((_error, c) => c.json({ error: "request_failed" }, 500));
+authApp.use("/callback", async (c, next) => {
+  await next();
+  if (c.res.status >= 400) console.log({ event: "mcp_oauth_failure", release, status: c.res.status });
+});
 authApp.post("/callback", async (c) => {
   const env = c.env;
   const body = (await c.req.json().catch(() => ({}))) as CallbackBody;
@@ -136,9 +151,8 @@ authApp.post("/callback", async (c) => {
   let verified;
   try {
     verified = await verifyAccessToken(access_token, env);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return c.json({ error: "invalid_token", detail: message }, 401);
+  } catch {
+    return c.json({ error: "invalid_token" }, 401);
   }
 
   // Bind the Supabase refresh token to an opaque grantId in KV; the MCP token
@@ -158,6 +172,7 @@ authApp.post("/callback", async (c) => {
   });
 
   await env.OAUTH_KV.delete(authReqKey(ls));
+  console.log({ event: "mcp_consent", release, account: await accountTag(env, verified.userId) });
   return c.json({ redirectTo });
 });
 
@@ -294,6 +309,7 @@ authApp.get("/privacy", (c) =>
        <h2>What we store</h2>
        <ul>
          <li>An authentication token (a Supabase refresh token) tied to your account, stored encrypted in Cloudflare Workers KV, so the connector can fetch your data when you ask. Short-lived access tokens are cached for up to ~1 hour.</li>
+         <li>For reliability we log tool names, outcome codes, duration, software version and a keyed account pseudonym. Tool inputs and results are excluded from these events.</li>
          <li>We do <strong>not</strong> store the contents of your data. It is fetched live and returned to the AI provider you connected; it is not retained by the connector.</li>
        </ul>
 
