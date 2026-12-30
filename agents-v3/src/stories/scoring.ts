@@ -208,6 +208,7 @@ export function refsOf(resolver: TeamResolver, d: Detection): Ref[] {
       return side ? [{ sport, teams, family, side }] : [];
     }
     case "prop_signal":
+    case "prop_context":
     case "prop_streak":
     case "owns_opponent":
       return [{ sport, teams, player: normPlayer(f.player), family: "prop", market: propKey(f.market), side: String(f.direction) }];
@@ -272,6 +273,8 @@ export function baseScore(d: Detection): number {
       return clamp(20 + (Number(f.hits_last10 ?? 8) - 8) * 10, 20, 40);
     case "owns_opponent":
       return clamp(10 + Number(f.meetings ?? 3) * 6, 18, 36);
+    case "prop_context": // three pieces of context is the floor, six is rare
+      return clamp(18 + (Number(f.pieces_count ?? 3) - 3) * 8, 18, 40);
     case "team_streak": {
       const raw = 15 + (s - 5) * 4;
       // A straight-up streak says less about a bet than an ATS or O/U streak.
@@ -318,6 +321,7 @@ const WEIGHT: Record<string, number> = {
   sharp_split: 20,
   agent_consensus: 15,
   hot_agent_combo: 15,
+  prop_context: 20,
   prop_streak: 15,
   owns_opponent: 12,
   team_spot: 12,
@@ -408,6 +412,8 @@ function describe(kind: string, d: Detection): string {
       return `a prop flag on the same player (${String(f.flag ?? "").replace(/^nba_/, "").replace(/_/g, " ")})`;
     case "prop_streak":
       return `his recent form (${f.hits_last10} of his last 10)`;
+    case "prop_context":
+      return `${f.pieces_count} pieces of matchup context on the same player`;
     case "owns_opponent":
       return `his history vs this opponent (${f.hits} of ${f.meetings})`;
     case "team_spot":

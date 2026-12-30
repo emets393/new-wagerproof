@@ -54,6 +54,27 @@ describe('renderStoryPage', () => {
     expect(html).toContain('agents are on this pick');
   });
 
+  it('draws one card per piece of matchup context, worded from the side being bet', () => {
+    const html = renderStoryPage(story({}, {
+      player: 'Bam Adebayo', opponent: 'DAL', position: 'C', market: 'player_rebounds', market_label: 'Rebounds',
+      direction: 'under', line: 8.5, pieces: [
+        { piece: 'vs_opponent', direction: 'under', hits: 4, games: 5, avg: 7 },
+        { piece: 'position_allowed', direction: 'under', rank: 29, teams: 30, allowed: 9.8, league_avg: 11.2 },
+        { piece: 'position_line', direction: 'under', hits: 16, games: 26 },
+        { piece: 'scorer_rank_line', direction: 'under', hits: 15, games: 24, scorer_rank: 2 },
+        { piece: 'rest', direction: 'under', hits: 6, games: 7, spot: '0' },
+        { piece: 'flag', direction: 'under', wins: 10, losses: 12 },
+      ] }, 'prop_context'), app);
+    expect(html).toContain('MATCHUP EDGE');
+    expect(html).toContain('>2nd</span><span class="txt">fewest rebounds allowed to centers in the league');
+    expect(html).toContain('>16 of 26</span><span class="txt">centers went under their rebounds line against DAL this season');
+    expect(html).toContain('second scorers went under their rebounds line against DAL');
+    expect(html).toContain('on the second night of a back-to-back');
+    expect(html).not.toContain('10-12');
+    // The defense comes before his own history.
+    expect(html.indexOf('fewest rebounds allowed')).toBeLessThan(html.indexOf('He averages 7 against them.'));
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

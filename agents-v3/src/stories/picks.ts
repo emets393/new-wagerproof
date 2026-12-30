@@ -116,7 +116,7 @@ const AGENT_SITUATIONS = new Set([
 ]);
 // Triggers whose label IS the bet, so the label follows today's line.
 const BET_LABEL_SITUATIONS = new Set(["hot_signal", "agent_consensus", "hot_agent_combo", "agents_model", "agents_model_signal"]);
-const PROP_SITUATIONS = new Set(["prop_signal", "prop_streak", "owns_opponent", "book_gap", "birthday", "star_out"]);
+const PROP_SITUATIONS = new Set(["prop_signal", "prop_context", "prop_streak", "owns_opponent", "book_gap", "birthday", "star_out"]);
 
 const norm = (s: string | null | undefined) =>
   (s ?? "").toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
@@ -207,8 +207,16 @@ export function shortTeam(name: string, sport: string): string {
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n === 0 ? "PK" : `${n}`);
 const priceText = (p: number | null) => (p === null ? "" : ` (${p > 0 ? "+" : ""}${Math.round(p)})`);
-const propLabel = (market: string) =>
+// A combo market reads "Rebounds + Assists", never "Rebounds Assists".
+const COMBO_LABEL: Record<string, string> = {
+  player_points_rebounds: "Points + Rebounds",
+  player_points_assists: "Points + Assists",
+  player_rebounds_assists: "Rebounds + Assists",
+  player_points_rebounds_assists: "Points + Rebounds + Assists",
+};
+const propLabelBase = (market: string) =>
   market.replace(/^player_/, "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const propLabel = (market: string) => COMBO_LABEL[market] ?? propLabelBase(market);
 
 type Bet = { market: PickMarket | null; side: PickSide | null; line: number | null; price: number | null;
   period: "full" | "h1"; player: string | null; prop_market: string | null; trigger_line: number | null };

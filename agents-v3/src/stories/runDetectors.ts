@@ -37,7 +37,9 @@ const CFB_DETECTORS: Record<string, string> = {
   hot_signal: "story_detect_hot_signals",
   prop_signal: "story_detect_prop_signals",
   prop_streak: "story_detect_prop_streaks",
-  owns_opponent: "story_detect_owns_opponent",
+  // Replaces the NBA "8 of 10" streak and "owns this opponent" triggers: both are
+  // now one fact each inside a stacked-context story. See scripts/sql/nba_prop_context.sql.
+  prop_context: "story_detect_prop_context",
   team_streak: "story_detect_team_streaks",
   team_spot: "story_detect_team_spots",
   ref_lean: "story_detect_ref_leans",

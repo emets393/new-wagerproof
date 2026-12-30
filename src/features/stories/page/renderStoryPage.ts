@@ -70,6 +70,7 @@ const SITUATIONS: Record<string, { label: string; color: string }> = {
   team_streak: { label: 'STREAK', color: GREEN },
   sharp_split: { label: 'SHARP MONEY', color: '#F59E0B' },
   prop_streak: { label: 'PLAYER STREAK', color: GREEN },
+  prop_context: { label: 'MATCHUP EDGE', color: GREEN },
   ref_lean: { label: 'REFEREE', color: '#F59E0B' },
   weather: { label: 'WEATHER', color: '#60A5FA' },
   birthday: { label: 'BIRTHDAY', color: '#F472B6' },
@@ -287,6 +288,68 @@ function propStreak(f: Facts): string[] {
   ];
 }
 
+const POSITION: Record<string, string> = { G: 'guards', F: 'forwards', C: 'centers' };
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+const REST: Record<string, string> = {
+  '0': 'on the second night of a back-to-back', '1': 'on one day of rest',
+  '2': 'on two days of rest', '3': 'on three or more days of rest',
+};
+
+// One card per piece of context behind a stacked prop story, in the order a
+// reader cares: the defense first, then the player's own history.
+// See scripts/sql/nba_prop_context.sql for what makes a piece count.
+function propContext(f: Facts): string[] {
+  const pieces: Facts[] = Array.isArray(f.pieces) ? f.pieces : [];
+  const opp = String(f.opponent ?? 'this team');
+  const stat = String(f.market_label ?? '').toLowerCase() || 'this stat';
+  const group = POSITION[String(f.position ?? '')] ?? 'players at his position';
+  const went = f.direction === 'under' ? 'under' : 'over';
+  const of = (x: Facts) => `${x.hits} of ${x.games}`;
+  const order = ['position_allowed', 'position_line', 'scorer_rank_line', 'vs_opponent', 'rest', 'venue', 'weekday', 'flag'];
+  const cards = [...pieces]
+    .sort((a, b) => order.indexOf(a.piece) - order.indexOf(b.piece))
+    .map((x) => {
+      switch (x.piece) {
+        case 'position_allowed': {
+          const rank = num(x.rank), teams = num(x.teams) ?? 30;
+          if (rank === null) return '';
+          const soft = went === 'over';
+          const place = soft ? rank : teams - rank + 1;
+          return card(kicker(`${opp} against ${group}`)
+            + big(place === 1 ? (soft ? 'Most' : 'Fewest') : ordinal(place),
+              `${place === 1 ? '' : soft ? 'most ' : 'fewest '}${stat} allowed to ${group} in the league`,
+              num(x.allowed) !== null ? `${x.allowed} a game. The league average is ${x.league_avg}.` : null));
+        }
+        case 'position_line':
+          return card(kicker(`${group} against ${opp}`)
+            + big(of(x), `${group} went ${went} their ${stat} line against ${opp} this season`));
+        case 'scorer_rank_line': {
+          const r = num(x.scorer_rank) ?? 3;
+          const who = r === 1 ? 'top scorers' : r === 2 ? 'second scorers' : 'role players';
+          return card(kicker(`${who} against ${opp}`)
+            + big(of(x), `${who} went ${went} their ${stat} line against ${opp} this season`));
+        }
+        case 'vs_opponent':
+          return card(kicker(`Against ${opp}`) + big(of(x), `${went} tonight's number against ${opp}`,
+            num(x.avg) !== null ? `He averages ${x.avg} against them.` : null));
+        case 'rest':
+          return card(kicker('Rest') + big(of(x), `${went} tonight's number ${REST[String(x.spot)] ?? 'on this rest'}`));
+        case 'venue':
+          return card(kicker(x.spot === 'home' ? 'At home' : 'On the road')
+            + big(of(x), `${went} tonight's number ${x.spot === 'home' ? 'at home' : 'on the road'}`));
+        case 'weekday':
+          return card(kicker(`${x.spot}s`) + big(of(x), `${went} tonight's number on ${x.spot}s`));
+        case 'flag':
+          return winning(x.wins, x.losses)
+            ? recordCard('Signal', x.wins, x.losses, 'this signal on player props this season') : '';
+        default:
+          return '';
+      }
+    });
+  // The last-ten chart is the same picture a streak story uses.
+  return [...cards, propStreak(f)[1] ?? ''];
+}
+
 function refLean(f: Facts): string[] {
   const over = num(f.over_pct);
   if (over === null) return [];
@@ -340,6 +403,7 @@ function graphics(situation: string | null | undefined, f: Facts): string[] {
     case 'team_streak': return teamStreak(f);
     case 'sharp_split': return sharpSplit(f);
     case 'prop_streak': return propStreak(f);
+    case 'prop_context': return propContext(f);
     case 'ref_lean': return refLean(f);
     case 'weather': return weather(f);
     case 'birthday': return birthday(f);

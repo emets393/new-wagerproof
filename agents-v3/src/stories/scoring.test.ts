@@ -25,6 +25,13 @@ describe("propKey", () => {
 });
 
 describe("scoreDetections", () => {
+  it("ranks a matchup-edge story by how many pieces of context agree", () => {
+    const mk = (id: string, n: number) => det({ situation: "prop_context", subject_key: `nba:${id}:player_rebounds`,
+      game_label: "CLE @ BOS", score: n, facts: { player: `Player ${id}`, market: "player_rebounds", direction: "under", pieces_count: n } });
+    const rows = scoreDetections([mk("1", 3), mk("2", 5)], DIR);
+    expect(byKey(rows, "nba:2:player_rebounds").score).toBeGreaterThan(byKey(rows, "nba:1:player_rebounds").score);
+  });
+
   it("lifts a prop streak when a flag on the same player points the same way", () => {
     const streak = det({ situation: "prop_streak", subject_key: "nba:1:player_points", game_label: "CLE @ BOS", score: 9,
       facts: { player: "James Harden", market: "player_points", direction: "over", hits_last10: 9 } });

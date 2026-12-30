@@ -60,9 +60,9 @@ Sports database — `scripts/sql/story_detectors_cfb.sql`:
 | `birthday` | A player with a prop on the board plays on his birthday | NBA, NFL |
 | `sharp_split` | ≥65% of bets one side, ≥55% of money the other, line moved toward the money | NFL, CFB, NBA, NCAAB |
 | `hot_signal` | A signal firing today has positive season ROI (5+ bets) or won its last 4+ | NBA, NCAAB, NFL |
-| `prop_signal` | A research flag is on a prop (cold shooter, lineup change, ref matchup…) | NBA |
-| `prop_streak` | Player over/under this kind of line in 8+ of his last 10 | NBA, NFL |
-| `owns_opponent` | Player cleared (or missed) tonight's line in every meeting, 3+ meetings | NBA |
+| `prop_signal` | A research flag is on a prop **and that flag is winning this season** (55%+, 20+ graded) | NBA |
+| `prop_context` | Four or more pieces of matchup context agree on one prop and none disagree (three in rebounds, assists, reb+ast). See "NBA prop context" below | NBA |
+| `prop_streak` | Player over/under this kind of line in 8+ of his last 10 | NFL |
 | `team_streak` | 5+ straight covers / non-covers / overs / unders / wins / losses | NBA, NFL |
 | `team_spot` | Team is 75%+ ATS or O/U in tonight's situation (rest, after loss, road dog…), 8+ games | NBA |
 | `ref_lean` | Tonight's crew chief is ≥55% or ≤45% to the over, 100+ games | NBA |
@@ -83,6 +83,42 @@ Main database — `supabase/migrations/20261229120000_edge_stories.sql`:
 | `stacked` | Built by the ingest: a game that appears under 3+ situations |
 
 Football detectors look three extra days ahead, because the slate is weekly.
+
+### NBA prop context (`scripts/sql/nba_prop_context.sql`)
+
+A prop is a story when several facts about *this player in this game* point the
+same way, not when one flag fires. Three views compile the team-defense side for
+every position (G / F / C — the only positions the data carries) and all ten prop
+markets on the board. They are plain views, so they are current on every read;
+current season only.
+
+| View | One row per | Says |
+|---|---|---|
+| `nba_def_vs_position` | team × position × market | What the defense gives up to that position per game, the league average, and its rank (1 = allows the most) |
+| `nba_def_vs_position_lines` | team × position × market | How players at that position did against their own posted line vs this team (overs / unders) |
+| `nba_def_vs_scorer_rank` | team × scorer rank × market | The same against a team's 1st scorer, 2nd scorer, and everyone else (rank 3). Rank comes from `nba_prop_scorer_rank`: season scoring average among teammates with a points line that night |
+
+`story_detect_prop_context` checks every open line against eight pieces. A piece
+only votes when it is lopsided:
+
+| Piece | Votes when |
+|---|---|
+| `position_allowed` | Opponent is top 5 or bottom 5 in the stat allowed to his position (10+ games) |
+| `position_line` | His position is 60%+ one way against the line vs this opponent (15+ lines) |
+| `scorer_rank_line` | His scorer rank is 60%+ one way vs this opponent (12+ lines) |
+| `vs_opponent` | He is 75%+ one way against tonight's line vs this team (4+ games, since Oct 2025) |
+| `weekday`, `rest`, `venue` | 75% / 70% / 70% one way in that spot **and** 15 points better than his everyday rate against the same line. Without the second test these only restate "the line is below his average" |
+| `flag` | A research flag on the line that is winning this season |
+
+Fires at four agreeing pieces with none opposed, or three in rebounds, assists and
+reb+ast. Graded on this season's lines with only prior data: four pieces 53-37;
+three pieces 232-162 in those three markets and about even in the scoring markets.
+One story per player (his best-supported market); lines under 1.5 and prices worse
+than -160 are skipped.
+
+This replaced two NBA triggers. "8+ of his last 10" went 1,257-1,266 this season
+and is gone for the NBA (NFL keeps it). "Owns this opponent" is now the
+`vs_opponent` piece; `story_detect_owns_opponent` still exists but nothing calls it.
 
 ### Not built yet
 
