@@ -68,7 +68,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound, .badge]
+        AnalyticsService.shared.notification(notification.request.content.userInfo, opened: false)
+        return [.banner, .list, .sound, .badge]
     }
 
     func userNotificationCenter(
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let userInfo = response.notification.request.content.userInfo
+        AnalyticsService.shared.notification(userInfo, opened: true)
         let raw = (userInfo["route"] as? String) ?? "feed"
         // A story notification carries which story in its own key.
         if raw == "story", let id = (userInfo["story_id"] as? String).flatMap(UUID.init(uuidString:)) {

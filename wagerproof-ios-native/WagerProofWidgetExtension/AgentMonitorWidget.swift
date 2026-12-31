@@ -58,7 +58,7 @@ struct AgentMonitorWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: AgentMonitorProvider()) { entry in
             AgentMonitorEntryView(entry: entry)
-                .widgetURL(URL(string: "wagerproof://agents"))
+                .widgetURL(URL(string: "wagerproof://agents?wp_source=widget"))
                 .containerBackground(for: .widget) { WidgetPalette.background }
         }
         .configurationDisplayName("Agents")

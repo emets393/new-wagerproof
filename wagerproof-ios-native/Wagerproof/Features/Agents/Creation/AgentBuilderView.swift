@@ -97,6 +97,7 @@ struct AgentBuilderView: View {
         .interactiveDismissDisabled(isSubmitting)
         .sensoryFeedback(.impact(weight: .light), trigger: step)
         .onAppear {
+            AnalyticsService.shared.track("Agent Builder Started", properties: ["source": "agents"])
             if initialDraft != nil { builderState.setArchetypeChosen() }
         }
         .task {

@@ -85,17 +85,20 @@ public final class AuthStore {
     // MARK: - Mutators
 
     public func signIn(email: String, password: String) async {
+        AnalyticsService.shared.track("Auth Started", properties: ["auth_method": "email"])
         do {
             let client = await MainSupabase.shared.client
             _ = try await client.auth.signIn(email: email, password: password)
             lastError = nil
             lastSuccessAt = Date()
         } catch {
+            AnalyticsService.shared.track("Auth Failed", properties: ["action": "signin", "auth_method": "email"])
             lastError = Self.message(from: error)
         }
     }
 
     public func signUp(email: String, password: String) async {
+        AnalyticsService.shared.track("Sign Up Started", properties: ["auth_method": "email"])
         do {
             let client = await MainSupabase.shared.client
             // Mirrors RN: `wagerproof://` as `emailRedirectTo`.
@@ -105,9 +108,11 @@ public final class AuthStore {
                 password: password,
                 redirectTo: redirect
             )
+            AnalyticsService.shared.track("User Signed Up", properties: ["auth_method": "email"])
             lastError = nil
             lastSuccessAt = Date()
         } catch {
+            AnalyticsService.shared.track("Auth Failed", properties: ["action": "signup", "auth_method": "email"])
             lastError = Self.message(from: error)
         }
     }
@@ -202,6 +207,12 @@ public final class AuthStore {
         switch event {
         case .signedIn, .tokenRefreshed, .userUpdated, .initialSession:
             if let userId = session?.user.id {
+                let analyticsID = userId.uuidString.lowercased()
+                if analyticsID != lastIdentifiedUserId {
+                    if lastIdentifiedUserId != nil { AnalyticsService.shared.reset() }
+                    AnalyticsService.shared.identify(userId: analyticsID)
+                    AnalyticsService.shared.track(event == .signedIn ? "User Signed In" : "Session Restored")
+                }
                 phase = .authenticated(userId: userId)
                 await loadProfile(userId: userId)
                 if lastHydratedPrefsUserId != userId {
@@ -268,7 +279,6 @@ public final class AuthStore {
         let lastName = Self.metadataString(user.userMetadata, keys: ["last_name", "family_name"])
         let authProvider = user.appMetadata["provider"]?.stringValue
 
-        AnalyticsService.shared.identify(userId: id)
         MetaAnalyticsService.shared.setUserID(id)
         MetaAnalyticsService.shared.setAdvancedMatching(
             email: resolvedEmail,

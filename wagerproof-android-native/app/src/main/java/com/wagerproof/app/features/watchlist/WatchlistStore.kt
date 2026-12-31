@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.watchlist
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.content.Context
 import androidx.core.content.edit
 import androidx.compose.runtime.*
@@ -45,12 +47,16 @@ class WatchlistStore(context: Context, owner: String) {
 
     fun contains(legs: List<SavedPick>) = legs.isNotEmpty() && legs.all { leg -> saved.any { it.id == leg.id } }
 
-    fun toggle(legs: List<SavedPick>) {
+    fun toggle(legs: List<SavedPick>, source: String = "feed") {
         val eligible = legs.filter { it.upcoming(Instant.now()) }
         if (eligible.isEmpty()) return
         undo = null
-        if (contains(eligible)) remove(eligible, allowUndo = false)
-        else write((saved + eligible).distinctBy { it.id })
+        if (contains(eligible)) remove(eligible, allowUndo = false, source = source)
+        else {
+            val additions = eligible.distinctBy { it.id }.filterNot { item -> saved.any { it.id == item.id } }
+            write(saved + additions)
+            record("Watchlist Added", additions, source)
+        }
     }
 
     /** Never removes, so a second double tap or button press cannot lose a pick. */
@@ -61,24 +67,43 @@ class WatchlistStore(context: Context, owner: String) {
         else -> {
             undo = null
             write(saved + pick)
+            record("Watchlist Added", listOf(pick), "detail")
             SaveResult.SAVED
         }
     }
 
-    fun remove(legs: List<SavedPick>, allowUndo: Boolean = true) {
+    fun remove(legs: List<SavedPick>, allowUndo: Boolean = true, source: String = "watchlist") {
         val ids = legs.mapTo(hashSetOf()) { it.id }
         undo = saved.takeIf { allowUndo }
+        val removed = saved.filter { it.id in ids }
         write(saved.filterNot { it.id in ids })
+        record("Watchlist Removed", removed, source)
+        if (removed.isNotEmpty() && saved.isEmpty()) AnalyticsService.track("Watchlist Emptied")
     }
 
     fun finishRemoval(restore: Boolean) {
-        if (restore) undo?.let(::write)
+        if (restore) undo?.let {
+            write(it)
+            AnalyticsService.track("Watchlist Removal Undone")
+        }
         undo = null
     }
 
     fun choose(pick: SavedPick, include: Boolean) {
         undo = null
         write(saved.choose(pick, include))
+        AnalyticsService.track("Watchlist Selection Changed", mapOf(
+            "selection_id" to AnalyticsService.selectionKey(pick.id), "included" to include,
+        ))
+    }
+
+    private fun record(name: String, changed: List<SavedPick>, source: String) {
+        changed.forEach { pick ->
+            AnalyticsService.track(name, mapOf(
+                "selection_id" to AnalyticsService.selectionKey(pick.id), "market" to pick.market,
+                "source" to source, "sport" to pick.sport, "list_size" to saved.size,
+            ))
+        }
     }
 
     /** The start belongs to the game. Only an exact selection, including its line, can change a price. */

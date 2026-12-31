@@ -45,6 +45,7 @@ public final class AgentWinAlertStore {
             let saved = try await service.setEnabled(enabled)
             guard userId == uid else { return .failed }
             isEnabled = saved.available ? saved.enabled : nil
+            AnalyticsService.shared.track("Push Preference Changed", properties: ["notification_type": "agent_wins", "enabled": enabled])
             return .saved
         } catch {
             if userId == uid { isEnabled = previous }

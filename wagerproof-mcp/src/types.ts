@@ -10,6 +10,7 @@ import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
  * community) + Polymarket + editor picks; CFB holds all sports predictions.
  */
 export interface Env {
+  MIXPANEL_TOKEN?: string;
   OAUTH_KV: KVNamespace;
   /** OAuth 2.1 helper surface injected by the provider. */
   OAUTH_PROVIDER: OAuthHelpers;

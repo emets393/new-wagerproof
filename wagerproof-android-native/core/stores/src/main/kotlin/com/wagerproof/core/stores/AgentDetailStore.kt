@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -874,6 +876,7 @@ class AgentDetailStore internal constructor(agentId: String, private val backend
             resumeActiveGenerationIfNeeded()
             return !lastRunTimedOut && lastGenerationError == null
         }
+        AnalyticsService.track("Manual Generation Tapped", mapOf("agent_id" to agentId, "scope" to window.name.lowercase()))
         isGenerating = true
         // Lights the thinking bubble on the Agents tab for as long as this run is followed.
         val runningAgentId = agentId

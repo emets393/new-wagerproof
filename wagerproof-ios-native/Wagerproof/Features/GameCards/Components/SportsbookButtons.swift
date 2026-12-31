@@ -1,3 +1,4 @@
+import WagerproofServices
 import SwiftUI
 import WagerproofDesign
 
@@ -38,6 +39,9 @@ struct SportsbookButtons: View {
     var body: some View {
         if let links = betslipLinks, !links.isEmpty {
             Button {
+                AnalyticsService.shared.track("Sportsbook Options Viewed", properties: [
+                    "source": "game", "available_books": links.count,
+                ])
                 sheetVisible = true
             } label: {
                 HStack(spacing: 8) {
@@ -68,7 +72,15 @@ struct SportsbookButtons: View {
             List(available, id: \.key) { sb in
                 Button {
                     if let urlStr = links[sb.key], let url = URL(string: urlStr) {
-                        openURL(url)
+                        let id = UUID().uuidString
+                        AnalyticsService.shared.track("Sportsbook Open Tapped", properties: [
+                            "handoff_id": id, "book": sb.key, "source": "game", "requested_legs": 1, "matched_legs": 1,
+                        ])
+                        openURL(url) { accepted in
+                            AnalyticsService.shared.track("Sportsbook Handoff Result", properties: [
+                                "handoff_id": id, "book": sb.key, "source": "game", "result": accepted ? "url_accepted" : "failed",
+                            ])
+                        }
                         sheetVisible = false
                     }
                 } label: {

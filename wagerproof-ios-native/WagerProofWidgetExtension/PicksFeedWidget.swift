@@ -83,10 +83,10 @@ private struct PicksFeedEntryView: View {
             PicksWidgetCard(items: items, updatedAt: updatedAt, date: entry.date, size: WidgetCardSize(family))
                 // A small widget is one tap target. On larger ones this covers
                 // the space around the rows, which have links of their own.
-                .widgetURL(family == .systemSmall ? items.first?.destination : URL(string: "wagerproof://feed"))
+                .widgetURL(family == .systemSmall ? items.first?.destination : URL(string: "wagerproof://feed?wp_source=widget"))
         case .message(let message):
             WidgetMessageCard(title: "Picks", message: message)
-                .widgetURL(URL(string: "wagerproof://feed"))
+                .widgetURL(URL(string: "wagerproof://feed?wp_source=widget"))
         }
     }
 }

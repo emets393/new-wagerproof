@@ -179,5 +179,8 @@ private struct PicksWidgetFaces: View {
 
 extension PicksWidgetItem {
     /// The stored route, or Home if it cannot be read.
-    var destination: URL { URL(string: url) ?? URL(string: "wagerproof://feed")! }
+    var destination: URL {
+        (URL(string: url) ?? URL(string: "wagerproof://feed")!)
+            .appending(queryItems: [URLQueryItem(name: "wp_source", value: "widget")])
+    }
 }

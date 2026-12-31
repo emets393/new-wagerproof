@@ -1,3 +1,4 @@
+import WagerproofServices
 import Foundation
 import Observation
 import WagerproofStores
@@ -50,16 +51,21 @@ final class WatchlistStore {
     /// Saves every pick that is not saved yet, or removes them all when each one
     /// already is. Returns true when something is now saved.
     @discardableResult
-    func toggle(_ picks: [WatchlistPick], for user: String) -> Bool {
+    func toggle(_ picks: [WatchlistPick], for user: String, source: String = "feed") -> Bool {
         guard !picks.isEmpty else { return false }
         if containsAll(picks.map(\.id), for: user) {
             let ids = Set(picks.map(\.id))
+            let removed = self.picks(for: user).filter { ids.contains($0.id) }
             write(self.picks(for: user).filter { !ids.contains($0.id) }, for: user)
+            record("Watchlist Removed", removed, for: user, source: source)
+            if self.picks(for: user).isEmpty { AnalyticsService.shared.track("Watchlist Emptied") }
             return false
         }
         var saved = self.picks(for: user)
+        let initial = saved.count
         for pick in picks where !saved.contains(where: { $0.id == pick.id }) { saved.append(pick) }
         write(saved, for: user)
+        record("Watchlist Added", Array(saved.dropFirst(initial)), for: user, source: source)
         return true
     }
 
@@ -67,6 +73,8 @@ final class WatchlistStore {
         let old = picks(for: user), kept = old.filter { !ids.contains($0.id) }
         guard kept.count < old.count else { return }
         write(kept, for: user)
+        record("Watchlist Removed", old.filter { ids.contains($0.id) }, for: user)
+        if kept.isEmpty { AnalyticsService.shared.track("Watchlist Emptied") }
         let count = old.count - kept.count
         undo = Undo(user: user, picks: old, message: count == 1 ? "Pick removed" : "\(count) picks removed")
     }
@@ -74,6 +82,7 @@ final class WatchlistStore {
     func restore() {
         guard let last = undo else { return }
         write(last.picks, for: last.user)
+        AnalyticsService.shared.track("Watchlist Removal Undone")
     }
 
     func dismissUndo(_ id: UUID) { if undo?.id == id { undo = nil } }
@@ -82,6 +91,9 @@ final class WatchlistStore {
         guard pick.sameGameTicket == nil, pick.side != .undecided else { return }
         var saved = picks(for: user)
         WatchlistPick.select(pick, counted: counted, in: &saved)
+        AnalyticsService.shared.track("Watchlist Selection Changed", properties: [
+            "selection_id": AnalyticsService.selectionKey(pick.id), "included": counted,
+        ])
         write(saved, for: user)
     }
 
@@ -104,6 +116,15 @@ final class WatchlistStore {
             saved[index].priceAt = games.lastFetched[row.sport] ?? now
         }
         if saved != picks(for: user) { write(saved, for: user) }
+    }
+
+    private func record(_ name: String, _ changed: [WatchlistPick], for user: String, source: String = "watchlist") {
+        for pick in changed {
+            AnalyticsService.shared.track(name, properties: [
+                "selection_id": AnalyticsService.selectionKey(pick.id), "market": pick.market.rawValue,
+                "source": source, "sport": pick.sport, "list_size": picks(for: user).count,
+            ])
+        }
     }
 
     /// Any later change makes an older undo wrong, so writing always drops it.

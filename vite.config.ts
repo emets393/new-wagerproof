@@ -9,6 +9,9 @@ export default defineConfig(({ mode }) => {
   const isDevelopment = mode === 'development';
   
   return {
+    define: {
+      'import.meta.env.VITE_COMMIT_REF': JSON.stringify(process.env.COMMIT_REF || process.env.VITE_COMMIT_REF || 'local'),
+    },
     server: {
       host: "0.0.0.0",
       port: 8080,

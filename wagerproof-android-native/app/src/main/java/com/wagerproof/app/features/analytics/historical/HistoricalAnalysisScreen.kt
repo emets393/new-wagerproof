@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.analytics.historical
 
+import com.wagerproof.core.services.AnalyticsService
+
 import com.wagerproof.app.features.paywall.TieredAccessGate
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.core.models.SubscriptionTier
@@ -134,6 +136,7 @@ private fun HistoricalAnalysisScreenContent(sport: HistoricalAnalysisSport, modi
     var chatDockHeight by remember(sport) { mutableStateOf(0.dp) }
     val density = LocalDensity.current
 
+    LaunchedEffect(Unit) { AnalyticsService.track("Historical Trends Viewed") }
     LaunchedEffect(sport, userId) {
         if (featurePreview) return@LaunchedEffect
         store.onAppear(userId) }

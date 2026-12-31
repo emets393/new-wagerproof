@@ -86,7 +86,7 @@ struct OutliersTrendCard: View {
     var body: some View {
         Group {
             if card.isPlayerOverflow {
-                Button(action: { onExpandPlayers?() }) {
+                Button(action: { AnalyticsService.shared.track("Trend Opened", properties: ["source": "outliers"]); onExpandPlayers?() }) {
                     overflowContent
                 }
                 .buttonStyle(.plain)

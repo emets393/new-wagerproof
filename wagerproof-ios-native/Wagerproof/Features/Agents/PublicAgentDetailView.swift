@@ -108,6 +108,9 @@ struct PublicAgentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(AgentProfileSharing(store: store, owner: isOwnAgent, canSeePicks: canSeePicks))
         .refreshable { await refresh() }
+        .onAppear {
+            AnalyticsService.shared.track("Agent Profile Opened", properties: ["agent_id": agentId])
+        }
         .onChange(of: currentUserId) { followOverride = nil }
         .task(id: historyReloadKey) {
             #if DEBUG
@@ -157,6 +160,7 @@ struct PublicAgentDetailView: View {
                     accent: agentTint,
                     spriteIndex: agent?.spriteIndex ?? 0,
                     startIndex: start,
+                    relationship: isOwnAgent ? "own" : isFollowing ? "followed" : "public",
                     onAudit: { pick in auditStore.present(pick: pick) },
                     onClose: { focusStartIndex = nil }
                 )

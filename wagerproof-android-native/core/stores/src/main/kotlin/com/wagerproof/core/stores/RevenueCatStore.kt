@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import com.wagerproof.core.models.SubscriptionTier
 import android.content.Intent
 import androidx.compose.runtime.Stable
@@ -159,6 +161,7 @@ class RevenueCatStore {
         currentUserId = userId
         customerInfo = null
         subscriptionTier = null
+        AnalyticsService.setTier("unknown")
         isTieredCustomer = false
         entitlementStatus = EntitlementStatus.Unknown
         subscriptionType = null
@@ -185,6 +188,7 @@ class RevenueCatStore {
             currentUserId = null
             customerInfo = null
             subscriptionTier = null
+            AnalyticsService.setTier("unknown")
             isTieredCustomer = false
             entitlementStatus = EntitlementStatus.Denied
             subscriptionType = null
@@ -367,6 +371,7 @@ class RevenueCatStore {
         customerInfo = info
         if (nextTier != null) com.wagerproof.core.services.PicksExpiryService.cancel()
         subscriptionTier = nextTier
+        AnalyticsService.setTier(nextTier?.name?.lowercase() ?: "free")
         isTieredCustomer = RevenueCatService.isTieredCustomer(info) || server?.isTiered == true
         entitlementStatus = nextStatus
         subscriptionType = nextType

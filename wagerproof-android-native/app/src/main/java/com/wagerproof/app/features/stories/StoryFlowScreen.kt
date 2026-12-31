@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.stories
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
@@ -58,6 +60,10 @@ import kotlin.math.sin
  */
 @Composable
 fun StoryFlowScreen(story: StoryPage, graph: AppGraph, userId: String?) {
+    LaunchedEffect(story.id) {
+        AnalyticsService.track("Story Opened", mapOf("story_id" to story.id.toString()))
+        AnalyticsService.reached("story")
+    }
     var introDone by remember(story.id) { mutableStateOf(!story.dramaticIntro) }
     Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0A))) {
         if (introDone) StoryReader(story, graph, userId)
@@ -100,7 +106,7 @@ private fun StoryReader(story: StoryPage, graph: AppGraph, userId: String?) {
                     else -> "Save pick"
                 },
                 filled = !saved,
-            ) { watchlist.toggle(saveable) }
+            ) { watchlist.toggle(saveable, "story") }
         }
         // The first pick with a game behind it decides where "Open" goes.
         if (!story.picksLocked) story.picks.firstOrNull { it.gameId != null }?.let { pick ->

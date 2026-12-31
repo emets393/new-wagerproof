@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 // Web port of the iOS OutliersTrendCard
 // (wagerproof-ios-native/Wagerproof/Features/Outliers/Components/OutliersTrendCard.swift).
 // Fixed 300x240 compact carousel card; click opens a dialog with the full
@@ -616,7 +617,7 @@ export function OutliersTrendCard({
   return (
     <>
       {interactive ? (
-        <button type="button" onClick={() => setDialogOpen(true)} className={shellClass}>
+        <button type="button" onClick={() => { trackEvent('Trend Opened', { source: 'outliers' }); setDialogOpen(true); }} className={shellClass}>
           {body}
         </button>
       ) : (

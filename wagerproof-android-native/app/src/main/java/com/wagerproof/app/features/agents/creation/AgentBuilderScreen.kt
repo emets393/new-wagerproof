@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.agents.creation
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -112,12 +114,15 @@ fun AgentBuilderScreen(
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { granted ->
+        AnalyticsService.track("Push Permission Result", mapOf("granted" to granted))
+    }
     fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            AnalyticsService.track("Push Permission Requested")
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }

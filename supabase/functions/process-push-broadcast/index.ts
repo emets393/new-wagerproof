@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import {
   ANDROID_CHANNEL_ID,
   isRetryableOutcome,
@@ -139,7 +139,7 @@ serve(async (req) => {
 });
 
 async function processBatch(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   recipients: RecipientRow[],
 ): Promise<{ sent: number; failed: number; skipped: number }> {
   const byBroadcast = new Map<string, RecipientRow[]>();
@@ -176,7 +176,7 @@ async function processBatch(
 }
 
 async function sendCampaignBatch(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   campaign: CampaignRow,
   rows: RecipientRow[],
 ): Promise<{ sent: number; failed: number; skipped: number }> {
@@ -266,6 +266,7 @@ async function sendCampaignBatch(
     androidCollapseKey: `broadcast-${campaign.id}`,
     androidChannelId: ANDROID_CHANNEL_ID,
   }, {
+    analyticsDb: supabase,
     apnsConcurrency: 20,
     fcmConcurrency: 20,
     expoChunkSize: 100,
@@ -329,7 +330,7 @@ async function sendCampaignBatch(
 }
 
 async function skipRows(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   rows: Array<{ id: string }>,
   reason: string,
 ) {
@@ -346,7 +347,7 @@ async function skipRows(
 }
 
 async function countRemaining(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   broadcastId?: string,
 ): Promise<number> {
   let query = supabase

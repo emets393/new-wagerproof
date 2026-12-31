@@ -1,3 +1,6 @@
+import { useEffect } from 'react';
+import { trackEvent } from '@/lib/mixpanel';
+import { useLocation } from 'react-router-dom';
 import { useRevenueCat } from '@/contexts/RevenueCatContext';
 import { tierRestricted, type SubscriptionTier } from '@/features/tieredPaywall/access';
 import { Navigate } from "react-router-dom";
@@ -23,6 +26,14 @@ export function ProtectedRoute({ children, allowFreemium = false, authOnly = fal
   const { isFreemiumUser } = useFreemiumAccess();
   const { subscriptionTier, isTieredCustomer, loading: tierLoading, hasSubscription } = useRevenueCat();
   
+  const { pathname } = useLocation();
+  const gated = user && !authOnly && !authLoading && !accessLoading && !tierLoading &&
+    (tierRestricted(subscriptionTier, isTieredCustomer, minimumTier) ||
+      (!hasAccess && !hasSubscription && !(allowFreemium && isFreemiumUser)));
+  useEffect(() => {
+    if (gated) trackEvent('Feature Gate Hit', { minimum: minimumTier, feature: pathname.split('/')[1] });
+  }, [gated, minimumTier, pathname]);
+
   // Priority 1: Check authentication first
   if (authLoading) {
     return (

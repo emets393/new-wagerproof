@@ -1,3 +1,4 @@
+import { reportUsage } from "./analytics";
 import {
   buildTools,
   indexByName,
@@ -89,7 +90,7 @@ async function canRead(request: Request, env: Env, props: Props) {
   return Array.isArray(prior?.scope) && (!prior.scope.length || prior.scope.includes("wagerproof:read"));
 }
 
-async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, allowed: () => Promise<boolean>): Promise<object | null> {
+async function handleMessage(execution: ExecutionContext, msg: JsonRpcRequest, env: Env, props: Props, allowed: () => Promise<boolean>): Promise<object | null> {
   if (!msg || typeof msg !== "object") return rpcError(null, -32600, "Invalid request");
   const { id, method, params } = msg;
   const isNotification = id === undefined || id === null;
@@ -113,6 +114,7 @@ async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, allowe
       const tool = typeof params?.name === "string" ? TOOLS_BY_NAME.get(params.name) : undefined;
       let code: Outcome = "exception";
       let account: string | undefined;
+      let dispatched = false;
       try {
         account = await accountTag(env, props.userId);
         if (!tool) {
@@ -122,6 +124,7 @@ async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, allowe
         if (!await allowed()) throw Error("Missing read scope");
         const args = validate(tool, params?.arguments === undefined ? {} : params.arguments);
         const ctx = await buildToolContext(tool, env, props);
+        dispatched = true;
         const result = await tool.execute(args, ctx);
         const text = JSON.stringify(result);
         const data = result as Record<string, unknown> | null;
@@ -133,6 +136,9 @@ async function handleMessage(msg: JsonRpcRequest, env: Env, props: Props, allowe
         code = classify(err);
         return ok(id, { content: [{ type: "text", text: messages[code] }], isError: true });
       } finally {
+        if (dispatched && tool) reportUsage(execution, env, props.userId, "AI Tool Used", {
+          tool: tool.name, outcome: code, latency_ms: Math.max(0, Date.now() - start),
+        });
         console.log({ event: "mcp_attempt", release, tool: tool?.name ?? "unknown",
           code, duration_ms: Math.max(0, Date.now() - start), account });
       }
@@ -188,13 +194,13 @@ export const mcpApiHandler = {
 
     if (Array.isArray(body)) {
       const responses = (
-        await Promise.all(body.map((m) => handleMessage(m as JsonRpcRequest, env, props, allowedRead)))
+        await Promise.all(body.map((m) => handleMessage(ctx, m as JsonRpcRequest, env, props, allowedRead)))
       ).filter((r): r is object => r !== null);
       if (responses.length === 0) return new Response(null, { status: 202, headers: cors });
       return Response.json(responses, { headers: jsonHeaders });
     }
 
-    const response = await handleMessage(body as JsonRpcRequest, env, props, allowedRead);
+    const response = await handleMessage(ctx, body as JsonRpcRequest, env, props, allowedRead);
     if (response === null) return new Response(null, { status: 202, headers: cors });
     return Response.json(response, { headers: jsonHeaders });
   },

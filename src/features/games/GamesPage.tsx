@@ -79,7 +79,10 @@ export default function GamesPage() {
             onRetry={() => feed.refetch()}
             onRefresh={refreshFeed}
             selectedGameId={selectedGameId}
-            onSelectGame={(id) => selectGame(id)}
+            onSelectGame={(id) => {
+              trackEvent('Game Selected', { sport, game_id: id });
+              selectGame(id);
+            }}
             isFreemiumUser={isFreemiumUser}
             isAdmin={adminModeEnabled}
             onLockedClick={handleLockedClick}

@@ -13,6 +13,11 @@ struct RosterTicket: Identifiable {
 
 struct RosterTicketDrawer: View {
     let selection: RosterTicket
+    @Environment(AuthStore.self) private var auth
+    private var relationship: String {
+        guard case .authenticated(let uid) = auth.phase else { return "unknown" }
+        return selection.agent.userId.lowercased() == uid.uuidString.lowercased() ? "own" : "followed"
+    }
     @State private var audit = AgentPickAuditStore()
     @Environment(\.dismiss) private var dismiss
 
@@ -20,7 +25,7 @@ struct RosterTicketDrawer: View {
         AgentPickFocusView(
             items: selection.items, agentName: selection.agent.name,
             accent: AgentColorPalette.primary(for: selection.agent.avatarColor),
-            spriteIndex: selection.agent.spriteIndex, startIndex: selection.index,
+            spriteIndex: selection.agent.spriteIndex, startIndex: selection.index, relationship: relationship,
             onAudit: { audit.present(pick: $0) }, onClose: { dismiss() }
         )
         .sheet(isPresented: $audit.isPresented) {

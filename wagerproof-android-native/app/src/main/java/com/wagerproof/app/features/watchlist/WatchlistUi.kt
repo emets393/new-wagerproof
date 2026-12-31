@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.watchlist
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -110,11 +112,11 @@ internal fun WatchSwipe(pick: HomePick, content: @Composable () -> Unit) {
 internal fun WatchSwipe(ticket: AgentBetItem, onDelete: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val feed = appGraph().homeFeed.picks
     val legs = remember(ticket, feed) { SavedPick.from(ticket, feed, Instant.now()) }
-    if (legs.isEmpty() && onDelete == null) content() else SaveSwipe(legs, content, onDelete)
+    if (legs.isEmpty() && onDelete == null) content() else SaveSwipe(legs, content, onDelete, "agent")
 }
 
 @Composable
-private fun SaveSwipe(legs: List<SavedPick>, content: @Composable () -> Unit, onDelete: (() -> Unit)? = null) {
+private fun SaveSwipe(legs: List<SavedPick>, content: @Composable () -> Unit, onDelete: (() -> Unit)? = null, source: String = "feed") {
     val store = watchlist()
     val saved = store.contains(legs)
     val context = LocalContext.current
@@ -122,7 +124,7 @@ private fun SaveSwipe(legs: List<SavedPick>, content: @Composable () -> Unit, on
         if (legs.none { it.upcoming(Instant.now()) }) {
             Toast.makeText(context, "This game has started", Toast.LENGTH_SHORT).show()
         } else {
-            store.toggle(legs)
+            store.toggle(legs, source)
             Toast.makeText(context, if (saved) "Removed from Watchlist" else "Saved to Watchlist", Toast.LENGTH_SHORT).show()
         }
     }, onDelete = onDelete, allowSave = legs.isNotEmpty(), content = content)
@@ -268,6 +270,7 @@ internal fun WatchlistHost(hidden: Boolean = false, onOpenProp: (PlayerPropRoute
         snapshotFlow { graph.homeFeed.openedLinks }.drop(1).collect { store.presented = false }
     }
     if (!store.presented || hidden) return
+    LaunchedEffect(store) { AnalyticsService.track("Watchlist Opened", mapOf("list_size" to store.saved.size)) }
     val context = LocalContext.current
     val now by clock()
     val (upcoming, started) = store.saved.partition { it.upcoming(now) }
@@ -450,6 +453,10 @@ internal fun EstimatePanel(
             val ready = book?.takeIf { it in available } ?: available.sortedByDescending { it == preferred }
                 .maxByOrNull { offers[it]?.matches?.size ?: 0 }
             val active = ready?.let { offers[it] }
+            LaunchedEffect(counted.map { it.id }, available) {
+                AnalyticsService.track("Sportsbook Coverage", mapOf("source" to "watchlist",
+                    "available_books" to available.size, "requested_legs" to counted.size))
+            }
             if (ready == null || active == null) {
                 Text("No sportsbook links available for these picks.", color = AppColors.appTextSecondary)
             } else {
@@ -460,7 +467,14 @@ internal fun EstimatePanel(
                 var review by remember(active, counted) { mutableStateOf(false) }
                 fun launch() {
                     if (counted.all { it.upcoming(Instant.now()) }) {
-                        openBetslip(context, active.url, matched.singleOrNull()?.eventLink)
+                        val details = mapOf("handoff_id" to java.util.UUID.randomUUID().toString(),
+                            "book" to ready, "source" to "watchlist")
+                        AnalyticsService.track("Sportsbook Open Tapped", details + mapOf(
+                            "requested_legs" to counted.size, "matched_legs" to matched.size,
+                            "selection_ids" to org.json.JSONArray(active.matches.keys.map(AnalyticsService::selectionKey)),
+                        ))
+                        val result = openBetslip(context, active.url, matched.singleOrNull()?.eventLink)
+                        AnalyticsService.track("Sportsbook Handoff Result", details + ("result" to result))
                     } else Toast.makeText(context, "A game has started. Review your picks.", Toast.LENGTH_SHORT).show()
                 }
                 if (omitted.isNotEmpty()) Text("${matched.size} of ${counted.size} picks will open", color = AppColors.appPrimary)
@@ -503,7 +517,12 @@ internal fun EstimatePanel(
                         WatchlistBookChip(
                             selected = ready,
                             expanded = booksOpen,
-                            onToggle = { booksOpen = !booksOpen },
+                            onToggle = {
+                                booksOpen = !booksOpen
+                                if (booksOpen) AnalyticsService.track("Sportsbook Options Viewed", mapOf(
+                                    "source" to "watchlist", "available_books" to available.size,
+                                ))
+                            },
                         )
                     }
                 }
@@ -517,6 +536,7 @@ internal fun EstimatePanel(
                             if (counted.size > 1) "${quotes.size} of ${counted.size}" else optionDetail(quotes.toList())
                         },
                         onSelect = { option ->
+                            AnalyticsService.track("Sportsbook Selected", mapOf("book" to option, "source" to "watchlist"))
                             book = option
                             booksOpen = false
                         },

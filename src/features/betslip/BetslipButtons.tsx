@@ -53,7 +53,7 @@ export function BetslipButtons({
           type="button"
           onClick={(event) => {
             event.stopPropagation();
-            openBetslip(row.link, row.event_link);
+            openBetslip(row.link, row.event_link, row.bookmaker_key);
           }}
           className="rounded-md border border-black/10 bg-white/80 px-2 py-1 text-[11px] font-semibold text-slate-800 shadow-sm hover:bg-white dark:border-white/10 dark:bg-white/10 dark:text-white"
         >

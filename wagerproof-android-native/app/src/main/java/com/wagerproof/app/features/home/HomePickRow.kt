@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.home
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -93,7 +95,14 @@ import kotlinx.coroutines.delay
 fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier) {
     var showAgents by remember(pick.id) { mutableStateOf(false) }
     val motion = LocalMatchMotion.current
+    fun openPick() {
+        AnalyticsService.track("Pick Opened", mapOf("source" to "feed",
+            "selection_id" to AnalyticsService.selectionKey(com.wagerproof.core.stores.homefeed.SavedPick.from(pick, null).id),
+            "sport" to pick.sport.name.lowercase(), "market" to pick.market.name.lowercase()))
+        onTap()
+    }
     if (showAgents && pick.agents.isNotEmpty()) {
+        androidx.compose.runtime.LaunchedEffect(pick.id) { AnalyticsService.track("Consensus Opened") }
         DisposableEffect(motion) {
             motion?.presenting = true
             onDispose { motion?.presenting = false }
@@ -130,7 +139,7 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
         modifier
             .fillMaxWidth()
             .testTag("home.pick.${pick.id}")
-            .clickable(onClickLabel = "Open the matchup", onClick = onTap)
+            .clickable(onClickLabel = "Open the matchup", onClick = ::openPick)
             // TalkBack reads the pick once, with every reason, however far the
             // rotating line has got.
             .clearAndSetSemantics {
@@ -139,7 +148,7 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                     customActions = listOf(CustomAccessibilityAction("Show agents on this pick") { showAgents = true; true })
                 }
                 role = Role.Button
-                onClick("Open the matchup") { onTap(); true }
+                onClick("Open the matchup") { openPick(); true }
             }
             .padding(horizontal = 16.dp),
     ) {

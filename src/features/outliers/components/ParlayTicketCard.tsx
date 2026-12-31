@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 // Web port of ParlayGodCard.swift — one themed parlay ticket. Compact mode is a
 // fixed 300×244 rail card (category header + legs + combined odds); clicking it
 // opens the expanded Dialog with per-leg evidence + a responsible-gambling line.
@@ -172,7 +173,7 @@ export function ParlayTicketCard({ ticket }: { ticket: ParlayTicket }) {
     <>
       <button
         type="button"
-        onClick={() => setExpanded(true)}
+        onClick={() => { trackEvent('Parlay Opened', { source: 'outliers' }); setExpanded(true); }}
         className={cn(
           'flex h-[244px] w-[300px] shrink-0 flex-col gap-2.5 rounded-2xl p-3 text-left',
           'border border-black/5 bg-[#F8FAFC] transition-colors hover:border-black/10',

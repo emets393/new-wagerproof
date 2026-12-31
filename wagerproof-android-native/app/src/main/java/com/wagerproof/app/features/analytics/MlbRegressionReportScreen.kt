@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.analytics
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,6 +96,7 @@ fun MlbRegressionReportScreen(modifier: Modifier = Modifier) {
     }
 
     // Cold start: all five stores are independent — hydrate in parallel.
+    LaunchedEffect(Unit) { AnalyticsService.track("MLB Regression Report Viewed") }
     LaunchedEffect(Unit) {
         coroutineScope {
             launch { reportStore.refreshIfStale() }

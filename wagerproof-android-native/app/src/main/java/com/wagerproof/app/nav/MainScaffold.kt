@@ -1,5 +1,7 @@
 package com.wagerproof.app.nav
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SharedTransitionLayout
@@ -123,6 +125,21 @@ fun MainScaffold(modifier: Modifier = Modifier) {
     // selection on a real tab even while the flag routes elsewhere.
     val visibleTab = if (selectedTab in TabBackStacks.BAR_TABS) selectedTab else MainTabStore.Tab.Games
     val activeRoute = backStacks.top(visibleTab)
+    androidx.compose.runtime.LaunchedEffect(activeRoute) {
+        when (activeRoute) {
+            is AppRoute.GameDetail -> AnalyticsService.track("Game Detail Viewed", mapOf(
+                "sport" to activeRoute.sport, "game_id" to activeRoute.gameId))
+            is AppRoute.PlayerProp -> AnalyticsService.track("Prop Opened", mapOf("from_watchlist" to activeRoute.fromWatchlist))
+            AppRoute.WagerBotChat -> AnalyticsService.track("WagerBot Chat Opened")
+            AppRoute.AgentCreate -> AnalyticsService.track("Agent Builder Started", mapOf("source" to "agents"))
+            else -> Unit
+        }
+    }
+    val section = if (visibleTab == MainTabStore.Tab.Games) "feed" else visibleTab.raw
+    androidx.compose.runtime.LaunchedEffect(section) {
+        AnalyticsService.track("Section Viewed", mapOf("section" to section))
+    }
+    androidx.compose.runtime.SideEffect { AnalyticsService.reached(section) }
     var searchHasInternalDestination by remember { mutableStateOf(false) }
     val hasInternalDestination = when (visibleTab) {
         MainTabStore.Tab.Search -> searchHasInternalDestination

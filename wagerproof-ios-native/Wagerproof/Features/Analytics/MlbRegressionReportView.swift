@@ -1,3 +1,4 @@
+import WagerproofServices
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
@@ -65,6 +66,7 @@ struct MlbRegressionReportView: View {
                 }
             }
             .refreshable { await refreshAll() }
+            .onAppear { AnalyticsService.shared.track("MLB Regression Report Viewed") }
             .task {
                 // All five stores are independent — hydrate in parallel so
                 // cold-start stays one network round trip.

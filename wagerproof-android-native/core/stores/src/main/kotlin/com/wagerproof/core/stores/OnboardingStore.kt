@@ -243,6 +243,42 @@ class OnboardingStore {
     private var transitionJob: Job? = null
     private var hasTrackedOnboardingStart = false
     private var highestCompletedStep = 0
+    private var runId = ""
+    private val runKey get() = "analytics.onboarding.v2." + (attachedUserId ?: "guest")
+    private var viewedAt: Long? = null
+    private var elapsed = 0L
+    private var viewedStep: Step? = null
+    private var viewedSlide: Int? = null
+
+    fun setOnboardingActive(active: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        viewedAt?.let { elapsed += now - it }
+        viewedAt = if (active) now else null
+    }
+
+    fun trackVisibleStep() {
+        if (!hasTrackedOnboardingStart || isComplete) return
+        val step = currentStep
+        if (viewedStep != step) {
+            viewedStep = step
+            viewedSlide = null
+            elapsed = 0
+            viewedAt = android.os.SystemClock.elapsedRealtime()
+            AnalyticsService.track("Onboarding Step Viewed", mapOf(
+                "flow_version" to "agents_v2", "onboarding_run_id" to runId,
+                "step_name" to step.analyticsName, "step_number" to step.raw,
+                "step_position" to step.ordinal + 1, "step_count" to Step.entries.size,
+            ))
+            if (step == Step.BUILDER_SPORTS) AnalyticsService.track("Agent Builder Started",
+                mapOf("source" to "onboarding", "onboarding_run_id" to runId))
+        }
+        if (step == Step.AGENT_VALUE_INTRO && viewedSlide != agentPitchSlide) {
+            viewedSlide = agentPitchSlide
+            AnalyticsService.track("Onboarding Slide Viewed", mapOf(
+                "onboarding_run_id" to runId, "step_name" to step.analyticsName, "slide_index" to agentPitchSlide,
+            ))
+        }
+    }
 
     fun close() = scope.cancel()
 
@@ -258,6 +294,7 @@ class OnboardingStore {
     fun attachUser(userId: String) {
         if (attachedUserId == userId) return
         hasTrackedOnboardingStart = false
+        viewedStep = null
         highestCompletedStep = 0
         attachedUserId = userId
 
@@ -300,6 +337,8 @@ class OnboardingStore {
             if (attachedUserId != userId) return
             val serverCompleted = row.onboardingCompleted ?: false
             if (serverCompleted && !isComplete) {
+                if (hasTrackedOnboardingStart) AnalyticsService.track("Onboarding Reconciled", mapOf("onboarding_run_id" to runId))
+                StorePrefs.appGroup.edit().remove(runKey).apply()
                 isComplete = true
                 StorePrefs.appGroup.edit().putBoolean(AppGroupKey.onboardingComplete(userId), true).apply()
             }
@@ -324,9 +363,12 @@ class OnboardingStore {
     fun trackOnboardingStartedIfNeeded() {
         if (hasTrackedOnboardingStart) return
         hasTrackedOnboardingStart = true
+        val previous = StorePrefs.appGroup.getString(runKey, null)
+        runId = previous ?: java.util.UUID.randomUUID().toString()
+        StorePrefs.appGroup.edit().putString(runKey, runId).apply()
         AnalyticsService.track(
-            "Onboarding Started",
-            mapOf("start_time" to isoNow()),
+            if (previous == null) "Onboarding Started" else "Onboarding Resumed",
+            mapOf("start_time" to isoNow(), "flow_version" to "agents_v2", "onboarding_run_id" to runId),
         )
     }
 
@@ -345,6 +387,7 @@ class OnboardingStore {
         if (isTransitioning) return
         val prev = Step.entries.getOrNull(currentStep.ordinal - 1) ?: return
         isTransitioning = true
+        AnalyticsService.track("Onboarding Back", mapOf("onboarding_run_id" to runId, "step_name" to currentStep.analyticsName))
         currentStep = prev
         startTransitionLock()
     }
@@ -373,16 +416,20 @@ class OnboardingStore {
         hasSeenCostReveal = false
         hasSeenReclaimReveal = false
         hasTrackedOnboardingStart = false
+        viewedStep = null
         highestCompletedStep = 0
     }
 
     private fun trackStepCompletedIfNeeded(step: Step) {
+        setOnboardingActive(false)
         if (step.raw <= highestCompletedStep) return
         highestCompletedStep = step.raw
         val totalSteps = Step.entries.size
         AnalyticsService.track(
             "Onboarding Step Completed",
             mapOf(
+                "onboarding_run_id" to runId, "flow_version" to "agents_v2",
+                "time_on_step_ms" to elapsed, "acquisition_source" to (survey.acquisitionSource ?: "unknown"),
                 "step_number" to step.raw,
                 "step_name" to step.analyticsName,
                 "step_position" to (step.ordinal + 1),
@@ -566,11 +613,13 @@ class OnboardingStore {
         // inflate Meta's registration count.
         MetaAnalyticsService.trackCompleteRegistration(method = AuthStore.lastAuthProvider)
         trackStepCompletedIfNeeded(currentStep)
+        StorePrefs.appGroup.edit().remove(runKey).apply()
         AnalyticsService.track(
             "Onboarding Completed",
             mapOf(
+                "acquisition_source" to (survey.acquisitionSource ?: "unknown"),
                 "auth_method" to AuthStore.lastAuthProvider,
-                "steps_completed" to Step.entries.size,
+                "steps_completed" to Step.entries.size, "onboarding_run_id" to runId, "flow_version" to "agents_v2",
             ),
         )
 
@@ -582,6 +631,7 @@ class OnboardingStore {
 
     /** DEBUG/dev-tools affordance — reset wizard state AND wipe the per-user cache. */
     fun reset() {
+        StorePrefs.appGroup.edit().remove(runKey).apply()
         isComplete = false
         attachedUserId?.let { userId ->
             StorePrefs.appGroup.edit().putBoolean(AppGroupKey.onboardingComplete(userId), false).apply()
@@ -663,9 +713,11 @@ class OnboardingStore {
             SupabaseClients.main.from("profiles").update(element) {
                 filter { eq("user_id", uid) }
             }
+            AnalyticsService.track("Onboarding Profile Sync", mapOf("success" to true))
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
+            AnalyticsService.track("Onboarding Profile Sync", mapOf("success" to false))
             // FIDELITY-WAIVER #027: Offline write queue not ported — failure log + drop.
             // Acceptable since the call is fire-and-forget and the local cache is
             // authoritative for gating.

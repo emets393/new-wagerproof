@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,13 +90,14 @@ class AgentChatStore(
             lastError = message(it)
             return
         }
+        AnalyticsService.track("Agent Message Sent", mapOf("agent_id" to agentId, "follow_up" to (messages.size > 1)))
         // Swap temp with persisted row so we have the canonical id.
         messages = messages.map { m -> if (m.id == tempId) persisted else m }
 
         isAssistantTyping = true
         try {
             runCatching { service.requestAssistantReply(agentId = agentId) }
-                .onSuccess { reply -> messages = messages + reply }
+                .onSuccess { reply -> AnalyticsService.track("Agent Response Received"); messages = messages + reply }
                 .onFailure { lastError = message(it) }
         } finally {
             isAssistantTyping = false

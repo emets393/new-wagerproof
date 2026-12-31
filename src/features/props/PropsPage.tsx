@@ -268,6 +268,9 @@ export default function PropsPage() {
   const state = usePropsUrlState();
   React.useEffect(() => state.ensureSportInUrl(), [state.ensureSportInUrl]);
   React.useEffect(() => trackEvent('Props Viewed', { sport: state.sport }), [state.sport]);
+  React.useEffect(() => {
+    if (state.selectedPlayerId) trackEvent('Prop Opened', { sport: state.sport });
+  }, [state.selectedPlayerId, state.sport]);
   const workspaceProps = { sport: state.sport, panel: state.panel, market: state.market, browse: state.browse, focus: state.focus, rail: state.rail, onSportChange: state.setSport, onPanelChange: state.setPanel, onBrowseChange: state.setBrowse, onFocusChange: state.setFocus, onRailChange: state.setRail, selectedGameId: state.selectedGameId, selectedPlayerId: state.selectedPlayerId, selectGame: state.selectGame, selectPlayer: state.selectPlayer, openPick: state.openPick };
   const workspace = state.sport === 'nfl'
     ? <NflPropsWorkspace {...workspaceProps} />

@@ -65,6 +65,7 @@ struct WagerBotChatView: View {
                 chatBody
             }
         }
+        .onAppear { AnalyticsService.shared.track("WagerBot Chat Opened") }
         .task {
             store.bind(userId: currentUserId)
             if let uid = currentUserId {

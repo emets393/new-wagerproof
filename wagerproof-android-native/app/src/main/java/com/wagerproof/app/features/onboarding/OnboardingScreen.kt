@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.onboarding
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import com.wagerproof.app.features.agents.AgentStage
@@ -112,7 +114,17 @@ fun OnboardingScreen(modifier: Modifier = Modifier) {
     var genesis by remember { mutableStateOf<OnboardingGenesisModel?>(null) }
     var didSeedBuilder by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { onboarding.trackOnboardingStartedIfNeeded() }
+    LaunchedEffect(onboarding.currentStep, onboarding.agentPitchSlide) {
+        onboarding.trackOnboardingStartedIfNeeded()
+        onboarding.trackVisibleStep()
+        if (onboarding.currentStep == OnboardingStore.Step.REVEAL) {
+            AnalyticsService.track("Agent Reveal Viewed", mapOf("confirmed" to (genesis?.createdAgent != null), "is_teaser" to true))
+        }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(onboarding) {
+        onboarding.setOnboardingActive(true)
+        onPauseOrDispose { onboarding.setOnboardingActive(false) }
+    }
     LaunchedEffect(Unit) { creation.loadArchetypesIfNeeded() }
     DisposableEffect(Unit) {
         onDispose {

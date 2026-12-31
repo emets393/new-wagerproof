@@ -72,6 +72,7 @@ struct PublicBettingView: View {
         .navigationTitle("Public Betting")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
+        .onAppear { AnalyticsService.shared.track("Public Betting Viewed") }
         .task { await load() }
         .sheet(isPresented: $showPaywall) {
             RevenueCatPaywallView(placementId: "tier_upgrade_premium", minimumTier: .premium)

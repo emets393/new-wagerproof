@@ -40,3 +40,26 @@ describe('billing webhook reconciliation', () => {
     expect(syncEntitlementCache).not.toHaveBeenCalled();
   });
 });
+
+describe('verified subscription analytics', () => {
+  it.each([
+    ['INITIAL_PURCHASE', 'TRIAL', false, 'Trial Started'],
+    ['INITIAL_PURCHASE', 'INTRO', false, 'Paid Intro Started'],
+    ['INITIAL_PURCHASE', 'NORMAL', false, 'Subscription Started'],
+    ['RENEWAL', 'NORMAL', true, 'Trial Converted'],
+  ] as const)('classifies %s %s using a stable webhook ID', async (type, period_type, is_trial_conversion, name) => {
+    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const service = { from: (table: string) => table === 'product_analytics_outbox' ? { upsert } : db().from() };
+    const event = {
+      type, period_type, is_trial_conversion, id: 'event1', app_user_id: b,
+      environment: 'PRODUCTION', store: 'APP_STORE', event_timestamp_ms: 1_800_000_000_000,
+    };
+    await reconcileRevenueCatEvent(service, { ...event, environment: 'SANDBOX' });
+    expect(upsert).not.toHaveBeenCalled();
+    await reconcileRevenueCatEvent(service, event);
+    expect(upsert).toHaveBeenCalledWith([expect.objectContaining({
+      user_id: b, event_name: name, event_key: 'rc:event1',
+      fields: expect.objectContaining({ platform: 'ios', subscription_tier: 'pro' }),
+    })], { onConflict: 'event_key', ignoreDuplicates: true });
+  });
+});

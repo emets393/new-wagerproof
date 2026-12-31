@@ -209,11 +209,11 @@ final class OnboardingGenesisModel {
     /// card and the user can create the agent from the Agents tab (its
     /// empty-state drives the standalone wizard).
     private func createAgentWithRetry() async -> Agent? {
-        var created = await creation.submit(autoModeForcedOff: false)
+        var created = await creation.submit(autoModeForcedOff: false, source: "onboarding")
         if created == nil {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled else { return nil }
-            created = await creation.submit(autoModeForcedOff: false)
+            created = await creation.submit(autoModeForcedOff: false, source: "onboarding", attempt: 2)
         }
         return created
     }

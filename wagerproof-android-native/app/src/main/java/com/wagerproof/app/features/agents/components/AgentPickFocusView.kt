@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.agents.components
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -118,23 +120,49 @@ fun AgentPickFocusView(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val reviewPrompts = appGraph().reviewPrompts
+    val graph = appGraph()
+    val reviewPrompts = graph.reviewPrompts
     val reduceMotion = remember(context) { isReduceMotionEnabled(context) }
     val maker = remember(agent?.id, agent?.name, agent?.avatarColor, agent?.spriteIndex) { TicketAgent.of(agent) }
     val reasons = remember(maker) { mutableMapOf<String, PickReasoning>() }
     fun reasoning(item: AgentBetItem) = reasons.getOrPut(item.id) { PickReasoning.of(item, maker.name) }
 
     val pager = rememberPagerState(startIndex.coerceIn(tickets.indices)) { tickets.size }
+    LaunchedEffect(pager.settledPage) {
+        val ticket = tickets.getOrNull(pager.settledPage) ?: return@LaunchedEffect
+        val relationship = when {
+            agent == null -> "unknown"
+            graph.agents.agents.any { it.agent.id == agent.id } -> "own"
+            graph.followedAgents.follows.any { it.avatarId == agent.id } -> "followed"
+            else -> "public"
+        }
+        when (ticket) {
+            is AgentBetItem.Pick -> with(ticket.pick) {
+                AnalyticsService.track("Pick Opened", mapOf("relationship" to relationship, "source" to "agent", "pick_id" to id,
+                    "run_id" to ((aiAuditPayload as? kotlinx.serialization.json.JsonObject)?.get("run_id")
+                        as? kotlinx.serialization.json.JsonPrimitive)?.content,
+                    "agent_id" to avatarId, "sport" to sport.name.lowercase(), "market" to betType,
+                    "result" to result.name.lowercase()))
+            }
+            is AgentBetItem.Parlay -> AnalyticsService.track("Parlay Opened", mapOf(
+                "relationship" to relationship, "source" to "agent", "parlay_id" to ticket.parlay.id, "agent_id" to ticket.parlay.avatarId))
+        }
+        if (ticket.result.name != "PENDING") AnalyticsService.track("Pick Result Viewed", mapOf(
+            "ticket_id" to ticket.id, "result" to ticket.result.name.lowercase()))
+    }
     // The page of one factor, over the ticket it belongs to.
     var factorTicket by rememberSaveable { mutableStateOf<String?>(null) }
     var factorId by rememberSaveable { mutableIntStateOf(0) }
     var share by remember { mutableStateOf<AgentBetItem?>(null) }
     var shareToken by remember { mutableIntStateOf(0) }
     val motion = remember { PickTicketMotionState() }
+    LaunchedEffect(factorTicket) {
+        if (factorTicket != null) AnalyticsService.track("Pick Reasoning Expanded")
+    }
     // The ticket can't be seen behind a factor, so it stops leaning there.
     TicketMotionSensor(motion, active = !reduceMotion && factorTicket == null)
     // Counts only once a share target is chosen, not when the chooser opens.
-    val shareResult = rememberShareResultSender { reviewPrompts.recordContentShared() }
+    val shareResult = rememberShareResultSender { AnalyticsService.track("Pick Shared"); reviewPrompts.recordContentShared() }
 
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }

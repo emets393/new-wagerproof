@@ -96,15 +96,24 @@ class AuthStore(
     // MARK: - Mutators
 
     suspend fun signIn(email: String, password: String) {
+        AnalyticsService.track("Auth Started", mapOf("auth_method" to "email"))
         runCatching { service.signIn(email, password) }
             .onSuccess { lastError = null; lastSuccessAt = System.currentTimeMillis() }
-            .onFailure { lastError = message(it) }
+            .onFailure {
+                AnalyticsService.track("Auth Failed", mapOf("action" to "signin", "auth_method" to "email"))
+                lastError = message(it)
+            }
     }
 
     suspend fun signUp(email: String, password: String) {
+        AnalyticsService.track("Sign Up Started", mapOf("auth_method" to "email"))
         runCatching { service.signUp(email, password) }
+            .onSuccess { AnalyticsService.track("User Signed Up", mapOf("auth_method" to "email")) }
             .onSuccess { lastError = null; lastSuccessAt = System.currentTimeMillis() }
-            .onFailure { lastError = message(it) }
+            .onFailure {
+                AnalyticsService.track("Auth Failed", mapOf("action" to "signup", "auth_method" to "email"))
+                lastError = message(it)
+            }
     }
 
     suspend fun signOut() {
@@ -189,6 +198,10 @@ class AuthStore(
                 val user = status.session.user
                 if (user != null) {
                     prepareAuthenticatedUser(user.id)
+                    if (lastIdentifiedUserId != normalizeUserId(user.id)) {
+                        AnalyticsService.identify(normalizeUserId(user.id))
+                        AnalyticsService.track(if (phase is Phase.Launching) "Session Restored" else "User Signed In")
+                    }
                     phase = Phase.Authenticated(user.id)
                     loadProfile(user.id)
                     if (lastHydratedPrefsUserId != user.id) {
@@ -243,7 +256,6 @@ class AuthStore(
         val firstName = metadataString(user.userMetadata, "first_name", "given_name")
         val lastName = metadataString(user.userMetadata, "last_name", "family_name")
 
-        AnalyticsService.identify(id)
         MetaAnalyticsService.setUserId(id)
         MetaAnalyticsService.setAdvancedMatching(
             email = resolvedEmail,
@@ -289,9 +301,9 @@ class AuthStore(
             // Only clear Meta's once-per-account registration guard after a real
             // signed-in identity. Cold-launch NotAuthenticated must remain a no-op.
             MetaAnalyticsService.clearUser()
-            AnalyticsService.reset()
         }
         if (hadBoundUser || hadIdentifiedUser) {
+            AnalyticsService.reset()
             RevenueCatService.clearSubscriberIdentity()
         }
         lastIdentifiedUserId = null

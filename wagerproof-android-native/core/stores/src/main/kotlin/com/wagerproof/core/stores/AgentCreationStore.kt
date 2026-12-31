@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -260,7 +262,7 @@ class AgentCreationStore(
      * Submit the draft via the edge function. Sets `submitState` to either
      * `.succeeded(agent)` or `.failed(reason)`.
      */
-    suspend fun submit(autoModeForcedOff: Boolean): Agent? {
+    suspend fun submit(autoModeForcedOff: Boolean, source: String = "agents", attempt: Int = 1): Agent? {
         val validationError = when {
             draft.preferredSports.isEmpty() -> "Please select at least one sport"
             else -> identityValidationError()
@@ -285,15 +287,23 @@ class AgentCreationStore(
             autoGenerateTime = draft.autoGenerateTime,
             autoGenerateTimezone = draft.autoGenerateTimezone,
         )
+        AnalyticsService.track("Agent Creation Submitted", mapOf(
+            "source" to source, "attempt" to attempt,
+            "sport_count" to draft.preferredSports.size, "auto_generate" to shouldStartAuto))
         submitState = SubmitState.Submitting
         return try {
             val agent = createAgent(input)
+            AnalyticsService.track("Agent Creation Confirmed", mapOf("agent_id" to agent.id, "source" to source, "attempt" to attempt))
             submitState = SubmitState.Succeeded(agent)
             agent
         } catch (cancellation: CancellationException) {
             submitState = SubmitState.Idle
             throw cancellation
         } catch (t: Throwable) {
+            AnalyticsService.track("Agent Creation Attempt Failed", mapOf("source" to source, "attempt" to attempt))
+            if (source != "onboarding" || attempt == 2) {
+                AnalyticsService.track("Agent Creation Failed", mapOf("source" to source))
+            }
             submitState = SubmitState.Failed(message(t))
             null
         }

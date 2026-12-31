@@ -1,3 +1,4 @@
+import WagerproofServices
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
@@ -325,6 +326,7 @@ struct GamesView: View {
                     .environment(propsStore).environment(nflBoard).environment(nbaBoard).environment(feed)
             }
             .onChange(of: feed.filter.sport) { _, sport in
+                AnalyticsService.shared.track("Games Sport Viewed", properties: ["sport": sport?.rawValue ?? "all"])
                 toolPage = 0
                 // Tools and chat open on the league last looked at.
                 if let sport {
@@ -333,6 +335,7 @@ struct GamesView: View {
                 }
             }
             .onChange(of: openMatchupId) { _, id in
+                if id != nil { AnalyticsService.shared.track("Game Detail Viewed", properties: ["source": "feed"]) }
                 if id == nil {
                     // Back on the feed: the next matchup may come from another tab.
                     openedPick = nil
@@ -350,6 +353,9 @@ struct GamesView: View {
                 if lockedFeed { showFeedUpgrade = true } else { feed.open(link) }
                 tabStore.pendingPropsLink = nil
             }
+            .onChange(of: showFeedUpgrade) { _, shown in
+                if shown { AnalyticsService.shared.track("Feature Gate Hit", properties: ["feature": "home_filters"]) }
+            }
             .sheet(isPresented: $showFeedUpgrade) {
                 RevenueCatPaywallView(placementId: "home_filters", minimumTier: .standard)
             }
@@ -362,6 +368,7 @@ struct GamesView: View {
                 searchFocused = false
             }
             .onChange(of: feed.linkedProp, initial: true) { _, pick in
+                if pick != nil { AnalyticsService.shared.track("Prop Opened") }
                 guard let pick else { return }
                 openPick(pick)
             }

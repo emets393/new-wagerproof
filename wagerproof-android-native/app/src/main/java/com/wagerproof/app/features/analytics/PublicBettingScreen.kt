@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.analytics
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.text.format.DateUtils
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -122,6 +124,7 @@ fun PublicBettingScreen(sport: GamesStore.Sport, modifier: Modifier = Modifier) 
         loading = false
     }
 
+    LaunchedEffect(Unit) { AnalyticsService.track("Public Betting Viewed") }
     LaunchedEffect(Unit) { load() }
     LaunchedEffect(sport) { selected = null }
 

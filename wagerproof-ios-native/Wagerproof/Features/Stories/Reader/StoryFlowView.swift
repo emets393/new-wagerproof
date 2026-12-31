@@ -129,6 +129,10 @@ struct StoryFlowView: View {
             onUnlock: story.picksLocked ? onUnlock : nil,
             onClose: onClose
         )
+        .onAppear {
+            AnalyticsService.shared.track("Story Opened", properties: ["story_id": story.id.uuidString.lowercased()])
+            AnalyticsService.shared.reached("story")
+        }
         .confirmationDialog("Which one?", isPresented: $choosingGame, titleVisibility: .visible) {
             ForEach(Array(games.enumerated()), id: \.offset) { _, game in
                 Button(game.market == "prop" ? (game.player ?? game.matchup ?? "Player") : (game.matchup ?? "Game")) { onOpen(game) }
@@ -138,7 +142,7 @@ struct StoryFlowView: View {
 
     private func save() {
         guard !saveable.isEmpty else { return }
-        watchlist.toggle(saveable, for: user)
+        watchlist.toggle(saveable, for: user, source: "story")
     }
 }
 

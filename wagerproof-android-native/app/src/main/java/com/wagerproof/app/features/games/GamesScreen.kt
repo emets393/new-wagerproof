@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.games
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -296,6 +298,12 @@ fun GamesScreen(modifier: Modifier = Modifier) {
         HomeSortSheet(feed, store, onDismiss = { showSortSheet = false })
     }
 
+    LaunchedEffect(showUpgrade) {
+        if (showUpgrade) AnalyticsService.track("Feature Gate Hit", mapOf("feature" to "home_filters"))
+    }
+    LaunchedEffect(feed.filter.sport) {
+        AnalyticsService.track("Games Sport Viewed", mapOf("sport" to (feed.filter.sport?.name?.lowercase() ?: "all")))
+    }
     PaywallDialogHost(showUpgrade, "home_filters", onDismiss = { showUpgrade = false }, minimumTier = SubscriptionTier.STANDARD)
 
     if (showBestPicks) HomeBestPicks(bestPicks, onBack = { showBestPicks = false })

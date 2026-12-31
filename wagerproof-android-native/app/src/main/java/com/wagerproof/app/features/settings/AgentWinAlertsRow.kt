@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.settings
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,6 +67,7 @@ internal fun AgentWinAlertsRow(
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        AnalyticsService.track("Push Permission Result", mapOf("granted" to granted))
         if (granted) save(true) else onPermissionDenied()
     }
 
@@ -76,6 +79,7 @@ internal fun AgentWinAlertsRow(
                 .toggleable(isEnabled, enabled = !store.isSaving, role = Role.Switch) { enabled ->
                     val granted = NotificationService.permissionStatus() == NotificationService.PermissionStatus.GRANTED
                     if (enabled && !granted && Build.VERSION.SDK_INT >= 33) {
+                        AnalyticsService.track("Push Permission Requested")
                         permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
                         save(enabled)

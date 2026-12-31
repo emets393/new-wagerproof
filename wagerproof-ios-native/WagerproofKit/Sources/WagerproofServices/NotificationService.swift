@@ -100,6 +100,8 @@ public final class NotificationService: @unchecked Sendable {
     public func requestPermission() async -> PermissionStatus {
         #if canImport(UserNotifications)
         do {
+            let prompt = await permissionStatus() == .undetermined
+            if prompt { AnalyticsService.shared.track("Push Permission Requested") }
             let granted = try await UNUserNotificationCenter.current()
                 .requestAuthorization(options: [.alert, .sound, .badge])
             #if canImport(UIKit)
@@ -109,6 +111,7 @@ public final class NotificationService: @unchecked Sendable {
                 }
             }
             #endif
+            if prompt { AnalyticsService.shared.track("Push Permission Result", properties: ["granted": granted]) }
             return granted ? .granted : .denied
         } catch {
             return .denied
@@ -126,6 +129,9 @@ public final class NotificationService: @unchecked Sendable {
     }
 
     public static func setPushDisabled(_ disabled: Bool, for userId: UUID, defaults: UserDefaults = .standard) {
+        if pushDisabled(for: userId, defaults: defaults) != disabled {
+            AnalyticsService.shared.track("Push Preference Changed", properties: ["enabled": !disabled])
+        }
         defaults.set(disabled, forKey: "push.disabled." + userId.uuidString.lowercased())
     }
 

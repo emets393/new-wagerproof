@@ -1,3 +1,4 @@
+import { registerSuperProperties } from '@/lib/mixpanel';
 import { resolveSubscriptionTier, tierRank, isTieredCustomer as isTieredCatalogCustomer, type SubscriptionTier } from '@/features/tieredPaywall/access';
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type { CustomerInfo, Offerings, Package } from '@revenuecat/purchases-js';
@@ -91,6 +92,10 @@ export function RevenueCatProvider({ children }: { children: React.ReactNode }) 
   const [loading, setLoading] = useState(true);
   const [offeringsLoading, setOfferingsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    registerSuperProperties({ subscription_tier: loading || !user ? 'unknown' : subscriptionTier ?? 'free' });
+  }, [user?.id, loading, subscriptionTier]);
 
   // Configure RevenueCat only after Supabase has resolved a real authenticated
   // user. Every async state write is scoped to this effect so an old user's

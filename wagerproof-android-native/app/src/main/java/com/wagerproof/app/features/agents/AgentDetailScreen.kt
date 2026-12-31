@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.agents
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -82,6 +84,10 @@ internal val AgentDetailBase = AppColors.appSurface
 
 @Composable
 fun AgentDetailScreen(agentId: String, isPublic: Boolean, modifier: Modifier = Modifier) {
+    LaunchedEffect(agentId) {
+        AnalyticsService.track("Agent Profile Opened", mapOf("agent_id" to agentId,
+            "relationship" to if (isPublic) "public" else "own"))
+    }
     if (isPublic) {
         PublicAgentDetailScreen(agentId, modifier)
     } else {
@@ -566,6 +572,7 @@ private fun AutopilotSheet(
     // POST_NOTIFICATIONS runtime request (Android 13+), like SettingsScreen's
     // launcher. The store only reads the OS status; the request comes from the UI.
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        AnalyticsService.track("Push Permission Result", mapOf("granted" to granted))
         scope.launch {
             graph.settings.refreshNotificationPermission(currentUserId)
             if (granted) currentUserId?.let { graph.settings.enableNotifications(it) } else notificationsBlocked = true
@@ -603,6 +610,7 @@ private fun AutopilotSheet(
                 Build.VERSION.SDK_INT >= 33 -> {
                     val answer = CompletableDeferred<Boolean>()
                     pendingPermission.value = answer
+                    AnalyticsService.track("Push Permission Requested")
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     answer.await()
                 }

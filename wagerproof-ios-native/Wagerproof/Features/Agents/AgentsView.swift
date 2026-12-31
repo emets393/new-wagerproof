@@ -318,6 +318,9 @@ struct AgentsView: View {
                 if reordering { reorderOverlay(pinOrder) }
             }
             .onChange(of: rosterVisible) { if !rosterVisible { reordering = false } }
+            .onChange(of: selectedTab, initial: true) { _, tab in
+                AnalyticsService.shared.track("Agents Section Viewed", properties: ["section": String(describing: tab).lowercased()])
+            }
             .onChange(of: selectedTab) { old, _ in
                 reordering = false
                 searchFocused = false

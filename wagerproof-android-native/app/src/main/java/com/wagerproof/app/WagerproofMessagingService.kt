@@ -1,5 +1,7 @@
 package com.wagerproof.app
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
@@ -27,11 +29,12 @@ class WagerproofMessagingService : FirebaseMessagingService() {
         val title = message.notification?.title ?: message.data["title"] ?: "WagerProof"
         val body = message.notification?.body ?: message.data["body"] ?: return
         val route = pushRoute(message.data["route"], message.data["story_id"])
-        showNotification(title, body, route, message.messageId)
+        AnalyticsService.notification(message.data["wp_message_id"], message.data["type"], message.data["route"], false)
+        showNotification(title, body, route, message.messageId, message.data)
     }
 
     @SuppressLint("MissingPermission") // Guarded directly below for Android 13+.
-    private fun showNotification(title: String, body: String, route: String, messageId: String?) {
+    private fun showNotification(title: String, body: String, route: String, messageId: String?, data: Map<String, String>) {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -43,6 +46,9 @@ class WagerproofMessagingService : FirebaseMessagingService() {
             (messageId ?: "$route:$body").hashCode(),
             Intent(Intent.ACTION_VIEW, Uri.parse("wagerproof://$route")).apply {
                 setPackage(packageName)
+                putExtra("wp_message_id", data["wp_message_id"])
+                putExtra("type", data["type"])
+                putExtra("route", data["route"])
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

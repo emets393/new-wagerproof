@@ -150,16 +150,24 @@ export const logMixpanelStatus = (): void => {
   }
 };
 
+// Local HTTP development and older embedded browsers may lack randomUUID.
+// These IDs only correlate analytics events and must never gate a product action.
+export function analyticsId() {
+  return globalThis.crypto?.randomUUID?.() ?? [Date.now(), Math.random(), Math.random()].join('-');
+}
+
 /**
  * Track a custom event
  * @param eventName - Name of the event (use Title Case)
  * @param properties - Additional properties to include with the event
  */
+// The snippet queues calls while the CDN loads. Waiting for __loaded drops
+// early identity, onboarding, and product events on slow connections.
 export const trackEvent = (
   eventName: string,
   properties?: Record<string, any>
 ): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn(`Not loaded, skipping event: ${eventName}`);
     // Log status for debugging
     const status = getMixpanelStatus();
@@ -172,6 +180,10 @@ export const trackEvent = (
   try {
     window.mixpanel!.track(eventName, {
       ...properties,
+      platform: 'web',
+      event_source: 'client',
+      environment: import.meta.env.MODE,
+      build: import.meta.env.VITE_COMMIT_REF || import.meta.env.VITE_APP_VERSION || 'unknown',
       timestamp: new Date().toISOString(),
     });
     debug.log('[Mixpanel] Event tracked:', eventName, properties);
@@ -185,7 +197,7 @@ export const trackEvent = (
  * @param properties - Properties to set for the user
  */
 export const setUserProperties = (properties: Record<string, any>): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn('Not loaded, skipping user properties');
     return;
   }
@@ -203,7 +215,7 @@ export const setUserProperties = (properties: Record<string, any>): void => {
  * @param properties - Properties to set for the user
  */
 export const setUserPropertiesOnce = (properties: Record<string, any>): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn('Not loaded, skipping user properties (once)');
     return;
   }
@@ -222,7 +234,7 @@ export const setUserPropertiesOnce = (properties: Record<string, any>): void => 
  * @param value - Amount to increment by (default: 1)
  */
 export const incrementUserProperty = (property: string, value: number = 1): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn('Not loaded, skipping increment');
     return;
   }
@@ -244,7 +256,7 @@ export const identifyUser = (
   userId: string,
   properties?: Record<string, any>
 ): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn('Not loaded, skipping identify');
     return;
   }
@@ -264,7 +276,7 @@ export const identifyUser = (
  * Reset Mixpanel tracking (call on logout)
  */
 export const resetTracking = (): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn('Not loaded, skipping reset');
     return;
   }
@@ -282,7 +294,7 @@ export const resetTracking = (): void => {
  * @param properties - Properties to register
  */
 export const registerSuperProperties = (properties: Record<string, any>): void => {
-  if (!isMixpanelLoaded()) {
+  if (typeof window === 'undefined' || !window.mixpanel) {
     logMixpanelWarn('Not loaded, skipping super properties');
     return;
   }
@@ -370,8 +382,9 @@ export const trackSignOut = (sessionDuration?: number): void => {
 /**
  * Track onboarding started
  */
-export const trackOnboardingStarted = (): void => {
+export const trackOnboardingStarted = (fields: Record<string, unknown> = {}): void => {
   trackEvent('Onboarding Started', {
+    ...fields,
     start_time: new Date().toISOString(),
   });
 };
@@ -414,8 +427,9 @@ export const trackOnboardingStepCompleted = (
 /**
  * Track onboarding completed
  */
-export const trackOnboardingCompleted = (totalDuration: number): void => {
+export const trackOnboardingCompleted = (totalDuration: number, fields: Record<string, unknown> = {}): void => {
   trackEvent('Onboarding Completed', {
+    ...fields,
     completion_time: new Date().toISOString(),
     total_duration: totalDuration,
     steps_completed: ANALYTICS_ONBOARDING_STEPS.length,

@@ -76,6 +76,7 @@ public final class WagerBotChatStore {
         guard !trimmed.isEmpty else { return }
         streamTask?.cancel()
 
+        AnalyticsService.shared.track("WagerBot Message Sent", properties: ["follow_up": !messages.isEmpty])
         let userMsg = WagerBotMessage.user(trimmed)
         let assistantMsg = WagerBotMessage.assistantPlaceholder()
         messages.append(userMsg)
@@ -93,14 +94,27 @@ public final class WagerBotChatStore {
                     userMessage: trimmed,
                     threadId: pinnedThreadId
                 )
+                var reported = false
                 for try await event in stream {
                     if Task.isCancelled { break }
+                    if !reported {
+                        switch event {
+                        case .error:
+                            AnalyticsService.shared.track("WagerBot Response Failed")
+                            reported = true
+                        case .contentDelta, .gameCards, .chatWidgets, .appComponents:
+                            AnalyticsService.shared.track("WagerBot Response Received")
+                            reported = true
+                        default: break
+                        }
+                    }
                     await MainActor.run {
                         self.apply(event: event, toMessageId: assistantId)
                     }
                 }
             } catch {
                 await MainActor.run {
+                    if !Task.isCancelled { AnalyticsService.shared.track("WagerBot Transport Failed") }
                     self.applyTransportError(error, toMessageId: assistantId)
                 }
             }
