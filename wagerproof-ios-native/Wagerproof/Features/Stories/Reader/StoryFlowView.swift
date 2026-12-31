@@ -52,7 +52,17 @@ final class StoryPresenter {
 
 /// Where a story lives on the website (`netlify/functions/story-page.mts`).
 enum StoryLinks {
-    static func page(_ id: UUID) -> URL { URL(string: "https://wagerproof.bet/stories/\(id.uuidString.lowercased())")! }
+    static func page(_ id: UUID) -> URL { URL(string: "https://\(host)/stories/\(id.uuidString.lowercased())")! }
+
+    /// Debug builds can read story pages from another copy of the site, such as a
+    /// Netlify deploy preview, when production has not published the story route yet:
+    /// `defaults write com.wagerproof.mobile storyHost <host>` or launch with `-storyHost <host>`.
+    private static var host: String {
+        #if DEBUG
+        if let override = UserDefaults.standard.string(forKey: "storyHost"), !override.isEmpty { return override }
+        #endif
+        return "wagerproof.bet"
+    }
 }
 
 /// A story from start to finish: the big-play intro when the owner switched
