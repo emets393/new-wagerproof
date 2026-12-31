@@ -42,6 +42,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -57,6 +58,10 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
 BOOK_IDS = [15, 30, 68, 69, 71, 75, 79, 123, 2988, 4727]
 CONSENSUS, OPENER = "15", "30"
 
+# Transient-failure budget for the scoreboard endpoint. See the retry note in get().
+RETRIES = 3
+BACKOFF = 2.0        # seconds; doubles each attempt -> 2s, 4s
+
 # the league slug in the URL -> the value the `sport` column has always carried
 SPORT = {"nfl": "nfl", "ncaaf": "cfb"}
 
@@ -64,6 +69,49 @@ COLS = ["sport", "season", "week", "market", "away", "home", "raw_nums",
         "away_open", "home_open", "away_close", "away_price", "home_close",
         "home_price", "bets_away", "bets_home", "money_away", "money_home",
         "tickets", "away_move", "home_move", "money_minus_bets_away"]
+
+
+def fetch_json(url, label=""):
+    """GET a scoreboard URL as JSON, retrying transient upstream failures.
+
+    ⛔ THE SINGLE RETRY IMPLEMENTATION FOR BOTH FETCH PATHS. Football goes through
+    get() below; basketball goes through snapshot_action.get_date(), which has its own
+    URL shape (date travels alone, NCAAB needs division=D1) but must not have its own
+    retry logic. Two copies is how one path gets fixed and the other quietly rots --
+    the 2026-12-31 outage was found in get() and get_date() was equally exposed.
+
+    Action Network answered HTTP 504 at 2026-12-31T02:18Z and the bare urlopen raised
+    straight out of snapshot_action's league loop, killing the run AFTER nfl had written
+    and BEFORE cfb/nba/ncaab ran -- three leagues lost an hour to someone else's
+    gateway. 1 failure in 60 runs, so it is rare and it will recur.
+
+    Safe here because this is an idempotent READ. ⛔ Never wrap an INSERT in a blind
+    retry -- a keyless POST that succeeded before timing out duplicates rows.
+
+    4xx is OUR bug (a bad query -- see the bookIds note above), so it fails fast rather
+    than hammering someone's API three times to be told the same thing.
+    """
+    req = Request(url, headers={"User-Agent": UA,
+                                "Referer": "https://www.actionnetwork.com/",
+                                "Accept": "application/json"})
+    for attempt in range(RETRIES):
+        last = attempt == RETRIES - 1
+        try:
+            with urlopen(req, timeout=45) as r:
+                return json.loads(r.read().decode())
+        except HTTPError as e:
+            if e.code < 500 or last:
+                raise
+            why = f"HTTP {e.code}"
+        except (URLError, TimeoutError, json.JSONDecodeError) as e:
+            # URLError covers DNS and connection resets; a truncated body arrives as a
+            # JSON decode error and is just as transient as the socket failing.
+            if last:
+                raise
+            why = type(e).__name__
+        print(f"  [fetch] {label or url} {why}, retrying "
+              f"({attempt + 1}/{RETRIES - 1})", file=sys.stderr)
+        time.sleep(BACKOFF * (2 ** attempt))
 
 
 def get(league, season, week, season_type="reg"):
@@ -75,12 +123,7 @@ def get(league, season, week, season_type="reg"):
          "bookIds": ",".join(str(b) for b in BOOK_IDS)}
     if week is not None:
         q["week"] = week
-    url = f"{API.format(league=league)}?{urlencode(q)}"
-    req = Request(url, headers={"User-Agent": UA,
-                                "Referer": "https://www.actionnetwork.com/",
-                                "Accept": "application/json"})
-    with urlopen(req, timeout=45) as r:
-        return json.loads(r.read().decode())
+    return fetch_json(f"{API.format(league=league)}?{urlencode(q)}", league)
 
 
 def best_side(outcomes, market, side):

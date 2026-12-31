@@ -93,7 +93,9 @@ import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
-from fetch_action import API, BOOK_IDS, CONSENSUS, UA, get, rows_for_game
+from fetch_action import (API, BOOK_IDS, CONSENSUS, UA, fetch_json, get,
+                           rows_for_game)
+
 
 TABLE = "action_public_splits"
 VIEW = "action_public_splits_latest"
@@ -202,13 +204,11 @@ def get_date(league, day):
               "bookIds": ",".join(str(b) for b in BOOK_IDS)}
     if league == "ncaab":
         params["division"] = "D1"
+    # ⛔ Goes through fetch_action.fetch_json for the SHARED transient retry. This used
+    # to be its own bare urlopen, so the 2026-12-31 504 fix in get() would have left
+    # basketball just as exposed. One retry implementation, both paths.
     q = urlencode(params)
-    req = urllib.request.Request(f"{API.format(league=league)}?{q}",
-                                 headers={"User-Agent": UA,
-                                          "Referer": "https://www.actionnetwork.com/",
-                                          "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=45) as r:
-        return json.loads(r.read().decode())
+    return fetch_json(f"{API.format(league=league)}?{q}", league)
 
 
 def f(v):
@@ -341,10 +341,26 @@ def main():
     # Leagues whose board had games but nothing parseable, and how many leagues DID
     # parse. Judged against each other after the loop — see the resolution below.
     unusable, usable = [], 0
+    # Leagues we could not even REACH. Distinct from `unusable`: that one is about a
+    # board we read and could not parse; this one is about never getting a board.
+    unreachable = []
 
     for league in leagues:
         cfg = LEAGUES[league]
-        games, fresh, skipped, soonest = fetch(league, cfg, season, today)
+        try:
+            games, fresh, skipped, soonest = fetch(league, cfg, season, today)
+        except Exception as e:
+            # ⛔ ONE LEAGUE'S UPSTREAM FAILURE MUST NOT COST THE OTHERS THEIR CAPTURE.
+            # fetch_action.get() already retried transient 5xx/timeouts, so arriving
+            # here means it stayed broken. The old code let the exception escape the
+            # loop, which on 2026-12-31 lost cfb/nba/ncaab an hour because a 504 landed
+            # on the league after nfl. Hold it, let the rest write, resolve below.
+            unreachable.append((cfg["sport"], f"{type(e).__name__}: {e}"))
+            # ⚠ No attempt count here: a 4xx fails on the FIRST try (see fetch_json),
+            # so "after 3 attempts" would be a lie on the most common bad-query case.
+            # The retry lines above, when there are any, say how many actually happened.
+            print(f"  [{cfg['sport']}] FETCH FAILED — {e}")
+            continue
         total_games += games
 
         if games and not fresh:
@@ -389,7 +405,10 @@ def main():
     # broken full board pass as a log line.
     # ⚠ `--league <one>` leaves no sibling to compare against, so a single-league run still
     # fails loudly. That is wanted when probing one league by hand; the schedule runs four.
-    fatal = []
+    # A league we never reached is ALWAYS fatal. There is no off-day exemption for it:
+    # an empty board is data ("no games today"), while a 504 is the absence of data, and
+    # the two must never be reported the same way.
+    fatal = [f"[{sport}] board unreachable — {err}" for sport, err in unreachable]
     for sport, games, hrs in unusable:
         msg = f"[{sport}] {games} games on the board carried NO usable rows"
         if hrs is not None and hrs > HARD_FAIL_HOURS:
