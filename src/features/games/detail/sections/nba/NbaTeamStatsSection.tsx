@@ -92,11 +92,11 @@ export function NbaTeamStatsSection({
         awayAbbrev: game.awayTeam.abbrev,
         homeAbbrev: game.homeTeam.abbrev,
         netRatingWinner: netRatingRow ? rowWinner(netRatingRow) : null,
-        netRatingAwayText: trends ? seasonRows[0].format(trends.away_ovr_rtg) : null,
-        netRatingHomeText: trends ? seasonRows[0].format(trends.home_ovr_rtg) : null,
-        netRatingGap: trends ? Math.abs(trends.away_ovr_rtg - trends.home_ovr_rtg) : null,
-        trendLeader: trendTally.away > trendTally.home ? 'away' : trendTally.home > trendTally.away ? 'home' : null,
-        trendCounted: trendTally.away + trendTally.home,
+        netRatingAwayText: trends?.away_ovr_rtg != null ? seasonRows[0].format(trends.away_ovr_rtg) : null,
+        netRatingHomeText: trends?.home_ovr_rtg != null ? seasonRows[0].format(trends.home_ovr_rtg) : null,
+        netRatingGap: trends?.away_ovr_rtg != null && trends.home_ovr_rtg != null ? Math.abs(trends.away_ovr_rtg - trends.home_ovr_rtg) : null,
+        trendLeader: trendTally.awayWins > trendTally.homeWins ? 'away' : trendTally.homeWins > trendTally.awayWins ? 'home' : null,
+        trendCounted: trendTally.counted,
       }) ?? undefined}
       subtitle="Which side is the better team on the season, and which one has been playing better over its last three games."
       className="@xl:col-span-2"

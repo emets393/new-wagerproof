@@ -1396,6 +1396,74 @@ export function groupByEventSlug(markets: PolymarketEventMarketClean[]): Grouped
 
 // OLD VERSION REMOVED - See new implementation below with league parameter support
 
+/** The writer runs hourly. Keys carry no date, so an older row can belong to the teams' last meeting. */
+const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export interface CachedMarketRow {
+  market_type: string;
+  question: string | null;
+  price_history: PriceHistoryPoint[] | null;
+  token_id: string;
+  last_updated: string | null;
+}
+
+/**
+ * Whose cover the tracked price is on. A spread market is quoted from the favorite
+ * ("Spread: 76ers (-5.5)"), which is often the home team. Null when neither side fits.
+ */
+export function spreadSide(
+  question: string,
+  title: string | null,
+  awayTeam: string,
+  homeTeam: string,
+  league: 'nfl' | 'cfb' | 'ncaab' | 'nba' | 'mlb' = 'nfl',
+): { isAway: boolean; line: number } | null {
+  const found = /^(?:.*?spread:)?\s*(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)\s*$/i.exec(question);
+  if (!found) return null;
+  const named = found[1].toLowerCase();
+  const line = Number(found[2]);
+  // The event title spells both teams the way the question does, away team first.
+  const [away, home] = (title ?? '').toLowerCase().split(/\s+vs\.?\s+/).map((team) => team.trim());
+  if (away && home && away !== home && (named === away || named === home)) return { isAway: named === away, line };
+  const fits = (team: string) => [team, getTeamMascot(team, league)].some((name) => {
+    const text = name?.trim().toLowerCase();
+    return Boolean(text) && (named.includes(text) || text.includes(named));
+  });
+  const [isAway, isHome] = [fits(awayTeam), fits(homeTeam)];
+  return isAway === isHome ? null : { isAway, line };
+}
+
+function readMarket(
+  marketType: MarketType, history: PriceHistoryPoint[], question: string | null, title: string | null,
+  awayTeam: string, homeTeam: string, league: 'nfl' | 'cfb' | 'ncaab' | 'nba' | 'mlb', marketId: string,
+): PolymarketTimeSeriesData | null {
+  const spread = marketType === 'spread' ? spreadSide(question ?? '', title, awayTeam, homeTeam, league) : null;
+  // An unplaced spread would put one team's price under the other's name, so it is left out.
+  if (marketType === 'spread' && !spread) return null;
+  const data = transformPriceHistory(history, spread?.isAway ?? true);
+  const latest = data[data.length - 1];
+  if (!latest) return null;
+  const total = marketType === 'total' ? /O\/U\s*(\d+(?:\.\d+)?)/i.exec(question ?? '') : null;
+  return {
+    awayTeam, homeTeam, data, currentAwayOdds: latest.awayTeamOdds, currentHomeOdds: latest.homeTeamOdds, volume: 0, marketId, marketType,
+    line: spread ? (spread.isAway ? spread.line : -spread.line) : total ? Number(total[1]) : null,
+  };
+}
+
+/** Cached rows in the shape the odds card draws, or null when none are recent. */
+export function readCachedMarkets(
+  rows: CachedMarketRow[], awayTeam: string, homeTeam: string, league: 'nfl' | 'cfb' | 'ncaab' | 'nba' | 'mlb', now = Date.now(),
+): PolymarketAllMarketsData | null {
+  const fresh = rows.filter((row) => now - Date.parse(row.last_updated ?? '') < CACHE_MAX_AGE_MS);
+  const title = fresh.find((row) => row.market_type === 'moneyline')?.question ?? null;
+  const markets = fresh.flatMap((row) => {
+    if (!row.price_history?.length) return [];
+    const market = readMarket(row.market_type as MarketType, row.price_history, row.question, title, awayTeam, homeTeam, league, row.token_id);
+    return market ? [[row.market_type, market] as const] : [];
+  });
+  return markets.length ? { awayTeam, homeTeam, ...Object.fromEntries(markets) } : null;
+}
+
 /**
  * Get all market types (moneyline, spread, total) for a game - LIVE API
  * This function makes direct API calls and should only be used as fallback
@@ -1448,22 +1516,8 @@ export async function getAllMarketsDataLive(
         continue;
       }
 
-      const timeSeriesData = transformPriceHistory(priceHistory, true); // Always use away team as YES
-
-      const latestPoint = timeSeriesData[timeSeriesData.length - 1];
-
-      result[marketType] = {
-        awayTeam,
-        homeTeam,
-        data: timeSeriesData,
-        currentAwayOdds: latestPoint?.awayTeamOdds || 50,
-        currentHomeOdds: latestPoint?.homeTeamOdds || 50,
-        volume: 0,
-        marketId: marketData.yesTokenId,
-        marketType,
-      };
-
-      debug.log(`✅ ${marketType}: ${latestPoint?.awayTeamOdds}% - ${latestPoint?.homeTeamOdds}%`);
+      const market = readMarket(marketType, priceHistory, marketData.question, event.title, awayTeam, homeTeam, league, marketData.yesTokenId);
+      if (market) (result as unknown as Record<string, unknown>)[marketType] = market;
     }
 
     return result;
@@ -1504,42 +1558,7 @@ async function getAllMarketsDataFromCache(
 
     debug.log(`✅ Found ${data.length} cached markets`);
 
-    const result: PolymarketAllMarketsData = {
-      awayTeam,
-      homeTeam,
-    };
-
-    // Process each cached market
-    for (const market of data) {
-      // @ts-ignore - dynamic table columns
-      const marketType = market.market_type as MarketType;
-      // @ts-ignore
-      const priceHistory = market.price_history as PriceHistoryPoint[];
-
-      if (!priceHistory || priceHistory.length === 0) continue;
-
-      // Transform to time series format
-      const timeSeriesData = transformPriceHistory(priceHistory, true);
-
-      result[marketType] = {
-        awayTeam,
-        homeTeam,
-        data: timeSeriesData,
-        // @ts-ignore
-        currentAwayOdds: market.current_away_odds,
-        // @ts-ignore
-        currentHomeOdds: market.current_home_odds,
-        volume: 0,
-        // @ts-ignore
-        marketId: market.token_id,
-        marketType,
-      };
-
-      // @ts-ignore
-      debug.log(`✅ ${marketType} (cached): ${market.current_away_odds}% - ${market.current_home_odds}%`);
-    }
-
-    return result;
+    return readCachedMarkets(data as unknown as CachedMarketRow[], awayTeam, homeTeam, league);
   } catch (error) {
     debug.error('❌ Error getting cached data:', error);
     return null;

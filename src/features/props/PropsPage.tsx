@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { ClipboardList, Trophy } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SplitViewLayout, useIsDesktopSplit } from '@/components/layout/SplitViewLayout';
 import { trackEvent } from '@/lib/mixpanel';
@@ -9,21 +10,17 @@ import { useParksMap } from '@/hooks/usePark';
 import { PitcherMatchupsDetailPane } from '@/features/mlbTools/pitcherMatchups/PitcherMatchupsDetailPane';
 import { PitcherMatchupsListCard } from '@/features/mlbTools/pitcherMatchups/PitcherMatchupsListCard';
 import { buildPropMatchupFeedItems } from '@/features/mlbTools/pitcherMatchups/model';
-import { quotesForPlayer, slateContextFacts, useNflPropBooks, useNflPropCheatsheet, useNflPropMatchupsPages, useNflPropSpotlight, useNflPropSpotlightLedger, useNflPropTrendsBatch, useNflSlateLines } from '@/features/nflTools/propMatchups/hooks';
+import { useNflPropBooks, useNflPropCheatsheet, useNflPropMatchupsPages, useNflPropSpotlight, useNflPropSpotlightLedger } from '@/features/nflTools/propMatchups/hooks';
 import type { NflPropPlayerPage } from '@/features/propBreakdown/types';
 import { buildNflPropGameFeed, spotlightRankMap } from '@/features/nflTools/propMatchups/model';
-import { LivePropCard } from '@/features/nflTools/propMatchups/card/library/liveCard';
-import { SpotlightPickCard } from '@/features/nflTools/propMatchups/card/SpotlightPickCard';
-import { bestMarket, playerHasLean } from '@/features/nflTools/propMatchups/propLean';
+import { playerHasLean } from '@/features/nflTools/propMatchups/propLean';
 import { PropsFeedPanel } from './PropsFeedPanel';
 import { NflPropPlayerBrowser } from './NflPropPlayerBrowser';
+import { NflPlayerPane } from './NflPlayerPane';
 import { NflCheatSheet } from './NflCheatSheet';
 import { NflRecordSheet } from './NflRecordSheet';
-import { Button } from '@/components/ui/button';
-import { usePageHeaderActions } from '@/components/pageHeaderActions';
 import { NbaPropsWorkspace } from '@/features/nbaProps/NbaPropsBoard';
 import { usePropsUrlState, type PropsBrowse, type PropsFocus, type PropsPanel, type PropsRail, type PropsSport } from './usePropsUrlState';
-import { BetslipButtons } from '@/features/betslip/BetslipButtons';
 
 interface WorkspaceProps {
   sport: PropsSport;
@@ -82,7 +79,6 @@ function NflPropsWorkspace(props: WorkspaceProps) {
   const season = pages[0]?.season;
   const week = pages[0]?.week;
   const spotlightQ = useNflPropSpotlight(season, week);
-  const linesQ = useNflSlateLines(season, week);
   const ledgerQ = useNflPropSpotlightLedger();
   const cheatQ = useNflPropCheatsheet(season, week);
   const [cheatOpen, setCheatOpen] = React.useState(false);
@@ -95,18 +91,6 @@ function NflPropsWorkspace(props: WorkspaceProps) {
     setCheatOpen(false);
     setRecordOpen(true);
   }, []);
-  const headerActions = usePageHeaderActions(
-    <div className="ml-3 flex items-center gap-2">
-      <Button type="button" size="sm" onClick={openCheat} className="h-8 rounded-full px-3.5 text-[13px] font-bold shadow-sm">
-        <span aria-hidden className="text-[15px] leading-none">📊</span>
-        Cheat sheet
-      </Button>
-      <Button type="button" size="sm" variant="secondary" onClick={openRecord} className="h-8 rounded-full px-3.5 text-[13px] font-bold shadow-sm">
-        <span aria-hidden className="text-[15px] leading-none">🏆</span>
-        Record
-      </Button>
-    </div>,
-  );
   const booksQ = useNflPropBooks(season, week);
   const picks = spotlightQ.data ?? [];
   const spotlightRank = React.useMemo(() => spotlightRankMap(picks), [picks]);
@@ -157,20 +141,6 @@ function NflPropsWorkspace(props: WorkspaceProps) {
     return map;
   }, [items]);
   const playerPage = props.selectedPlayerId ? pages.find((player) => player.player_id === props.selectedPlayerId) ?? null : null;
-  const playerBooks = React.useMemo(
-    () => quotesForPlayer(booksQ.data, playerPage?.player_id, playerPage?.markets ?? []),
-    [booksQ.data, playerPage],
-  );
-  const playerPicks = picks
-    .filter((pick) => pick.player_id === playerPage?.player_id)
-    .sort((a, b) => (a.board_rank ?? 99) - (b.board_rank ?? 99));
-  const activeMarket = props.market ?? playerPicks[0]?.market ?? (playerPage ? bestMarket(playerPage)?.market : null) ?? playerPage?.markets.find((market) => market.status === 'posted')?.key ?? null;
-  const shownPicks = playerPicks.filter((pick) => pick.market === activeMarket);
-  const playerIds = React.useMemo(
-    () => (props.selectedPlayerId ? [props.selectedPlayerId] : []),
-    [props.selectedPlayerId],
-  );
-  const trendsQ = useNflPropTrendsBatch(playerIds);
   const onMarket = React.useCallback((market: string) => {
     if (!props.selectedPlayerId) return;
     props.selectPlayer(props.selectedPlayerId, { market, replace: true });
@@ -180,7 +150,6 @@ function NflPropsWorkspace(props: WorkspaceProps) {
 
   return (
     <>
-    {headerActions}
     <SplitViewLayout
       storageId="wagerproof-props-split"
       showDetailOnMobile={showingPlayerCard}
@@ -200,36 +169,18 @@ function NflPropsWorkspace(props: WorkspaceProps) {
           selectedPlayerId={props.selectedPlayerId}
           onSelectPlayer={props.selectPlayer}
           onSportChange={props.onSportChange}
-          isLoading={pagesQ.isLoading}
+          isLoading={pagesQ.isLoading || spotlightQ.isLoading}
           onRefresh={() => { pagesQ.refetch(); spotlightQ.refetch(); ledgerQ.refetch(); }}
+          tools={(
+            <>
+              <button type="button" className="wps-btn" onClick={openCheat}><ClipboardList size={16} aria-hidden /> Cheat sheet</button>
+              <button type="button" className="wps-btn" onClick={openRecord}><Trophy size={16} aria-hidden /> Record</button>
+            </>
+          )}
         />
       }
       detail={playerPage ? (
-        <div className="h-full overflow-y-auto px-3 py-4">
-          {shownPicks.map((pick) => (
-            <div key={`${pick.market}-${pick.side}`} className="mb-4">
-              <SpotlightPickCard pick={pick} />
-            </div>
-          ))}
-          {activeMarket && (
-            <div className="mb-3">
-              <BetslipButtons
-                sport="nfl"
-                market={activeMarket}
-                selection={bestMarket(playerPage)?.direction === 'under' ? 'under' : 'over'}
-                player={playerPage.player_name}
-              />
-            </div>
-          )}
-          <LivePropCard
-            page={playerPage}
-            marketKey={activeMarket}
-            onMarket={onMarket}
-            books={playerBooks}
-            log={trendsQ.data?.[playerPage.player_id]?.recent_game_log ?? null}
-            facts={slateContextFacts(playerPage, linesQ.data ?? [])}
-          />
-        </div>
+        <NflPlayerPane playerId={playerPage.player_id} market={props.market} onMarket={onMarket} />
       ) : (
         <div className="flex h-full items-center justify-center px-6 text-center text-[14px] text-muted-foreground">
           Select a player. The list opens on this week's spotlight.

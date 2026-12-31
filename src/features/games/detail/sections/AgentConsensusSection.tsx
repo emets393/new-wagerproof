@@ -4,9 +4,7 @@ import * as React from 'react';
 import { ArrowDown, ArrowUp, UsersRound } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WidgetCard } from '@/components/ios';
-import { PixelSpriteAvatar } from '@/components/agents/split/PixelSpriteAvatar';
-import { agentSpriteIndex } from '@/utils/agentSprites';
-import { avatarBackground } from '../../components/AgentConsensusStrip';
+import { AgentHead } from '@/components/agents/AgentHead';
 import {
   VERDICT_WORD,
   consensusBarLegend,
@@ -56,13 +54,12 @@ function AvatarRow({ avatars, total }: { avatars: ConsensusAvatar[]; total: numb
         <span
           key={a.avatarId}
           title={a.name}
-          className="flex h-8 w-8 items-end justify-center overflow-hidden rounded-full border-2 border-[hsl(var(--background))]"
+          className="flex h-8 w-8 items-end justify-center rounded-full"
           style={{
-            background: avatarBackground(a.color),
             zIndex: avatars.length - i,
           }}
         >
-          <PixelSpriteAvatar spriteIndex={agentSpriteIndex(a.avatarId, a.spriteIndex)} height={34} />
+          <AgentHead agentId={a.avatarId} spriteIndex={a.spriteIndex} color={a.color} size={32} animated={true} />
         </span>
       ))}
       {overflow > 0 && (

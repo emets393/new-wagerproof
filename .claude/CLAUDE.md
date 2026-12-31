@@ -85,6 +85,11 @@ src/
 │   │   ├── hooks/      # useGamesFeed, useGamesUrlState...
 │   │   ├── components/ # Feed panel, sport picker, game list cards
 │   │   └── detail/     # Detail pane + per-sport widget sections
+│   ├── picks/          # /picks unified feed (models + props + agent tickets)
+│   ├── search/         # /search: games, player lines, agents, outliers
+│   ├── research/       # Game or player research pane opened from Picks and Search
+│   ├── agentSwarm/     # Agent Swarm banner on your own agent's profile
+│   ├── watchlist/      # /watchlist with inline sportsbook review; browser-local
 │   ├── analysis/       # /historical-trends workbench + saved Systems
 │   ├── trendsToday/    # /todays-trends
 │   ├── mlbTools/       # /mlb/f5-splits, /mlb/pitcher-matchups, regression report
@@ -93,6 +98,7 @@ src/
 ├── components/         # React components
 │   ├── ui/            # shadcn-ui primitives
 │   ├── ios/           # iOS-style primitives (GlassCard, FilterPill, shimmer...)
+│   ├── surface/       # iOS look shared by the signed-in list pages (`.wps-*`)
 │   ├── layout/        # SplitViewLayout (master/detail shell)
 │   ├── agents/        # Agent components (+ split/ for the split view)
 │   └── PolymarketWidget, etc.
@@ -104,6 +110,7 @@ src/
 ├── integrations/      # Supabase clients (main + college-football)
 ├── utils/             # Helper functions
 ├── types/             # TypeScript interfaces
+├── dev/appDemo/       # DEV-only fixture demo at /app-demo.html (never built)
 └── __tests__/         # Vitest tests
 ```
 
@@ -158,14 +165,14 @@ wagerproof-ios-native/
 - **Premium Feature**: Free users get 1 active agent; Pro users can create up to 30 AI-powered "Virtual Picks Experts" with up to 10 active at once; admins are unlimited
 - Personalized betting agents with 50+ tunable parameters
 - On-demand pick generation based on agent personality; automated performance tracking (W-L-P, +/- units); public leaderboard for shared agents
-- Web: `/agents` is an iOS-style split view (left: My Agents / Leaderboard + filter pills; right: unified detail pane in `src/components/agents/split/`). Legacy `/agents/:id` + `/agents/public/:id` redirect to `/agents?selected=<id>`; Create/Settings remain separate pages
+- Web: `/agents` is an iOS-style split view (left: My agents / Top agents / Following / Top picks; right: unified detail pane in `src/components/agents/split/`). The profile has Picks / Performance / Activity tabs, and `?ticket=<id>` opens one ticket. Faces are `AgentHead` (8 shapes, `avatar_profiles.sprite_index`). The headline record is all-time with a letter grade (`src/utils/agentGrade.ts`); 7/30/90 day records are counted from graded tickets by `useAgentRecords`. Legacy `/agents/:id` + `/agents/public/:id` redirect to `/agents?selected=<id>`; Create (iOS's 8 steps) and Settings remain separate pages built from `creation/fields.tsx` + `creation/sections.tsx`
 - **Generation engine**: see the next section — this is the most confusing part of the codebase
 - **Documentation**: `.claude/docs/agents/` — but note the accuracy warnings there
 
 ### 7. Parlay God
 - 100%-streak parlay engine, Pro-gated, multi-sport (MLB + NFL team legs)
 - Surfaces: Outliers rail, Search, Props Cheats, MLB/NFL matchup widgets
-- **Documentation**: `.claude/docs/16_parlay_god.md`. iOS only — no Android or RN port yet.
+- **Documentation**: `.claude/docs/16_parlay_god.md`. iOS and web (`src/features/parlayGod/README.md`) — no Android or RN port yet.
 
 ### 8. Widget Headline Summaries
 - One bold plain-language sentence at the top of each game-detail widget, answering
@@ -270,6 +277,18 @@ wagerproof-ios-native/
 - iOS captures the APNs device token in `Wagerproof/App/AppDelegate.swift` and writes `apns_env` on upsert. Debug = sandbox, Release/TestFlight = production.
 - Kill switch: `SELECT public.cancel_push_broadcast('<id>')`
 - **Documentation**: `.claude/docs/agents/11_PUSH_NOTIFICATIONS.md`
+
+### 13. Picks, Search and Watchlist (web)
+- `/picks` merges model sides, player props and the viewer's agents' open tickets into one list. Agents stay on the number they actually took
+- `/watchlist` keeps saved picks in `localStorage` per account. It does not sync with the native apps
+- A same-game ticket (game details for NBA, CFB, NFL, or an agent's one-game parlay) saves as one Watchlist entry with one undo. It stays out of the estimate and sportsbook review, because no book quote exists for it
+- The Watchlist compares saved picks with each launch book and confirms before opening one with changed or missing selections. `/books` redirects there
+- `/search` finds games, player lines, agents and outliers and opens each at its own page
+- Tapping a pick opens the game's or player's research directly. Saves are shared by every screen that shows a line
+- Desktop shows detail in the pane beside a list and uses dropdowns. Bottom sheets and nested ticket cards are for phones only
+- All are `allowFreemium`; free accounts get two unlocked picks. The signed-in default route is unchanged
+- Try them without an account at `/app-demo.html` on the dev server (fixtures only, not built for production)
+- **Documentation**: `src/features/picks/README.md`, `src/features/watchlist/README.md`, `src/features/search/README.md`, `src/dev/appDemo/README.md`
 
 ### Disabled / flagged-off surfaces
 These exist in code but are switched off. Do not describe them as features:

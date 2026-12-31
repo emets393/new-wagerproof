@@ -1,7 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { NflPropPlayerPage } from '@/features/propBreakdown/types';
 import { kickoffLabel, listedOffer, NflPropPlayerBrowser, pillText } from './NflPropPlayerBrowser';
+
+// The header needs the app shell (sidebar, account, router); this test is about the rows.
+vi.mock('@/components/surface/SurfaceHeader', () => ({ SurfaceHeader: () => null }));
 
 const player = { position: 'QB', markets: [] } as unknown as NflPropPlayerPage;
 

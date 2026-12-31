@@ -18,7 +18,8 @@ interface AuthContextType {
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+// Exported so the DEV fixture demo (src/dev/appDemo) can supply a stand-in session.
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 // Meta's CompleteRegistration must fire at most once per user. Two things make
 // that non-trivial on web: OAuth signups arrive as a plain SIGNED_IN event (no

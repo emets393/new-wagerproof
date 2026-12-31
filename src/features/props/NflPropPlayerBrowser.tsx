@@ -1,24 +1,22 @@
 import * as React from 'react';
-import { RefreshCw, Search, X } from 'lucide-react';
-import { GlassCard, SegmentedControl } from '@/components/ios';
-import { cn } from '@/lib/utils';
-import { MlbToolListSkeleton } from '@/features/mlbTools/shared/MlbToolListSkeleton';
+import { useIsDesktopSplit } from '@/components/layout/SplitViewLayout';
+import { MenuPill, Pill } from '@/components/surface/FeedControls';
 import { compactMarketLabel } from '@/features/nflTools/propMatchups/NflPropPlayerCard';
 import type { NflPropGameFeedItem } from '@/features/nflTools/propMatchups/model';
 import { browseNflPropPlayers } from '@/features/nflTools/propMatchups/model';
 import { bestMarket } from '@/features/nflTools/propMatchups/propLean';
 import type { NflPropPlayerPage } from '@/features/propBreakdown/types';
-import { getNFLTeamColors } from '@/features/games/api/nflGames';
 import { sportsbookMarkUrl } from '@/features/games/detail/sportsbooks/marks';
 import { sportsbookName } from '@/features/games/detail/sportsbooks/quotes';
 import type { NflPropBookQuote } from '@/features/nflTools/propMatchups/hooks';
 import { getNflLinesCity } from '@/utils/nflTeamAssets';
+import { PropRow, PropsEmpty, PropsListFrame } from './PropsList';
 import type { PropsRail, PropsSport } from './usePropsUrlState';
 
-const SPORT_OPTIONS = [
-  { value: 'mlb' as const, label: 'MLB' },
-  { value: 'nfl' as const, label: 'NFL' },
-  { value: 'nba' as const, label: 'NBA' },
+const LISTS: Array<{ value: PropsRail; label: string }> = [
+  { value: 'spotlight', label: 'Spotlight' },
+  { value: 'leans', label: 'Leans' },
+  { value: 'all', label: 'All players' },
 ];
 
 function formatLine(value: number): string {
@@ -118,6 +116,7 @@ export function NflPropPlayerBrowser({
   onSportChange,
   isLoading,
   onRefresh,
+  tools,
 }: {
   players: NflPropPlayerPage[];
   games: NflPropGameFeedItem[];
@@ -129,10 +128,11 @@ export function NflPropPlayerBrowser({
   rail: PropsRail;
   onRail: (rail: PropsRail) => void;
   selectedPlayerId: string | null;
-  onSelectPlayer: (playerId: string, options?: { market?: string | null; gameId?: string | null; rail?: PropsRail }) => void;
+  onSelectPlayer: (playerId: string, options?: { replace?: boolean; market?: string | null; gameId?: string | null; rail?: PropsRail }) => void;
   onSportChange: (sport: PropsSport) => void;
   isLoading: boolean;
   onRefresh: () => void;
+  tools?: React.ReactNode;
 }) {
   const [searchText, setSearchText] = React.useState('');
   const searching = searchText.trim().length > 0;
@@ -140,6 +140,17 @@ export function NflPropPlayerBrowser({
     () => browseNflPropPlayers(players, rail, searchText, spotlightRank, getNflLinesCity, leanIds, gameIdByPlayer),
     [gameIdByPlayer, leanIds, players, rail, searchText, spotlightRank],
   );
+
+  // Before a week's spotlight is chosen the list opens on every player instead of nothing.
+  const noSpotlight = rail === 'spotlight' && !isLoading && players.length > 0 && spotlightRank.size === 0;
+  React.useEffect(() => { if (noSpotlight) onRail('all'); }, [noSpotlight, onRail]);
+
+  // A desktop always has a player open beside the list.
+  const isDesktop = useIsDesktopSplit();
+  const first = visible[0]?.player_id;
+  React.useEffect(() => {
+    if (isDesktop && !isLoading && !noSpotlight && !selectedPlayerId && first) onSelectPlayer(first, { replace: true });
+  }, [first, isDesktop, isLoading, noSpotlight, onSelectPlayer, selectedPlayerId]);
 
   const emptyTitle = searching
     ? 'No players match that search'
@@ -149,167 +160,72 @@ export function NflPropPlayerBrowser({
         ? 'No unanimous leans this week'
         : 'No players in this list';
 
+  const game = games.find((item) => rail === `g:${item.id}`);
   return (
-    <div className="relative h-full">
-      <div className="h-full overflow-y-auto">
-        <div className="sticky top-0 z-20 space-y-2 px-3 pb-2 pt-3 backdrop-blur-xl [mask-image:linear-gradient(to_bottom,black_calc(100%_-_8px),transparent)]">
-          <SegmentedControl
-            layoutId="props-player-sport-picker"
-            size="sm"
-            options={SPORT_OPTIONS}
-            value="nfl"
-            onChange={onSportChange}
-          />
-          <div className="flex items-center gap-1.5">
-            <select
-              aria-label="Player list"
-              value={rail}
-              onChange={(event) => onRail(event.target.value as PropsRail)}
-              className="h-9 min-w-0 flex-1 rounded-full border border-black/5 bg-white/60 px-3 text-[12px] font-bold text-foreground outline-none dark:border-white/10 dark:bg-white/[0.06]"
-            >
-              <option value="spotlight">Spotlight</option>
-              <option value="leans">Leans</option>
-              <option value="all">All players</option>
-              <option disabled>────────</option>
-              {games.map((game) => (
-                <option key={game.id} value={`g:${game.id}`}>
-                  {game.away.abbrev} @ {game.home.abbrev}
-                </option>
-              ))}
-            </select>
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                placeholder="Search players"
-                className="h-9 w-full rounded-full border border-black/5 bg-white/60 pl-8 pr-8 text-[13px] font-medium text-foreground outline-none backdrop-blur-xl placeholder:text-muted-foreground focus:border-primary/40 dark:border-white/10 dark:bg-white/[0.06]"
-              />
-              {searchText && (
-                <button type="button" onClick={() => setSearchText('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onRefresh}
-              aria-label="Refresh players"
-              className={cn(
-                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/5 bg-white/60 text-muted-foreground backdrop-blur-xl hover:text-foreground dark:border-white/10 dark:bg-white/[0.06]',
-                isLoading && 'pointer-events-none opacity-60',
-              )}
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', isLoading && 'animate-spin')} />
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-2 px-3 pb-10 pt-1">
-          {isLoading ? <MlbToolListSkeleton /> : visible.length === 0 ? (
-            <div className="px-4 py-12 text-center">
-              <p className="text-sm font-semibold text-foreground">{emptyTitle}</p>
-              <p className="mt-1 text-[12px] text-muted-foreground">
-                {searching ? 'Try a different name or team.' : 'Players show up once the weekly slate is generated.'}
-              </p>
-            </div>
-          ) : visible.map((player) => {
-            const selected = player.player_id === selectedPlayerId;
-            const pill = pillText(player, spotlightRecord.get(player.player_id));
-            const scored = bestMarket(player);
-            const spotlight = spotlightRank.has(player.player_id);
-            const record = spotlightRecord.get(player.player_id);
-            const side = record?.side === 'over' || record?.side === 'under'
-              ? record.side
-              : scored?.direction === 'over' || scored?.direction === 'under'
-                ? scored.direction
-                : null;
-            const posted = pill.market ? player.markets.find((row) => row.key === pill.market) : undefined;
-            const offer = listedOffer(side, posted, pill.market ? books?.get(`${player.player_id}:${pill.market}`) : undefined);
-            const bookSrc = sportsbookMarkUrl(offer.book);
-            const when = kickoffLabel(player.kickoff);
-            const gameId = gameIdByPlayer.get(player.player_id) ?? null;
-            const open = () => {
-              onSelectPlayer(player.player_id, {
-                ...(pill.market ? { market: pill.market } : {}),
-                gameId,
-                ...(searching && gameId ? { rail: `g:${gameId}` } : {}),
-              });
-              if (searching) setSearchText('');
-            };
-            return (
-              <GlassCard
+    <PropsListFrame
+      sport="nfl" onSport={onSportChange} query={searchText} onQuery={setSearchText} placeholder="Search players"
+      onRefresh={onRefresh} loading={isLoading} tools={tools}
+      pills={(
+        <>
+          {LISTS.map((list) => <Pill key={list.value} all={list.value === 'all'} on={rail === list.value} onClick={() => onRail(list.value)}>{list.label}</Pill>)}
+          {games.length > 0 && (
+            <MenuPill
+              label={game ? `${game.away.abbrev} @ ${game.home.abbrev}` : 'Matchup'} active={Boolean(game)} value={rail}
+              options={games.map((item) => ({ value: `g:${item.id}`, label: `${item.away.abbrev} @ ${item.home.abbrev}` }))}
+              onChange={(value) => onRail(value as PropsRail)}
+            />
+          )}
+        </>
+      )}
+    >
+      {visible.length === 0 ? (
+        <PropsEmpty title={emptyTitle} body={searching ? 'Try a different name or team.' : 'Players show up once the weekly slate is generated.'} />
+      ) : (
+        <ul className="wps-rows" aria-label="Players">
+          {visible.map((player) => {
+          const pill = pillText(player, spotlightRecord.get(player.player_id));
+          const scored = bestMarket(player);
+          const spotlight = spotlightRank.has(player.player_id);
+          const record = spotlightRecord.get(player.player_id);
+          const side = record?.side === 'over' || record?.side === 'under'
+            ? record.side
+            : scored?.direction === 'over' || scored?.direction === 'under'
+              ? scored.direction
+              : null;
+          const posted = pill.market ? player.markets.find((row) => row.key === pill.market) : undefined;
+          const offer = listedOffer(side, posted, pill.market ? books?.get(`${player.player_id}:${pill.market}`) : undefined);
+          const bookSrc = sportsbookMarkUrl(offer.book);
+          const when = kickoffLabel(player.kickoff);
+          const gameId = gameIdByPlayer.get(player.player_id) ?? null;
+          const open = () => {
+            onSelectPlayer(player.player_id, {
+              ...(pill.market ? { market: pill.market } : {}),
+              gameId,
+              ...(searching && gameId ? { rail: `g:${gameId}` } : {}),
+            });
+            if (searching) setSearchText('');
+          };
+          return (
+              <PropRow
                 key={player.player_id}
-                interactive
-                role="button"
-                tabIndex={0}
-                onClick={open}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    open();
-                  }
-                }}
-                className="relative overflow-hidden px-3 py-2.5 text-left"
-              >
-                {selected ? (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-y-0 left-0 w-3/5 opacity-30 dark:opacity-40"
-                    style={{ background: `radial-gradient(125% 100% at 0% 50%, ${getNFLTeamColors(player.team).primary} 0%, transparent 72%)` }}
-                  />
-                ) : null}
-                <div className="relative flex items-center gap-2.5">
-                  <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-black/10 bg-muted dark:border-white/10">
-                    {player.headshot_url ? (
-                      <img src={player.headshot_url} alt="" className="h-full w-full object-cover object-top" />
-                    ) : (
-                      <div className="flex h-full items-center justify-center text-[9px] font-bold text-muted-foreground">{player.position}</div>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-bold leading-tight">{player.player_name}</div>
-                    <div className="truncate text-[10px] font-semibold text-muted-foreground">
-                      {player.position} · {player.team} vs {player.opponent}
-                    </div>
-                  </div>
-                  <span className="max-w-[46%] shrink-0 truncate rounded-md border border-black/5 bg-white/50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground backdrop-blur-md dark:border-white/10 dark:bg-white/[0.08]">
-                    {pill.line}
-                  </span>
-                </div>
-                {spotlight || scored?.lean ? (
-                  <>
-                    <div className="relative mt-2 border-t border-black/5 dark:border-white/10" />
-                    <div className="relative mt-2">
-                      {spotlight ? (
-                        <span className="inline-flex rounded-full border border-primary/20 bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
-                          <span aria-hidden>🌟 </span>Spotlight
-                        </span>
-                      ) : (
-                        <span className="inline-flex rounded-full border border-sky-500/20 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
-                          <span aria-hidden>📈 </span>All {scored?.populated} readings point {scored?.direction}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                ) : null}
-                {offer.book || offer.line || offer.price || when ? (
-                  <div className="relative mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-black/5 pt-2 dark:border-white/10">
-                    {bookSrc ? (
-                      <img src={bookSrc} alt={offer.book ? sportsbookName(offer.book) : ''} className="h-4 w-4 shrink-0 object-contain" />
-                    ) : offer.book ? (
-                      <span className="shrink-0 text-[10px] font-bold">{sportsbookName(offer.book)}</span>
-                    ) : null}
-                    {offer.line ? <span className="text-[12px] font-black tabular-nums">{offer.line}</span> : null}
-                    {offer.price ? <span className="text-[12px] font-bold tabular-nums text-muted-foreground">{offer.price}</span> : null}
-                    {when ? <span className="ml-auto shrink-0 text-[10px] font-bold text-muted-foreground">🕐 {when}</span> : null}
-                  </div>
-                ) : null}
-              </GlassCard>
+                id={player.player_id}
+                name={player.player_name}
+                photo={player.headshot_url}
+                fallback={player.position}
+                bet={pill.line}
+                meta={[`${player.team} vs ${player.opponent}`, when].filter(Boolean).join(' · ')}
+                // A price belongs to its own number, so the book's line shows whenever it differs from the pick's.
+                price={offer.line && !pill.line.endsWith(offer.line) ? [offer.line, offer.price].filter(Boolean).join(' · ') : offer.price}
+                book={bookSrc ? <img src={bookSrc} alt={offer.book ? sportsbookName(offer.book) : ''} /> : offer.book ? <small>{sportsbookName(offer.book)}</small> : null}
+                spotlight={spotlight}
+                badge={scored?.lean ? `All ${scored.populated} readings point ${scored.direction}` : null}
+                selected={player.player_id === selectedPlayerId}
+                onOpen={open}
+              />
             );
           })}
-        </div>
-      </div>
-    </div>
+        </ul>
+      )}
+    </PropsListFrame>
   );
 }

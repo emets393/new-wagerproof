@@ -1,29 +1,36 @@
 import * as React from 'react';
 import { Clock } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { TeamLogoDiscs } from '@/components/ios';
 import { StarButton } from '@/components/StarButton';
+import '@/components/surface/surface.css';
+import { gameBets } from '@/features/picks/buildPicks';
+import { SaveCell } from '@/features/watchlist/SaveButton';
 import { WeatherIcon as WeatherIconComponent, IconWind } from '@/utils/weatherIcons';
 import { formatMoneyline, formatSpread, formatDateGroupLabel } from '../api/shared';
 import { headerContextPills } from './sections/ncaab/ncaabDetail';
 import type { GameFeedItem } from '../types';
 
-function HeroStat({ label, value, className }: { label: string; value: string; className?: string }) {
+/** Every full-game line on this matchup. Tapping one saves it to the Watchlist. */
+function OddsGrid({ game }: { game: GameFeedItem }) {
+  const bets = React.useMemo(() => gameBets(game), [game]);
+  const { lines } = game;
+  const find = (market: string, side: string) => bets.find((bet) => bet.market === market && bet.side === side);
+  const cell = (market: string, side: string, text: string) => {
+    const bet = find(market, side);
+    return bet ? <SaveCell bet={bet}>{text}</SaveCell> : <span className="wps-cell">–</span>;
+  };
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-black/5 bg-white/50 px-4 py-2 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.07]">
-      <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-        {label}
-      </span>
-      <span className={cn('font-mono text-[15px] font-bold text-foreground', className)}>
-        {value}
-      </span>
+    <div className="wps-oddsgrid" role="group" aria-label="Lines. Select one to save it to your Watchlist.">
+      <span /><small>Spread</small><small>Moneyline</small><small>Total</small>
+      <b>{game.awayTeam.abbrev}</b>{cell('spreads', 'away', formatSpread(lines.awaySpread))}{cell('h2h', 'away', formatMoneyline(lines.awayML))}{cell('totals', 'over', `O ${lines.total}`)}
+      <b>{game.homeTeam.abbrev}</b>{cell('spreads', 'home', formatSpread(lines.homeSpread))}{cell('h2h', 'home', formatMoneyline(lines.homeML))}{cell('totals', 'under', `U ${lines.total}`)}
     </div>
   );
 }
 
 /**
  * Detail-pane hero over the team aura: merged logo discs, matchup title,
- * ML/Spread/Total stat tiles, weather chips (outdoor sports), admin star.
+ * savable spread/moneyline/total grid, weather chips (outdoor sports), admin star.
  */
 export function DetailHero({ game, isAdmin }: { game: GameFeedItem; isAdmin: boolean }) {
   const { awayTeam, homeTeam, lines } = game;
@@ -83,17 +90,7 @@ export function DetailHero({ game, isAdmin }: { game: GameFeedItem; isAdmin: boo
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <HeroStat
-          label="Moneyline"
-          value={`${formatMoneyline(lines.awayML)} / ${formatMoneyline(lines.homeML)}`}
-        />
-        <HeroStat
-          label="Spread"
-          value={lines.homeSpread !== null ? `${homeTeam.abbrev} ${formatSpread(lines.homeSpread)}` : '-'}
-        />
-        <HeroStat label="Total" value={lines.total !== null ? String(lines.total) : '-'} />
-      </div>
+      <OddsGrid game={game} />
 
       {showWeather && (
         <div className="flex items-center gap-3 rounded-full border border-black/5 bg-white/50 px-4 py-1.5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.07]">

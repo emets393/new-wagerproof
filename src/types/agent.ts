@@ -475,6 +475,7 @@ export interface CreateAgentFormState {
   name: string;
   avatar_emoji: string;
   avatar_color: string;
+  sprite_index: number;
   personality_params: PersonalityParams;
   custom_insights: CustomInsights;
   auto_generate: boolean;
@@ -488,6 +489,7 @@ export const INITIAL_FORM_STATE: CreateAgentFormState = {
   name: '',
   avatar_emoji: '',
   avatar_color: '#6366f1',
+  sprite_index: 0,
   personality_params: { ...DEFAULT_PERSONALITY_PARAMS },
   custom_insights: { ...DEFAULT_CUSTOM_INSIGHTS },
   auto_generate: true,

@@ -71,8 +71,10 @@ export function BetslipGameLines({ game }: { game: GameFeedItem }) {
   const picked = choices.filter((choice) => selected.includes(choice.id));
 
   return (
-    <WidgetCard title="Bet this" headline="Opens the sportsbook with the selection already on the slip.">
+    <WidgetCard className="@xl:col-span-2" title="Bet this" headline="Opens the sportsbook with the selection already on the slip.">
       <div className="space-y-3">
+        {/* Choices come in pairs (away and home, over and under), so each row of two is one market. */}
+        <div className="grid gap-x-6 gap-y-4 @xl:grid-cols-2">
         {choices.map((choice) => (
           <div key={choice.id} className="space-y-1.5">
             <label className="flex items-center gap-2 text-sm font-semibold">
@@ -98,6 +100,7 @@ export function BetslipGameLines({ game }: { game: GameFeedItem }) {
             )}
           </div>
         ))}
+        </div>
         {picked.length >= 2 && <ParlayBar sport={sport} gameId={game.id} rows={rows} picked={picked} />}
       </div>
     </WidgetCard>

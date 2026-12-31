@@ -1,10 +1,9 @@
 import { trackEvent } from '@/lib/mixpanel';
 // Web port of the iOS OutliersTrendCard
 // (wagerproof-ios-native/Wagerproof/Features/Outliers/Components/OutliersTrendCard.swift).
-// Fixed 300x240 compact carousel card; click opens a dialog with the full
-// breakdown (all rows + all betting lines) — the web stand-in for the iOS
-// detail bottom sheet.
-import { useEffect, useState } from 'react';
+// Fixed 300x240 compact carousel card; click opens a sheet with the full
+// breakdown, saves for today's line and a link to the research.
+import { memo, useEffect, useState } from 'react';
 import {
   Circle,
   Globe,
@@ -17,14 +16,10 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Sheet } from '@/components/surface/Sheet';
+import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
+import { thumbnailUrl } from '@/utils/thumbnailUrl';
 import { NFL_SHIELD_URL, initialsFrom, teamVisuals } from '../teamVisuals';
 import type {
   OutliersTrendsBettingLine,
@@ -35,6 +30,7 @@ import type {
 } from '../types';
 import { BetslipButtons } from '@/features/betslip/BetslipButtons';
 import { hidesBetslipButton } from '@/features/betslip/match';
+import { TrendActions } from './TrendActions';
 
 /** Compact cards show at most this many rows; the rest preview as footer % chips. */
 const COMPACT_ROW_CAP = 3;
@@ -205,7 +201,7 @@ function SubjectAvatar({
       >
         {showHeadshot ? (
           <img
-            src={card.headshotUrl as string}
+            src={thumbnailUrl(card.headshotUrl as string, size)}
             alt={card.subjectName}
             loading="lazy"
             className="h-full w-full object-cover"
@@ -238,7 +234,7 @@ function SubjectAvatar({
     >
       {showLogo ? (
         <img
-          src={logoUrl as string}
+          src={thumbnailUrl(logoUrl as string, size)}
           alt={teamKey}
           loading="lazy"
           className="h-full w-full object-contain p-1"
@@ -504,7 +500,7 @@ function TrendCardHeader({
   );
 }
 
-export function OutliersTrendCard({
+export const OutliersTrendCard = memo(function OutliersTrendCard({
   card,
   sport,
   game,
@@ -512,6 +508,8 @@ export function OutliersTrendCard({
   interactive = true,
 }: OutliersTrendCardProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
+  // The landing page shows these cards signed out, where there is no Watchlist to save to.
+  const { user } = useAuth();
 
   const visibleRows = card.rows.slice(0, COMPACT_ROW_CAP);
   const hiddenRows = card.rows.slice(COMPACT_ROW_CAP);
@@ -624,35 +622,29 @@ export function OutliersTrendCard({
         <div className={shellClass}>{body}</div>
       )}
 
-      {/* Full breakdown dialog — every trend row and betting line, no caps */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[85vh] max-w-md overflow-y-auto">
-          <DialogHeader>
-            <div className="flex items-center gap-3">
-              <SubjectAvatar card={card} sport={sport} size={40} />
-              <div className="min-w-0 flex-1 text-left">
-                <DialogTitle className="text-base font-extrabold">
-                  {card.subjectName} — {card.betTypeLabel}
-                </DialogTitle>
-                <DialogDescription className="text-xs font-semibold">
-                  {detail ? `${detail} · ` : ''}
-                  {card.matchupLabel}
-                  {kickoff ? ` · ${kickoff.date} ${kickoff.time}` : ''}
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-          <div className="flex flex-col gap-3">
-            <BettingLinesBlock lines={card.bettingLines} compact={false} />
-            <OutliersBetslip card={card} sport={sport} game={game} />
-            <div className="flex flex-col gap-2">
-              {card.rows.map((row) => (
-                <TrendRow key={row.id} row={row} compact={false} />
-              ))}
-            </div>
+      <Sheet open={dialogOpen} onOpenChange={setDialogOpen} title={card.betTypeLabel}>
+        <div className="flex items-center gap-3 px-1 py-4">
+          <SubjectAvatar card={card} sport={sport} size={48} />
+          <div className="min-w-0 flex-1 text-left">
+            <strong className="block truncate text-lg font-semibold">{card.subjectName}</strong>
+            <span className="wps-meta">
+              {detail ? `${detail} · ` : ''}
+              {card.matchupLabel}
+              {kickoff ? ` · ${kickoff.date} ${kickoff.time}` : ''}
+            </span>
           </div>
-        </DialogContent>
-      </Dialog>
+        </div>
+        <div className="flex flex-col gap-4">
+          <BettingLinesBlock lines={card.bettingLines} compact={false} />
+          {user && <TrendActions card={card} sport={sport} game={game} />}
+          <OutliersBetslip card={card} sport={sport} game={game} />
+          <div className="flex flex-col gap-3">
+            {card.rows.map((row) => (
+              <TrendRow key={row.id} row={row} compact={false} />
+            ))}
+          </div>
+        </div>
+      </Sheet>
     </>
   );
-}
+});

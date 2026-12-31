@@ -19,8 +19,9 @@ const STALE = 5 * 60 * 1000;
 // stay bettable until kickoff. Shared with the games feed — see footballSlate.ts.
 const resolveLatestSlate = (): Promise<PropSlateAnchor> => resolveNflPropPagesWeek();
 
-export function useNflPropMatchupsSlate() {
+export function useNflPropMatchupsSlate(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['nflPropMatchups', 'slate'],
     queryFn: resolveLatestSlate,
     staleTime: STALE,
@@ -45,13 +46,13 @@ export function useNflPropSeasonWeeks(season?: number) {
 }
 
 /** Full week of player pages — grouped into games client-side. */
-export function useNflPropMatchupsPages(override?: { season: number; week: number }) {
-  const slate = useNflPropMatchupsSlate();
+export function useNflPropMatchupsPages(override?: { season: number; week: number }, enabled = true) {
+  const slate = useNflPropMatchupsSlate(enabled);
   const season = override?.season ?? slate.data?.season;
   const week = override?.week ?? slate.data?.week;
   return useQuery({
     queryKey: ['nflPropMatchups', 'pages', season, week],
-    enabled: season != null && week != null,
+    enabled: enabled && season != null && week != null,
     staleTime: STALE,
     queryFn: async (): Promise<NflPropPlayerPage[]> => {
       const { data, error } = await collegeFootballSupabase

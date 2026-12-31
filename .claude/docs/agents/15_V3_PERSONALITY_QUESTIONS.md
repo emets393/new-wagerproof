@@ -138,7 +138,7 @@ Replaces the V2 four-field custom_insights (philosophy / edges / target / avoid)
 
 ## Wiring checklist (per surface — when this ships, staged as V3 prep)
 - **Data model:** `src/types/agent.ts` (interface + Zod + defaults) · `wagerproof-mobile/types/agent.ts` · iOS `AgentPersonalityParams.swift`.
-- **Web screens:** `src/components/agents/creation/Screen3_Personality.tsx` (core + staking + timing) · a new **Markets** step/section (per-sport allowlist) · `Screen4_DataAndConditions.tsx` (trust dials, sport-gated).
+- **Web screens:** `src/components/agents/creation/sections.tsx`, shared by `src/pages/AgentCreate.tsx` (8 steps) and `src/pages/AgentSettings.tsx`. Sport-specific questions appear only for the sports chosen.
 - **Mobile / iOS:** mirror the screens in `wagerproof-mobile/components/agents/creation/` and `…/Features/Agents/Creation/Step*View.swift`.
 - **Sport-gating:** `getConditionalParams()` in `agent.ts` (+ mobile mirror) — per-sport market sets, weather (FB+MLB), team_ratings (basketball), `line_timing` (FB only).
 - **Presets:** `supabase/migrations/*seed_preset_archetypes.sql` — values for the new params per archetype.

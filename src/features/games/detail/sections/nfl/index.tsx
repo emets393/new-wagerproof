@@ -9,6 +9,7 @@ import type { NFLPrediction } from '../../../api/nflGames';
 import type { GameFeedItem } from '../../../types';
 import type { SportSectionsProps } from '../index';
 import { MarketOddsSection } from '../MarketOddsSection';
+import { NflSameGameParlay } from '../SameGameParlaySection';
 import {
   NflSlatePicksSection,
   NflSlateSummarySection,
@@ -37,6 +38,7 @@ export function NflSections({ game, extras, onCompletionGenerated }: SportSectio
       <NflSlateSummarySection game={nflGame} />
       <NflSlatePicksSection game={nflGame} />
       <MarketOddsSection game={game} />
+      <NflSameGameParlay game={game} />
       <NflBettingSplitsSection game={game} />
       <NflLineMovementSection game={game} extras={extras} />
       <NflH2HSection game={game} />

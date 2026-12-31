@@ -1,4 +1,4 @@
-import { Home as HomeIcon, Trophy, Shield as ShieldIcon, BarChart, BarChart2, User, Shield, Goal, School, Star, MessageSquare, GraduationCap, MessageCircle, FileImage, Activity, Brain, Users, Newspaper, Sparkles, Settings, Megaphone, Share2, Coffee, TrendingUp, Cable, Medal, Eye, Bell, Percent } from "lucide-react";
+import { Home as HomeIcon, Trophy, Shield as ShieldIcon, BarChart, BarChart2, User, Shield, Goal, School, Star, MessageSquare, GraduationCap, MessageCircle, FileImage, Activity, Brain, Users, Newspaper, Sparkles, Settings, Megaphone, Share2, Coffee, TrendingUp, Cable, Medal, Eye, Bell, Percent, Layers, Bot, Zap, Search } from "lucide-react";
 import { Basketball, DiscordLogo } from "phosphor-react";
 import BetSlipGrader from "./pages/BetSlipGrader";
 import NotFound from "./pages/NotFound";
@@ -47,10 +47,26 @@ export const navItems: NavItem[] = [
     isHeader: true,
   },
   {
+    title: "Search",
+    to: "/search",
+    icon: <Search className="h-4 w-4" />,
+  },
+  {
+    title: "Picks",
+    to: "/picks",
+    icon: <Layers className="h-4 w-4" />,
+  },
+  {
     title: "Agents",
     to: "/agents",
-    icon: <Users className="h-4 w-4" />,
+    icon: <Bot className="h-4 w-4" />,
     page: <Agents />,
+  },
+  {
+    // AppLayout adds the live saved count beside this row.
+    title: "Watchlist",
+    to: "/watchlist",
+    icon: <Zap className="h-4 w-4" />,
   },
   {
     title: "Today's Outliers",

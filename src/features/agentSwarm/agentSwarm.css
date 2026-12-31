@@ -1,0 +1,33 @@
+/* Always dark, as on iOS, in both themes. */
+.swarm { margin: 20px 0 4px; padding: 16px; border-radius: 20px; color: #fff; background: radial-gradient(circle at 100% 0, rgb(24 65 48 / 0.6), transparent 60%), linear-gradient(135deg, #14231f, #11181a); box-shadow: inset 0 0 0 1px rgb(131 255 192 / 0.1); }
+.swarm.is-compact { padding: 0; }
+.swarm.is-compact .swarm-label { padding: 13px; }
+.swarm .swarm-label { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 14px; background: none; color: #fff; text-align: left; }
+.swarm-label > span { flex: 1; min-width: 0; }
+.swarm-label > svg { flex: none; color: #acc2ba; }
+.swarm-label strong { display: block; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.swarm-label small { display: block; margin-top: 3px; font-size: 13px; color: #aabfb7; }
+.swarm .swarm-copy { font-size: 15px; line-height: 1.4; color: #bfcec9; }
+.swarm .swarm-partial { margin-top: 4px; font-size: 13px; color: #aabfb7; }
+.swarm-partial button { flex: none; min-height: 44px; border: 0; background: none; color: #fff; font-weight: 600; }
+.swarm-rail { list-style: none; margin: 12px 0 0; padding: 12px 0 0; border-top: 0.5px solid rgb(255 255 255 / 0.1); }
+.swarm-rail li { position: relative; display: flex; align-items: center; gap: 11px; }
+.swarm-rail li + li::before { content: ''; position: absolute; left: 9.5px; top: -12px; width: 1px; height: 24px; background: rgb(61 189 124 / 0.55); }
+.swarm-rail i { position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: #1e4d37; color: #65f2a8; }
+.swarm .swarm-rail button { display: flex; align-items: center; gap: 6px; flex: 1; min-height: 40px; padding: 0; border: 0; background: none; color: #c6d5ce; font-size: 15px; text-align: left; }
+.swarm-rail button > span { flex: 1; }
+.swarm-rail button b { color: #fff; font-weight: 600; }
+.swarm-rail button b[data-metric='shortlist'] { color: #52e89a; }
+.swarm-rail button > svg { color: #82988c; }
+.swarm .swarm-label:hover strong, .swarm .swarm-rail button:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.swarm-check { display: grid; grid-template-columns: 31px minmax(0, 1fr); gap: 4px 11px; margin-top: 14px; padding-top: 14px; border-top: 0.5px solid rgb(255 255 255 / 0.1); }
+.swarm-check strong { font-size: 15px; font-weight: 600; }
+.swarm-check p { margin-top: 3px; }
+.swarm .swarm-review { grid-column: 1 / -1; min-height: 50px; margin-top: 12px; border: 0; border-radius: 99px; background: #52e89a; color: #07140e; font-size: 16px; font-weight: 600; }
+.swarm .swarm-review:hover { background: #74efb0; }
+.swarm button:focus-visible { outline: 2px solid #a2ffd2; outline-offset: 2px; }
+.swarm-info { display: grid; gap: 18px; padding-top: 10px; }
+.swarm-info > section { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; }
+.swarm-info > section > svg:first-child { border-radius: 14px; }
+.swarm-info > section p { margin-top: 4px; }
+.swarm-info ul { list-style: none; margin: 0; padding: 0 16px; }

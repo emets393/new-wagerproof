@@ -50,6 +50,8 @@ export interface PolymarketTimeSeriesData {
   volume?: number;
   marketId?: string;
   marketType: MarketType;
+  /** The market's own number: the away team's spread, or the total. */
+  line?: number | null;
 }
 
 export interface PolymarketAllMarketsData {

@@ -78,7 +78,8 @@ interface RevenueCatContextType {
   syncPurchasesManually: () => Promise<boolean>;
 }
 
-const RevenueCatContext = createContext<RevenueCatContextType | undefined>(undefined);
+// Exported for the DEV fixture demo (src/dev/appDemo).
+export const RevenueCatContext = createContext<RevenueCatContextType | undefined>(undefined);
 
 export function RevenueCatProvider({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();

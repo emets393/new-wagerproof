@@ -10,20 +10,18 @@ import { fetchMlbGames } from '../api/mlbGames';
 const STALE_TIME = 5 * 60 * 1000; // matches the legacy sessionStorage cache TTL
 
 /**
- * Unified games feed. Replaces each legacy page's imperative fetchData() +
- * useSportsPageCache — React Query provides the same 5-minute freshness and
- * instant back-navigation. CFB is the only sport whose data depends on admin
- * mode (slate slate), hence the conditional query-key segment.
+ * Query options for one sport's slate. Shared so /games and /picks read the same
+ * cache entry. CFB is the only sport whose data depends on admin mode, hence the
+ * conditional query-key segment.
  */
-export function useGamesFeed(sport: GamesSport) {
-  const { adminModeEnabled } = useAdminMode();
+export function gamesFeedQuery(sport: GamesSport, adminModeEnabled: boolean) {
   const cfbAdminMode = sport === 'cfb' ? adminModeEnabled : false;
 
-  return useQuery<SportFeed>({
+  return {
     // v3: feed signalCount from slate_games flags_* / n_flags_* (excludes blanket keys)
     queryKey: ['games-feed', sport, cfbAdminMode, 'signals-v4'],
     staleTime: STALE_TIME,
-    queryFn: () => {
+    queryFn: (): Promise<SportFeed> => {
       switch (sport) {
         case 'nfl':
           return fetchNflGames();
@@ -37,7 +35,17 @@ export function useGamesFeed(sport: GamesSport) {
           return fetchMlbGames();
       }
     },
-  });
+  };
+}
+
+/**
+ * Unified games feed. Replaces each legacy page's imperative fetchData() +
+ * useSportsPageCache — React Query provides the same 5-minute freshness and
+ * instant back-navigation.
+ */
+export function useGamesFeed(sport: GamesSport) {
+  const { adminModeEnabled } = useAdminMode();
+  return useQuery(gamesFeedQuery(sport, adminModeEnabled));
 }
 
 export function useRefreshGamesFeed(sport: GamesSport) {

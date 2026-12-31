@@ -20,6 +20,7 @@ import {
 } from 'recharts';
 import { Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatLine } from '@/features/watchlist/bet';
 import { getAllMarketsData } from '@/services/polymarketService';
 import type { PolymarketTimeSeriesData } from '@/types/polymarket';
 import { marketOddsHeadline } from '../headlines/shared';
@@ -34,8 +35,10 @@ const MARKET_LABELS: Record<MarketKey, string> = {
 };
 
 /** Over/Under rather than team names — the two series aren't teams on a total. */
-function seriesLabels(market: MarketKey, awayAbbrev: string, homeAbbrev: string) {
-  if (market === 'total') return { a: 'Over', b: 'Under' };
+export function seriesLabels(market: MarketKey, awayAbbrev: string, homeAbbrev: string, line: number | null | undefined) {
+  // The public market's number can differ from the sportsbook line above, so it is always spelled out.
+  if (market === 'total') return line == null ? { a: 'Over', b: 'Under' } : { a: `Over ${line}`, b: `Under ${line}` };
+  if (market === 'spread' && line != null) return { a: `${awayAbbrev} ${formatLine(line)}`, b: `${homeAbbrev} ${formatLine(-line)}` };
   return { a: awayAbbrev, b: homeAbbrev };
 }
 
@@ -186,7 +189,7 @@ export function MarketOddsChart({
     }
     const aLeads = active.currentAwayOdds >= active.currentHomeOdds;
     const leaderKey = aLeads ? 'a' : 'b';
-    const currentLabels = seriesLabels(activeKey, game.awayTeam.abbrev, game.homeTeam.abbrev);
+    const currentLabels = seriesLabels(activeKey, game.awayTeam.abbrev, game.homeTeam.abbrev, active.line);
     onHeadlineChange?.(
       marketOddsHeadline({
         marketKey: activeKey,
@@ -210,7 +213,7 @@ export function MarketOddsChart({
     );
   }
 
-  const labels = seriesLabels(activeKey, game.awayTeam.abbrev, game.homeTeam.abbrev);
+  const labels = seriesLabels(activeKey, game.awayTeam.abbrev, game.homeTeam.abbrev, active.line);
 
   return (
     <div className="flex flex-col gap-3">
@@ -254,7 +257,7 @@ export function MarketOddsChart({
 
       <div className="h-[180px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={points} margin={{ top: 4, right: 4, bottom: 0, left: -22 }}>
+          <AreaChart data={points} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
             <defs>
               {/* Fills fade out downward so the two bands stay readable where they overlap. */}
               <linearGradient id="mo-a" x1="0" y1="0" x2="0" y2="1">
@@ -288,7 +291,7 @@ export function MarketOddsChart({
               className="text-muted-foreground/60"
               tickLine={false}
               axisLine={false}
-              width={44}
+              width={40}
             />
             {/* 50% is the coin-flip line — where the market is undecided. */}
             <ReferenceLine y={50} stroke="currentColor" strokeDasharray="3 3" className="text-muted-foreground/30" />

@@ -6,6 +6,7 @@ import {
   ResizableHandle,
 } from '@/components/ui/resizable';
 import { cn } from '@/lib/utils';
+import '@/components/surface/surface.css';
 
 const DESKTOP_BREAKPOINT = 1024;
 
@@ -64,23 +65,19 @@ export function SplitViewLayout({
 
   if (!isDesktop) {
     return (
-      <div className={cn('flex h-full min-h-0 flex-col', className)}>
-        {showDetailOnMobile ? (
-          <>
-            <div className="flex shrink-0 items-center border-b border-border/50 bg-background/80 px-2 py-1.5 backdrop-blur-md">
-              <button
-                type="button"
-                onClick={onBackFromDetail}
-                className="flex items-center gap-0.5 rounded-full px-2 py-1 text-sm font-semibold text-primary hover:bg-primary/10"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                {detailBackLabel}
-              </button>
+      <div className={cn('relative h-full min-h-0', className)}>
+        {/* Hidden, not unmounted, so Back returns to the same search and scroll position. */}
+        <div className={cn('absolute inset-0 overflow-x-hidden overflow-y-auto', showDetailOnMobile && 'invisible')}>{list}</div>
+        {showDetailOnMobile && (
+          <div className="absolute inset-0 flex flex-col bg-background">
+            <div className="wps shrink-0" style={{ height: 'auto' }}>
+              <div className="wps-research-bar">
+                <button type="button" className="wps-round" aria-label={`Back to ${detailBackLabel}`} onClick={onBackFromDetail}><ChevronLeft size={21} /></button>
+                <span className="wps-h3">{detailBackLabel}</span>
+              </div>
             </div>
             <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">{detail}</div>
-          </>
-        ) : (
-          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">{list}</div>
+          </div>
         )}
       </div>
     );

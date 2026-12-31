@@ -1,114 +1,54 @@
-import * as React from 'react';
-import { HoneydewOptionCard } from './HoneydewOptionCard';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Input } from '@/components/ui/input';
+import { useState } from 'react';
+import { ChevronRight, MessageSquareWarning } from 'lucide-react';
+import { toast } from 'sonner';
+import { Sheet } from '@/components/surface/Sheet';
 import { useAuth } from '@/contexts/AuthContext';
-import { useAgentParlays, useAgentPicks } from '@/hooks/useAgents';
 import { submitAgentPickFeedback } from '@/services/agentPickFeedbackService';
-import type { AgentProfile } from '@/types/agent';
+import type { AgentParlay, AgentPick, AgentProfile } from '@/types/agent';
 
-interface AgentPickFeedbackCardProps {
-  agent: AgentProfile;
-}
-
-/**
- * Web port of Honeydew's recipe-detail "How did we do?" card. Same coral
- * option-card chrome and Report → Submit → Thanks flow; writes to
- * `agent_pick_feedback` for periodic review.
- */
-export function AgentPickFeedbackCard({ agent }: AgentPickFeedbackCardProps) {
+/** "How did we do?" under an agent's picks. Reports go to `agent_pick_feedback` for review. */
+export function AgentPickFeedbackCard({ agent, picks, parlays }: { agent: AgentProfile; picks: AgentPick[]; parlays: AgentParlay[] }) {
   const { user } = useAuth();
-  const { data: picks = [] } = useAgentPicks(agent.id);
-  const { data: parlays = [] } = useAgentParlays(agent.id);
+  const [open, setOpen] = useState(false);
+  const [description, setDescription] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const [reportOpen, setReportOpen] = React.useState(false);
-  const [thanksOpen, setThanksOpen] = React.useState(false);
-  const [description, setDescription] = React.useState('');
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
-
-  const submitReport = async () => {
-    if (isSubmitting || !user?.id) return;
-    setIsSubmitting(true);
+  const submit = async () => {
+    if (sending || !user?.id) return;
+    setSending(true);
+    setFailed(false);
     try {
+      // The native apps report open tickets first, and only fall back to history without any.
+      const openPicks = picks.filter((pick) => pick.result === 'pending');
+      const openParlays = parlays.filter((parlay) => parlay.result === 'pending');
+      const hasOpen = openPicks.length + openParlays.length > 0;
       await submitAgentPickFeedback({
-        userId: user.id,
-        agent,
-        picks,
-        parlays,
-        userDescription: description.trim(),
+        userId: user.id, agent, userDescription: description.trim(),
+        picks: hasOpen ? openPicks : picks, parlays: hasOpen ? openParlays : parlays,
       });
       setDescription('');
-      setThanksOpen(true);
+      setOpen(false);
+      toast.success('Thanks for the feedback', { description: `We’ll review ${agent.name}’s picks.` });
     } catch {
-      setDescription('');
+      // The text stays in the box so a retry doesn't mean typing it again.
+      setFailed(true);
     } finally {
-      setIsSubmitting(false);
+      setSending(false);
     }
   };
 
   return (
     <>
-      <HoneydewOptionCard
-        title="How did we do?"
-        subtitle="Tap to report a mistake"
-        actionWord="Report"
-        primaryColor="rgb(255, 64, 77)"
-        secondaryColor="rgb(255, 158, 128)"
-        onClick={() => setReportOpen(true)}
-      />
-
-      <AlertDialog open={reportOpen} onOpenChange={setReportOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Report an Issue</AlertDialogTitle>
-            <AlertDialogDescription>
-              What went wrong with this agent's picks?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Input
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Describe the issue (optional)..."
-            autoFocus
-          />
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setDescription('')}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isSubmitting}
-              onClick={(event) => {
-                event.preventDefault();
-                setReportOpen(false);
-                void submitReport();
-              }}
-            >
-              Submit
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={thanksOpen} onOpenChange={setThanksOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Thanks for the feedback.</AlertDialogTitle>
-            <AlertDialogDescription>
-              We will review this agent's picks ASAP and implement fixes for next time.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogAction>Ok</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <button type="button" className="wps-more" onClick={() => setOpen(true)}>
+        <MessageSquareWarning size={18} className="wps-dim" />How did we do?<span className="wps-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Report a mistake<ChevronRight size={15} /></span>
+      </button>
+      <Sheet open={open} onOpenChange={setOpen} title="Report a mistake" done="Cancel">
+        <p className="wps-dim" style={{ margin: '8px 0 14px' }}>What went wrong with {agent.name}’s picks? This is optional, and the picks are attached for you.</p>
+        <textarea className="wps-notes wps-report" aria-label="What went wrong" maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Wrong line, wrong team, reasoning that doesn’t match…" />
+        {failed && <p className="wps-red wps-small" role="alert">That didn’t send. Check your connection and try again.</p>}
+        <button type="button" className="wps-btn is-green is-wide" style={{ marginTop: 14 }} disabled={sending} onClick={() => void submit()}>{sending ? 'Sending…' : failed ? 'Try again' : 'Send report'}</button>
+      </Sheet>
     </>
   );
 }

@@ -30,8 +30,8 @@ export function ProGate({ title, minHeight = 244, children }: ProGateProps) {
 
   return (
     <div className="relative" style={{ minHeight }}>
-      {/* Real content, dimmed + inert underneath the blur. */}
-      <div className="pointer-events-none select-none opacity-30" aria-hidden>
+      {/* Real content, dimmed + inert (no keyboard focus either) underneath the blur. */}
+      <div className="pointer-events-none select-none opacity-30" aria-hidden {...{ inert: '' }}>
         {children}
       </div>
       <button

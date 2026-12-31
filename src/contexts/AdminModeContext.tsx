@@ -8,7 +8,8 @@ interface AdminModeContextType {
   canEnableAdminMode: boolean;
 }
 
-const AdminModeContext = createContext<AdminModeContextType | undefined>(undefined);
+// Exported for the DEV fixture demo (src/dev/appDemo).
+export const AdminModeContext = createContext<AdminModeContextType | undefined>(undefined);
 
 export function AdminModeProvider({ children }: { children: ReactNode }) {
   const { isAdmin, isLoading } = useIsAdmin();

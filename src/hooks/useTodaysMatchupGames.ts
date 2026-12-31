@@ -26,9 +26,10 @@ function pickStarter(rows: StarterRow[], gamePk: number, side: 'home' | 'away'):
   return matches[0] ?? null;
 }
 
-export function useTodaysMatchupGames() {
+export function useTodaysMatchupGames(enabled = true) {
   return useQuery<MatchupGame[]>({
     queryKey: ['mlb-pitcher-matchups-games'],
+    enabled,
     queryFn: async () => {
       const { data: games, error: gamesError } = await collegeFootballSupabase
         .from('mlb_games_today')

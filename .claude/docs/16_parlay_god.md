@@ -11,7 +11,8 @@ Outliers dashboard). Everything below documents iOS; the web port and its
 surfaces are covered in `src/features/parlayGod/README.md` (engine) and
 `src/features/outliers/README.md` (the Parlay God + Props Cheats bands on the
 `/today-in-sports` page). The web build intentionally ports **MLB only** this
-phase — the NFL prop-leg path stays iOS-only until the in-season props cutover.
+phase for the cross-game rails. NBA, CFB and NFL game details on web have a
+same-game card (`src/features/parlayGod/sameGame.ts`) that saves as one Watchlist ticket.
 
 ## What qualifies as a leg
 

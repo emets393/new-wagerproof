@@ -35,6 +35,11 @@ interface PlayerPropDetailProps {
   split?: BatterSplitRow;
   benchmarks: LeagueBenchmarks;
   isPitcher?: boolean;
+  /** Opens on this market and line instead of the player's first one. */
+  initialMarket?: string;
+  initialLine?: number | null;
+  /** Extra controls for the line on screen, such as Watchlist saves. */
+  lineActions?: (row: MlbPlayerPropRow, line: number) => React.ReactNode;
   /** Pitcher-only context (only passed from StarterPropCard). */
   pitcherSeason?: number;
   pitcherGameDate?: string;
@@ -54,6 +59,9 @@ export function PlayerPropDetail({
   split,
   benchmarks,
   isPitcher = false,
+  initialMarket,
+  initialLine = null,
+  lineActions,
   pitcherSeason,
   pitcherGameDate,
   pitcherArsenal,
@@ -65,15 +73,17 @@ export function PlayerPropDetail({
     [playerProps, playerId],
   );
 
-  const [selectedMarket, setSelectedMarket] = useState(markets[0]?.market ?? '');
+  const [selectedMarket, setSelectedMarket] = useState(initialMarket ?? markets[0]?.market ?? '');
   const activeRow = markets.find(m => m.market === selectedMarket) ?? markets[0];
   const [selectedLine, setSelectedLine] = useState<number | null>(
-    activeRow ? defaultLine(activeRow.lines) : null,
+    activeRow ? initialLine ?? defaultLine(activeRow.lines) : null,
   );
 
   useEffect(() => {
     if (!activeRow) return;
-    setSelectedLine(defaultLine(activeRow.lines));
+    const wanted = activeRow.market === initialMarket && activeRow.lines.some((entry) => entry.line === initialLine) ? initialLine : null;
+    setSelectedLine(wanted ?? defaultLine(activeRow.lines));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a refetch must not undo the viewer's line
   }, [activeRow?.market, playerId]);
 
   const computed = useMemo(() => {
@@ -147,6 +157,8 @@ export function PlayerPropDetail({
           {subtitleParts.join(' · ')}
         </p>
       </div>
+
+      {lineActions?.(activeRow, selectedLine)}
 
       <p className="text-sm leading-relaxed text-foreground/90">{verdict}</p>
 
