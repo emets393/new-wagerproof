@@ -120,6 +120,31 @@ function wrongPropGrade(text: string, sheet: unknown): string | undefined {
   }
 }
 
+/**
+ * Subjects the article never mentions. A story with six plays that writes up
+ * one is the failure this catches: each play must be named by its player, one
+ * of its teams, or its game. A recap lists results instead, so it is exempt.
+ */
+export function missingSubjects(draft: StoryDraft, sheet: unknown): string[] {
+  type Team = { name?: string; abbr?: string };
+  type Subject = { label?: string; game?: string; facts?: { pick?: { player?: string; away?: Team; home?: Team; title?: string } } };
+  const data = sheet as { situation?: string; subjects?: Subject[] };
+  const subjects = data?.subjects ?? [];
+  // Drafts from before the full article existed have only an excerpt to judge.
+  if (subjects.length < 2 || data.situation === 'recap' || !draft.article?.length) return [];
+  const text = articleText(draft).join(' ').toLowerCase();
+  if (!text.trim()) return []; // an empty article is already its own problem
+  const has = (s?: string | null) => !!s && s.trim().length > 2 && text.includes(s.trim().toLowerCase());
+  // "Minnesota Timberwolves" is usually written as "Minnesota" or "the Timberwolves".
+  const team = (t?: Team) => has(t?.name) || (t?.name ?? '').split(/\s+/).some((w) => w.length > 3 && has(w));
+  return subjects.filter((s) => {
+    const pick = s.facts?.pick;
+    if (has(pick?.player) || team(pick?.away) || team(pick?.home)) return false;
+    // No pick on the sheet: fall back to the names in the game or the label.
+    return !`${s.game ?? ''} ${s.label ?? ''}`.split(/[\s@]+/).some((w) => w.length > 3 && /^[a-z'.-]+$/i.test(w) && has(w));
+  }).map((s) => s.facts?.pick?.title ?? s.label ?? s.game ?? 'a play');
+}
+
 /** Everything wrong with a draft, in words the model can act on. Empty = usable. */
 export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: string, subjectCount: number): string[] {
   const problems: string[] = [];
@@ -155,6 +180,8 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
       problems.push('cut the canned setup and say what happens in this matchup instead');
     }
   }
+  const missing = missingSubjects(draft, factSheet);
+  if (missing.length) problems.push(`the article leaves out ${missing.length === 1 ? 'a play' : 'plays'} that are in this story; give each its own section: ${missing.join('; ')}`);
   if (hasEmoji(articleText(draft).join(' ')) || hasEmoji((draft.read ?? []).join(' '))) problems.push('no emojis in read or article');
   if (!draft.teaser?.trim()) problems.push('teaser is empty');
   // The teaser is what a locked-out reader sees. Any number in it is the line,
