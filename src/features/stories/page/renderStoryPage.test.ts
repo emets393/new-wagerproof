@@ -143,6 +143,13 @@ describe('renderStoryPage', () => {
     expect(html).not.toContain('aria-hidden="true">W</span>');
   });
 
+  it('draws a college logo from the pick, and refuses an image from anywhere else', () => {
+    const espn = 'https://a.espncdn.com/i/teamlogos/ncaa/500/2250.png';
+    expect(logoUrl('ncaab', { name: 'Gonzaga', abbr: null, logo: espn })).toBe(espn);
+    expect(logoUrl('ncaab', { name: 'Gonzaga', abbr: null, logo: 'https://evil.example/x.png' })).toBeNull();
+    expect(logoUrl('ncaab', { name: 'Gonzaga', abbr: null })).toBeNull();
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

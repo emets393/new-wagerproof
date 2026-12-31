@@ -20,6 +20,9 @@ export interface SlateGame {
   home_team: string;
   away_abbr: string | null;
   home_abbr: string | null;
+  /** College teams only: the logo URL the app's game cards use. Pro logos come from the abbreviation. */
+  away_logo?: string | null;
+  home_logo?: string | null;
   home_spread: number | null;
   total: number | null;
   home_ml: number | null;
@@ -88,8 +91,8 @@ export interface StoryPick {
   game_key: string;
   starts_at: string | null;
   matchup: string;
-  away: { name: string; abbr: string | null };
-  home: { name: string; abbr: string | null };
+  away: { name: string; abbr: string | null; logo?: string | null };
+  home: { name: string; abbr: string | null; logo?: string | null };
   /** null when the trigger names a game or player but no bet (a birthday, a star out). */
   market: PickMarket | null;
   side: PickSide | null;
@@ -350,8 +353,8 @@ export function pickFor(d: Detection, slate: SlateGame[]): StoryPick | null {
     game_key: `${g.sport}|${g.game_id.toLowerCase()}`,
     starts_at: g.starts_at ?? d.starts_at,
     matchup: `${g.away_abbr ?? g.away_team} @ ${g.home_abbr ?? g.home_team}`,
-    away: { name: g.away_team, abbr: g.away_abbr },
-    home: { name: g.home_team, abbr: g.home_abbr },
+    away: { name: g.away_team, abbr: g.away_abbr, ...(g.away_logo ? { logo: g.away_logo } : {}) },
+    home: { name: g.home_team, abbr: g.home_abbr, ...(g.home_logo ? { logo: g.home_logo } : {}) },
     ...bet,
     title: titleFor(bet, g),
   };
