@@ -433,7 +433,8 @@ with several picks leads with the first and adds "+N more picks inside".
 
 ## Owner screens (iOS)
 
-Admin-only, reached from Developer settings → Stories → Story triggers. The row is
+Admin-only, reached from Settings → Admin → Story triggers (also first on the Developer
+page). The row is
 hidden unless `AdminModeStore.isAdmin`, and the tables are RLS-gated to admins as well.
 
 - `Wagerproof/Features/Stories/Admin/StoryInboxView.swift` — candidates from yesterday

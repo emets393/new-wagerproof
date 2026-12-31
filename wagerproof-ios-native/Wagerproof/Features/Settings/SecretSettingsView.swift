@@ -10,10 +10,12 @@ import UserNotifications
 
 /// Secret/Developer settings — port of `wagerproof-mobile/app/(modals)/secret-settings.tsx`.
 ///
-/// Reached via the 2-tap shortcut on the App Version row in `SettingsView`.
-/// Surfaces dev-only toggles + diagnostics:
+/// Reached from the Developer row in `SettingsView` after Admin Mode is on,
+/// or via the 2-tap shortcut on the App Version row. Surfaces dev-only
+/// toggles + diagnostics:
 ///   - Simulate Freemium (uses the session preview when available)
 ///   - Admin Mode toggle (only shown when `adminMode.canEnableAdminMode`)
+///   - Story triggers (Edge Stories owner inbox, admin role only)
 ///   - WagerBot Voice (incubating — moved here from the public Settings page)
 ///   - Push diagnostics / register & test
 ///   - RevenueCat sync / fetch offerings / present paywall
@@ -70,12 +72,13 @@ struct SecretSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // First on the page: this is what the owner opens Developer for.
+                if adminMode.isAdmin { storiesSection }
                 if ProAccessStore.previewAvailable { entitlementPreviewSection }
                 Section("Release tour") {
                     Button("Replay What’s New") { showRelease = true }
                         .accessibilityIdentifier("developer.whatsNew")
                 }
-                if adminMode.isAdmin { storiesSection }
                 testingTogglesSection
                 uiPreviewsSection
                 analyticsSection
