@@ -185,7 +185,7 @@ fun ProPaywallScreen(
             message = "Your current plan is billed outside Google Play. Cancel it there first so you aren't charged twice, then come back to upgrade."
             return
         }
-        val activity = context.findActivity() ?: run { message = "Checkout is unavailable. Please try again."; return }
+        val activity = context.paywallActivity() ?: run { message = "Checkout is unavailable. Please try again."; return }
         busy = true
         scope.launch {
             try {
@@ -465,8 +465,8 @@ private fun PlanCard(
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+private tailrec fun Context.paywallActivity(): Activity? = when (this) {
     is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
+    is ContextWrapper -> baseContext.paywallActivity()
     else -> null
 }
