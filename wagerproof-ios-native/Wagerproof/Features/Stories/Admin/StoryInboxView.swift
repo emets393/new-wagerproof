@@ -9,7 +9,7 @@ import WagerproofServices
 /// See `.claude/docs/36_edge_stories.md`.
 struct StoryInboxView: View {
     private enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", major = "Major", agents = "Agents", players = "Players", sent = "Sent"
+        case all = "All", major = "Major", agents = "Agents", players = "Players", recaps = "Recaps", sent = "Sent"
         var id: String { rawValue }
     }
 
@@ -26,6 +26,8 @@ struct StoryInboxView: View {
             case .major: return c.tier == .major && c.status != "dismissed" && c.status != "sent"
             case .agents: return StorySituation.family(c.situation) == .agents && c.status != "dismissed"
             case .players: return StorySituation.family(c.situation) == .player && c.status != "dismissed"
+            // How yesterday's picks finished: the trigger behind a results story.
+            case .recaps: return c.situation == "recap" && c.status != "dismissed"
             case .sent: return c.status == "sent"
             }
         }

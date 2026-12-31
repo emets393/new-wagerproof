@@ -142,7 +142,9 @@ async function start(db: SupabaseClient, openaiKey: string, userId: string, cand
   const { data: story, error: stErr } = await db
     .from('stories')
     .insert({ candidate_id: candidateId, situation: candidate.situation, source: 'auto', status: 'generating',
-      facts: sheet, picks: picksOf(subjects), owner_brief: notes, model: MODEL, created_by: userId })
+      facts: sheet, picks: picksOf(subjects), owner_brief: notes, model: MODEL, created_by: userId,
+      // A recap gives out no bet, so there is nothing to lock: everyone can read it.
+      ...(candidate.situation === 'recap' ? { include_picks: false, pick_access: 'everyone' } : {}) })
     .select('id').single();
   if (stErr) throw stErr;
   await db.from('story_candidates').update({ story_id: story.id, status: 'drafted' }).eq('id', candidateId);

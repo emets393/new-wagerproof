@@ -81,6 +81,7 @@ public enum StorySituation {
         case "hot_signal": return "Hot signal"
         case "prop_signal": return "Prop signal"
         case "prop_context", "ncaab_matchup": return "Matchup edge"
+        case "recap": return "Results recap"
         case "prop_streak": return "Player streak"
         case "owns_opponent": return "Owns this opponent"
         case "birthday": return "Birthday"

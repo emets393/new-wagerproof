@@ -15,6 +15,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { buildAgentCombos, type AgentMajority, type SignalSide } from "./agentCombos";
 import { attachPicks, dropStarted, priceSlate, type SlateGame, type SlatePriceRow } from "./picks";
 import { scoreDetections, type TeamDirectoryRow } from "./scoring";
+import { runRecap } from "./recap";
 
 export interface Detection {
   situation: string;
@@ -181,6 +182,16 @@ export async function runStoryDetectors(opts: { date?: string; days?: number } =
   }
 
   const scored = dropStarted(attachPicks(scoreDetections([...rows, ...evidence], directory), priceSlate(slate, slatePrices)));
+
+  // Recap: grade what published stories gave out and raise yesterday's results as
+  // one trigger. Added after scoring: it is not a bet, so nothing agrees with it
+  // and it gets no pick. A failure costs the recap, never the day's triggers.
+  try {
+    scored.push(...(await runRecap(main, cfb, today)));
+    ranSituations.push("recap");
+  } catch (e) {
+    failed.push({ situation: "recap", error: e instanceof Error ? e.message : String(e) });
+  }
 
   // ranSituations tells the ingest which situations it may mark "stopped
   // firing". A detector that errored is left out, so its existing candidates
