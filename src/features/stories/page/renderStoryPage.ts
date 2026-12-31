@@ -1,3 +1,4 @@
+import { STORY_LOGO } from './storyLogo';
 // Edge Stories — the story page.
 //
 // One pure function turns what `get_story` returns into a complete HTML page.
@@ -597,7 +598,7 @@ h1{font-size:clamp(31px,4.2vw,52px);line-height:1.06;letter-spacing:-.048em;marg
 .dek{font-size:clamp(17px,2vw,21px);line-height:1.5;color:var(--secondary);margin:0}
 .byline{display:flex;align-items:center;gap:12px;margin-top:24px;font-size:14px;font-weight:680}
 .byline small{display:block;color:var(--secondary);font-size:13px;font-weight:450;margin-top:3px}
-.seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;color:#64f6ae;border-radius:50%;font-size:22px;font-weight:950;font-style:italic}
+.seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;border-radius:50%}.seal img{width:26px;height:26px;object-fit:contain}
 .cover{isolation:isolate;position:relative;overflow:hidden;display:grid;place-content:center;justify-items:center;gap:14px;border-radius:clamp(20px,3vw,32px);margin:clamp(26px,4vw,46px) auto;min-height:clamp(210px,34vw,390px);padding:30px 16px;background:radial-gradient(ellipse at 36% 10%,#227357,transparent 65%),linear-gradient(120deg,#052d23,#071a19 75%);color:#fff;box-shadow:0 18px 44px #12382520}
 .cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1;opacity:.23}
 .versus{display:flex;align-items:center;gap:clamp(16px,4vw,55px);font-weight:850;color:#b1f9d6}
@@ -667,7 +668,7 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   const date = story.published_at ? new Date(story.published_at).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' }) : 'Preview';
   const heading = `<header><div class="meta">${esc(meta.label)}<span class="when">${esc(whenText)}</span></div>
     <h1>${esc(title)}</h1>${story.teaser && story.teaser !== title ? `<p class="dek">${esc(story.teaser)}</p>` : ''}
-    <div class="byline"><span class="seal" aria-hidden="true">W</span><div>WagerProof<small>${date}${locked ? ' · Members only' : ' · ' + minutes + ' min read'}</small></div></div></header>`;
+    <div class="byline"><span class="seal" aria-hidden="true"><img src="${STORY_LOGO}" alt=""></span><div>WagerProof<small>${date}${locked ? ' · Members only' : ' · ' + minutes + ' min read'}</small></div></div></header>`;
   const body: string[] = [];
   if (locked) {
     // A locked reader got no facts from the server, so there is nothing here to leak.
