@@ -4,13 +4,13 @@
 set -euo pipefail
 
 if [[ ${CONTEXT:-} == production || ${BRANCH:-} == main ]]; then
-  # Rebuilds and future merges must keep the hold, even if Netlify skips ignore.
-  if ! git diff --diff-filter=A --name-only HEAD^1 HEAD -- scripts/release-edge-stories.sh |
-      grep -qx 'scripts/release-edge-stories.sh'; then
+  # Only the release fix directly following the reviewed renderer may publish.
+  # Keep subsequent merges on hold even when Netlify bypasses the ignore command.
+  if [[ $(git rev-parse HEAD^1) != 655af83776e9d44ea6568b24b69540e9923f51c3 ]]; then
     echo 'Awaiting app and website screenshot approval'
     exit 1
   fi
-elif [[ ${HEAD:-} != codex/edge-stories-broadcast-card && ${BRANCH:-} != codex/edge-stories-broadcast-card ]]; then
+elif [[ ${HEAD:-} != codex/edge-stories-netlify-output && ${BRANCH:-} != codex/edge-stories-netlify-output ]]; then
   exec npm run build:netlify
 fi
 
@@ -38,5 +38,10 @@ if (!res.ok || (await res.json()).published_deploy?.commit_ref !== process.argv[
   throw new Error('Cannot confirm the pinned WagerProof production revision. Check the live deploy before retrying.');
 }
 JS
-test ! -e dist || { echo 'Expected a clean build directory'; exit 1; }
+# Netlify can create the publish directory before running the build command.
+# Swap it out so the new site never inherits stale files or nests dist/dist.
+if [[ ${NETLIFY:-} == true && -d dist && ! -L dist ]]; then
+  mv dist "$base/previous-dist"
+fi
+[[ ! -e dist && ! -L dist ]] || { echo 'Expected a clean build directory'; exit 1; }
 mv "$base/dist" dist
