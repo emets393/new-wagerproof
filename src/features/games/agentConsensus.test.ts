@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { mapConsensusRow, type ConsensusRow } from '@/services/agentConsensusService';
-import { avatarBackground } from './components/AgentConsensusStrip';
 
 const baseRow: ConsensusRow = {
   game_id: '823354',
@@ -104,29 +103,5 @@ describe('mapConsensusRow', () => {
     expect(mapped.runnerUpAgents).toBeNull();
     expect(mapped.slateRank).toBeNull();
     expect(mapped.slateGames).toBeNull();
-  });
-});
-
-describe('avatarBackground', () => {
-  it('builds a linear-gradient from the "gradient:" form', () => {
-    expect(avatarBackground('gradient:#ef4444,#ec4899')).toBe(
-      'linear-gradient(135deg, #ef4444, #ec4899)'
-    );
-  });
-
-  it('passes a plain hex through untouched', () => {
-    expect(avatarBackground('#22c55e')).toBe('#22c55e');
-  });
-
-  it('falls back to a slate fill when color is missing', () => {
-    expect(avatarBackground(null)).toBe('#64748b');
-  });
-
-  it('repeats the single stop when a gradient only declares one colour', () => {
-    // Malformed rows exist in avatar_profiles; a bare "gradient:#abc" must not
-    // emit `linear-gradient(135deg, #abc, undefined)`.
-    expect(avatarBackground('gradient:#abcdef')).toBe(
-      'linear-gradient(135deg, #abcdef, #abcdef)'
-    );
   });
 });

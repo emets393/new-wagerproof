@@ -101,6 +101,8 @@ export interface ParlayLeg {
   /** Set for totals legs so Over/Under of the same market can't share a card. */
   totalsFamily: string | null;
   totalsSide: string | null;
+  /** The exact line behind a prop leg, so it can be saved. NFL props only. */
+  prop?: { player: string; playerId: string; line: number; over: boolean; label: string };
 }
 
 export const legOddsText = (l: ParlayLeg): string => (l.odds > 0 ? `+${l.odds}` : `${l.odds}`);

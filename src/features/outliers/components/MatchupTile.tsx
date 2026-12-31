@@ -5,9 +5,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { PixelSpriteAvatar } from '@/components/agents/split/PixelSpriteAvatar';
-import { agentSpriteIndex } from '@/utils/agentSprites';
-import { avatarBackground } from '@/features/games/components/AgentConsensusStrip';
+import { thumbnailUrl } from '@/utils/thumbnailUrl';
+import { AgentHead } from '@/components/agents/AgentHead';
 import { consensusLeaderLine } from '@/features/games/consensusCopy';
 import type { GameAgentConsensus } from '@/services/agentConsensusService';
 
@@ -53,13 +52,12 @@ function ConsensusRow({ consensus }: { consensus: GameAgentConsensus }) {
           <span
             key={a.avatarId}
             title={a.name}
-            className="flex h-[18px] w-[18px] items-end justify-center overflow-hidden rounded-full border border-black/10 dark:border-white/15"
+            className="flex h-[18px] w-[18px] items-end justify-center"
             style={{
-              background: avatarBackground(a.color),
               zIndex: shown.length - i,
             }}
           >
-            <PixelSpriteAvatar spriteIndex={agentSpriteIndex(a.avatarId, a.spriteIndex)} height={20} />
+            <AgentHead agentId={a.avatarId} spriteIndex={a.spriteIndex} color={a.color} size={18} animated={false} />
           </span>
         ))}
         {overflow > 0 && (
@@ -119,7 +117,7 @@ function TeamMark({
       >
         {showLogo ? (
           <img
-            src={logoUrl as string}
+            src={thumbnailUrl(logoUrl as string, 40)}
             alt={label}
             loading="lazy"
             className="h-full w-full object-contain p-0.5"

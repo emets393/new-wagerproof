@@ -1,7 +1,7 @@
 import { trackEvent } from '@/lib/mixpanel';
 import * as React from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { SplitViewLayout, useIsDesktopSplit } from '@/components/layout/SplitViewLayout';
+import { useIsDesktopSplit } from '@/components/layout/SplitViewLayout';
 import { AnnouncementsBanner } from '@/components/AnnouncementsBanner';
 import {
   AlertDialog,
@@ -14,10 +14,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { AgentsListPanel, type AgentsSegment } from '@/components/agents/split/AgentsListPanel';
+import { TicketRelationship } from '@/components/agents/split/AgentPicksSection';
 import { AgentDetailPane } from '@/components/agents/split/AgentDetailPane';
-import { TicketDetailPane } from '@/components/agents/split/TicketDetailPane';
-import { AgentsAvatarRail, type AgentRailItem } from '@/components/agents/split/AgentsAvatarRail';
-import { TicketRelationship, type AgentHistoryItem } from '@/components/agents/split/AgentPicksSection';
 import {
   clearActiveGeneration,
   loadActiveGenerations,
@@ -33,7 +31,9 @@ import {
   useUpdateAgent,
   useUserAgents,
 } from '@/hooks/useAgents';
-import { useFollowedAgentsDetailed } from '@/hooks/useFollowedAgents';
+import { useFollowedAgentsDetailed, type FollowedAgentDetailed } from '@/hooks/useFollowedAgents';
+import { usePicksFeed } from '@/features/picks/usePicksFeed';
+import { openWorkByAgent, pickForTicket } from '@/components/agents/split/agentStatus';
 import type {
   LeaderboardSortMode,
   LeaderboardTimeframe,
@@ -41,11 +41,13 @@ import type {
 import { Sport } from '@/types/agent';
 import { markAgentPicksSeen } from '@/utils/agentPicksSeen';
 
+const NO_FOLLOWS: FollowedAgentDetailed[] = [];
+
 /**
- * /agents — iOS-style split view. Left: My Agents / Leaderboard feed with
- * filter pills. Right: unified AgentDetailPane (owner + public). Selection
- * and segment live in the URL (?selected, ?tab) so legacy /agents/:id links
- * redirect in cleanly and mobile back works.
+ * /agents — split view. Left: My agents / Top agents / Following / Top picks
+ * with filter pills. Right: unified AgentDetailPane (owner + public). Selection
+ * segment and open ticket live in the URL (?selected, ?tab, ?ticket) so legacy
+ * /agents/:id links redirect in cleanly and mobile back works.
  */
 export default function Agents() {
   const navigate = useNavigate();
@@ -54,6 +56,8 @@ export default function Agents() {
 
   const selectedId = searchParams.get('selected');
   const tabParam = searchParams.get('tab');
+  const ticketId = searchParams.get('ticket');
+  const detailRef = React.useRef<HTMLDivElement>(null);
 
   const [sportFilter, setSportFilter] = React.useState<Sport | 'all'>('all');
   const [sortMode, setSortMode] = React.useState<LeaderboardSortMode>('overall');
@@ -64,13 +68,10 @@ export default function Agents() {
   // Lifted per-agent generation state: the polling promise runs up to 5 min,
   // so it must survive switching selection (see generationState.ts).
   const [generationByAgent, setGenerationByAgent] = React.useState<GenerationByAgent>(loadActiveGenerations);
-  const [selectedTicket, setSelectedTicket] = React.useState<{
-    item: AgentHistoryItem;
-    accent?: string;
-  } | null>(null);
 
-  const { data: agents, isLoading: agentsLoading, error: agentsError } = useUserAgents();
-  const { data: followedAgents = [] } = useFollowedAgentsDetailed();
+  const { data: agents, isLoading: agentsLoading, error: agentsError, refetch: refetchAgents } = useUserAgents();
+  const followedQuery = useFollowedAgentsDetailed();
+  const followedAgents = followedQuery.data ?? NO_FOLLOWS;
   const {
     data: leaderboard,
     isLoading: leaderboardLoading,
@@ -85,8 +86,7 @@ export default function Agents() {
   const updateAgentMutation = useUpdateAgent();
   const deleteAgentMutation = useDeleteAgent();
   const generateMutation = useGenerateAgentPicks();
-  const { canCreateAnotherAgent, isAdmin, maxActiveAgents, maxTotalAgents } =
-    useAgentEntitlements();
+  const { canCreateAnotherAgent, isAdmin, maxActiveAgents } = useAgentEntitlements();
 
   React.useEffect(() => subscribeToActiveGenerations((active) => {
     setGenerationByAgent((previous) => {
@@ -107,15 +107,18 @@ export default function Agents() {
     [followedAgents]
   );
 
-  // Segment: explicit ?tab wins; else infer from whether the selection is mine
-  // or a followed agent (stay on My Agents) vs a leaderboard public agent.
+  const { tickets, picks: feedPicks } = usePicksFeed();
+  const openWork = React.useMemo(() => openWorkByAgent(tickets, feedPicks), [tickets, feedPicks]);
+
+  // Segment: explicit ?tab wins; else infer from whether the selection is mine,
+  // followed, or a leaderboard public agent.
   const isSelectedMine = !!selectedId && !!agents?.some((a) => a.id === selectedId);
   const isSelectedFollowed = !!selectedId && followedIdSet.has(selectedId);
   const segment: AgentsSegment =
-    tabParam === 'leaderboard' || tabParam === 'mine' || tabParam === 'topPicks'
+    tabParam === 'leaderboard' || tabParam === 'mine' || tabParam === 'following' || tabParam === 'topPicks'
       ? tabParam
-      : selectedId && agents && !isSelectedMine && !isSelectedFollowed
-        ? 'leaderboard'
+      : selectedId && agents && !isSelectedMine
+        ? isSelectedFollowed ? 'following' : 'leaderboard'
         : 'mine';
 
   React.useEffect(() => {
@@ -134,12 +137,11 @@ export default function Agents() {
   };
 
   const selectAgent = React.useCallback(
-    (id: string | null, options?: { replace?: boolean; tab?: AgentsSegment }) => {
-      setSelectedTicket(null);
+    (id: string | null, options?: { replace?: boolean; tab?: AgentsSegment; ticketId?: string }) => {
       if (id) {
         if (!options?.replace) trackEvent('Agent Profile Opened', { agent_id: id });
-        const followed = followedAgents.find((agent) => agent.avatar_id === id);
-        if (followed) markAgentPicksSeen(id, followed.last_generated_at);
+        const seen = followedAgents.find((agent) => agent.avatar_id === id) ?? agents?.find((agent) => agent.id === id);
+        if (seen) markAgentPicksSeen(id, seen.last_generated_at);
       }
       setSearchParams(
         (prev) => {
@@ -147,12 +149,14 @@ export default function Agents() {
           if (id) params.set('selected', id);
           else params.delete('selected');
           if (options?.tab) params.set('tab', options.tab);
+          if (options?.ticketId) params.set('ticket', options.ticketId);
+          else params.delete('ticket');
           return params;
         },
         { replace: options?.replace ?? false }
       );
     },
-    [followedAgents, setSearchParams]
+    [agents, followedAgents, setSearchParams]
   );
 
   // Desktop auto-select: first of my agents, else leaderboard #1. Never on
@@ -222,123 +226,78 @@ export default function Agents() {
   };
 
   const pendingDeleteAgent = agents?.find((agent) => agent.id === pendingDeleteId) ?? null;
-  const selectedTicketId = selectedTicket
-    ? selectedTicket.item.kind === 'pick'
-      ? selectedTicket.item.pick.id
-      : selectedTicket.item.parlay.id
-    : null;
-  const railItems = React.useMemo<AgentRailItem[]>(() => {
-    if (segment === 'leaderboard') {
-      return (leaderboard ?? []).map((entry) => ({
-        id: entry.avatar_id,
-        name: entry.name,
-        color: entry.avatar_color,
-        emoji: entry.avatar_emoji,
-        spriteIndex: entry.sprite_index,
-      }));
-    }
-    return (agents ?? [])
-      .filter((agent) => sportFilter === 'all' || agent.preferred_sports.includes(sportFilter))
-      .map((agent) => ({
-        id: agent.id,
-        name: agent.name,
-        color: agent.avatar_color,
-        emoji: agent.avatar_emoji,
-        spriteIndex: agent.sprite_index,
-      }));
-  }, [agents, leaderboard, segment, sportFilter]);
-  const agentDetail = (
-    <TicketRelationship.Provider value={isSelectedMine ? 'own' : isSelectedFollowed ? 'followed' : 'public'}>
-      <AgentDetailPane
-        agentId={selectedId}
-        generation={selectedId ? generationByAgent[selectedId] : undefined}
-        onGenerate={handleGenerate}
-        onClearSelection={() => selectAgent(null)}
-        selectedTicketId={selectedTicketId}
-        onSelectTicket={(item, accent) => setSelectedTicket({ item, accent })}
-      />
-    </TicketRelationship.Provider>
-  );
+  // Paging between tickets replaces the entry, so Back still leaves the drawer.
+  const setTicket = (id: string | null, replace = false) => setSearchParams((prev) => {
+    const params = new URLSearchParams(prev);
+    if (id) params.set('ticket', id);
+    else params.delete('ticket');
+    return params;
+  }, { replace });
+  // Each profile and ticket opens at its top, not where the last one was scrolled.
+  React.useEffect(() => {
+    if (detailRef.current) detailRef.current.scrollTop = 0;
+  }, [selectedId, ticketId]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <AnnouncementsBanner />
-      <div className="min-h-0 flex-1">
-        {selectedTicket ? (
-          <div className="flex h-full min-h-0">
-            {isDesktop && (
-              <AgentsAvatarRail
-                items={railItems}
-                selectedId={selectedId}
-                onExpand={() => setSelectedTicket(null)}
-                onSelect={(id) => selectAgent(id)}
-              />
-            )}
-            <div className="min-w-0 flex-1">
-              <SplitViewLayout
-            storageId="wagerproof-agent-ticket-split"
-            showDetailOnMobile
-            onBackFromDetail={() => setSelectedTicket(null)}
-            detailBackLabel="Agent"
-            listDefaultSize={54}
-            listMinSize={42}
-            listMaxSize={65}
-            list={agentDetail}
-            detail={
-              <TicketDetailPane
-                item={selectedTicket.item}
-                accent={selectedTicket.accent}
-                onClose={() => setSelectedTicket(null)}
-              />
-            }
-              />
-            </div>
+      <div className="wps" style={{ flex: 1, minHeight: 0 }}>
+        <div className="wps-split" data-pane={!isDesktop && selectedId ? 'detail' : 'list'}>
+          <div className="wps-scroll wps-list">
+            <AgentsListPanel
+              segment={segment}
+              onSegmentChange={setSegment}
+              agents={agents ?? []}
+              agentsLoading={agentsLoading}
+              agentsError={!!agentsError}
+              onRetryAgents={() => void refetchAgents()}
+              leaderboard={leaderboard ?? []}
+              leaderboardLoading={leaderboardLoading}
+              leaderboardError={!!leaderboardError}
+              onRetryLeaderboard={() => void refetchLeaderboard()}
+              followed={{ agents: followedAgents, loading: followedQuery.isLoading, error: !!followedQuery.error, retry: () => void followedQuery.refetch() }}
+              selectedId={selectedId}
+              onSelect={(id, openTicketId) => selectAgent(id, { ticketId: openTicketId })}
+              sportFilter={sportFilter}
+              onSportFilterChange={setSportFilter}
+              sortMode={sortMode}
+              onSortModeChange={setSortMode}
+              timeframe={timeframe}
+              onTimeframeChange={setTimeframe}
+              excludeUnder10Picks={excludeUnder10Picks}
+              onExcludeUnder10PicksChange={setExcludeUnder10Picks}
+              onToggleActive={handleToggleActive}
+              onTogglePinned={handleTogglePinned}
+              onEditAgent={(id) => navigate(`/agents/${id}/settings`)}
+              onDeleteAgent={setPendingDeleteId}
+              togglePendingId={togglePendingId}
+              canCreateMore={canCreateMore}
+              activeCount={activeCount}
+              maxActiveAgents={maxActiveAgents}
+              isAdmin={isAdmin}
+              onCreate={() => navigate('/agents/create')}
+              generationByAgent={generationByAgent}
+              openWork={openWork}
+              tickets={tickets}
+            />
           </div>
-        ) : (
-          <SplitViewLayout
-            storageId="wagerproof-agents-split"
-            showDetailOnMobile={!!selectedId}
-            onBackFromDetail={() => selectAgent(null)}
-            detailBackLabel="Agents"
-            list={
-              <AgentsListPanel
-                segment={segment}
-                onSegmentChange={setSegment}
-                agents={agents ?? []}
-                agentsLoading={agentsLoading}
-                agentsError={!!agentsError}
-                leaderboard={leaderboard ?? []}
-                leaderboardLoading={leaderboardLoading}
-                leaderboardError={!!leaderboardError}
-                onRetryLeaderboard={() => void refetchLeaderboard()}
-                selectedId={selectedId}
-                onSelect={(id) => selectAgent(id)}
-                sportFilter={sportFilter}
-                onSportFilterChange={setSportFilter}
-                sortMode={sortMode}
-                onSortModeChange={setSortMode}
-                timeframe={timeframe}
-                onTimeframeChange={setTimeframe}
-                excludeUnder10Picks={excludeUnder10Picks}
-                onExcludeUnder10PicksChange={setExcludeUnder10Picks}
-                onToggleActive={handleToggleActive}
-                onTogglePinned={handleTogglePinned}
-                onEditAgent={(id) => navigate(`/agents/${id}/settings`)}
-                onDeleteAgent={setPendingDeleteId}
-                togglePendingId={togglePendingId}
-                canCreateMore={canCreateMore}
-                activeCount={activeCount}
-                totalCount={totalCount}
-                maxActiveAgents={maxActiveAgents}
-                maxTotalAgents={maxTotalAgents}
-                isAdmin={isAdmin}
-                onCreate={() => navigate('/agents/create')}
-                onCopyFollowed={(agentId) => navigate(`/agents/create?copy=${agentId}`)}
-              />
-            }
-            detail={agentDetail}
-          />
-        )}
+          <div className="wps-scroll wps-detail" ref={detailRef}>
+            <TicketRelationship.Provider value={isSelectedMine ? 'own' : isSelectedFollowed ? 'followed' : 'public'}>
+            <AgentDetailPane
+              agentId={selectedId}
+              generation={selectedId ? generationByAgent[selectedId] : undefined}
+              onGenerate={handleGenerate}
+              onBack={() => selectAgent(null)}
+              ticketId={ticketId}
+              onOpenTicket={(id) => setTicket(id, Boolean(ticketId))}
+              onCloseTicket={() => setTicket(null)}
+              onToggleActive={(id, on) => void handleToggleActive(id, on)}
+              togglePending={togglePendingId === selectedId}
+              pickFor={(ticketIds) => pickForTicket(feedPicks, ticketIds)}
+            />
+            </TicketRelationship.Provider>
+          </div>
+        </div>
       </div>
 
       <AlertDialog

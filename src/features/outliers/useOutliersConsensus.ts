@@ -55,6 +55,8 @@ export function useOutliersConsensus(
     })),
   });
 
+  // One string, so the memo's dependency list keeps its length as leagues load.
+  const stamp = results.map((r) => r.dataUpdatedAt).join(',');
   return useMemo(() => {
     // sport -> (gameId -> consensus), then re-key by each item's own key.
     const bySportData = new Map<GamesSport, Map<string, GameAgentConsensus>>();
@@ -69,7 +71,7 @@ export function useOutliersConsensus(
       if (hit) merged.set(it.key, hit);
     }
     return merged;
-    // `results` is a new array each render; the data references inside it are
-    // stable, so key off those rather than the wrapper.
-  }, [items, bySport, ...results.map((r) => r.data)]);
+    // `results` is a new array each render; the stamp is what actually changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, bySport, stamp]);
 }

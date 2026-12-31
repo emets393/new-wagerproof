@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { navItems } from "@/nav-items";
 import { isSportInSeason, sportSeasonStartsLabel } from "@/features/games/sportSeasons";
 import type { GamesSport } from "@/features/games/types";
+import { useWatchlist } from "@/features/watchlist/useWatchlist";
 import { GradientText } from "@/components/ui/gradient-text";
 import {
   Sidebar,
@@ -61,6 +62,7 @@ export function AppLayout() {
   const { user, signOut } = useAuth();
   const { adminModeEnabled } = useAdminMode();
   const { hasProAccess, loading: subscriptionLoading } = useRevenueCatWeb();
+  const watchlistCount = useWatchlist().upcoming.length;
   const location = useLocation();
   const navigate = useNavigate();
   const { state, toggleSidebar } = useSidebar();
@@ -104,7 +106,9 @@ export function AppLayout() {
       // Filter admin-only items - only show when admin mode is enabled
       if (item.requiresAdmin) return adminModeEnabled;
       return true;
-    });
+    }).map((item) => (item.to === '/watchlist' && watchlistCount > 0
+      ? { ...item, status: String(watchlistCount) }
+      : item));
 
     const sportsHeaderIndex = filtered.findIndex((item) => item.isHeader && item.title === 'SPORTS');
     if (sportsHeaderIndex < 0) return filtered;
@@ -132,7 +136,7 @@ export function AppLayout() {
       ...seasonAwareSports,
       ...filtered.slice(sportsEndIndex),
     ];
-  }, [adminModeEnabled]);
+  }, [adminModeEnabled, watchlistCount]);
 
   const isActivePath = (to: string) => {
     const [path, query] = to.split('?');

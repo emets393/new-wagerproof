@@ -17,13 +17,7 @@ import {
 import { formatAgentPickSelection } from '@/utils/agentPickDisplay';
 import { AgentReasoningDetails } from './AgentReasoningDetails';
 import { SportsbookButtons } from '@/components/SportsbookButtons';
-import {
-  getCFBTeamInitials,
-  getNCAABTeamInitials,
-  getNBATeamInitials,
-  getNFLTeamInitials,
-} from '@/utils/teamColors';
-import { MLB_FALLBACK_BY_NAME } from '@/utils/mlbTeamLogos';
+import { teamAbbr } from '@/utils/teamAbbr';
 
 interface AgentPickCardProps {
   pick: AgentPick;
@@ -65,25 +59,6 @@ function formatGameDate(dateStr: string | null | undefined): string {
   } catch {
     return dateStr;
   }
-}
-
-function lookupMLBAbbr(teamName: string): string | null {
-  if (!teamName) return null;
-  const key = teamName.trim().toLowerCase().replace(/[.'']/g, '').replace(/\s+/g, ' ');
-  const hit = MLB_FALLBACK_BY_NAME[key];
-  if (hit) return hit.team;
-  for (const [mapKey, mapVal] of Object.entries(MLB_FALLBACK_BY_NAME)) {
-    if (mapKey.includes(key) || key.includes(mapKey)) return mapVal.team;
-  }
-  return null;
-}
-
-export function teamAbbr(teamName: string, sport: Sport) {
-  if (sport === 'nfl') return getNFLTeamInitials(teamName);
-  if (sport === 'cfb') return getCFBTeamInitials(teamName);
-  if (sport === 'nba') return getNBATeamInitials(teamName);
-  if (sport === 'mlb') return lookupMLBAbbr(teamName) ?? teamName.substring(0, 3).toUpperCase();
-  return getNCAABTeamInitials(teamName);
 }
 
 /** AWAY ●――⚾――● HOME route header: team-colored discs joined by the dashed

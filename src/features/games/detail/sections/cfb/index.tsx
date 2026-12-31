@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { AIPayloadViewer } from '@/components/AIPayloadViewer';
 import { useAdminMode } from '@/contexts/AdminModeContext';
 import { MarketOddsSection } from '../MarketOddsSection';
+import { CfbSameGameParlay } from '../SameGameParlaySection';
 import type { SportSectionsProps } from '../index';
 import type { CFBPrediction } from '../../../api/cfbGames';
 import type { GameFeedItem } from '../../../types';
@@ -54,6 +55,7 @@ export function CfbSections(props: SportSectionsProps) {
       <CfbSlateSummarySection game={cfbGame} />
       <CfbSlatePicksSection game={cfbGame} />
       <MarketOddsSection game={game} />
+      <CfbSameGameParlay game={cfbGame} />
       <CfbWeatherSection game={cfbGame} />
       <CfbLineMovementSection game={cfbGame} />
       <CfbH2HSection game={cfbGame} />

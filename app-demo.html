@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- DEV ONLY. Vite builds index.html alone, so this page never ships.
+         connect-src is the backstop: even if a request slipped past the fixture
+         backend, the browser itself would refuse to reach a live service. -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' ws://localhost:* ws://127.0.0.1:*; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; form-action 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/png" href="/wagerproofGreenDark.png" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&display=swap">
+    <title>WagerProof fixture demo</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/dev/appDemo/main.tsx"></script>
+  </body>
+</html>

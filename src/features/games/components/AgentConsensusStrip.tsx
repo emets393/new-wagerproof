@@ -2,26 +2,14 @@ import { useRevenueCat } from '@/contexts/RevenueCatContext';
 import { tierRestricted } from '@/features/tieredPaywall/access';
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { PixelSpriteAvatar } from '@/components/agents/split/PixelSpriteAvatar';
-import { agentSpriteIndex } from '@/utils/agentSprites';
+import { AgentHead } from '@/components/agents/AgentHead';
 import type { ConsensusAvatar, GameAgentConsensus } from '@/services/agentConsensusService';
 
 const MAX_VISIBLE = 4;
 
-/** avatar_color is either a hex string or "gradient:#aaa,#bbb". */
-export function avatarBackground(color: string | null): string {
-  if (!color) return '#64748b';
-  if (color.startsWith('gradient:')) {
-    const [from, to] = color.replace('gradient:', '').split(',');
-    return `linear-gradient(135deg, ${from}, ${to ?? from})`;
-  }
-  return color;
-}
-
 /**
  * Overlapping agent bubbles ringed in the card surface. Each bubble is the
- * agent's PIXEL-PERSON sprite, never an emoji — the sprite is the agent's
- * identity across the product. `avatar_color` is only the halo behind it.
+ * agent's own head, the same face it has everywhere else in the app.
  */
 function AvatarStack({
   avatars,
@@ -39,15 +27,10 @@ function AvatarStack({
         <span
           key={a.avatarId}
           title={a.name}
-          className={cn(
-            'flex h-5 w-5 items-end justify-center overflow-hidden rounded-full border',
-            ringClass
-          )}
-          style={{ background: avatarBackground(a.color), zIndex: MAX_VISIBLE - i }}
+          className="flex h-5 w-5 items-end justify-center"
+          style={{ zIndex: MAX_VISIBLE - i }}
         >
-          {/* Slightly taller than the bubble and bottom-anchored so the sprite's
-              head fills the circle instead of floating in the middle. */}
-          <PixelSpriteAvatar spriteIndex={agentSpriteIndex(a.avatarId, a.spriteIndex)} height={22} />
+          <AgentHead agentId={a.avatarId} spriteIndex={a.spriteIndex} color={a.color} size={20} animated={false} />
         </span>
       ))}
       {overflow > 0 && (

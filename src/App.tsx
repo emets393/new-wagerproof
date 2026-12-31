@@ -67,6 +67,11 @@ import SupportCollection from "./pages/support/SupportCollection";
 import SupportArticle from "./pages/support/SupportArticle";
 import Agents from "./pages/Agents";
 import GamesPage from "./features/games/GamesPage";
+import PicksPage from "./features/picks/PicksPage";
+import SearchPage from "./features/search/SearchPage";
+import WatchlistPage from "./features/watchlist/WatchlistPage";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { PhoneTabBar } from "@/components/surface/PhoneTabBar";
 import TrendsTodayPage from "./features/trendsToday/TrendsTodayPage";
 import PublicBettingPage from "./features/publicBetting/PublicBettingPage";
 import AgentCreate from "./pages/AgentCreate";
@@ -164,18 +169,27 @@ function LandingEntry() {
 // scrolls internally instead of the main scroller). /historical-trends is here
 // so its bottom chat dock can pin to the viewport instead of scrolling with content.
 const SPLIT_VIEW_ROUTES = [
+  '/picks',
+  '/watchlist',
   '/games',
   '/agents',
+  '/agents/create',
   '/historical-trends',
   '/todays-trends',
   '/public-betting',
   '/props',
+  '/search',
+  '/today-in-sports',
   '/mlb/f5-splits',
   '/mlb/pitcher-matchups',
   '/mlb/daily-regression-report',
   '/nfl/props',
   '/competition',
 ];
+
+// Screens that draw the native app's own header (wordmark, toolbar, title), so the
+// breadcrumb bar would only repeat it.
+const OWN_HEADER_ROUTES = ['/picks', '/agents', '/watchlist', '/agents/create', '/games', '/props', '/search', '/today-in-sports'];
 
 // Legacy /agents/:id and /agents/public/:id deep links land in the split view.
 function LegacyAgentRedirect() {
@@ -197,6 +211,12 @@ function LegacyTrendsRedirect({ sport }: { sport: string }) {
 // The old page files stay on disk; only the routes point at the unified tool.
 function LegacyTodaysTrendsRedirect({ sport }: { sport: string }) {
   return <Navigate to={`/todays-trends?sport=${sport}`} replace />;
+}
+
+// Sportsbook choice moved into the Watchlist; `?book=` still selects one.
+function BooksRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/watchlist${search}`} replace />;
 }
 
 // Sport-specific prop tools now share one Analysis workspace. Keep the selected
@@ -221,7 +241,10 @@ function WagerBotChatRedirect() {
 function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const { user } = useAuth();
-  const isSplitView = SPLIT_VIEW_ROUTES.includes(location.pathname);
+  const isMobile = useIsMobile();
+  const isAgentSettings = /^\/agents\/[^/]+\/settings$/.test(location.pathname);
+  const isSplitView = isAgentSettings || SPLIT_VIEW_ROUTES.includes(location.pathname);
+  const ownsHeader = isAgentSettings || OWN_HEADER_ROUTES.includes(location.pathname);
   useEffect(() => {
     if (!user) return;
     // Only report signed-in product sections. Never send URLs, IDs in paths or query strings.
@@ -269,8 +292,8 @@ function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
             a real fixed height, this card scrolls internally in <main> below instead
             of the whole page growing, so the recessed margin/rounding stays in view. */}
         <div className="flex h-full min-h-0 flex-col overflow-x-hidden">
-          <LiveScoreTicker />
-          <MinimalHeader />
+          {!(ownsHeader && isMobile) && <LiveScoreTicker />}
+          {!ownsHeader && <MinimalHeader />}
           <main
             id={isSplitView ? undefined : "app-scroll-container"}
             className={isSplitView ? "flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1 flex-col overflow-auto"}
@@ -283,6 +306,7 @@ function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </main>
+          <PhoneTabBar />
         </div>
       </SidebarInset>
     </SidebarProvider>
@@ -298,7 +322,9 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
 // it (maps, QR, game code) loads for regular site visitors. See src/features/play/PlayApp.tsx.
 const PlayApp = lazy(() => import("./features/play/PlayApp"));
 
-function AppRoutes() {
+// Exported for the DEV-only fixture demo (src/dev/appDemo), which mounts these
+// same routes under stand-in auth.
+export function AppRoutes() {
   const location = useLocation();
   if (location.pathname === "/play" || location.pathname.startsWith("/play/")) {
     return (
@@ -383,6 +409,10 @@ function AppRoutes() {
         <Routes>
           <Route path="/account" element={<Account />} />
           <Route path="/game-analysis/:gameId" element={<ProtectedRoute><GameAnalysis /></ProtectedRoute>} />
+          <Route path="/picks" element={<ProtectedRoute allowFreemium={true}><PicksPage /></ProtectedRoute>} />
+          <Route path="/search" element={<ProtectedRoute allowFreemium={true}><SearchPage /></ProtectedRoute>} />
+          <Route path="/watchlist" element={<ProtectedRoute allowFreemium={true}><WatchlistPage /></ProtectedRoute>} />
+          <Route path="/books" element={<BooksRedirect />} />
           <Route path="/games" element={<ProtectedRoute allowFreemium={true}><GamesPage /></ProtectedRoute>} />
           <Route path="/todays-trends" element={<ProtectedRoute allowFreemium={true} minimumTier="premium"><TrendsTodayPage /></ProtectedRoute>} />
           <Route path="/public-betting" element={<ProtectedRoute allowFreemium={true}><PublicBettingPage /></ProtectedRoute>} />

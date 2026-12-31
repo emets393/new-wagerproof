@@ -1,299 +1,197 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeftRight, ChevronLeft, Copy, Crosshair, LineChart, Shield, SlidersHorizontal } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { useAgent, useCreateAgent } from '@/hooks/useAgents';
+import { AgentHead } from '@/components/agents/AgentHead';
+import { AgentHeadPicker } from '@/components/agents/AgentHeadPicker';
+import { ChoiceRow, Group, InsightGroups, InstinctGroup, NameField, PlaybookGroups, SignalGroups, SportRuleGroups, SportsGroup } from '@/components/agents/creation';
 import { useAgentEntitlements } from '@/hooks/useAgentEntitlements';
-import { useUserAgents } from '@/hooks/useAgents';
+import { useAgent, useCreateAgent, usePresetArchetypes, useUserAgents } from '@/hooks/useAgents';
 import {
-  ArchetypeId,
-  CreateAgentFormState,
-  CustomInsights,
-  DEFAULT_CUSTOM_INSIGHTS,
-  DEFAULT_PERSONALITY_PARAMS,
-  INITIAL_FORM_STATE,
-  PersonalityParams,
+  DEFAULT_CUSTOM_INSIGHTS, DEFAULT_PERSONALITY_PARAMS, INITIAL_FORM_STATE, toggleSportSelection,
+  type AgentWithPerformance, type ArchetypeId, type CreateAgentFormState, type PersonalityParams, type PresetArchetype,
 } from '@/types/agent';
-import {
-  Screen1_SportArchetype,
-  Screen2_Identity,
-  Screen3_Personality,
-  Screen4_DataAndConditions,
-  Screen5_CustomInsights,
-  Screen6_Review,
-} from '@/components/agents/creation';
-import { AgentAvatarTile } from '@/components/agents/split/AgentAvatarTile';
-import { cn } from '@/lib/utils';
+import { getAgentColorPair } from '@/utils/agentColors';
+import { agentSpriteIndex } from '@/utils/agentSprites';
+import '@/components/surface/surface.css';
 
-const TOTAL_STEPS = 6;
+// The native builder's eight pages, in its order and words.
+const STEPS = [
+  { key: 'sports', title: 'Choose your sports', detail: 'Select one or more leagues for your agent to follow.' },
+  { key: 'style', title: 'Pick a style', detail: 'Choose how your agent evaluates bets.' },
+  { key: 'instincts', title: 'Set its instincts', detail: 'Balance risk, underdogs, and confidence.' },
+  { key: 'playbook', title: 'Choose its playbook', detail: 'Pick bet types, markets, and daily limits.' },
+  { key: 'signals', title: 'Choose its signals', detail: 'Set how much each source influences a pick.' },
+  { key: 'rules', title: 'Set sport rules', detail: 'Weigh the factors that matter in each league.' },
+  { key: 'insights', title: 'Add your insights', detail: 'Tell your agent what you look for. This is optional.' },
+  { key: 'identity', title: 'Meet your agent', detail: 'Give your agent a name, shape, and color.' },
+] as const;
+
+const PRESET_STYLE: Partial<Record<ArchetypeId, { icon: typeof Shield; detail: string }>> = {
+  contrarian: { icon: ArrowLeftRight, detail: 'Looks for value against the crowd.' },
+  chalk_grinder: { icon: Shield, detail: 'Favors teams expected to win.' },
+  plus_money_hunter: { icon: Crosshair, detail: 'Looks for underdogs and plus odds.' },
+};
+const FIRST_PRESETS = 3;
+
+// Start on a random head so new agents don't all look alike.
+const newForm = (): CreateAgentFormState => ({ ...INITIAL_FORM_STATE, sprite_index: Math.floor(Math.random() * 8) });
+
+const copyForm = (source: AgentWithPerformance): CreateAgentFormState => ({
+  preferred_sports: [...source.preferred_sports],
+  archetype: source.archetype,
+  name: `${source.name} Copy`.slice(0, 50),
+  avatar_emoji: source.avatar_emoji,
+  avatar_color: source.avatar_color,
+  sprite_index: agentSpriteIndex(source.id, source.sprite_index),
+  personality_params: { ...source.personality_params },
+  custom_insights: { ...source.custom_insights },
+  auto_generate: false,
+  auto_generate_time: source.auto_generate_time,
+  auto_generate_timezone: source.auto_generate_timezone,
+});
 
 export default function AgentCreate() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const copySourceId = searchParams.get('copy') || undefined;
-  const { data: copySource, isLoading: copySourceLoading } = useAgent(copySourceId);
-  const createMutation = useCreateAgent();
+  const copyId = searchParams.get('copy') || undefined;
+  const { data: copySource, isLoading: copyLoading } = useAgent(copyId);
+  const { data: presets = [], isLoading: presetsLoading, error: presetsError, refetch: refetchPresets } = usePresetArchetypes();
   const { data: agents } = useUserAgents();
   const { canCreateAnotherAgent, isPro } = useAgentEntitlements();
+  const createMutation = useCreateAgent();
 
-  const [step, setStep] = useState(0);
-  const [choosingStartingPoint, setChoosingStartingPoint] = useState(!!copySourceId);
-  const [startingPoint, setStartingPoint] = useState<'copy' | 'customize'>(
-    copySourceId ? 'copy' : 'customize',
-  );
-  const [form, setForm] = useState<CreateAgentFormState>(INITIAL_FORM_STATE);
+  // A copy opens on its style, with Sports one step back.
+  const [index, setIndex] = useState(copyId ? 1 : 0);
+  const [form, setForm] = useState<CreateAgentFormState>(newForm);
+  const [style, setStyle] = useState<string | null>(null);
+  const [ownLook, setOwnLook] = useState(false);
+  const [allPresets, setAllPresets] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const step = STEPS[index];
 
-  const updateForm = <K extends keyof CreateAgentFormState>(key: K, value: CreateAgentFormState[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const patch = (change: Partial<CreateAgentFormState>) => setForm((previous) => ({ ...previous, ...change }));
+  const setParam = <K extends keyof PersonalityParams>(key: K, value: PersonalityParams[K]) =>
+    setForm((previous) => ({ ...previous, personality_params: { ...previous.personality_params, [key]: value } }));
+
+  const chooseCopy = (source: AgentWithPerformance) => { setForm(copyForm(source)); setStyle('copy'); setOwnLook(false); };
+  const copied = useRef(false);
+  useEffect(() => {
+    if (copySource && !copied.current) { copied.current = true; chooseCopy(copySource); }
+  }, [copySource]);
+  useEffect(() => { page.current?.scrollTo({ top: 0 }); }, [index]);
+
+  // Picking the same style again keeps whatever has been tuned since.
+  const chooseCustom = () => {
+    if (style === 'custom') return;
+    patch({
+      archetype: null, personality_params: { ...DEFAULT_PERSONALITY_PARAMS }, custom_insights: { ...DEFAULT_CUSTOM_INSIGHTS },
+      ...(style === 'copy' ? { name: '', auto_generate: true } : {}),
+    });
+    setStyle('custom');
+  };
+  const choosePreset = (preset: PresetArchetype, order: number) => {
+    if (style === preset.id) return;
+    patch({
+      archetype: preset.id,
+      personality_params: { ...DEFAULT_PERSONALITY_PARAMS, ...preset.personality_params },
+      custom_insights: { ...DEFAULT_CUSTOM_INSIGHTS, ...preset.custom_insights },
+      ...(ownLook ? {} : { sprite_index: order % 8, avatar_color: preset.color || form.avatar_color }),
+      ...(style === 'copy' ? { name: '', auto_generate: true } : {}),
+    });
+    setStyle(preset.id);
   };
 
-  const updatePersonality = <K extends keyof PersonalityParams>(key: K, value: PersonalityParams[K]) => {
-    setForm((prev) => ({ ...prev, personality_params: { ...prev.personality_params, [key]: value } }));
-  };
+  const canContinue = !createMutation.isPending && (
+    step.key === 'sports' ? form.preferred_sports.length > 0
+      : step.key === 'style' ? style !== null
+        : step.key === 'identity' ? form.name.trim().length > 0 && form.preferred_sports.length > 0
+          : true);
 
-  const updateInsight = <K extends keyof CustomInsights>(key: K, value: CustomInsights[K]) => {
-    setForm((prev) => ({ ...prev, custom_insights: { ...prev.custom_insights, [key]: value } }));
-  };
-
-  const applyArchetype = (
-    archetypeId: ArchetypeId | null,
-    personalityParams?: Partial<PersonalityParams>,
-    customInsights?: CustomInsights
-  ) => {
-    setForm((prev) => ({
-      ...prev,
-      archetype: archetypeId,
-      personality_params: archetypeId ? { ...DEFAULT_PERSONALITY_PARAMS, ...personalityParams } : { ...DEFAULT_PERSONALITY_PARAMS },
-      custom_insights: archetypeId && customInsights ? { ...customInsights } : { ...DEFAULT_CUSTOM_INSIGHTS },
-    }));
-  };
-
-  const validationError = useMemo(() => {
-    if (step === 0 && form.preferred_sports.length === 0) return 'Select at least one sport.';
-    if (step === 1 && form.name.trim().length === 0) return 'Agent name is required.';
-    if (step === 1 && form.avatar_emoji.trim().length === 0) return 'Agent emoji is required.';
-    return null;
-  }, [step, form]);
-
-  const handleCreate = async () => {
+  const create = async () => {
     setSubmitError(null);
-
-    const totalCount = agents?.length || 0;
-    const activeCount = agents?.filter((a) => a.is_active).length || 0;
-    if (!canCreateAnotherAgent(activeCount, totalCount)) {
-      setSubmitError(
-        isPro
-          ? 'Agent limit reached: 10 active and 30 total.'
-          : 'Free plan supports 1 active agent. Upgrade for more.'
-      );
+    const active = agents?.filter((agent) => agent.is_active).length || 0;
+    if (!canCreateAnotherAgent(active, agents?.length || 0)) {
+      setSubmitError(isPro ? 'Agent limit reached: 10 active and 30 total.' : 'Free plan supports 1 active agent. Upgrade for more.');
       return;
     }
-
     try {
-      const created = await createMutation.mutateAsync({
-        name: form.name.trim(),
-        avatar_emoji: form.avatar_emoji,
-        avatar_color: form.avatar_color,
-        preferred_sports: form.preferred_sports,
-        archetype: form.archetype,
-        personality_params: form.personality_params,
-        custom_insights: form.custom_insights,
-        auto_generate: form.auto_generate,
-        auto_generate_time: form.auto_generate_time,
-        auto_generate_timezone: form.auto_generate_timezone,
-      });
+      // The column is required and older apps still show it, though no one picks an emoji any more.
+      const created = await createMutation.mutateAsync({ ...form, name: form.name.trim(), avatar_emoji: form.avatar_emoji || '🤖' });
       navigate(`/agents?selected=${created.id}`);
-    } catch (err: any) {
-      setSubmitError(err?.message || 'Failed to create agent.');
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Failed to create agent.');
     }
   };
+  const advance = () => { if (canContinue) { if (index === STEPS.length - 1) void create(); else setIndex(index + 1); } };
+  const back = () => { setSubmitError(null); if (index === 0) navigate(copyId ? `/agents?selected=${copyId}` : '/agents'); else setIndex(index - 1); };
 
-  const continueFromStartingPoint = () => {
-    if (startingPoint === 'copy' && copySource) {
-      setForm({
-        preferred_sports: [...copySource.preferred_sports],
-        archetype: copySource.archetype,
-        name: `${copySource.name} Copy`,
-        avatar_emoji: copySource.avatar_emoji,
-        avatar_color: copySource.avatar_color,
-        personality_params: { ...copySource.personality_params },
-        custom_insights: { ...copySource.custom_insights },
-        auto_generate: false,
-        auto_generate_time: copySource.auto_generate_time,
-        auto_generate_timezone: copySource.auto_generate_timezone,
-      });
-    } else {
-      setForm(INITIAL_FORM_STATE);
-    }
-    setChoosingStartingPoint(false);
-  };
-
-  const stepTitle = ['Sport & Style', 'Identity', 'Personality', 'Data & Conditions', 'Custom Insights', 'Review'][step];
-
-  if (choosingStartingPoint) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-primary">Create Agent</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight">Pick a starting point</h1>
-            <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-              Start with this agent&apos;s strategy already filled in, or customize a new build from scratch.
-            </p>
-          </div>
-          <Button variant="outline" onClick={() => navigate('/agents')}>Cancel</Button>
-        </div>
-
-        <div className="space-y-3">
-          <button
-            type="button"
-            disabled={copySourceLoading || !copySource}
-            onClick={() => setStartingPoint('copy')}
-            className={cn(
-              'flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition-all',
-              startingPoint === 'copy'
-                ? 'border-primary bg-primary/10 shadow-[0_0_0_1px_hsl(var(--primary)/0.2)]'
-                : 'border-border/70 bg-card/70 hover:border-primary/40 hover:bg-card',
-            )}
-          >
-            {copySource ? (
-              <AgentAvatarTile
-                agentId={copySource.id}
-                spriteIndexOverride={copySource.sprite_index}
-                emoji={copySource.avatar_emoji}
-                color={copySource.avatar_color}
-                size={58}
-              />
-            ) : (
-              <span className="h-[58px] w-[58px] animate-pulse rounded-2xl bg-muted" />
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2 text-[15px] font-extrabold">
-                <Sparkles className="h-4 w-4 text-primary" />
-                Copy this build
-              </span>
-              <span className="mt-1 block truncate text-sm font-semibold text-foreground">
-                {copySourceLoading ? 'Loading agent…' : copySource?.name || 'Agent unavailable'}
-              </span>
-              <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                Prefill the sports, strategy, personality, and insights. Your copy starts with a fresh 0-0 record.
-              </span>
-            </span>
-            <span
-              className={cn(
-                'grid h-5 w-5 shrink-0 place-items-center rounded-full border-2',
-                startingPoint === 'copy' ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40',
-              )}
-            >
-              {startingPoint === 'copy' && <Check className="h-3 w-3" />}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStartingPoint('customize')}
-            className={cn(
-              'flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition-all',
-              startingPoint === 'customize'
-                ? 'border-primary bg-primary/10 shadow-[0_0_0_1px_hsl(var(--primary)/0.2)]'
-                : 'border-border/70 bg-card/70 hover:border-primary/40 hover:bg-card',
-            )}
-          >
-            <span className="grid h-[58px] w-[58px] shrink-0 place-items-center rounded-2xl bg-muted">
-              <SlidersHorizontal className="h-6 w-6 text-muted-foreground" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-extrabold">Customize</span>
-              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                Start empty and choose every part of the build yourself.
-              </span>
-            </span>
-            <span
-              className={cn(
-                'grid h-5 w-5 shrink-0 place-items-center rounded-full border-2',
-                startingPoint === 'customize' ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40',
-              )}
-            >
-              {startingPoint === 'customize' && <Check className="h-3 w-3" />}
-            </span>
-          </button>
-        </div>
-
-        <div className="flex justify-end">
-          <Button
-            onClick={continueFromStartingPoint}
-            disabled={startingPoint === 'copy' && (copySourceLoading || !copySource)}
-            className="rounded-full px-5"
-          >
-            Continue <ArrowRight className="ml-2 h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const shown = allPresets ? presets : presets.slice(0, FIRST_PRESETS);
+  const params = { params: form.personality_params, sports: form.preferred_sports, onChange: setParam };
+  const [tint] = getAgentColorPair(form.avatar_color);
 
   return (
-    <div className="space-y-5 max-w-5xl mx-auto">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Create Agent</h1>
-          <p className="text-sm text-muted-foreground">Step {step + 1} of {TOTAL_STEPS}: {stepTitle}</p>
-        </div>
-        <Button variant="outline" onClick={() => navigate('/agents')}>Cancel</Button>
-      </div>
-
-      <Card>
-        <CardContent className="pt-6">
-          <div className="h-2 bg-muted rounded overflow-hidden">
-            <div className="h-full bg-primary transition-all" style={{ width: `${((step + 1) / TOTAL_STEPS) * 100}%` }} />
+    <div className="wps">
+      <form className="wps-setup" style={{ '--tint': tint } as React.CSSProperties} onSubmit={(event) => { event.preventDefault(); advance(); }}>
+        <div className="wps-setup-top">
+          <button type="button" aria-label="Back" onClick={back} disabled={createMutation.isPending}><ChevronLeft size={24} /></button>
+          <div className="wps-progress" role="progressbar" aria-label="Agent setup" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={index + 1} aria-valuetext={`Step ${index + 1} of ${STEPS.length}`}>
+            <i style={{ width: `${((index + 1) / STEPS.length) * 100}%` }} />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        <div className="wps-scroll wps-setup-body" ref={page}>
+          <div className="wps-setup-page">
+            <header>
+              <AgentHead agentId="new-agent" spriteIndex={form.sprite_index} color={form.avatar_color} size={96} />
+              <h1>{step.title}</h1>
+              <p className="wps-dim">{step.detail}</p>
+            </header>
 
-      {step === 0 && (
-        <Screen1_SportArchetype
-          selectedSports={form.preferred_sports}
-          selectedArchetype={form.archetype}
-          onSportsChange={(sports) => updateForm('preferred_sports', sports)}
-          onArchetypeChange={applyArchetype}
-        />
-      )}
-      {step === 1 && (
-        <Screen2_Identity
-          name={form.name}
-          emoji={form.avatar_emoji}
-          color={form.avatar_color}
-          onNameChange={(v) => updateForm('name', v)}
-          onEmojiChange={(v) => updateForm('avatar_emoji', v)}
-          onColorChange={(v) => updateForm('avatar_color', v)}
-          existingNames={agents?.map((a) => a.name)}
-        />
-      )}
-      {step === 2 && <Screen3_Personality params={form.personality_params} selectedSports={form.preferred_sports} onParamChange={updatePersonality} />}
-      {step === 3 && <Screen4_DataAndConditions params={form.personality_params} selectedSports={form.preferred_sports} onParamChange={updatePersonality} />}
-      {step === 4 && <Screen5_CustomInsights insights={form.custom_insights} onInsightChange={updateInsight} />}
-      {step === 5 && <Screen6_Review state={form} onAutoGenerateChange={(value) => updateForm('auto_generate', value)} onAutoGenerateTimeChange={(value) => updateForm('auto_generate_time', value)} onAutoGenerateTimezoneChange={(value) => updateForm('auto_generate_timezone', value)} />}
-
-      {validationError ? <p className="text-sm text-destructive">{validationError}</p> : null}
-      {submitError ? <p className="text-sm text-destructive">{submitError}</p> : null}
-
-      <div className="flex items-center justify-between">
-        <Button variant="outline" onClick={() => setStep((prev) => Math.max(prev - 1, 0))} disabled={step === 0}>
-          <ArrowLeft className="mr-2 h-4 w-4" /> Back
-        </Button>
-
-        {step < TOTAL_STEPS - 1 ? (
-          <Button onClick={() => !validationError && setStep((prev) => Math.min(prev + 1, TOTAL_STEPS - 1))} disabled={!!validationError}>
-            Next <ArrowRight className="ml-2 h-4 w-4" />
-          </Button>
-        ) : (
-          <Button onClick={handleCreate} disabled={createMutation.isPending || !!validationError}>
-            <Check className="mr-2 h-4 w-4" /> {createMutation.isPending ? 'Creating...' : 'Create Agent'}
-          </Button>
-        )}
-      </div>
+            {step.key === 'sports' && <SportsGroup sports={form.preferred_sports} onToggle={(sport) => patch({ preferred_sports: toggleSportSelection(form.preferred_sports, sport) })} />}
+            {step.key === 'style' && (
+              <Group>
+                {copyId && (
+                  <ChoiceRow
+                    single
+                    icon={<Copy size={20} />}
+                    title="Copy this build"
+                    detail={copySource ? `Start with ${copySource.name}’s strategy.` : copyLoading ? 'Loading agent…' : 'This agent is no longer available.'}
+                    selected={style === 'copy'}
+                    disabled={!copySource}
+                    onClick={() => { if (copySource && style !== 'copy') chooseCopy(copySource); }}
+                  />
+                )}
+                <ChoiceRow single icon={<SlidersHorizontal size={20} />} title="Custom" detail="Start with balanced settings." selected={style === 'custom'} onClick={chooseCustom} />
+                {shown.map((preset, order) => {
+                  const look = PRESET_STYLE[preset.id];
+                  const Icon = look?.icon ?? LineChart;
+                  return <ChoiceRow key={preset.id} single icon={<Icon size={20} />} title={preset.name} detail={look?.detail ?? preset.description} selected={style === preset.id} onClick={() => choosePreset(preset, order)} />;
+                })}
+                {presetsLoading && <p className="wps-dim">Loading presets…</p>}
+                {presetsError && <div className="wps-line"><span className="wps-dim">Couldn’t load presets.</span><button type="button" className="wps-link" onClick={() => void refetchPresets()}>Retry</button></div>}
+                {!allPresets && presets.length > FIRST_PRESETS && <div><button type="button" className="wps-link" onClick={() => setAllPresets(true)}>More styles</button></div>}
+              </Group>
+            )}
+            {step.key === 'instincts' && <InstinctGroup {...params} />}
+            {step.key === 'playbook' && <PlaybookGroups {...params} />}
+            {step.key === 'signals' && <SignalGroups {...params} />}
+            {step.key === 'rules' && <SportRuleGroups {...params} />}
+            {step.key === 'insights' && <InsightGroups insights={form.custom_insights} onChange={(key, value) => setForm((previous) => ({ ...previous, custom_insights: { ...previous.custom_insights, [key]: value } }))} />}
+            {step.key === 'identity' && (
+              <div style={{ display: 'grid', gap: 22 }}>
+                <NameField value={form.name} onChange={(name) => patch({ name })} taken={!!agents?.some((agent) => agent.name.toLowerCase() === form.name.trim().toLowerCase())} />
+                <AgentHeadPicker value={form.sprite_index} color={form.avatar_color} onChange={(sprite_index) => { setOwnLook(true); patch({ sprite_index }); }} onColorChange={(avatar_color) => { setOwnLook(true); patch({ avatar_color }); }} />
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="wps-setup-foot">
+          {submitError && <p role="alert" className="wps-red" style={{ paddingBottom: 10, textAlign: 'center' }}>{submitError}</p>}
+          <button type="submit" className="wps-btn is-prominent is-wide" disabled={!canContinue}>
+            {index < STEPS.length - 1 ? 'Continue' : createMutation.isPending ? 'Creating…' : 'Create my agent'}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

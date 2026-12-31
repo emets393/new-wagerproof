@@ -90,7 +90,8 @@ All tables live on the CFB (sports-data) Supabase project via
 | `components/ParlayTicketCardSkeleton.tsx` | Ticket-card shimmer |
 | `components/TodaysMatchupsGrid.tsx` | Logo-tile grid across the active sports (MLB self-fetches; NFL/NCAAF/NBA/NCAAB reuse the dashboard's slates) |
 | `components/MatchupTile.tsx` | One matchup tile → `/games` deep link; team-colored edge glows |
-| `components/OutliersTrendCard.tsx` | Fixed 300×240 trend card (top-right odds chip); click opens the breakdown dialog |
+| `components/OutliersTrendCard.tsx` | Fixed 300×240 trend card (top-right odds chip); click opens the breakdown sheet |
+| `trendBets.ts`, `components/TrendActions.tsx` | Matches a trend to today's lines so it can be saved or opened as a matchup or player. Full-game markets only |
 | `components/OutliersTrendCardSkeleton.tsx` | Matching trend-card shimmer |
 | `components/HorizontalCardRail.tsx` | Edge-to-edge snap rail + edge-fade gradients. All rail cards are 300px wide (`SCROLL_STEP_PX` coupling) |
 
@@ -105,6 +106,13 @@ the band's `SectionHeader`** — not floating over the cards — and fades in on
 hover/focus of the band (`revealOnHover`, which needs `group` on the section
 wrapper). Because nothing overlays the cards, the rail runs flush to both edges
 of the container with no inset.
+
+**Cards are drawn as they are needed** (`hooks/useDrawnCards.ts`). A live board is 18
+rails of up to 24 cards, about 21,000 elements, and drawing them all made fast
+scrolling hitch. A rail draws nothing until it is within 700px of the screen, then only
+the cards that fit plus two, and more as it scrolls sideways. Undrawn cards keep their
+space, so nothing moves. Cards are never removed again: rebuilding them cost more than
+keeping them. Player photos load as small thumbnails (`src/utils/thumbnailUrl.ts`).
 
 Edge fades are painted with the real page background (`--background` in light,
 the layout's black `SidebarInset` in dark) and fade to a transparent stop of the

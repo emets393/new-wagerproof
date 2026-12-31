@@ -78,7 +78,7 @@ function UnlockedTopAgentPicksRail({ maxItems, sectionId }: { maxItems?: number;
           return (
             <GlassCard key={agentId} radius={22} className="w-[min(402px,calc(100vw-32px))] shrink-0 overflow-hidden p-0">
               <button type="button" onClick={() => openAgent(agentId)} className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition hover:bg-background/35">
-                <AgentAvatarTile agentId={agentId} emoji={agent.agent_avatar_emoji} color={agent.agent_avatar_color} size={46} />
+                <AgentAvatarTile agentId={agentId} color={agent.agent_avatar_color} size={46} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5"><RankMark rank={agent.agent_rank} /><p className="truncate text-sm font-black text-foreground">{agent.agent_name}</p></div>
                   <div className="mt-1 flex gap-2 text-[11px] font-semibold text-muted-foreground"><span>{record}</span><span className={agent.agent_net_units >= 0 ? 'text-emerald-500' : 'text-red-500'}>{agent.agent_net_units >= 0 ? '+' : ''}{agent.agent_net_units.toFixed(1)}u</span></div>

@@ -1,14 +1,16 @@
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, RefreshCw, Search, X, Zap } from 'lucide-react';
-import { GlassCard, SegmentedControl } from '@/components/ios';
-import { HeroFilterPill } from '@/features/outliers/components/HeroFilterPills';
+import { MenuPill, Pill } from '@/components/surface/FeedControls';
+import { PropRow, PropsEmpty, PropsListFrame } from '@/features/props/PropsList';
 import { SplitViewLayout, useIsDesktopSplit } from '@/components/layout/SplitViewLayout';
 import { PropMiniViz } from '@/components/mlb/player-props/PropMiniViz';
 import { RecentPropBarChart } from '@/components/mlb/player-props/RecentPropBarChart';
 import { sportsbookMarkUrl } from '@/features/games/detail/sportsbooks/marks';
 import { sportsbookName } from '@/features/games/detail/sportsbooks/quotes';
 import { cn } from '@/lib/utils';
+import { SaveBolt } from '@/features/watchlist/SaveButton';
+import type { SavableBet } from '@/features/watchlist/useWatchlist';
+import { NbaPlayerPane } from './NbaPlayerPane';
 import type { PropsSport } from '@/features/props/usePropsUrlState';
 import { BetslipButtons } from '@/features/betslip/BetslipButtons';
 import {
@@ -34,29 +36,6 @@ import {
   type NbaPropDef,
   type NbaSlateProp,
 } from './nbaPropsApi';
-
-const SPORT_OPTIONS = [
-  { value: 'mlb' as const, label: 'MLB' },
-  { value: 'nfl' as const, label: 'NFL' },
-  { value: 'nba' as const, label: 'NBA' },
-];
-
-const MARKET_EMOJI: Record<string, string> = {
-  player_points: '🏀',
-  player_rebounds: '💪',
-  player_assists: '🎯',
-  player_threes: '🔥',
-  player_blocks: '🛑',
-  player_steals: '🧤',
-  player_points_rebounds_assists: '📊',
-  player_points_rebounds: '📈',
-  player_points_assists: '🤝',
-  player_rebounds_assists: '🧩',
-};
-
-function Emoji({ children }: { children: string }) {
-  return <span className="text-[14px] leading-none">{children}</span>;
-}
 
 export function NbaPropsWorkspace({
   onSportChange,
@@ -123,14 +102,7 @@ export function NbaPropsWorkspace({
         />
       }
       detail={selected ? (
-        <NbaPropDetail
-          key={propKey(selected)}
-          row={selected}
-          defs={defs}
-          siblings={playerMarkets(rows, selected)}
-          names={names}
-          onMarket={(id) => selectPlayer(id, { replace: true })}
-        />
+        <NbaPlayerPane id={propKey(selected)} onMarket={(id) => selectPlayer(id, { replace: true })} />
       ) : (
         <div className="flex h-full items-center justify-center px-6 text-center text-[14px] text-muted-foreground">
           Select a player to see the pick, the recent games, and the posted prices.
@@ -187,100 +159,32 @@ function NbaPropList({
 }) {
   const searching = searchText.trim().length > 0;
   const filtered = game !== 'all' || market !== 'all' || signal !== 'all';
-  const signalChoices = signalFilterOptions(rows);
-  const selectedGame = games.find((item) => item.key === game) ?? null;
+  const signalled = new Set(rows.filter((row) => flagKeys(row.flags).length > 0).map(playerGameId)).size;
   return (
-    <div className="relative h-full">
-      <div className="h-full overflow-y-auto">
-        <div className="sticky top-0 z-20 space-y-2 px-3 pb-2 pt-3 backdrop-blur-xl [mask-image:linear-gradient(to_bottom,black_calc(100%_-_8px),transparent)]">
-          <div className="flex items-center gap-1.5">
-            <SegmentedControl
-              layoutId="props-sport-picker"
-              size="sm"
-              className="min-w-0 flex-1"
-              options={SPORT_OPTIONS}
-              value="nba"
-              onChange={onSportChange}
-            />
-            <button
-              type="button"
-              onClick={onRefresh}
-              aria-label="Refresh NBA props"
-              className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-black/5 bg-white/60 text-muted-foreground backdrop-blur-xl hover:text-foreground dark:border-white/10 dark:bg-white/[0.06]', isLoading && 'pointer-events-none opacity-60')}
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', isLoading && 'animate-spin')} />
-            </button>
-          </div>
-          <div className="flex gap-1.5 overflow-x-auto scrollbar-transparent">
-            <HeroFilterPill
-              icon={selectedGame ? <MatchupLogos away={selectedGame.away} home={selectedGame.home} /> : <Emoji>🏀</Emoji>}
-              label="All games"
-              defaultValue="all"
-              value={game}
-              onChange={onGame}
-              options={[
-                { value: 'all', label: 'All games', icon: <Emoji>🏀</Emoji> },
-                ...games.map((item) => ({
-                  value: item.key,
-                  label: item.label,
-                  icon: <MatchupLogos away={item.away} home={item.home} />,
-                })),
-              ]}
-            />
-            <HeroFilterPill
-              icon={<Emoji>{market === 'all' ? '🎯' : MARKET_EMOJI[market] || '🎯'}</Emoji>}
-              label="All markets"
-              defaultValue="all"
-              value={market}
-              onChange={onMarket}
-              options={[
-                { value: 'all', label: 'All markets', icon: <Emoji>🎯</Emoji> },
-                ...markets.map((item) => ({
-                  value: item.key,
-                  label: item.label,
-                  icon: <Emoji>{MARKET_EMOJI[item.key] || '🎯'}</Emoji>,
-                })),
-              ]}
-            />
-            <HeroFilterPill
-              icon={<Emoji>⚡</Emoji>}
-              label="Signals"
-              defaultValue="all"
-              value={signal}
-              onChange={onSignal}
-              options={signalChoices}
-            />
-          </div>
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              value={searchText}
-              onChange={(event) => onSearch(event.target.value)}
-              placeholder="Search players"
-              className="h-9 w-full rounded-full border border-black/5 bg-white/60 pl-8 pr-8 text-[13px] font-medium text-foreground outline-none backdrop-blur-xl placeholder:text-muted-foreground focus:border-primary/40 dark:border-white/10 dark:bg-white/[0.06]"
-            />
-            {searchText && (
-              <button type="button" onClick={() => onSearch('')} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-2 px-3 pb-10 pt-1">
-          {errorMessage && <p className="rounded-2xl bg-amber-500/10 px-3 py-2 text-[12px] text-foreground">{errorMessage}</p>}
-          {isLoading ? (
-            <p className="px-2 py-8 text-center text-[13px] text-muted-foreground">Loading the slate…</p>
-          ) : visible.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
-              <BarChart3 className="h-8 w-8 text-muted-foreground/50" />
-              <p className="text-sm font-semibold">{searching ? 'No players match that search' : 'No NBA props on the board'}</p>
-              <p className="max-w-[16rem] text-[12px] text-muted-foreground">
-                {searching ? 'Try a different name or team.' : filtered ? 'Nothing in this game, market, or signal filter.' : 'Today and tomorrow are empty.'}
-              </p>
-            </div>
-          ) : visible.map((row) => (
-            <PropCard
+    <PropsListFrame
+      sport="nba" onSport={onSportChange} query={searchText} onQuery={onSearch} placeholder="Search players"
+      onRefresh={onRefresh} loading={isLoading} error={errorMessage}
+      pills={(
+        <>
+          <Pill all on={!filtered} onClick={() => { onGame('all'); onMarket('all'); onSignal('all'); }}>All</Pill>
+          <Pill on={signal === 'any'} onClick={() => onSignal(signal === 'any' ? 'all' : 'any')}>Signals {signalled}</Pill>
+          <MenuPill
+            label={games.find((item) => item.key === game)?.label ?? 'Matchup'} active={game !== 'all'} value={game} onChange={onGame}
+            options={[{ value: 'all', label: 'All games' }, ...games.map((item) => ({ value: item.key, label: item.label }))]}
+          />
+          {markets.map((item) => <Pill key={item.key} on={market === item.key} onClick={() => onMarket(market === item.key ? 'all' : item.key)}>{item.label}</Pill>)}
+        </>
+      )}
+    >
+      {visible.length === 0 ? !errorMessage && (
+        <PropsEmpty
+          title={searching ? 'No players match that search' : 'No NBA props on the board'}
+          body={searching ? 'Try a different name or team.' : filtered ? 'Nothing in this game, market, or signal filter.' : 'Today and tomorrow are empty.'}
+        />
+      ) : (
+        <ul className="wps-rows" aria-label="Players">
+          {visible.map((row) => (
+            <PropListRow
               key={propKey(row)}
               row={row}
               defs={defs}
@@ -290,13 +194,13 @@ function NbaPropList({
               onSelect={() => onSelect(propKey(row))}
             />
           ))}
-        </div>
-      </div>
-    </div>
+        </ul>
+      )}
+    </PropsListFrame>
   );
 }
 
-function PropCard({
+function PropListRow({
   row,
   defs,
   names,
@@ -315,59 +219,37 @@ function PropCard({
   const side = pickSide(row, defs);
   const label = row.market_label || row.market || 'Prop';
   const line = formatPropNumber(num(row.line));
-  const pick = side === 'over' ? `${label} O${line}` : side === 'under' ? `${label} U${line}` : `${label} ${line}`;
-  const reasons = signalLines(row, defs, names);
+  const price = num(side === 'under' ? row.under_price : row.over_price);
+  const out = isOut(row.report_status);
   return (
-    <GlassCard
-      interactive
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onSelect();
-        }
-      }}
-      className={cn('relative overflow-hidden px-3 py-2.5 text-left', isOut(row.report_status) && 'opacity-50')}
-    >
-      {selected ? (
-        <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-3/5 bg-gradient-to-r from-primary/25 to-transparent" />
-      ) : null}
-      <div className="relative flex items-center gap-2.5">
-        <Headshot row={row} size={32} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-bold leading-tight">{row.player_name || 'Player'}</div>
-          <div className="truncate text-[10px] font-semibold text-muted-foreground">
-            {[row.position, row.team && row.opponent ? `${row.team} vs ${row.opponent}` : row.game].filter(Boolean).join(' · ')}
-          </div>
-        </div>
-        <span className="max-w-[46%] shrink-0 truncate rounded-md border border-black/5 bg-white/50 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground backdrop-blur-md dark:border-white/10 dark:bg-white/[0.08]">
-          {pick}
-        </span>
-      </div>
-      <div className="relative mt-2 flex items-center gap-2 border-t border-black/5 pt-2 dark:border-white/10">
-        <PropMiniViz strip={form.strip} />
-        <span className="text-[11px] font-semibold tabular-nums text-primary">
-          {form.games > 0 ? `${form.hits}/${form.games}` : '—'}
-        </span>
-        {signalCount > 0 && <SignalCount count={signalCount} />}
-        {isOut(row.report_status) && <span className="text-[10px] font-bold uppercase text-muted-foreground">Out</span>}
-      </div>
-      {reasons.map((reason) => (
-        <p key={reason} className="relative mt-1.5 text-[11px] leading-snug text-foreground">{reason}</p>
-      ))}
-    </GlassCard>
+    <PropRow
+      id={propKey(row)}
+      name={row.player_name || 'Player'}
+      photo={row.headshot_url}
+      fallback={initials(row.player_name)}
+      bet={side ? `${label} ${side === 'over' ? 'Over' : 'Under'} ${line}` : `${label} ${line}`}
+      meta={[row.team && row.opponent ? `${row.team} vs ${row.opponent}` : row.game, out ? 'Out' : null].filter(Boolean).join(' · ')}
+      price={price === null ? null : formatAmerican(price)}
+      form={form.games > 0 && <span className="wps-meta"><PropMiniViz strip={form.strip} />{form.hits}/{form.games}</span>}
+      badge={signalCount > 0 ? `${signalCount} signal${signalCount === 1 ? '' : 's'}` : null}
+      reason={signalLines(row, defs, names).join(' ') || null}
+      faded={out}
+      selected={selected}
+      onOpen={onSelect}
+    />
   );
 }
 
-function NbaPropDetail({
+export function NbaPropDetail({
   row,
   defs,
   siblings,
   names,
   onMarket,
+  bets = null,
 }: {
+  /** Both sides as Watchlist picks. Null when the slate has no matching game. */
+  bets?: Record<'over' | 'under', SavableBet> | null;
   row: NbaSlateProp;
   defs: Record<string, NbaPropDef>;
   siblings: NbaSlateProp[];
@@ -458,8 +340,8 @@ function NbaPropDetail({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-          <PricePill emphasis={side !== 'under'} label="Over" line={lineText} market={market} price={bestOver?.price ?? num(row.over_price)} book={bestOver?.book ?? null} />
-          <PricePill emphasis={side === 'under'} label="Under" line={lineText} market={market} price={bestUnder?.price ?? num(row.under_price)} book={bestUnder?.book ?? null} />
+          <PricePill bet={bets?.over} emphasis={side !== 'under'} label="Over" line={lineText} market={market} price={bestOver?.price ?? num(row.over_price)} book={bestOver?.book ?? null} />
+          <PricePill bet={bets?.under} emphasis={side === 'under'} label="Under" line={lineText} market={market} price={bestUnder?.price ?? num(row.under_price)} book={bestUnder?.book ?? null} />
         </div>
         {keys.length > 0 && <SignalBlock row={row} defs={defs} keys={keys} names={names} />}
       </div>
@@ -545,20 +427,6 @@ function signalLines(row: NbaSlateProp, defs: Record<string, NbaPropDef>, names:
   });
 }
 
-function SignalCount({ count }: { count: number }) {
-  const label = `${count} Signal${count === 1 ? '' : 's'}`;
-  return (
-    <span
-      className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[11px] font-extrabold tracking-tight text-amber-700 dark:border-amber-400/50 dark:bg-amber-400/20 dark:text-amber-300"
-      title={label}
-      aria-label={label}
-    >
-      <Zap className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden />
-      {label}
-    </span>
-  );
-}
-
 function SignalBlock({
   row,
   defs,
@@ -606,13 +474,15 @@ function blankToNull(value: string | null | undefined): string | null {
   return text ? text : null;
 }
 
+const initials = (name: string | null) => (name ?? '').split(' ').map((word) => word[0]).slice(0, 2).join('');
+
 function Headshot({ row, size }: { row: NbaSlateProp; size: number }) {
   return (
     <div className="shrink-0 overflow-hidden rounded-full border border-black/10 bg-muted dark:border-white/10" style={{ width: size, height: size }}>
       {row.headshot_url ? (
         <img src={row.headshot_url} alt="" className="h-full w-full object-cover object-top" />
       ) : (
-        <div className="flex h-full items-center justify-center text-[9px] font-bold text-muted-foreground">{row.position || 'NBA'}</div>
+        <div className="flex h-full items-center justify-center text-[9px] font-bold text-muted-foreground">{initials(row.player_name)}</div>
       )}
     </div>
   );
@@ -625,6 +495,7 @@ function BookMark({ book }: { book: string | null }) {
 }
 
 function PricePill({
+  bet,
   emphasis,
   label,
   line,
@@ -638,6 +509,7 @@ function PricePill({
   market: string;
   price: number | null;
   book: string | null;
+  bet?: SavableBet | null;
 }) {
   return (
     <span className={cn(
@@ -647,6 +519,7 @@ function PricePill({
       <BookMark book={book} />
       {label} {line} {market.toLowerCase()}
       <span className={cn('ml-1 font-bold', emphasis ? 'text-primary' : 'text-foreground')}>{formatAmerican(price)}</span>
+      {bet && <SaveBolt bet={{ ...bet, price, book }} />}
     </span>
   );
 }
@@ -982,7 +855,7 @@ const MARKET_ORDER = [
   'player_rebounds_assists',
 ];
 
-function playerMarkets(rows: NbaSlateProp[], row: NbaSlateProp): NbaSlateProp[] {
+export function playerMarkets(rows: NbaSlateProp[], row: NbaSlateProp): NbaSlateProp[] {
   return rows
     .filter((candidate) => String(candidate.athlete_id) === String(row.athlete_id) && candidate.game_date === row.game_date)
     .sort((a, b) => {
@@ -1040,23 +913,6 @@ function tipLabel(iso: string | null): string | null {
   })} ET`;
 }
 
-function MatchupLogos({ away, home }: { away: string | null; home: string | null }) {
-  return (
-    <span className="inline-flex items-center gap-0.5">
-      <TeamLogo abbr={away} />
-      <TeamLogo abbr={home} />
-    </span>
-  );
-}
-
-function TeamLogo({ abbr }: { abbr: string | null }) {
-  const src = nbaOpponentLogo(abbr);
-  if (!src) {
-    return <span className="text-[9px] font-bold leading-none text-muted-foreground">{abbr || ''}</span>;
-  }
-  return <img src={src} alt={abbr || ''} className="h-4 w-4 object-contain" />;
-}
-
 function slateGames(rows: NbaSlateProp[]): { key: string; label: string; away: string | null; home: string | null }[] {
   const first = new Map<string, NbaSlateProp>();
   for (const row of rows) {
@@ -1088,7 +944,7 @@ function playerGameId(row: Pick<NbaSlateProp, 'game_date' | 'athlete_id'>): stri
   return `${row.game_date ?? ''}:${row.athlete_id ?? ''}`;
 }
 
-function athleteNames(rows: NbaSlateProp[]): Map<string, string> {
+export function athleteNames(rows: NbaSlateProp[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const row of rows) {
     if (row.athlete_id == null || !row.player_name) continue;
@@ -1104,17 +960,6 @@ function playerSignalCounts(rows: NbaSlateProp[]): Map<string, number> {
     totals.set(id, (totals.get(id) ?? 0) + flagKeys(row.flags).length);
   }
   return totals;
-}
-
-function signalFilterOptions(rows: NbaSlateProp[]) {
-  const players = new Set<string>();
-  for (const row of rows) {
-    if (flagKeys(row.flags).length > 0) players.add(playerGameId(row));
-  }
-  return [
-    { value: 'all', label: 'All players', icon: <Emoji>👥</Emoji> },
-    { value: 'any', label: `Has a signal · ${players.size}`, icon: <Emoji>⚡</Emoji> },
-  ];
 }
 
 function filterRows(

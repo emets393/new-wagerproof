@@ -411,8 +411,9 @@ export async function fetchNflGames(): Promise<SportFeed<NFLPrediction>> {
     timeSortKey: (row.kickoff as string) || row.game_time || '',
     status: 'scheduled',
     lines: {
-      homeML: row.home_ml,
-      awayML: row.away_ml,
+      homeML: row.home_ml == null ? null : Math.round(Number(row.home_ml)),
+      // The feed averages books, so a moneyline can land on a half (+437.5). No book quotes one.
+      awayML: row.away_ml == null ? null : Math.round(Number(row.away_ml)),
       homeSpread: row.home_spread,
       awaySpread: row.away_spread,
       total: row.over_line,

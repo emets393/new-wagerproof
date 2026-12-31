@@ -80,7 +80,7 @@ and odds-suffixed selections share one market).
 | bar | three segments: leader · runner-up · other. No threshold tick. |
 | bar legend | `18 TCU -6.5 · 15 Baylor +6.5 · 2 other`; `31 Over 7.5 · unanimous` when the leader takes the market |
 | bar footer right | `#3 of 14 today` — the slate rank, which is what makes 51% mean anything |
-| avatar stack | unchanged: up to 4 winning-side faces + `+N` |
+| avatar stack | unchanged: up to 4 winning-side faces + `+N`. On web each face is an `AgentHead`, not an emoji |
 
 The percentage is suppressed entirely on `Too few`: "50%" off a 2-agent market
 is theatre.

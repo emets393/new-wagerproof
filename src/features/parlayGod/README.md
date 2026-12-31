@@ -7,10 +7,9 @@ and a combined price. Client-side only — no server or schema changes.
 
 Mirrors `.claude/docs/16_parlay_god.md` and the Swift sources
 (`WagerproofKit/Sources/WagerproofModels/ParlayGod.swift`,
-`WagerproofKit/Sources/WagerproofServices/ParlayGodEngine.swift`). **Web ships
-MLB-only** this phase — the NFL prop-leg path is intentionally not ported (it's a
-matchup-widget-only surface on iOS and would pollute the cross-game rails with the
-slate slate's dates).
+`WagerproofKit/Sources/WagerproofServices/ParlayGodEngine.swift`). **The cross-game
+rails are MLB-only on web.** NBA, CFB and NFL legs appear only on the same-game card in
+game details (`sameGame.ts`).
 
 ## What qualifies as a leg
 
@@ -56,6 +55,10 @@ decimal odds.
 - `engine.ts` — tunables + `decimalOdds`, `americanText`, `combinedOddsText`,
   `teamLegs`, `propLegs`, `assemble`, `slateTickets`, `propsTickets`, `gameTickets`,
   `buildParlayTickets`. UI-free; unit-tested in `engine.test.ts`.
+- `sameGame.ts` / `nflPropLegs.ts` — one-game tickets for the NBA, CFB and NFL game
+  details, built from model picks, signals and prop streaks. Every leg has an exact
+  side, line, price and `SavedPick`, so the ticket can be saved to the Watchlist whole.
+  MLB is not built: its engine legs carry no exact line. Tested in `sameGame.test.ts`.
 - `propMatchupAdapter.ts` — `buildPropMatchups` (pure) + `LineupTeamRow`. Maps the
   existing MLB hooks' shapes into the engine's `ParlayGodPropMatchup[]`.
 - `useParlayGod.ts` — `useParlayGod(enabled)` React Query hook. Reuses

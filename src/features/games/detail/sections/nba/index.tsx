@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { AIPayloadViewer } from '@/components/AIPayloadViewer';
 import { useAdminMode } from '@/contexts/AdminModeContext';
 import { MarketOddsSection } from '../MarketOddsSection';
+import { NbaSameGameParlay } from '../SameGameParlaySection';
 import { NbaMoneylineSection, NbaScorePredictionSection, NbaSpreadSection, NbaTotalSection } from './NbaPredictionsSection';
 import { NbaBettingTrendsSection } from './NbaBettingTrendsSection';
 import { NbaTeamStatsSection } from './NbaTeamStatsSection';
@@ -34,6 +35,7 @@ export function NbaSections({ game, onCompletionGenerated }: SportSectionsProps)
       <NbaTotalSection game={game} />
       <NbaFirstHalfSection game={game} />
       <MarketOddsSection game={game} />
+      <NbaSameGameParlay game={game} />
       <NbaBettingTrendsSection game={game} trends={overview.trends} loading={overview.trendsLoading} />
       <NbaTeamStatsSection game={game} trends={overview.trends} loading={overview.trendsLoading} />
       <NbaInjuriesSection

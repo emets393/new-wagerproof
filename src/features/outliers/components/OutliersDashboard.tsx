@@ -3,7 +3,7 @@
 // Parlay God + Props Cheats → per-market trend carousels. Defaults to "All
 // Sports", fanning every band across every slate with a live trends source;
 // the pills narrow from there. See specs/outliers_spec.md §1-§4.
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownRight,
@@ -34,7 +34,10 @@ import {
   GlassCard,
   SkeletonBlock,
 } from '@/components/ios';
-import { HeroFilterPill, HeroMultiFilterPill, type HeroFilterPillOption } from './HeroFilterPills';
+import { activeFirst, FeedControls, MenuPill, Pill } from '@/components/surface/FeedControls';
+import { Sheet, SheetChoices, SheetToggles } from '@/components/surface/Sheet';
+import { SurfaceHeader } from '@/components/surface/SurfaceHeader';
+import { normalizeName } from '@/features/watchlist/bet';
 import { OutliersTrendCard } from './OutliersTrendCard';
 import { OutliersTrendCardSkeleton } from './OutliersTrendCardSkeleton';
 import { HorizontalCardRail } from './HorizontalCardRail';
@@ -45,6 +48,7 @@ import { TopAgentPicksRail } from './TopAgentPicksRail';
 import { OutliersQuickNav, type OutliersQuickNavItem } from './OutliersQuickNav';
 import { buildMarketSections, filterTrendCards, matchupIdsForSport, matchupKey } from '../filtering';
 import { useOutliersTrendsMulti } from '../hooks/useOutliersTrends';
+import { useDrawnCards } from '../hooks/useDrawnCards';
 import { useHorizontalRail } from '../hooks/useHorizontalRail';
 import { useParlayGod } from '@/features/parlayGod';
 import {
@@ -64,38 +68,13 @@ import type {
   OutliersTrendsSubject,
 } from '../types';
 
-function sportIcon(sport: OutliersTrendsSport) {
-  switch (sport) {
-    case 'nfl':
-      return <Shield />;
-    case 'ncaaf':
-      return <Trophy />;
-    case 'mlb':
-      return <CircleDot />;
-    default:
-      return <Dribbble />;
-  }
-}
+const SORTS = [
+  { value: 'strongest', label: 'Strongest trend' },
+  { value: 'sample', label: 'Largest sample' },
+];
 
-/** The pill's own glyph: one sport's mark when exactly one is picked, else the globe. */
-function sportFilterIcon(selection: OutliersTrendsSport[]) {
-  return selection.length === 1 ? sportIcon(selection[0]) : <Globe />;
-}
-
-function subjectIcon(subject: OutliersTrendsSubject) {
-  switch (subject) {
-    case 'teams':
-      return <Shield />;
-    case 'coaches':
-      return <User />;
-    case 'refs':
-      return <Flag />;
-    case 'players':
-      return <PersonStanding />;
-    default:
-      return <LayoutGrid />;
-  }
-}
+// Filters and scroll survive opening a matchup and coming back.
+const kept = { sports: [] as OutliersTrendsSport[], subject: 'all' as OutliersTrendsSubject, games: [] as OutliersTrendsMatchupFilter[], query: '', market: '', sort: 'strongest', top: 0 };
 
 /** Lucide stand-ins for the iOS SF Symbols per bet-type section. */
 function MarketIcon({ marketKey }: { marketKey: string }) {
@@ -136,12 +115,26 @@ function MarketIcon({ marketKey }: { marketKey: string }) {
   }
 }
 
-export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
+/**
+ * `limited` is the public landing-page preview: no header or filters, capped rails.
+ * `locked` keeps the header but blurs the board behind it for accounts without access.
+ */
+export function OutliersDashboard({ limited = false, locked }: { limited?: boolean; locked?: ReactNode }) {
+  const start = limited || locked ? { ...kept, sports: [], subject: 'all' as const, games: [], query: '', market: '', sort: 'strongest', top: 0 } : kept;
   // Sport and matchup are multi-select; an empty array means "everything", so
   // the default (the whole board, unfiltered) needs no sentinel value.
-  const [sportSelection, setSportSelection] = useState<OutliersTrendsSport[]>([]);
-  const [subject, setSubject] = useState<OutliersTrendsSubject>('all');
-  const [matchupSelection, setMatchupSelection] = useState<OutliersTrendsMatchupFilter[]>([]);
+  const [sportSelection, setSportSelection] = useState<OutliersTrendsSport[]>(start.sports);
+  const [subject, setSubject] = useState<OutliersTrendsSubject>(start.subject);
+  const [matchupSelection, setMatchupSelection] = useState<OutliersTrendsMatchupFilter[]>(start.games);
+  const [query, setQuery] = useState(start.query);
+  const [market, setMarket] = useState(start.market);
+  const [sort, setSort] = useState(start.sort);
+  const [sheet, setSheet] = useState<'sort' | 'games' | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!limited && !locked) Object.assign(kept, { sports: sportSelection, subject, games: matchupSelection, query, market, sort });
+  }, [limited, locked, sportSelection, subject, matchupSelection, query, market, sort]);
 
   const sports = useMemo(() => activeSportsFor(sportSelection), [sportSelection]);
   const { bySport, isLoading, isError, refetch } = useOutliersTrendsMulti(sports);
@@ -165,6 +158,7 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
       setSubject(allowed[0]);
     }
     setMatchupSelection([]);
+    setMarket('');
   };
 
   // Filter each slate on its own terms (the line/subject rules are sport-specific),
@@ -179,9 +173,17 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
         matchupIdsForSport(matchupSelection, d.sport),
       ).map((card) => ({ ...card, sport: d.sport })),
     );
-    merged.sort((a, b) => b.trendValue - a.trendValue || b.trendSampleN - a.trendSampleN);
-    return buildMarketSections(merged, undefined, limited);
-  }, [bySport, subject, matchupSelection, limited]);
+    const words = normalizeName(query).split(' ').filter(Boolean);
+    const found = words.length ? merged.filter((card) => {
+      const game = bySport.find((d) => d.sport === card.sport)?.games.find((item) => item.id === card.gameId);
+      const text = normalizeName([card.subjectName, card.teamAbbr, card.matchupLabel, card.betTypeLabel, game?.awayTeam, game?.homeTeam].filter(Boolean).join(' '));
+      return words.every((word) => text.includes(word));
+    }) : merged;
+    found.sort((a, b) => (sort === 'sample'
+      ? b.trendSampleN - a.trendSampleN || b.trendValue - a.trendValue
+      : b.trendValue - a.trendValue || b.trendSampleN - a.trendSampleN));
+    return buildMarketSections(found, undefined, limited);
+  }, [bySport, subject, matchupSelection, limited, query, sort]);
 
   // Keyed by sport-qualified id — raw game ids aren't unique across merged slates.
   const gamesById = useMemo(() => {
@@ -206,11 +208,10 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
     return gameTotalIndex >= 0 ? sections.slice(0, gameTotalIndex + 1) : sections.slice(0, 3);
   }, [limited, sections]);
   const subjects = allowedSubjectsForSports(sports);
-  const subjectOptions: HeroFilterPillOption<OutliersTrendsSubject>[] = subjects.map((s) => ({
-    value: s,
-    label: OUTLIERS_SUBJECT_LABELS[s],
-    icon: subjectIcon(s),
-  }));
+  const openMarket = sections.some((section) => section.marketKey === market) ? market : '';
+  const shownSections = openMarket ? sections.filter((section) => section.marketKey === openMarket) : previewSections;
+  // Narrowing the board is a question about trends, so the slate-wide bands step aside.
+  const narrowed = !limited && Boolean(query.trim() || openMarket || matchupSelection.length || (subject !== 'all' && subject !== subjects[0]));
 
   const matchupOptions = useMemo(
     () =>
@@ -226,6 +227,7 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
   );
 
   const quickNavItems = useMemo<OutliersQuickNavItem[]>(() => {
+    if (narrowed) return shownSections.map((section) => ({ id: `outliers-market-${section.marketKey}`, label: section.title }));
     const items: OutliersQuickNavItem[] = [
       { id: 'outliers-matchups', label: "Today's Matchups" },
       { id: 'outliers-top-agent-picks', label: 'Top Agent Picks' },
@@ -234,56 +236,30 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
     if (includesMlb) items.push({ id: 'outliers-props-cheats', label: 'Props Cheats' });
     items.push(...sections.map((section) => ({ id: `outliers-market-${section.marketKey}`, label: section.title })));
     return items;
-  }, [includesMlb, parlay.slateLoading, parlay.isError, parlay.slateTickets.length, sections]);
+  }, [includesMlb, parlay.slateLoading, parlay.isError, parlay.slateTickets.length, sections, narrowed, shownSections]);
 
-  return (
-    <div className={limited ? 'min-w-0' : 'grid min-w-0 items-start gap-5 lg:grid-cols-[176px_minmax(0,1fr)] xl:gap-6 xl:grid-cols-[188px_minmax(0,1fr)]'}>
+  const ready = !isLoading;
+  useLayoutEffect(() => {
+    if (ready && !limited && scrollRef.current) scrollRef.current.scrollTop = kept.top;
+  }, [ready, limited]);
+
+  const reset = () => {
+    setSubject(sports.length ? allowedSubjectsForSports(sports)[0] : 'all');
+    setMatchupSelection([]);
+    setMarket('');
+  };
+  const plain = !narrowed || (!openMarket && !matchupSelection.length && (subject === 'all' || subject === subjects[0]));
+  const flipMarket = (key: string) => setMarket(openMarket === key ? '' : key);
+  const pills = activeFirst([
+    ...subjects.slice(1).map((value) => ({ key: value as string, label: OUTLIERS_SUBJECT_LABELS[value], on: subject === value, press: () => setSubject(subject === value ? subjects[0] : value) })),
+    { key: 'games', label: matchupSelection.length === 1 ? matchupOptions.find((option) => option.value === matchupSelection[0])?.label ?? '1 game' : matchupSelection.length ? `${matchupSelection.length} games` : 'Matchup', on: matchupSelection.length > 0, press: () => setSheet('games') },
+    ...sections.map((section) => ({ key: section.marketKey, label: section.title, on: openMarket === section.marketKey, press: () => flipMarket(section.marketKey) })),
+  ]);
+
+  const board = (
+    <div className={limited ? 'min-w-0' : 'wps-board'}>
       {!limited && <OutliersQuickNav items={quickNavItems} />}
       <div className="flex min-w-0 flex-col gap-6">
-      {/* Filter pills */}
-      <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-transparent">
-        <HeroMultiFilterPill
-          icon={sportFilterIcon(sportSelection)}
-          allLabel="All Sports"
-          noun="sports"
-          options={OUTLIERS_SPORTS.map((s) => ({
-            value: s,
-            label: OUTLIERS_SPORT_LABELS[s],
-            icon: sportIcon(s),
-          }))}
-          values={sportSelection}
-          onChange={handleSportChange}
-        />
-        {!limited && hasData && subjects.length > 1 && (
-          <HeroFilterPill
-            icon={subjectIcon(subject)}
-            label={OUTLIERS_SUBJECT_LABELS[subject]}
-            options={subjectOptions}
-            value={subject}
-            // Wrapped, not `onChange={setSubject}`: a Dispatch<SetStateAction<T>>
-            // accepts `T | ((prev) => T)`, so inferring FilterPill's `T extends
-            // string` from it picks up a function type and collapses T to `string`.
-            onChange={(value) => setSubject(value)}
-          />
-        )}
-        {!limited && hasData && (
-          <HeroMultiFilterPill
-            icon={<LayoutGrid />}
-            allLabel="All games"
-            noun="games"
-            options={matchupOptions}
-            values={matchupSelection}
-            onChange={setMatchupSelection}
-          />
-        )}
-        {/* The trend window differs by sport, so only claim one when a single sport is pinned. */}
-        {hasData && !multiSport && (
-          <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {sports[0] === 'nfl' || sports[0] === 'ncaaf' ? 'This week' : 'Today'}
-          </span>
-        )}
-      </div>
-
       {!hasData ? (
         <ComingSoonCard
           label={sportSelection.map((s) => OUTLIERS_SPORT_LABELS[s]).join(' and ')}
@@ -291,18 +267,18 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
       ) : (
         <>
           {/* Always the first band — the slate is the page's anchor. */}
-          <TodaysMatchupsGrid
+          {!narrowed && <TodaysMatchupsGrid
             sports={sports}
             gamesBySport={gamesBySport}
             slateLoading={isLoading}
             landingPreview={limited}
             sectionId={limited ? undefined : 'outliers-matchups'}
-          />
+          />}
 
-          <TopAgentPicksRail maxItems={limited ? 3 : undefined} sectionId={limited ? undefined : 'outliers-top-agent-picks'} />
+          {!narrowed && <TopAgentPicksRail maxItems={limited ? 3 : undefined} sectionId={limited ? undefined : 'outliers-top-agent-picks'} />}
 
           {/* MLB-only premium bands — hidden entirely when MLB is out of scope (no data). */}
-          {includesMlb && (
+          {includesMlb && !narrowed && (
             <ParlayGodSection
               tickets={limited ? parlay.slateTickets.slice(0, 3) : parlay.slateTickets}
               isLoading={parlay.slateLoading}
@@ -311,7 +287,7 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
               sectionId={limited ? undefined : 'outliers-parlay-god'}
             />
           )}
-          {includesMlb && (
+          {includesMlb && !narrowed && (
             <PropsCheatsSection
               tickets={limited ? parlay.propsTickets.slice(0, 3) : parlay.propsTickets}
               isLoading={parlay.propsLoading}
@@ -325,9 +301,9 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
           ) : isError ? (
             <ErrorCard onRetry={refetch} />
           ) : sections.length === 0 ? (
-            <EmptyCard />
+            <EmptyCard onReset={narrowed ? () => { setQuery(''); reset(); } : undefined} />
           ) : (
-            previewSections.map((section) => (
+            shownSections.map((section) => (
               <MarketSection key={section.marketKey} section={section} gamesById={gamesById} maxCards={limited ? 6 : undefined} landingPreview={limited} sectionId={limited ? undefined : `outliers-market-${section.marketKey}`} />
             ))
           )}
@@ -352,6 +328,50 @@ export function OutliersDashboard({ limited = false }: { limited?: boolean }) {
       </div>
     </div>
   );
+  if (limited) return board;
+
+  const sportLabel = sportSelection.length === 0 ? 'All sports' : sportSelection.length === 1 ? OUTLIERS_SPORT_LABELS[sportSelection[0]] : `${sportSelection.length} sports`;
+  const sportOptions = OUTLIERS_SPORTS.map((value) => ({ value, label: OUTLIERS_SPORT_LABELS[value] }));
+  return (
+    <div className="wps">
+      <div ref={scrollRef} className="wps-scroll wps-wide h-full" onScroll={(event) => { if (!locked) kept.top = event.currentTarget.scrollTop; }}>
+        <SurfaceHeader title="Outliers" />
+        {locked ? (
+          <div className="relative min-h-[520px] overflow-hidden">
+            <div {...{ inert: '' }} aria-hidden className="select-none opacity-45 blur-[6px]">{board}</div>
+            <div className="absolute inset-0 z-20 px-4 pt-20">{locked}</div>
+          </div>
+        ) : (
+          <>
+            <FeedControls query={query} onQuery={setQuery} placeholder="Search teams, players…" onSort={() => setSheet('sort')} sorted={sort !== 'strongest' || Boolean(openMarket)}>
+              <MenuPill label={sportLabel} value={sportSelection.length === 1 ? sportSelection[0] : ''} options={[{ value: '', label: 'All sports' }, ...sportOptions]} onChange={(value) => handleSportChange(value ? [value as OutliersTrendsSport] : [])} />
+              <Pill all on={plain} onClick={reset}>All</Pill>
+              {pills.map((pill) => <Pill key={pill.key} on={pill.on} onClick={pill.press}>{pill.label}</Pill>)}
+            </FeedControls>
+            {board}
+          </>
+        )}
+      </div>
+      <Sheet menu open={sheet === 'sort'} onOpenChange={(open) => setSheet(open ? 'sort' : null)} title="Sort and filter">
+        <SheetChoices label="Sort" options={SORTS} value={sort} onChange={setSort} />
+        <SheetToggles label="Leagues" options={sportOptions} values={sportSelection} onChange={(values) => handleSportChange(values as OutliersTrendsSport[])} foot="Leave all of them off to see every league." />
+        {sections.length > 0 && <SheetChoices label="Pick types" options={[{ value: '', label: 'All types' }, ...sections.map((section) => ({ value: section.marketKey, label: section.title }))]} value={openMarket} onChange={setMarket} />}
+        <button type="button" className="wps-btn is-wide" style={{ marginTop: 20 }} onClick={() => { handleSportChange([]); reset(); setQuery(''); setSort('strongest'); }}>Reset filters</button>
+      </Sheet>
+      <Sheet menu open={sheet === 'games'} onOpenChange={(open) => setSheet(open ? 'games' : null)} title="Matchups">
+        {matchupOptions.length === 0 && <p className="wps-empty">No games on the board.</p>}
+        {bySport.filter((slate) => slate.games.length).map((slate) => (
+          <SheetToggles
+            key={slate.sport}
+            label={OUTLIERS_SPORT_LABELS[slate.sport]}
+            options={slate.games.map((game) => ({ value: matchupKey(slate.sport, game.id), label: gameLabel(game) }))}
+            values={matchupSelection}
+            onChange={setMatchupSelection}
+          />
+        ))}
+      </Sheet>
+    </div>
+  );
 }
 
 function MarketSection({
@@ -371,6 +391,7 @@ function MarketSection({
   // Controls live in the header, so the rail owns no chrome of its own.
   const cards = maxCards ? section.cards.slice(0, maxCards) : section.cards;
   const rail = useHorizontalRail(cards.length);
+  const drawn = useDrawnCards(rail.ref, cards.length);
 
   return (
     <section id={sectionId} className="group scroll-mt-24 flex min-w-0 flex-col gap-2.5">
@@ -393,14 +414,15 @@ function MarketSection({
       />
       <HorizontalCardRail rail={rail} className="scrollbar-transparent">
         {cards.map((card, index) => (
-          <div key={`${card.sport}:${card.id}`} className="relative shrink-0 snap-start overflow-hidden rounded-[22px]">
-            <div className={landingPreview && index >= 3 ? 'pointer-events-none select-none blur-[4px] brightness-75' : undefined} aria-hidden={landingPreview && index >= 3 ? true : undefined}>
+          <div key={`${card.sport}:${card.id}`} className="relative h-[240px] w-[300px] shrink-0 snap-start overflow-hidden rounded-[22px]">
+            {/* Every slot keeps its size, so scrolling, arrows and section links work before a card is drawn. */}
+            {index < drawn && <div className={landingPreview && index >= 3 ? 'pointer-events-none select-none blur-[4px] brightness-75' : undefined} aria-hidden={landingPreview && index >= 3 ? true : undefined}>
               <OutliersTrendCard
                 card={card}
                 sport={card.sport}
                 game={gamesById.get(matchupKey(card.sport, card.gameId))}
               />
-            </div>
+            </div>}
             {landingPreview && index >= 3 && (
               <Link to="/account" aria-label={`Sign in to unlock more ${section.title} outliers`} className="absolute inset-0 z-10 grid place-items-center bg-background/15 backdrop-blur-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <span className="grid size-10 place-items-center rounded-full border border-white/20 bg-black/70 text-white shadow-lg"><Lock className="size-4" /></span>
@@ -447,15 +469,13 @@ function ComingSoonCard({ label }: { label: string }) {
   );
 }
 
-function EmptyCard() {
+function EmptyCard({ onReset }: { onReset?: () => void }) {
   return (
-    <GlassCard className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-      <LayoutGrid className="h-8 w-8 text-muted-foreground" />
-      <p className="text-base font-semibold text-foreground">No trends match</p>
-      <p className="max-w-sm text-[13px] text-muted-foreground">
-        Try a different matchup or subject — or check back when the slate fills in.
-      </p>
-    </GlassCard>
+    <div className="wps-empty">
+      <strong>No trends match</strong>
+      <p>{onReset ? 'No trend fits that search and those filters.' : 'Check back when the slate fills in.'}</p>
+      {onReset && <button type="button" className="wps-btn" onClick={onReset}>Clear filters</button>}
+    </div>
   );
 }
 

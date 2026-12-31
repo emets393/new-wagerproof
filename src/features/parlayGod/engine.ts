@@ -3,8 +3,8 @@
 // Builds Parlay God legs + tickets from the MLB trends bundle and the
 // player-props slate. UI-free — the hook feeds it data and memoizes the output.
 // Rules validated against live data in .context/parlay_god_demo.py before the
-// Swift port; keep the three in sync if a tunable moves. NFL prop legs are
-// intentionally NOT ported (out of scope this phase — matchup-widget only on iOS).
+// Swift port; keep the three in sync if a tunable moves. NFL prop legs live in
+// `nflPropLegs.ts` and only feed the game page's same-game card.
 import type {
   MLBTrendsSlateBundle,
   OutliersTrendsGame,
@@ -70,14 +70,14 @@ export function combinedOddsText(legs: ParlayLeg[]): string {
   return americanText(decimal);
 }
 
-function oddsOk(odds: number | null | undefined): boolean {
+export function oddsOk(odds: number | null | undefined): boolean {
   if (odds === null || odds === undefined) return false;
   return odds >= ODDS_FLOOR;
 }
 
 // MARK: - Leg construction
 
-interface LegInput {
+export interface LegInput {
   kind: ParlayLeg['kind'];
   category: ParlayGodCategory;
   gameKey: string;
@@ -95,10 +95,11 @@ interface LegInput {
   backedTeamAbbr?: string | null;
   totalsFamily?: string | null;
   totalsSide?: string | null;
+  prop?: ParlayLeg['prop'];
 }
 
 /** Mirrors the Swift `ParlayLeg.init` — derives the stable id from its fields. */
-function makeLeg(input: LegInput): ParlayLeg {
+export function makeLeg(input: LegInput): ParlayLeg {
   return {
     id: `${input.category}|${input.gameKey}|${input.subject}|${input.betText}`,
     kind: input.kind,
@@ -118,6 +119,7 @@ function makeLeg(input: LegInput): ParlayLeg {
     backedTeamAbbr: input.backedTeamAbbr ?? null,
     totalsFamily: input.totalsFamily ?? null,
     totalsSide: input.totalsSide ?? null,
+    ...(input.prop && { prop: input.prop }),
   };
 }
 
@@ -651,6 +653,8 @@ export function assemble(pool: ParlayLeg[], opts: AssembleOptions): ParlayLeg[] 
 
 function conflicts(a: ParlayLeg, b: ParlayLeg): boolean {
   if (a.gameKey !== b.gameKey) return false;
+  // Two reads on one player's stat are alternatives, never two legs of a ticket.
+  if (a.prop && b.prop && a.prop.playerId === b.prop.playerId && a.marketKey === b.marketKey) return true;
   if (a.totalsFamily !== null && a.totalsFamily === b.totalsFamily && a.totalsSide !== b.totalsSide) {
     return true;
   }

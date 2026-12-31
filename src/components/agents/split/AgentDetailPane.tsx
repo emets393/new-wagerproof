@@ -1,80 +1,82 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, Lock, Settings, Share } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
-import { Bot, Lock } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { GlassCard, SkeletonBlock, SkeletonCircle, TeamAura, WidgetCard } from '@/components/ios';
-import { AgentGenerationTerminal, AgentPerformanceCharts, AgentRecentActivity } from '@/components/agents';
-import { AgentDetailHero } from './AgentDetailHero';
-import { AgentPicksSection, AgentTodaysPicksSection, type AgentHistoryItem } from './AgentPicksSection';
+import { AgentGenerationTerminal } from '@/components/agents';
 import { AgentPickFeedbackCard } from '@/components/agents/AgentPickFeedbackCard';
-import { useAgent, useAgentPicks, useAgentParlays } from '@/hooks/useAgents';
+import { useAuth } from '@/contexts/AuthContext';
+import { etDate } from '@/features/watchlist/bet';
+import { AgentSwarmCard, swarmHeading } from '@/features/agentSwarm/AgentSwarmCard';
+import { useAgentSwarm } from '@/features/agentSwarm/useAgentSwarm';
 import { useAgentEntitlements } from '@/hooks/useAgentEntitlements';
 import { useAgentFollow } from '@/hooks/useAgentFollow';
-import { useAuth } from '@/contexts/AuthContext';
-import { getAgentColorPair, DEFAULT_AGENT_COLOR } from '@/utils/agentColors';
-import { BarChart3 } from 'lucide-react';
+import { useAgentRecords } from '@/hooks/useAgentRecords';
+import { useAgent, useAgentParlays, useAgentPicks } from '@/hooks/useAgents';
+import { DEFAULT_AGENT_COLOR, getAgentColorPair } from '@/utils/agentColors';
+import { AgentDetailHero } from './AgentDetailHero';
+import type { FeedPick } from '@/features/picks/buildPicks';
+import { recordTicket, type AgentHistoryItem } from './AgentPicksSection';
+import { AgentTickets } from './AgentRecordPanels';
+import { AgentResults } from './AgentResults';
+import { AgentTimeline } from './AgentTimeline';
 import type { AgentGenerationState } from './generationState';
+import { agentMessage } from './agentStatus';
+import { historyId, TicketDetailPane } from './TicketDetailPane';
 
 interface AgentDetailPaneProps {
   agentId: string | null;
   generation?: AgentGenerationState;
   onGenerate: (agentId: string) => void;
-  onClearSelection: () => void;
-  selectedTicketId: string | null;
-  onSelectTicket: (item: AgentHistoryItem, accent?: string) => void;
+  /** Phones go back to the list; desktop shows the list beside the profile. */
+  onBack: () => void;
+  /** A pick id, parlay id or parlay-leg id from the URL. */
+  ticketId: string | null;
+  onOpenTicket: (id: string) => void;
+  onCloseTicket: () => void;
+  onToggleActive: (agentId: string, on: boolean) => void;
+  togglePending: boolean;
+  /** Finds the Picks row carrying one of these tickets. */
+  pickFor: (ticketIds: string[]) => FeedPick | null;
 }
 
-function HeroSkeleton() {
+type Tab = 'picks' | 'performance' | 'activity';
+const TABS: Array<{ value: Tab; label: string }> = [
+  { value: 'picks', label: 'Picks' }, { value: 'performance', label: 'Performance' }, { value: 'activity', label: 'Activity' },
+];
+
+const parlayDate = (parlay: { target_date?: string | null; created_at: string }) => parlay.target_date ?? parlay.created_at.slice(0, 10);
+
+function Upsell({ children }: { children: string }) {
+  const navigate = useNavigate();
   return (
-    <GlassCard className="p-5">
-      <div className="flex items-start gap-4">
-        <SkeletonCircle diameter={72} />
-        <div className="flex-1 space-y-2">
-          <SkeletonBlock width={180} height={20} />
-          <SkeletonBlock width={120} height={12} />
-          <SkeletonBlock width={220} height={12} />
-        </div>
-        <div className="grid w-[240px] grid-cols-2 gap-2">
-          {Array.from({ length: 4 }, (_, i) => (
-            <SkeletonBlock key={i} height={54} radius={16} />
-          ))}
-        </div>
-      </div>
-    </GlassCard>
+    <div className="wps-empty">
+      <Lock size={24} aria-hidden />
+      <strong>{children}</strong>
+      <button type="button" className="wps-btn is-prominent" onClick={() => navigate('/account')}>Upgrade to Pro</button>
+    </div>
   );
 }
 
-/**
- * Right pane of the /agents split view — unifies the legacy AgentDetail
- * (owner) and PublicAgentDetail pages: ownership is resolved client-side
- * (RLS already permits reading any public agent by id).
- */
-export function AgentDetailPane({
-  agentId,
-  generation,
-  onGenerate,
-  onClearSelection,
-  selectedTicketId,
-  onSelectTicket,
-}: AgentDetailPaneProps) {
+/** Owner and public profile in one: RLS already lets anyone read a public agent by id. */
+export function AgentDetailPane(props: AgentDetailPaneProps) {
+  const { agentId, generation, ticketId, onGenerate, onOpenTicket } = props;
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [tab, setTab] = useState<Tab>('picks');
   const { data: agent, isLoading } = useAgent(agentId ?? undefined);
   const { canViewAgentPicks } = useAgentEntitlements();
 
   const isOwner = !!agent && agent.user_id === user?.id;
   const canSeePicks = canViewAgentPicks || isOwner;
+  const readableId = canSeePicks ? agentId ?? undefined : undefined;
   const follow = useAgentFollow(agentId ?? undefined, { enabled: !!agent && !isOwner });
-  const { data: picks = [], isFetching: picksFetching } = useAgentPicks(
-    canSeePicks ? agentId ?? undefined : undefined,
-  );
-  const { data: parlays = [], isFetching: parlaysFetching } = useAgentParlays(
-    canSeePicks ? agentId ?? undefined : undefined,
-  );
+  const { data: picks = [], isFetching: picksFetching, isLoading: picksLoading } = useAgentPicks(readableId);
+  const { data: parlays = [], isFetching: parlaysFetching, isLoading: parlaysLoading } = useAgentParlays(readableId);
+  const { data: records } = useAgentRecords(readableId ? [readableId] : []);
+  const swarm = useAgentSwarm(agent?.preferred_sports ?? [], isOwner && tab === 'picks' && !ticketId);
   const toastedGenerationRef = useRef(false);
 
+  useEffect(() => setTab('picks'), [agentId]);
   useEffect(() => {
     if (generation?.status === 'generating') {
       toastedGenerationRef.current = false;
@@ -83,136 +85,149 @@ export function AgentDetailPane({
     if (generation?.status !== 'success' || toastedGenerationRef.current) return;
     if (picksFetching || parlaysFetching) return;
     toastedGenerationRef.current = true;
-    const now = new Date();
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const hasTodayPick = picks.some((pick) => pick.game_date === today);
-    const hasTodayOrWeekParlay = parlays.some((parlay) => {
-      const date = parlay.target_date ?? parlay.created_at.slice(0, 10);
-      return date === today || (parlay as { scope?: string }).scope === 'weekly';
-    });
-    if (!hasTodayPick && !hasTodayOrWeekParlay) {
-      toast.message('No picks to display for today or this week.');
-    }
+    const today = etDate();
+    const hasOpenPick = picks.some((pick) => pick.game_date >= today)
+      || parlays.some((parlay) => parlayDate(parlay) >= today || (parlay as { scope?: string }).scope === 'weekly');
+    if (!hasOpenPick) toast.message('No picks to display for today or this week.');
   }, [generation?.status, picks, parlays, picksFetching, parlaysFetching]);
 
-  if (!agentId) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <Bot className="h-9 w-9 text-muted-foreground/50" />
-          <p className="text-sm font-semibold text-muted-foreground">
-            Select an agent to see its profile and picks
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const items = useMemo<AgentHistoryItem[]>(() => [
+    ...picks.map((pick) => ({ kind: 'pick' as const, date: pick.game_date, createdAt: pick.created_at, pick })),
+    ...parlays.map((parlay) => ({ kind: 'parlay' as const, date: parlayDate(parlay), createdAt: parlay.created_at, parlay })),
+  ].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [picks, parlays]);
 
-  if (isLoading) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-3 p-4">
-        <HeroSkeleton />
-      </div>
-    );
-  }
+  const ticket = ticketId
+    ? items.find((item) => (item.kind === 'pick' ? item.pick.id === ticketId : item.parlay.id === ticketId || item.parlay.legs.some((leg) => leg.id === ticketId)))
+    : undefined;
+  const viewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ticketId) viewed.current = null;
+    if (!ticket || !agent || !canSeePicks || viewed.current === ticketId) return;
+    viewed.current = ticketId;
+    recordTicket(ticket, isOwner ? 'own' : follow.isFollowing ? 'followed' : 'public');
+  }, [ticketId, ticket, agent, canSeePicks, isOwner, follow.isFollowing]);
 
+
+  const bar = (
+    <div className="wps-toolbar">
+      <button
+        type="button"
+        className="wps-round wps-back"
+        aria-label="Back to agents"
+        onClick={props.onBack}
+      ><ChevronLeft size={22} /></button>
+      {agent && (
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          {agent.is_public && (
+            <button
+              type="button"
+              className="wps-round"
+              aria-label="Copy link to this agent"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`${window.location.origin}/agents?selected=${agent.id}`);
+                  toast.success('Link copied');
+                } catch { toast.error('Couldn’t copy the link'); }
+              }}
+            ><Share size={18} /></button>
+          )}
+          {isOwner && <button type="button" className="wps-round" aria-label="Agent settings" onClick={() => navigate(`/agents/${agent.id}/settings`)}><Settings size={19} /></button>}
+        </span>
+      )}
+    </div>
+  );
+
+  if (!agentId) return <div className="wps-empty"><strong>Select an agent</strong><p>Its profile and picks open here.</p></div>;
+  if (isLoading) return <>{bar}<div className="wps-column" aria-hidden><div className="wps-skeleton" style={{ height: 220 }} /><div className="wps-skeleton" /></div></>;
   if (!agent) {
+    return <>{bar}<div className="wps-empty"><Lock size={24} aria-hidden /><strong>Agent not found or private</strong><button type="button" className="wps-btn" onClick={props.onBack}>Back to agents</button></div></>;
+  }
+
+  const [primary] = getAgentColorPair(agent.avatar_color || DEFAULT_AGENT_COLOR);
+  const loading = picksLoading || parlaysLoading;
+  const today = etDate();
+  const ranToday = Boolean(agent.last_generated_at && etDate(new Date(agent.last_generated_at)) === today);
+  const running = generation?.status === 'generating';
+  const hasOpenTickets = items.some((item) => (item.kind === 'pick' ? item.pick.result : item.parlay.result) === 'pending' && item.date >= today);
+  // One line once there are tickets to read or a review is under way. Otherwise the full card carries the review button.
+  const swarmCompact = running || hasOpenTickets;
+  const tint = { '--tint': primary } as React.CSSProperties;
+
+  if (ticketId && (ticket || loading)) {
+    const ids = !ticket ? [] : ticket.kind === 'pick' ? [ticket.pick.id] : [ticket.parlay.id, ...ticket.parlay.legs.map((leg) => leg.id)];
+    if (!ticket) return <div style={tint}>{bar}<div className="wps-skeleton" /></div>;
+    // Open tickets page among themselves. A settled one pages through the results.
+    const settled = (item: AgentHistoryItem) => (item.kind === 'pick' ? item.pick.result : item.parlay.result) !== 'pending';
+    const isOpen = (item: AgentHistoryItem) => !settled(item) && item.date >= etDate();
+    const deck = isOpen(ticket) ? items.filter(isOpen) : settled(ticket) ? items.filter(settled) : [ticket];
     return (
-      <div className="flex h-full items-center justify-center p-4">
-        <GlassCard className="flex flex-col items-center gap-3 px-8 py-10 text-center">
-          <Lock className="h-7 w-7 text-muted-foreground" />
-          <p className="text-sm font-semibold text-foreground">Agent not found or private</p>
-          <Button variant="outline" size="sm" className="rounded-full" onClick={onClearSelection}>
-            Back to list
-          </Button>
-        </GlassCard>
+      <div style={tint}>
+        <TicketDetailPane item={ticket} deck={deck} accent={primary} agent={agent} pick={props.pickFor([historyId(ticket), ...ids])} onOpen={onOpenTicket} onClose={props.onCloseTicket} />
       </div>
     );
   }
-
-  const [primary, secondary] = getAgentColorPair(agent.avatar_color || DEFAULT_AGENT_COLOR);
-  const showTerminal = isOwner && generation && generation.status !== 'idle';
 
   return (
-    <div className="relative h-full overflow-y-auto">
-      {/* Same team-color aura the /games detail pane uses, seeded from the
-          agent's two-tone color pair instead of two team colors. */}
-      <TeamAura awayColor={primary} homeColor={secondary} />
-
-      <motion.div
-        key={agent.id}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25 }}
-        className="relative mx-auto max-w-3xl space-y-3 p-4 pb-10"
-      >
+    <div style={tint}>
+      {bar}
+      <div className="wps-column">
+        {ticketId && <p className="wps-dim" role="status" style={{ textAlign: 'center' }}>That ticket is no longer available.</p>}
         <AgentDetailHero
           agent={agent}
           isOwner={isOwner}
-          canSeeNetUnits={canSeePicks}
+          canSeePicks={canSeePicks}
+          grade={records?.[agent.id]?.grade}
+          message={isOwner && !loading ? agentMessage({ agent, picks, generation, today, ran: ranToday }) : null}
           isFollowing={follow.isFollowing}
           followPending={follow.togglePending}
           onToggleFollow={follow.toggleFollow}
-          onGenerate={() => onGenerate(agent.id)}
-          generateDisabled={generation?.status === 'generating'}
-          onOpenSettings={() => navigate(`/agents/${agent.id}/settings`)}
+          onToggleAutopilot={(on) => props.onToggleActive(agent.id, on)}
+          togglePending={props.togglePending}
           onCopyBuild={() => navigate(`/agents/create?copy=${agent.id}`)}
         />
-
-        {showTerminal && (
-          <AgentGenerationTerminal
-            status={generation.status}
-            errorMessage={generation.error}
-            result={generation.result}
-            progress={generation.progress}
-            accent={primary}
-          />
+        {isOwner && generation && generation.status !== 'idle' && (
+          <AgentGenerationTerminal status={generation.status} errorMessage={generation.error} result={generation.result} progress={generation.progress} accent={primary} />
         )}
-
-        {/* Widgets render on the /games detail-pane slate surface (light mode)
-            via the shared tint vars, so both pages read as one product.
-            See src/features/games/detail/WIDGET_DESIGN.md. */}
-        <div className="space-y-3 [--widget-card-bg:rgba(241,245,249,0.92)] [--widget-card-border:rgba(15,23,42,0.1)]">
-          {canSeePicks && (
-            <AgentTodaysPicksSection
-              agentId={agent.id}
-              accent={primary}
-              selectedTicketId={selectedTicketId}
-              onSelectTicket={(item) => onSelectTicket(item, primary)}
-            />
-          )}
-
-          {canSeePicks ? (
-            <AgentPerformanceCharts agent={agent} />
-          ) : (
-            <WidgetCard
-              icon={<BarChart3 />}
-              title="Performance"
-              subtitle="How this agent's graded picks have paid out to date."
-            >
-              <div className="flex flex-col items-center gap-2 py-6">
-                <Lock className="h-6 w-6 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">
-                  Upgrade to Pro to view performance charts
-                </p>
-              </div>
-            </WidgetCard>
-          )}
-
-          <AgentRecentActivity agent={agent} />
-
-          <AgentPicksSection
-            agentId={agent.id}
-            canSeePicks={canSeePicks}
-            accent={primary}
-            selectedTicketId={selectedTicketId}
-            onSelectTicket={(item) => onSelectTicket(item, primary)}
-          />
-
-          <AgentPickFeedbackCard agent={agent} />
+        <div className="wps-tabs" role="tablist" aria-label="Agent profile">
+          {TABS.map((option) => (
+            <button key={option.value} type="button" role="tab" aria-selected={tab === option.value} onClick={() => setTab(option.value)}><span>{option.label}</span></button>
+          ))}
         </div>
-      </motion.div>
-
+        {tab === 'picks' && (canSeePicks ? (
+          <>
+            {isOwner && !loading && (
+              <AgentSwarmCard
+                key={`swarm-${agent.id}`}
+                agent={agent}
+                report={swarm.report}
+                loading={swarm.loading}
+                compact={swarmCompact}
+                repeat={ranToday}
+                onReview={() => onGenerate(agent.id)}
+                onReload={swarm.reload}
+              />
+            )}
+            <AgentTickets
+              key={agent.id}
+              items={items}
+              title={isOwner ? swarmHeading(swarm.report) : undefined}
+              today={today}
+              accent={primary}
+              loading={loading}
+              onOpen={onOpenTicket}
+              onRun={isOwner && swarmCompact ? () => onGenerate(agent.id) : undefined}
+              running={running}
+            />
+            {items.length > 0 && <AgentPickFeedbackCard agent={agent} picks={picks} parlays={parlays} />}
+          </>
+        ) : <Upsell>Agent picks are part of Pro</Upsell>)}
+        {tab === 'performance' && (canSeePicks ? (
+          loading ? <div className="wps-skeleton" style={{ margin: '22px 0', height: 200 }} aria-hidden />
+            : <AgentResults key={agent.id} agentId={agent.id} items={items} preferredSports={agent.preferred_sports} />
+        ) : <Upsell>Performance charts are part of Pro</Upsell>)}
+        {tab === 'activity' && (!canSeePicks ? <Upsell>Agent activity is part of Pro</Upsell> : loading ? <div className="wps-skeleton" style={{ margin: '22px 0' }} aria-hidden />
+          : <AgentTimeline key={agent.id} agent={agent} items={items} isOwner={isOwner} running={running} />)}
+      </div>
     </div>
   );
 }

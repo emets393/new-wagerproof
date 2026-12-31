@@ -44,7 +44,7 @@ const WORSE_CLASS = 'text-red-600 dark:text-red-300';
 
 /** Who has the advantage on a row, honoring 'lower is better' metrics. */
 export function rowWinner(row: TrendRowDef): 'away' | 'home' | null {
-  const { away, home } = row;
+  const { away = null, home = null } = row;
   const direction = row.direction ?? 'higher';
   if (away === null || home === null || away === home || direction === 'neutral') return null;
   const awayBetter = direction === 'higher' ? away > home : away < home;
@@ -96,7 +96,8 @@ function AdvantageRow({
   awayTeam: TeamRef;
   homeTeam: TeamRef;
 }) {
-  const { away, home } = row;
+  // A column the feed doesn't send arrives as undefined, which must read as "no data".
+  const { away = null, home = null } = row;
   const winner = rowWinner(row);
   const bothPresent = away !== null && home !== null;
 

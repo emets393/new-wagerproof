@@ -414,3 +414,10 @@ curl "https://clob.polymarket.com/prices-history?market=TOKEN_ID&interval=1h&fid
 | `src/components/PolymarketWidget.tsx` | Chart widget component |
 | `src/types/polymarket.ts` | TypeScript interfaces |
 | `supabase/functions/polymarket-proxy/` | CORS proxy Edge Function |
+
+## Web display rules (`src/services/polymarketService.ts`)
+
+- **Spreads are placed by the team in the question.** Polymarket names one team ("Spread: 76ers (-5.5)"), and it is often the home team. `spreadSide()` puts the price on that team. A spread whose team can't be matched is left out.
+- **Cached rows older than 24 hours are ignored** and the live lookup runs instead. Cache keys carry no date, so an old row can belong to an earlier meeting of the same teams.
+- Labels show the market's own number ("BUF −2.5", "Over 221.5"), which can differ from the sportsbook line.
+- Tests: `src/services/polymarketService.test.ts`.
