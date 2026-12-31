@@ -69,6 +69,26 @@ opening night to 2026-11-13. College rows for Nov 1–13 are featured-games-only
 there is no backfill because the capture-time columns are unrecoverable. NBA is a full slate
 either way.
 
+**Transient upstream failures are retried, and never cost the other leagues.**
+`fetch_json()` in `fetch_action.py` is the single retry path for both fetch shapes —
+football's week-based `get()` and basketball's date-based `get_date()`. Three attempts
+with doubling backoff on 5xx, connection resets and truncated bodies; ⛔ **fails FAST
+on 4xx**, because a 4xx is our own bad query (see the `bookIds` note) and hammering
+someone's API three times will not change the answer. Safe only because this is an
+idempotent READ — never wrap an INSERT in a blind retry.
+
+Why: Action Network answered **HTTP 504** at 2026-12-31T02:18Z and the bare `urlopen`
+raised straight out of the league loop, killing the run *after* nfl had written and
+*before* cfb/nba/ncaab ran. Three leagues lost an hour to someone else's gateway, at
+1 failure in 60 runs. A league still unreachable after retries is now collected and
+resolved after the loop so its siblings keep their capture, and it is **always
+fatal** — an empty board is data ("no games today"), a 504 is the absence of data, and
+the two must never read the same way.
+
+⛔ The retry lives in ONE place deliberately. `get_date()` used to carry its own bare
+`urlopen`, so the first cut of this fix covered football only and left basketball
+equally exposed. It was caught because the test counts upstream calls *per path*.
+
 **It fails loud, without crying wolf.** Games-but-no-rows exits non-zero rather than writing
 blanks — see the `bookIds` note in `fetch_action.py`, where a bad query returns games with
 `markets: {}`, no odds and no error. Two cases are NOT that defect. A date too far out for
