@@ -12,7 +12,7 @@ import { HEADER_SOCIALS } from "@/lib/socialLinks";
 // Set constants
 const NAV_RADIUS = "1.2rem";
 const BTN_RADIUS = "0.9rem";
-const NavBar = () => {
+const NavBar = ({ onAccountClick }: { onAccountClick?: () => void }) => {
   const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   const [scrolled, setScrolled] = React.useState(false);
   React.useEffect(() => {
@@ -106,7 +106,7 @@ const NavBar = () => {
                   Press Kit
               </Button>
             </Link>
-            <Link to="/account">
+            <Link to="/account" onClick={onAccountClick}>
               <MovingBorderButton
                 borderRadius={BTN_RADIUS}
                 containerClassName="h-[2.3rem] w-auto"
@@ -118,7 +118,7 @@ const NavBar = () => {
                   <span className="md:hidden px-3">Sign In</span>
               </MovingBorderButton>
             </Link>
-            <button className="md:hidden p-2 rounded-md text-gray-700 dark:text-gray-200 hover:text-honeydew-600 dark:hover:text-honeydew-400 focus:outline-none" style={{
+            <button aria-label={isMenuOpen ? "Close navigation" : "Open navigation"} aria-expanded={isMenuOpen} className="md:hidden p-2 rounded-md text-gray-700 dark:text-gray-200 hover:text-honeydew-600 dark:hover:text-honeydew-400 focus:outline-none" style={{
             borderRadius: borderRadius
           }} onClick={() => setIsMenuOpen(!isMenuOpen)}>
               {isMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}

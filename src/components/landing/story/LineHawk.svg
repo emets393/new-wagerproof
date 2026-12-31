@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-54 -54 108 108">
+  <defs>
+    <clipPath id="clip"><use href="#head" /></clipPath>
+  </defs>
+  <path id="head" fill="#3B82F6" />
+  <path id="eyes" fill="white" clip-path="url(#clip)" />
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2=".35" y2="1">
+      <stop stop-color="#c5f2ff" stop-opacity=".35" />
+      <stop offset=".58" stop-color="#8ad6ff" stop-opacity=".075" />
+      <stop offset="1" stop-color="#cafaff" stop-opacity=".21" />
+    </linearGradient>
+    <linearGradient id="ink" x2="0" y2="1">
+      <stop stop-color="#243454" />
+      <stop offset=".16" stop-color="#101c31" />
+      <stop offset="1" stop-color="#071325" />
+    </linearGradient>
+    <path
+      id="rim"
+      d="M3.2 -5 C4 -12 10 -14.6 18.2 -14.6 Q31.1 -14.6 30.8 -6.7 C30.3 7.4 26.1 14.2 16.4 14.2 C7.8 14.2 2.7 7 3.2 -5Z"
+    />
+    <g id="pair">
+      <use href="#rim" />
+      <use href="#rim" transform="scale(-1 1)" />
+    </g>
+    <clipPath id="lensClip">
+      <path
+        d="M3.2 -5 C4 -12 10 -14.6 18.2 -14.6 Q31.1 -14.6 30.8 -6.7 C30.3 7.4 26.1 14.2 16.4 14.2 C7.8 14.2 2.7 7 3.2 -5Z"
+      />
+      <path
+        transform="scale(-1 1)"
+        d="M3.2 -5 C4 -12 10 -14.6 18.2 -14.6 Q31.1 -14.6 30.8 -6.7 C30.3 7.4 26.1 14.2 16.4 14.2 C7.8 14.2 2.7 7 3.2 -5Z"
+      />
+    </clipPath>
+    <path
+      id="sparkle"
+      d="M0 -10C1.2 -2.5 2 -1.7 8 0C2 1.6 1.2 2.5 0 10C-1.2 2.5 -2 1.6 -8 0C-2 -1.7 -1.2 -2.5 0 -10Z"
+    />
+  </defs>
+  <g
+    id="specs"
+    style="display: none"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <g clip-path="url(#clip)">
+      <path id="arms" stroke-width="3.6" stroke="#101b31" fill="none" />
+    </g>
+    <g id="front">
+      <use href="#pair" fill="url(#glass)" />
+      <g clip-path="url(#lensClip)">
+        <path
+          id="reflection"
+          d="M6 -16L-9 16M12 -16L-3 16"
+          fill="none"
+          stroke="white"
+          stroke-opacity=".43"
+          stroke-width="2.5"
+        />
+      </g>
+      <use
+        href="#pair"
+        stroke="url(#ink)"
+        fill="none"
+        stroke-width="3.35"
+      />
+      <path
+        d="M-4 -5.6 Q0 -8.6 4 -5.6M-30.6 -8.8L-31.7 -4.5M30.6 -8.8L31.7 -4.5"
+        stroke="#101b31"
+        stroke-width="3.6"
+        fill="none"
+      />
+      <path
+        d="M8 -11.6Q14 -15.2 24 -13.4M-24 -13.4Q-14 -15.2 -8 -11.6"
+        stroke="#98b5dc"
+        stroke-opacity=".62"
+        stroke-width=".68"
+        fill="none"
+      />
+      <path
+        d="M29.9 -7.5h1.36M-29.9 -7.5h-1.36"
+        stroke="#f9de9d"
+        stroke-width="1.1"
+      />
+    </g>
+  </g>
+  <g style="pointer-events: none">
+    <g class="glint"><use href="#sparkle" fill="#ffda77" /></g>
+    <g class="glint"><use href="#sparkle" fill="#fff1b7" /></g>
+    <g class="glint"><use href="#sparkle" fill="#fff1b7" /></g>
+    <g class="glint"><use href="#sparkle" fill="#ffda77" /></g>
+    <g class="glint"><use href="#sparkle" fill="#fff1b7" /></g>
+  </g>
+</svg>

@@ -1,0 +1,80 @@
+<div class="demo">
+  <div class="stage">
+    <div class="actor"></div>
+    <div class="identity">
+      <div class="name">Line Hawk</div>
+      <div
+        class="leagues"
+        role="img"
+        aria-label="Football, basketball, baseball"
+      >
+        <img alt="" />
+      </div>
+    </div>
+    <div class="pane setup">
+      <div id="settings"></div>
+      <div class="note">
+        <label class="label" for="instruction"
+          ><svg
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            fill="none"
+          >
+            <path
+              d="M8 2H16L22 8V16L16 22H8L2 16V8Z M9 9L15 15M15 9L9 15"
+            /></svg
+          >Situations to Avoid<small id="n">0/300</small></label
+        >
+        <div class="field">
+          <textarea
+            autocomplete="off"
+            id="instruction"
+            placeholder="Games your agent should skip…"
+            maxlength="300"
+            rows="2"
+          ></textarea>
+        </div>
+      </div>
+      <button class="create">Create agent</button>
+    </div>
+    <div class="pane research" style="visibility: hidden">
+      <div class="meter">
+        <strong>0</strong><span>of 12,480 sample rows</span>
+      </div>
+
+      <div class="reader">
+        <div class="cols">
+          <span>Matchup</span><span>Market</span><span>Line</span
+          ><span>Model</span>
+        </div>
+        <div class="table">
+          <div class="beam"></div>
+          <div class="belt"></div>
+        </div>
+      </div>
+      <div class="reading">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" /></svg
+        ><span></span>
+      </div>
+    </div>
+    <div
+      class="pane picks"
+      style="visibility: hidden"
+      role="img"
+      aria-label="Line Hawk’s picks. Dodgers moneyline at +115. Bills at Chiefs over 47.5 at −105. Celtics −3.5 at −110."
+    ></div>
+    <canvas aria-hidden="true" class="trail"></canvas>
+    <div class="hand"></div>
+    <span class="carry"></span>
+  </div>
+</div>
