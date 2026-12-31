@@ -55,6 +55,9 @@ struct SettingsView: View {
     /// A `Menu` dismisses itself on every tap, which makes selecting more than
     /// one book frustrating. This explicit sheet remains open until dismissal.
     @State private var isSportsbookPickerPresented = false
+    /// Full-screen Edge Stories owner inbox. Separate from `modal` so it does
+    /// not collide with the secret-settings cover or the shared sheet.
+    @State private var isStoryInboxPresented = false
 
     /// Modal targets — `Identifiable` lets us drive `.sheet(item:)` with a
     /// single state variable instead of one bool per modal. Keeps animations
@@ -147,6 +150,11 @@ struct SettingsView: View {
             set: { if !$0 { modal = nil } }
         )) {
             SecretSettingsView()
+        }
+        .fullScreenCover(isPresented: $isStoryInboxPresented) {
+            StoryTriggersDashboard {
+                isStoryInboxPresented = false
+            }
         }
         .sheet(isPresented: $showRelease) {
             WhatsNewView { showRelease = false }
@@ -388,8 +396,8 @@ struct SettingsView: View {
     // MARK: - Admin
 
     /// Admins get an Admin Mode toggle in the main Settings list. Turning it on
-    /// reveals the Developer row; the hidden version double-tap still opens the
-    /// same Developer page. Non-admins never see this section.
+    /// reveals Story triggers and the Developer row; the hidden version
+    /// double-tap still opens Developer. Non-admins never see this section.
     @ViewBuilder
     private var adminSection: some View {
         if adminMode.canEnableAdminMode {
@@ -397,6 +405,15 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 adminModeRow
                 if adminMode.adminModeEnabled {
+                    rowDivider
+                    ProfileRow(
+                        icon: "bolt.badge.clock",
+                        title: "Story triggers",
+                        subtitle: "Dashboard for reviewing trigger notifications and sending articles",
+                        accessory: .chevron,
+                        action: { isStoryInboxPresented = true }
+                    )
+                    .accessibilityIdentifier("settings.storyTriggers")
                     rowDivider
                     ProfileRow(
                         icon: "hammer",
@@ -804,6 +821,30 @@ struct SettingsView: View {
             if !Task.isCancelled {
                 await MainActor.run { versionTapCount = 0 }
             }
+        }
+    }
+}
+
+/// Edge Stories owner inbox, presented from the Settings Admin section.
+/// `StoryInboxView` uses `NavigationLink` and a navigation title, so it needs
+/// its own stack when it is not pushed from Developer. Close returns to Settings.
+private struct StoryTriggersDashboard: View {
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            StoryInboxView()
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: onClose) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold))
+                        }
+                        .tint(Color.appTextPrimary)
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("storyTriggers.close")
+                    }
+                }
         }
     }
 }
