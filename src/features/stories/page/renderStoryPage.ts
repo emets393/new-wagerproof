@@ -9,7 +9,7 @@
 // drawn from the story's fact sheet, so the page cannot disagree with the data.
 // See .claude/docs/36_edge_stories.md.
 
-export interface StoryTeam { name?: string | null; abbr?: string | null }
+export interface StoryTeam { name?: string | null; abbr?: string | null; logo?: string | null }
 export interface StoryPick {
   sport?: string | null;
   starts_at?: string | null;
@@ -109,6 +109,9 @@ const ESPN_SLUG: Record<string, Record<string, string>> = {
 };
 export function logoUrl(sport: unknown, team: StoryTeam | null | undefined): string | null {
   const league = String(sport ?? '').toLowerCase();
+  // College teams carry their own logo on the pick (there are 360+ of them and no
+  // abbreviation rule). Only ESPN's image host is accepted: this goes into an <img>.
+  if (team?.logo && /^https:\/\/a\.espncdn\.com\/[\w\-./]+\.png$/.test(team.logo)) return team.logo;
   const abbr = team?.abbr?.toUpperCase();
   if (!abbr || (league !== 'nba' && league !== 'nfl')) return null;
   return `https://a.espncdn.com/i/teamlogos/${league}/500/${ESPN_SLUG[league][abbr] ?? abbr.toLowerCase()}.png`;

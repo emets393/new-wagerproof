@@ -644,7 +644,9 @@ language sql stable security definer set search_path = public set statement_time
     select 'nba'::text as sport, v.game_id::text as game_id, v.game_date::date as game_date,
            v.tipoff_time_et as starts_at, v.away_team, v.home_team, v.away_abbr, v.home_abbr,
            v.home_spread::numeric as home_spread, v.total_line::numeric as total,
-           v.home_moneyline::numeric as home_ml, v.away_moneyline::numeric as away_ml
+           v.home_moneyline::numeric as home_ml, v.away_moneyline::numeric as away_ml,
+           -- Pro logos come from the abbreviation on the page; colleges need a URL.
+           null::text as away_logo, null::text as home_logo
     from nba_input_values_view v
     where v.game_date::date between p_date and p_date + p_days
     union all
@@ -653,7 +655,12 @@ language sql stable security definer set search_path = public set statement_time
            case when c.tipoff_time_et ~ '^[0-9]{1,2}:[0-9]{2}' and not coalesce(c.time_tbd, false)
                 then (c.game_date_et::date + c.tipoff_time_et::time) at time zone 'America/New_York' end,
            c.away_team, c.home_team, null, null,
-           c.spread::numeric, c.over_under::numeric, c."homeMoneyline"::numeric, c."awayMoneyline"::numeric
+           c.spread::numeric, c.over_under::numeric, c."homeMoneyline"::numeric, c."awayMoneyline"::numeric,
+           -- Same ESPN logo the app's game cards use (NCAABTeamMappingStore).
+           (select 'https://a.espncdn.com/i/teamlogos/ncaa/500/' || m.espn_team_id || '.png'
+              from ncaab_team_mapping m where m.api_team_id = c.away_team_id and m.espn_team_id is not null limit 1),
+           (select 'https://a.espncdn.com/i/teamlogos/ncaa/500/' || m.espn_team_id || '.png'
+              from ncaab_team_mapping m where m.api_team_id = c.home_team_id and m.espn_team_id is not null limit 1)
     from v_cbb_input_values c
     where c.game_date_et::date between p_date and p_date + p_days
     union all
@@ -661,7 +668,7 @@ language sql stable security definer set search_path = public set statement_time
     select 'nfl', n.game_id::text, (n.kickoff at time zone 'America/New_York')::date, n.kickoff,
            n.away_team, n.home_team, n.away_ab, n.home_ab,
            n.fg_spread_close::numeric, n.fg_total_close::numeric,
-           n.fg_ml_home_close::numeric, n.fg_ml_away_close::numeric
+           n.fg_ml_home_close::numeric, n.fg_ml_away_close::numeric, null, null
     from nfl_slate_games n
     where n.final_home is null
       and (n.kickoff at time zone 'America/New_York')::date between p_date and p_date + p_days + 6
@@ -671,7 +678,9 @@ language sql stable security definer set search_path = public set statement_time
     select 'cfb', c.game_id::text, (c.kickoff at time zone 'America/New_York')::date, c.kickoff,
            c.away_team, c.home_team, null, null,
            c.fg_spread_close::numeric, c.fg_total_close::numeric,
-           c.fg_ml_home_close::numeric, c.fg_ml_away_close::numeric
+           c.fg_ml_home_close::numeric, c.fg_ml_away_close::numeric,
+           (select m.logo_light from cfb_team_mapping m where m."api" = c.away_team limit 1),
+           (select m.logo_light from cfb_team_mapping m where m."api" = c.home_team limit 1)
     from cfb_slate_games c
     where c.final_home is null
       and (c.kickoff at time zone 'America/New_York')::date between p_date and p_date + p_days + 6
