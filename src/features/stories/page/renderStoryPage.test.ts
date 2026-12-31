@@ -24,11 +24,101 @@ const web = { url: 'https://wagerproof.bet/stories/x' };
 describe('renderStoryPage', () => {
   it('draws the play, the headline number and only the reasons that agree', () => {
     const html = renderStoryPage(story(), app);
-    expect(html).toContain('Bucks Spread (+12.5)');
-    expect(html).toContain('>28</span><span class="txt">agents are on this pick');
-    expect(html).toContain('Our model (MIL +12.5)');
+    expect(html).toContain('<strong>Bucks +12.5</strong>');
+    expect(html).toContain('class="cost">−111</span>');
+    expect(html).toContain('28 agents on');
+    expect(html).not.toContain('28 of 28');
+    expect(html).toContain('<b>Model agrees</b> MIL +12.5');
     expect(html).not.toContain('Against: a signal');
     expect(html).toContain('teamlogos/nba/500/mil.png');
+  });
+
+  it('puts the matchup and ticket before the column and keeps the evidence once', () => {
+    const html = renderStoryPage(story({}, { agents_in_market: 30, record_wins: 8, record_losses: 3, record_days: 15 }), web);
+    const body = html.split('<body>')[1];
+    expect(body).toContain('<figure class="broadcast"');
+    expect(body).not.toContain('<figure class="cover"');
+    expect(body.indexOf('class="broadcast"')).toBeLessThan(body.indexOf('class="ticket"'));
+    expect(body.indexOf('class="ticket"')).toBeLessThan(body.indexOf('Long article paragraph.'));
+    expect(body).toContain('28 of 30 on');
+    expect(body).toContain('>+24</span>');
+    expect(body).toContain('>8-3</span>');
+    expect(body).not.toContain('agents are on this pick');
+    expect(body).not.toContain('The play');
+    expect(body.match(/MIL \+12\.5/g)).toHaveLength(1);
+    expect(body).toContain('8:10 PM ET');
+    expect(body).not.toContain('Paycom Center');
+  });
+
+  it('never shows a locked matchup, even if a stale response still contains the pick', () => {
+    const html = renderStoryPage(story({ picks_locked: true, picks: [pick] }), app);
+    expect(html).not.toContain('story-art/');
+    expect(html).not.toContain('mil.png');
+    expect(html).not.toContain('12.5');
+    expect(html).not.toContain('8:10 PM');
+    expect(html).toContain('Unlock the pick');
+  });
+
+  it('never infers consensus from a fade or shows a guessed kickoff time', () => {
+    const html = renderStoryPage(story({}, { agents_pick: 'OKC', start_time_known: false }, 'agent_fade'), web);
+    expect(html).toContain('agents are on OKC');
+    expect(html).not.toContain('class="agreement"');
+    expect(html).not.toContain('8:10 PM');
+  });
+
+  it('keeps the player and the price on props, with the correct market and team', () => {
+    const prop = { ...pick, market: 'prop', side: 'under', title: 'Derrick Henry Under 12.5 Rush Attempts (+101)',
+      sport: 'nfl', price: 101, player: 'Derrick Henry', away: { name: 'Baltimore Ravens', abbr: 'BAL' },
+      home: { name: 'Cincinnati Bengals', abbr: 'CIN' } };
+    const html = renderStoryPage(story({}, { pick: prop, team: 'BAL', headshot_url: 'https://example.com/face.png' }, 'prop_streak'), web);
+    expect(html).toContain('/story-art/football.webp');
+    expect(html).toContain('class="portrait"><img src="https://example.com/face.png"');
+    expect(html).toContain('>↓</span>');
+    expect(html).toContain('Derrick Henry Under 12.5 Rush Attempts</strong>');
+    expect(html.match(/\+101/g)).toHaveLength(1);
+    expect(html).not.toContain('class="agreement"');
+  });
+
+  it('preserves a first-half pick without inventing a price or consensus on a stacked game', () => {
+    const half = { ...pick, title: '1H Bucks Spread (+3.5)', period: 'h1', line: 3.5, price: null };
+    const html = renderStoryPage(story({}, { pick: null, angles: [
+      { situation: 'hot_signal', facts: { pick: half, signal_name: 'First half' } },
+      { situation: 'agent_consensus', facts: { pick, agents_on_side: 9 } },
+    ] }, 'stacked'), web);
+    expect(html).toContain('>1H Bucks +3.5</strong>');
+    expect(html).not.toContain('class="cost"');
+    expect(html).not.toContain('class="agreement"');
+    expect(html).toContain('agents are on this pick');
+  });
+
+  it('uses one cover on a multi-game story and retains the later plays', () => {
+    const s = story();
+    s.facts!.subjects!.push({ facts: { pick: { ...pick, market: 'total', title: 'Under 229.5' }, agents_on_side: 8 } });
+    const html = renderStoryPage(s, web);
+    expect(html.match(/class="broadcast"/g)).toHaveLength(1);
+    expect(html.match(/class="ticket"/g)).toHaveLength(1);
+    expect(html).toContain('Also in this story');
+    expect(html).toContain('Under 229.5');
+    expect(html).toContain('>8</span>');
+  });
+
+  it('keeps manual picks exactly once with or without matchup details', () => {
+    const html = renderStoryPage(story({ situation: 'custom', picks: [pick, { title: 'Over 211.5' }], facts: { subjects: [] } }), web);
+    expect(html.match(/Bucks \+12\.5/g)).toHaveLength(1);
+    expect(html.match(/Over 211\.5/g)).toHaveLength(1);
+    expect(html).not.toContain('class="agreement"');
+  });
+
+  it('escapes game, venue and pick text and never takes artwork paths from the feed', () => {
+    const input = '"><img src=x onerror=alert(1)>';
+    const html = renderStoryPage(story({}, { pick: { ...pick,
+      home: { name: input, abbr: input, logo: 'https://evil.example/a.png' },
+      venue: { name: input, location: input }, title: input,
+    } }), app);
+    expect(html).not.toContain(input);
+    expect(html).toContain('&lt;img');
+    expect(html).not.toContain('evil.example');
+    expect(html).toContain('/story-art/basketball.webp');
   });
 
   it('renders the full blog post for every reader', () => {
@@ -60,6 +150,8 @@ describe('renderStoryPage', () => {
   it('leaves the play off an information-only story even though the facts carry one', () => {
     const html = renderStoryPage(story({ has_picks: false }), app);
     expect(html).not.toContain('The play');
+    expect(html).not.toContain('class="ticket"');
+    expect(html).toContain('class="broadcast"');
     expect(html).toContain('agents are on this pick');
   });
 
@@ -127,6 +219,7 @@ describe('renderStoryPage', () => {
         sub('Under 219.5', 'loss', 'DEN 120, MIN 110', record), sub('Heat Moneyline (+120)', 'pending', null, record)] } }, app);
     const winningDay = page({ wins: 3, losses: 1, pushes: 0, pending: 1 });
     expect(winningDay).toContain('RESULTS');
+    expect(winningDay).not.toContain('class="broadcast"');
     expect(winningDay).toContain('>3-1</span>');
     expect(winningDay).toContain('Warriors Spread (+1.5)<div class="sub">HOU 105, GSW 106</div>');
     expect(winningDay).toContain('>Lost</span>');
@@ -154,9 +247,11 @@ describe('renderStoryPage', () => {
     const college = { sport: 'ncaab', market: 'moneyline', side: 'home', title: 'Kennesaw State Moneyline (-140)',
       away: { name: 'Western Kentucky', abbr: 'WKU' }, home: { name: 'Kennesaw State', abbr: 'KENN' } };
     const html = renderStoryPage(story({}, { pick: college }), app);
-    expect(html).toContain('<span>WKU</span><span class="at">at</span>');
-    expect(html).toContain('<span>KENN</span>');
-    expect(html).toContain('<strong>Western Kentucky at Kennesaw State</strong>');
+    expect(html).toContain('WKU @ KENN · NCAAB');
+    expect(html).toContain('<strong>Western Kentucky</strong>');
+    expect(html).toContain('<strong>Kennesaw State</strong>');
+    expect(html).toContain('class="monogram">KENN');
+    expect(html).toContain('class="cost">−140');
   });
 
   it('keeps one signal in one card and headlines a long record with its win rate', () => {

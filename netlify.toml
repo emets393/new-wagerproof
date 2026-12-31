@@ -1,8 +1,9 @@
 [build]
-  # Keep the existing production site pinned until the app and website screenshots
-  # are approved. Remove this hold in the approved website release.
-  ignore = 'test "$CONTEXT" = production || test "$BRANCH" = main'
-  command = 'if [ "$CONTEXT" = production ] || [ "$BRANCH" = main ]; then echo "Awaiting screenshot approval"; exit 1; fi; npm run build:netlify'
+  # Keep the app and landing page pinned for screenshot review. Only the commit
+  # introducing the isolated Stories build may ship. Restore npm run build:netlify
+  # and remove the release script when the full website is approved.
+  ignore = 'if [ "$CONTEXT" = production ] || [ "$BRANCH" = main ]; then git diff --quiet HEAD^1 HEAD -- scripts/release-edge-stories.sh; else exit 1; fi'
+  command = 'bash scripts/release-edge-stories.sh'
   publish = "dist"
 
 # Redirect and rewrite order is generated from the checked-in editorial registry
