@@ -121,11 +121,15 @@ export function logoUrl(sport: unknown, team: StoryTeam | null | undefined): str
 const initials = (name: unknown) =>
   String(name ?? '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
 
-/** Pro teams go by nickname so a matchup fits one line; a school keeps its name. */
-function shortName(sport: unknown, team: StoryTeam | null | undefined): string {
+/**
+ * Pro teams go by nickname so a matchup fits one line. A school has no nickname
+ * rule, so in a tight row (`compact`) it goes by its code ("WKU at KENN"); the
+ * cover, which has the room, keeps the full name.
+ */
+function shortName(sport: unknown, team: StoryTeam | null | undefined, compact = false): string {
   const name = team?.name ?? team?.abbr ?? '';
   const league = String(sport ?? '').toLowerCase();
-  if (league === 'ncaab' || league === 'cfb') return name;
+  if (league === 'ncaab' || league === 'cfb') return compact && team?.abbr ? team.abbr : name;
   const words = name.split(' ');
   if (words.length < 2) return name;
   const lastTwo = words.slice(-2).join(' ');
@@ -167,8 +171,30 @@ function tally(wins: number, losses: number): string {
   return `<div class="tally" role="img" aria-label="${wins} wins, ${losses} losses">${cell(true).repeat(wins)}${cell(false).repeat(losses)}</div>`;
 }
 
+/**
+ * The headline for a record. A short one reads fine as "53-35". A long one
+ * ("1,668-1,341") is hard to judge at a glance, so from 1,000 games up the big
+ * number is the win percentage and the full record sits under it.
+ */
+function recordBig(wins: number, losses: number, text: string, sub?: string | null): string {
+  if (wins + losses < 1000) return big(`${wins}-${losses}`, text, sub);
+  const full = `Full record: ${wins.toLocaleString('en-US')}-${losses.toLocaleString('en-US')}.`;
+  return big(`${Math.round((wins / (wins + losses)) * 100)}%`, `win rate ${text}`, [full, sub].filter(Boolean).join(' '));
+}
+
 function recordCard(title: string, wins: unknown, losses: unknown, text: string): string {
-  return winning(wins, losses) ? card(kicker(title) + big(`${wins}-${losses}`, text) + tally(wins as number, losses as number)) : '';
+  return winning(wins, losses) ? card(kicker(title) + recordBig(wins as number, losses as number, text) + tally(wins as number, losses as number)) : '';
+}
+
+const CARD_OPEN = '<section class="card">';
+/**
+ * Everything about one trigger goes in ONE card, split by hairlines, so a
+ * record can only be read as belonging to the signal named at the top of it.
+ * Separate cards left readers guessing which signal a number described.
+ */
+function group(cards: string[]): string {
+  const parts = cards.filter(Boolean).map((c) => (c.startsWith(CARD_OPEN) ? c.slice(CARD_OPEN.length, -'</section>'.length) : c));
+  return parts.length ? card(parts.map((x) => `<div class="part">${x}</div>`).join('')) : '';
 }
 
 function agentConsensus(f: Facts): string[] {
@@ -215,13 +241,13 @@ function hotSignal(f: Facts): string[] {
     ? `<div class="kicker" style="margin-top:4px">Last ${last.length}</div><div class="dots" role="img" aria-label="${lastWins} of the last ${last.length} won">${[...last].map((c) => `<span class="res ${c === 'W' ? 'w' : ''}">${c === 'W' ? 'W' : 'L'}</span>`).join('')}</div>`
     : '';
   const season = winning(f.season_wins, f.season_losses)
-    ? card(kicker('This season') + big(`${f.season_wins}-${f.season_losses}`, 'this season') + dots) : '';
+    ? card(kicker('This signal this season') + recordBig(Number(f.season_wins), Number(f.season_losses), 'this season') + dots) : '';
   const past = winning(f.backtest_wins, f.backtest_losses)
-    ? card(kicker('Before this season') + big(`${Number(f.backtest_wins).toLocaleString('en-US')}-${Number(f.backtest_losses).toLocaleString('en-US')}`, 'in past seasons')) : '';
+    ? card(kicker('This signal in past seasons') + recordBig(Number(f.backtest_wins), Number(f.backtest_losses), 'in past seasons')) : '';
   return [
     card(kicker('The signal') + `<div class="strong">${esc(f.signal_name)}</div>` + para(f.one_liner)),
+    f.trigger ? card(kicker('Why it fires in this game') + para(f.trigger)) : '',
     season, past,
-    f.trigger ? card(kicker('Why it fires here') + para(f.trigger)) : '',
   ];
 }
 
@@ -243,7 +269,7 @@ function teamSpot(f: Facts): string[] {
   const text = f.kind === 'ats' ? `against the spread ${spot}`
     : f.kind === 'ou' ? `to the ${f.direction} ${spot}`
     : `${spot}`;
-  return [card(kicker(`${f.team} this season`) + big(`${wins}-${losses}`, text) + tally(wins, losses))];
+  return [card(kicker(`${f.team} this season`) + recordBig(wins, losses, text) + tally(wins, losses))];
 }
 
 function teamStreak(f: Facts): string[] {
@@ -400,7 +426,7 @@ function ncaabMatchup(f: Facts): string[] {
     const sw = num(x.season_wins), sl = num(x.season_losses);
     const season = sw !== null && sl !== null && winning(sw, sl) ? ` This season: ${sw}-${sl}.` : '';
     return card(kicker(NCAAB_COMBO[String(x.key)] ?? 'Matchup edge')
-      + big(`${w.toLocaleString('en-US')}-${l.toLocaleString('en-US')}`, `${x.card_text} since ${x.hist_since}`,
+      + recordBig(w, l, `${x.card_text} since ${x.hist_since}`,
         `${(why[String(x.key)] ?? '').trim()}${season}`.trim() || null));
   });
 }
@@ -447,6 +473,18 @@ function birthday(f: Facts): string[] {
   ];
 }
 
+/** The graphics for a subject, one list per trigger (a stacked game has several). */
+function triggerGroups(situation: string | null | undefined, f: Facts): string[][] {
+  if (situation !== 'stacked') return [graphics(situation, f).filter(Boolean)];
+  const angles: Facts[] = f.angles ?? [];
+  const hasConsensus = angles.some((a) => a.situation === 'agent_consensus');
+  return angles.map((a) => {
+    const drawn = graphics(a.situation, a.facts ?? {});
+    // "28 agents are on this pick" once is enough: the consensus card already says it.
+    return (a.situation === 'agents_model' && hasConsensus ? drawn.slice(1) : drawn).filter(Boolean);
+  }).filter((g) => g.length);
+}
+
 function graphics(situation: string | null | undefined, f: Facts): string[] {
   switch (situation) {
     case 'agent_consensus': case 'top_agent': return agentConsensus(f);
@@ -463,16 +501,6 @@ function graphics(situation: string | null | undefined, f: Facts): string[] {
     case 'ref_lean': return refLean(f);
     case 'weather': return weather(f);
     case 'birthday': return birthday(f);
-    // Several triggers on one game: draw each one's own graphic.
-    case 'stacked': {
-      const angles: Facts[] = f.angles ?? [];
-      const hasConsensus = angles.some((a) => a.situation === 'agent_consensus');
-      return angles.flatMap((a) => {
-        const drawn = graphics(a.situation, a.facts ?? {});
-        // "28 agents are on this pick" once is enough: the consensus card already says it.
-        return a.situation === 'agents_model' && hasConsensus ? drawn.slice(1) : drawn;
-      });
-    }
     // star_out and book_gap have no graphic yet: the header, reasons and read still render.
     default: return [];
   }
@@ -511,7 +539,7 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const sport = pick.sport ?? subject.sport;
   const player = pick.player ?? (f.player && (f.headshot_url || pick.market === 'prop') ? f.player : null);
   const teams = pick.away?.name && pick.home?.name
-    ? `${badge(sport, pick.away, player ? 22 : 34)}<span>${esc(shortName(sport, pick.away))}</span><span class="at">at</span>${badge(sport, pick.home, player ? 22 : 34)}<span>${esc(shortName(sport, pick.home))}</span>`
+    ? `${badge(sport, pick.away, player ? 22 : 34)}<span>${esc(shortName(sport, pick.away, true))}</span><span class="at">at</span>${badge(sport, pick.home, player ? 22 : 34)}<span>${esc(shortName(sport, pick.home, true))}</span>`
     : esc(subject.game ?? pick.matchup ?? subject.label ?? '');
   const head = player
     ? `<div class="who">${face(f.headshot_url, player)}<div><div class="name">${esc(player)}</div><div class="teams small">${teams}</div></div></div>`
@@ -616,6 +644,7 @@ h1{font-size:clamp(31px,4.2vw,52px);line-height:1.06;letter-spacing:-.048em;marg
 .data{display:grid;gap:12px;margin-block:26px 38px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .card{color:var(--ink);background:#0c1d19;--card:#0c1d19;--mute:#b2c7bd;--green:#55eca2;border:0;padding:clamp(18px,3vw,28px)}
 .card .play{flex-wrap:wrap}
+.part{display:flex;flex-direction:column;gap:12px;min-width:0}.part+.part{border-top:1px solid #ffffff24;padding-top:18px;margin-top:6px}
 .also,.foot{color:var(--secondary)}
 footer{border-top:1px solid var(--rule);padding-top:24px;text-align:center}
 footer a,.archive a{color:var(--brand);font-weight:700;text-decoration:none}
@@ -681,11 +710,12 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   } else {
     subjects.forEach((subject, i) => {
       if (i === 1) body.push('<div class="also">Also in this story</div>');
-      body.push(subjectHeader(subject, showPlay));
-      const drawn = graphics(situation, subject.facts ?? {}).filter(Boolean);
-      // The lead gets every graphic; the rest get their headline one, so a
-      // five-game story does not become five full pages.
-      body.push(...(i === 0 ? drawn : drawn.slice(0, 1)));
+      const header = subjectHeader(subject, showPlay);
+      const groups = triggerGroups(situation, subject.facts ?? {});
+      // The lead gets every graphic, one card per trigger; the rest get their
+      // headline one, so a five-game story does not become five full pages.
+      // A later play is one card: its matchup, its bet and the number behind it together.
+      body.push(...(i === 0 ? [header, ...groups.map(group)] : [group([header, ...(groups[0] ?? []).slice(0, 1)])]));
       if (i === 0) body.push(reasons(subject));
     });
     // A story the owner wrote himself has no subjects, so its pick has no
