@@ -1,20 +1,17 @@
 package com.wagerproof.app.features.watchlist
 
-import com.wagerproof.core.services.AnalyticsService
-
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import com.wagerproof.app.features.paywall.bolt
+import com.wagerproof.core.models.SubscriptionTier
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -25,53 +22,43 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.di.appGraph
-import com.wagerproof.app.features.gamecards.SportsbookLogoStyle
-import com.wagerproof.app.features.gamecards.SportsbookLogoView
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
-import com.wagerproof.core.design.components.liquidGlassCapsule
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.AgentBetItem
 import com.wagerproof.core.services.BetslipLinkRow
 import com.wagerproof.core.services.BetslipLinks
+import com.wagerproof.core.services.GameFinal
+import com.wagerproof.core.services.WatchlistResults
 import com.wagerproof.core.stores.AuthStore
-import com.wagerproof.core.stores.SportsbookPreferenceStore
 import com.wagerproof.core.stores.homefeed.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import java.time.Instant
-import kotlin.math.roundToInt
 
 @Composable
 private fun watchlist(): WatchlistStore {
@@ -86,18 +73,44 @@ internal fun WatchlistButton() {
     val store = watchlist()
     val now by clock()
     val count = store.saved.count { it.upcoming(now) }
+    val charge = remember(store) { Animatable(1f) }
+    val haptic = LocalHapticFeedback.current
+    var previous by remember(store) { mutableIntStateOf(count) }
+    LaunchedEffect(count) {
+        val gained = count > previous
+        previous = count
+        if (gained && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            charge.snapTo(.72f)
+            charge.animateTo(1.32f, tween(120))
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            charge.animateTo(1f, tween(220))
+        } else charge.snapTo(1f)
+    }
     val tint = if (count > 0) AppColors.appPrimary else AppColors.appTextPrimary
     Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+        .semantics(mergeDescendants = true) { contentDescription = "Watchlist" }
         .clickable { store.presented = true }.padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (count > 0) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, "Watchlist", tint = tint)
+        WatchlistBolt(count, Modifier.graphicsLayer { scaleX = charge.value; scaleY = charge.value })
         AnimatedContent(count, label = "Saved picks") {
             if (it > 0) Text(it.toString(), color = tint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
     }
 }
 
+/** Same art as iOS: one, two, then three or more saved picks step up the bolt. Grey when empty. */
 @Composable
-private fun clock() = produceState(Instant.now()) {
+internal fun WatchlistBolt(count: Int, modifier: Modifier = Modifier) {
+    val stage = count.coerceIn(0, 3)
+    val tier = when (stage) { 3 -> SubscriptionTier.PRO; 2 -> SubscriptionTier.PREMIUM; else -> SubscriptionTier.STANDARD }
+    val filter = remember(stage) {
+        if (stage == 0) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
+    }
+    Image(painterResource(tier.bolt()), null, modifier.size(21.dp, 32.dp), contentScale = ContentScale.Fit,
+        alpha = if (stage == 0) .78f else 1f, colorFilter = filter)
+}
+
+@Composable
+internal fun clock() = produceState(Instant.now()) {
     while (true) { delay(15000); value = Instant.now() }
 }
 
@@ -119,15 +132,43 @@ internal fun WatchSwipe(ticket: AgentBetItem, onDelete: (() -> Unit)? = null, co
 private fun SaveSwipe(legs: List<SavedPick>, content: @Composable () -> Unit, onDelete: (() -> Unit)? = null, source: String = "feed") {
     val store = watchlist()
     val saved = store.contains(legs)
+    var strike by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     SwipeAction(saved, {
         if (legs.none { it.upcoming(Instant.now()) }) {
             Toast.makeText(context, "This game has started", Toast.LENGTH_SHORT).show()
         } else {
             store.toggle(legs, source)
+            if (!saved) strike++
             Toast.makeText(context, if (saved) "Removed from Watchlist" else "Saved to Watchlist", Toast.LENGTH_SHORT).show()
         }
-    }, onDelete = onDelete, allowSave = legs.isNotEmpty(), content = content)
+    }, onDelete = onDelete, allowSave = legs.isNotEmpty()) {
+        Box {
+            content()
+            if (strike > 0) key(strike) { SaveStrike(Modifier.matchParentSize()) }
+        }
+    }
+}
+
+/** Local bolt traces the saved row. No full-screen overlay or pointer interception. */
+@Composable
+internal fun SaveStrike(modifier: Modifier) {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(540)) }
+    val tint = AppColors.appPrimary
+    if (progress.value < 1f) androidx.compose.foundation.Canvas(modifier) {
+        val path = androidx.compose.ui.graphics.Path()
+        val end = (progress.value * 3).coerceAtMost(1f)
+        path.moveTo(size.width, size.height * .75f)
+        for (i in 1..(24 * end).toInt()) {
+            val x = size.width * (1 - i / 24f)
+            val y = size.height * (.75f - .5f * i / 24 + if (i % 2 == 0) .07f else -.07f)
+            path.lineTo(x, y)
+        }
+        drawPath(path, tint, alpha = (1f-progress.value)*.35f, style = androidx.compose.ui.graphics.drawscope.Stroke(9.dp.toPx()))
+        drawPath(path, tint, alpha = 1f-progress.value, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+    }
 }
 
 /** Saves a pick built at the moment of the tap, and says what happened. */
@@ -195,13 +236,36 @@ internal fun Modifier.watchTap(onOpen: (() -> Unit)?, openLabel: String? = null,
 }
 
 @Composable
+internal fun SaveSelectionsButton(picks: List<SavedPick?>) {
+    if (LocalFeatureGatePreview.current || picks.isEmpty()) return
+    val store = watchlist()
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val legs = picks.filterNotNull()
+    val complete = legs.size == picks.size && legs.distinctBy { it.id }.size == legs.size
+    val saved = complete && store.contains(legs)
+    Button({
+        val result = store.saveAll(legs)
+        if (result == SaveResult.SAVED) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+    }, enabled = complete && !saved, modifier = Modifier.fillMaxWidth()) {
+        Text(when {
+            saved -> "Added to Watchlist"
+            !complete -> "Some selections unavailable"
+            legs.size > 1 -> "Add all to Watchlist"
+            else -> "Save to Watchlist"
+        })
+    }
+}
+
+@Composable
 internal fun SaveTicketButton(pick: () -> SavedPick?) {
     if (LocalFeatureGatePreview.current) return
     val save = rememberWatchSaver()
     Column(Modifier.fillMaxWidth()) {
         Button(onClick = { save(pick()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AppColors.appPrimary, contentColor = Color.Black)) {
-            Icon(Icons.Filled.BookmarkAdd, null)
+            Icon(Icons.Filled.Bolt, null)
             Text("Save to Watchlist", Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
         }
         Text("Saved as one ticket with each leg’s own price. Your sportsbook sets the combined price.",
@@ -211,7 +275,7 @@ internal fun SaveTicketButton(pick: () -> SavedPick?) {
 
 /** Material owns gesture arbitration, velocity and cancellation. A successful save leaves the row in place. */
 @Composable
-private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Unit)? = null, allowSave: Boolean = true, content: @Composable () -> Unit) {
+internal fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Unit)? = null, allowSave: Boolean = true, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     val haptic = LocalHapticFeedback.current
     val label = if (remove) "Remove from Watchlist" else "Save to Watchlist"
@@ -236,7 +300,7 @@ private fun SwipeAction(remove: Boolean, action: () -> Unit, onDelete: (() -> Un
                 Row(Modifier.fillMaxSize().background(if (remove) AppColors.appLoss else AppColors.appAccentBlue)
                     .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Arrangement.Start else Arrangement.End) {
-                    Icon(if (remove) Icons.Filled.BookmarkRemove else Icons.Filled.BookmarkAdd, null, tint = AppColors.appTextPrimary)
+                    Icon(if (remove) Icons.Filled.BookmarkRemove else Icons.Filled.Bolt, null, tint = AppColors.appTextPrimary)
                     Text(if (remove) "Remove" else "Save", color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
@@ -270,398 +334,72 @@ internal fun WatchlistHost(hidden: Boolean = false, onOpenProp: (PlayerPropRoute
         snapshotFlow { graph.homeFeed.openedLinks }.drop(1).collect { store.presented = false }
     }
     if (!store.presented || hidden) return
-    LaunchedEffect(store) { AnalyticsService.track("Watchlist Opened", mapOf("list_size" to store.saved.size)) }
-    val context = LocalContext.current
     val now by clock()
-    val (upcoming, started) = store.saved.partition { it.upcoming(now) }
-    val estimate = remember(upcoming) { WatchlistEstimate(upcoming) }
-    val snackbar = remember(store) { SnackbarHostState() }
-    fun dismiss() { store.presented = false; store.finishRemoval(false) }
-    fun shareText(): String = WatchlistEstimate(store.saved.filter { it.upcoming(Instant.now()) }).share(store.wager)
-    LaunchedEffect(store.undo) {
-        if (store.undo != null) {
-            val result = snackbar.showSnackbar("Removed from Watchlist", "Undo", duration = SnackbarDuration.Short)
-            store.finishRemoval(result == SnackbarResult.ActionPerformed)
+    val started = store.saved.filterNot { it.upcoming(now) }
+
+    var finals by remember(store) { mutableStateOf<Map<String, GameFinal>>(emptyMap()) }
+    LaunchedEffect(store, started.map { it.id }) {
+        if (graph.homeFeed.isFixture) return@LaunchedEffect
+        val groups = started.groupBy { it.game }
+        while (groups.isNotEmpty()) {
+            val missing = groups.filterValues { picks -> picks.any {
+                it.outcome(finals[it.game]) in listOf(Outcome.Pending, Outcome.Ungraded)
+            } }
+            if (missing.isEmpty()) break
+            val loaded = WatchlistResults.load(missing.mapValues { (_, picks) ->
+                picks.any { it.market == "prop" || it.sameGame?.legs?.any { leg -> leg.playerId != null } == true }
+            })
+            finals = finals + loaded.filter { (key, value) -> value.stats.isNotEmpty() || finals[key]?.stats.isNullOrEmpty() }
+            delay(90_000)
         }
     }
+    fun dismiss() { store.presented = false; store.finishRemoval(false) }
     ModalBottomSheet(
         onDismissRequest = ::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppColors.appSurface, contentColor = AppColors.appTextPrimary,
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).navigationBarsPadding()) {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Watchlist", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                if (upcoming.isNotEmpty()) {
-                    IconButton(onClick = {
-                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Watchlist", shareText()))
-                    }) { Icon(Icons.Filled.ContentCopy, "Copy list") }
-                    IconButton(onClick = {
-                        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText())
-                        context.startActivity(Intent.createChooser(intent, "Share Watchlist"))
-                    }) { Icon(Icons.Filled.Share, "Share Watchlist") }
-                }
-                IconButton(onClick = ::dismiss) { Icon(Icons.Filled.Close, "Close") }
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-                if (upcoming.isEmpty()) item {
-                    Column(Modifier.padding(vertical = 28.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.BookmarkBorder, null, Modifier.size(42.dp), tint = AppColors.appPrimary)
-                        Text("Save a pick for later", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))
-                        Text("Swipe left on a pick to add it here.", color = AppColors.appTextSecondary)
-                    }
-                }
-                val grouped = upcoming.groupBy { it.game }.values.flatten()
-                items(grouped, key = { it.id }) { pick ->
-                    val checked = pick.id in estimate.ids
-                    val note = when {
-                        pick.sameGame != null -> null
-                        pick.side == "undecided" -> "No side selected"
-                        pick.price == null -> "No price available"
-                        !checked && grouped.any { it.selectionGroup == pick.selectionGroup && it.id in estimate.ids } -> "Same market · choose one"
-                        pick.original != null && pick.original != pick.price -> "Saved at ${HomeFeedFormat.price(requireNotNull(pick.original))}"
-                        else -> null
-                    }
-                    SwipeAction(true, { store.remove(listOf(pick)) }) {
-                        SavedRow(pick, checked, note, onOpenProp) { store.choose(pick, !checked) }
-                    }
-                }
-                if (upcoming.any { it.sameGame == null }) item(key = "estimate") {
-                    EstimatePanel(store, estimate, upcoming)
-                }
-                if (started.isNotEmpty()) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // A ticket with no posted start may or may not be under way today.
-                            val unknown = started.any { it.sameGame != null && it.start == null && it.date == HomeFeedFormat.dateKey(now) }
-                            Text(if (unknown) "Started or time unknown" else "Started", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                            TextButton(onClick = { store.remove(started) }) { Text("Clear started", color = AppColors.appPrimary) }
-                        }
-                    }
-                    items(started, key = { it.id }) { p ->
-                        SwipeAction(true, { store.remove(listOf(p)) }) { SavedRow(p, false, null, onOpenProp, null) }
-                    }
-                }
-            }
-            SnackbarHost(snackbar)
-        }
+        WatchlistBody(store, finals, onOpenProp, ::dismiss, Modifier.fillMaxHeight(.92f).navigationBarsPadding(),
+            refresh = !graph.homeFeed.isFixture)
     }
 }
 
-@Composable
-private fun SavedRow(pick: SavedPick, checked: Boolean, note: String?, onOpenProp: (PlayerPropRoute) -> Unit, toggle: (() -> Unit)?) {
-    pick.sameGame?.let { return TicketRow(pick, it) }
-    val prop = remember(pick) { PlayerPropRoute.of(pick) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 3.dp).clip(RoundedCornerShape(14.dp))
-        .background(AppColors.appSurfaceElevated)
-        // A prop opens its player page, so only its checkbox counts it.
-        .clickable(enabled = prop != null || toggle != null && pick.eligible,
-            onClickLabel = if (prop != null) "Open player prop" else null) { if (prop != null) onOpenProp(prop) else toggle?.invoke() }
-        .padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (toggle != null) {
-            Checkbox(checked, if (prop != null) { _ -> toggle() } else null,
-                Modifier.semantics { contentDescription = if (checked) "Exclude from estimate" else "Count in estimate" }, enabled = pick.eligible, colors = CheckboxDefaults.colors(checkedColor = AppColors.appPrimary))
-            Spacer(Modifier.width(12.dp))
+/** Markets worth another look: stale, unpriced, missing, or unable to join a parlay when [combining]. */
+internal fun refreshMarkets(picks: List<SavedPick>, rows: List<BetslipLinkRow>, now: Instant, combining: Boolean = false): List<String> =
+    picks.mapNotNull { pick ->
+        val market = pick.bookMarket() ?: return@mapNotNull null
+        val cutoff = now.minusSeconds(if (market == "prop") 3600 else 900)
+        val fresh = rows.filter { row ->
+            row.updatedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }?.isAfter(cutoff) == true
         }
-        Column(Modifier.weight(1f)) {
-            Text(pick.title, fontWeight = FontWeight.SemiBold)
-            Text("${pick.matchup} · ${pick.sport}", fontSize = 12.sp, color = AppColors.appTextSecondary)
-            Text(pick.timeLabel, fontSize = 12.sp, color = AppColors.appTextSecondary)
-            note?.let { Text(it, fontSize = 12.sp, color = AppColors.appPending) }
-        }
-        pick.price?.let { Text(HomeFeedFormat.price(it), fontWeight = FontWeight.SemiBold) }
-    }
+        if (BetslipLinks.launchBooks.all { book ->
+            val row = bookQuote(pick, fresh, book)
+            row != null && SavedPick.valid(row.price) != null && (!combining || BetslipLinks.canCombine(row))
+        }) null else if (market == "prop") pick.playerMarket?.substringAfter('|') else market
+    }.distinct()
+
+internal fun SavedPick.bookMarket(): String? {
+    val text = title.lowercase()
+    if (sameGame != null || side == "undecided" || "team total" in text ||
+        Regex("""\b(f5|1st 5|first 5)\b""").containsMatchIn(text)) return null
+    val half = Regex("""\b(1h|h1|1st half|first half)\b""").containsMatchIn(text)
+    if (half && (market == "prop" || sport.lowercase() !in listOf("nba", "nfl", "cfb"))) return null
+    val prop = playerMarket?.split("|", limit = 2)
+    return when (if (half) periodMarket ?: market else market) {
+        "prop" -> if (prop?.size == 2) "prop" else return null
+        "spread" -> "spreads"
+        "moneyline" -> "h2h"
+        "total" -> "totals"
+        else -> return null
+    } + if (half) "_h1" else ""
 }
 
-@Composable
-private fun TicketRow(pick: SavedPick, ticket: SameGameTicket) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 3.dp).clip(RoundedCornerShape(14.dp))
-        .background(AppColors.appSurfaceElevated).padding(horizontal = 12.dp, vertical = 14.dp)
-        .semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column {
-            Text(pick.title, fontWeight = FontWeight.SemiBold)
-            Text("${pick.matchup} · ${pick.sport}", fontSize = 12.sp, color = AppColors.appTextSecondary)
-            Text(pick.timeLabel, fontSize = 12.sp, color = AppColors.appTextSecondary)
-        }
-        ticket.legs.forEach { leg ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(leg.title, Modifier.weight(1f), fontSize = 14.sp)
-                Text(HomeFeedFormat.price(leg.odds), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-        Text("Saved leg prices${ticket.book?.let { " at $it" }.orEmpty()}. No combined quote, so this ticket stays out of the estimate.",
-            fontSize = 12.sp, color = AppColors.appTextSecondary)
-    }
-}
-
-@Composable
-internal fun EstimatePanel(
-    store: WatchlistStore,
-    estimate: WatchlistEstimate,
-    upcoming: List<SavedPick>,
-    loadLinks: suspend (String, String) -> List<BetslipLinkRow> = BetslipLinks::fetch,
-) {
-    val stops = WatchlistEstimate.stops
-    val counted = upcoming.filter { it.id in estimate.ids }
-    var rows by remember { mutableStateOf<Map<String, List<BetslipLinkRow>>>(emptyMap()) }
-    var book by remember { mutableStateOf<String?>(null) }
-    var booksOpen by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(counted.map { it.game }) {
-        loading = true
-        rows = emptyMap()
-        val loaded = mutableMapOf<String, List<BetslipLinkRow>>()
-        for (key in counted.map { it.game }.distinct()) {
-            val parts = key.split("|", limit = 2)
-            if (parts.size == 2) loaded[key] = loadLinks(parts[0], parts[1])
-        }
-        rows = loaded
-        loading = false
-    }
-    Column(Modifier.fillMaxWidth().background(AppColors.appSurfaceElevated).padding(20.dp)) {
-        val odds = estimate.odds
-        if (odds == null) {
-            Text("Select a priced pick to see an estimate.", color = AppColors.appTextSecondary)
-            return@Column
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (estimate.ids.size == 1) "If it wins" else "If all ${estimate.ids.size} win", color = AppColors.appTextSecondary, fontSize = 12.sp)
-                Text("${WatchlistEstimate.money(store.wager.toDouble())} to win ${WatchlistEstimate.money(estimate.profit(store.wager))}",
-                    fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(if (estimate.ids.size == 1) "Odds" else "Est. combined odds", color = AppColors.appTextSecondary, fontSize = 12.sp)
-                Text(if (estimate.ids.size == 1) HomeFeedFormat.price(odds) else "Est. ${HomeFeedFormat.price(odds)}", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AppColors.appPrimary)
-            }
-        }
-        Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Wager", fontSize = 13.sp)
-            Text("${estimate.chance} implied chance", fontSize = 13.sp, color = AppColors.appTextSecondary)
-        }
-        Slider(stops.indexOf(store.wager).toFloat(), { store.stake(stops[it.roundToInt()]) },
-            valueRange = 0f..stops.lastIndex.toFloat(), steps = stops.size - 2,
-            colors = SliderDefaults.colors(thumbColor = AppColors.appPrimary, activeTrackColor = AppColors.appPrimary))
-        Text("Estimated from saved prices. Check the current lines at your sportsbook.", fontSize = 12.sp, color = AppColors.appTextSecondary)
-        if (counted.isNotEmpty()) {
-            if (loading) {
-                Text("Checking sportsbook lines…", color = AppColors.appTextSecondary)
-                return@Column
-            }
-            val preferred = BetslipLinks.preferred(SportsbookPreferenceStore.selectedKeys)
-            val offers = BetslipLinks.launchBooks.associateWith { option -> offer(counted, rows, option) }
-            val available = offers.filterValues { it != null }.keys.toList()
-            val ready = book?.takeIf { it in available } ?: available.sortedByDescending { it == preferred }
-                .maxByOrNull { offers[it]?.matches?.size ?: 0 }
-            val active = ready?.let { offers[it] }
-            LaunchedEffect(counted.map { it.id }, available) {
-                AnalyticsService.track("Sportsbook Coverage", mapOf("source" to "watchlist",
-                    "available_books" to available.size, "requested_legs" to counted.size))
-            }
-            if (ready == null || active == null) {
-                Text("No sportsbook links available for these picks.", color = AppColors.appTextSecondary)
-            } else {
-                val context = LocalContext.current
-                val matched = active.matches.values.toList()
-                val omitted = counted.filterNot { it.id in active.matches }
-                val moved = counted.filter { pick -> active.matches[pick.id]?.point?.let { it != pick.line } == true }
-                var review by remember(active, counted) { mutableStateOf(false) }
-                fun launch() {
-                    if (counted.all { it.upcoming(Instant.now()) }) {
-                        val details = mapOf("handoff_id" to java.util.UUID.randomUUID().toString(),
-                            "book" to ready, "source" to "watchlist")
-                        AnalyticsService.track("Sportsbook Open Tapped", details + mapOf(
-                            "requested_legs" to counted.size, "matched_legs" to matched.size,
-                            "selection_ids" to org.json.JSONArray(active.matches.keys.map(AnalyticsService::selectionKey)),
-                        ))
-                        val result = openBetslip(context, active.url, matched.singleOrNull()?.eventLink)
-                        AnalyticsService.track("Sportsbook Handoff Result", details + ("result" to result))
-                    } else Toast.makeText(context, "A game has started. Review your picks.", Toast.LENGTH_SHORT).show()
-                }
-                if (omitted.isNotEmpty()) Text("${matched.size} of ${counted.size} picks will open", color = AppColors.appPrimary)
-                moved.forEach { pick ->
-                    Text("${pick.title} → ${optionDetail(listOf(active.matches.getValue(pick.id)))}", color = AppColors.appTextSecondary)
-                }
-                if (review) {
-                    AlertDialog(onDismissRequest = { review = false },
-                        title = { Text("Review ${BetslipLinks.title(ready)} ticket") },
-                        text = {
-                            LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                                items(counted, key = { it.id }) { pick ->
-                                    val quote = active.matches[pick.id]
-                                    Text(pick.title, fontWeight = FontWeight.Bold)
-                                    Text(if (quote == null) "Not included" else "Included · ${BetslipLinks.label(quote)}",
-                                        Modifier.padding(bottom = 12.dp))
-                                }
-                            }
-                        },
-                        confirmButton = { TextButton({ review = false; launch() }) { Text("Open ${matched.size} of ${counted.size}") } },
-                        dismissButton = { TextButton({ review = false }) { Text("Cancel") } })
-                }
-                Row(
-                    Modifier.padding(top = 12.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = { if (omitted.isNotEmpty() || moved.isNotEmpty()) review = true else launch() },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        SportsbookLogoView(ready, null, SportsbookLogoStyle.COMPACT)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (omitted.isNotEmpty() || moved.isNotEmpty()) "Review at ${BetslipLinks.title(ready)}" else if (matched.size == 1) "Bet this at ${BetslipLinks.label(matched.first())}" else "Bet ${matched.size} at ${BetslipLinks.title(ready)}",
-                            maxLines = 1,
-                        )
-                    }
-                    if (available.size > 1) {
-                        WatchlistBookChip(
-                            selected = ready,
-                            expanded = booksOpen,
-                            onToggle = {
-                                booksOpen = !booksOpen
-                                if (booksOpen) AnalyticsService.track("Sportsbook Options Viewed", mapOf(
-                                    "source" to "watchlist", "available_books" to available.size,
-                                ))
-                            },
-                        )
-                    }
-                }
-                if (available.size > 1) {
-                    WatchlistBookList(
-                        books = available,
-                        selected = ready,
-                        expanded = booksOpen,
-                        detail = { option ->
-                            val quotes = offers[option]?.matches?.values.orEmpty()
-                            if (counted.size > 1) "${quotes.size} of ${counted.size}" else optionDetail(quotes.toList())
-                        },
-                        onSelect = { option ->
-                            AnalyticsService.track("Sportsbook Selected", mapOf("book" to option, "source" to "watchlist"))
-                            book = option
-                            booksOpen = false
-                        },
-                    )
-                }
-                if (matched.size > 1) {
-                    Text("Combined price is an estimate. The sportsbook sets the final price, and same-game legs usually price lower.", fontSize = 12.sp, color = AppColors.appTextSecondary)
-                }
-            }
-        }
-    }
-}
-
-internal data class BookOffer(val matches: Map<String, BetslipLinkRow>, val url: String)
-
-internal fun offer(picks: List<SavedPick>, rows: Map<String, List<BetslipLinkRow>>, book: String): BookOffer? {
-    val matches = linkedMapOf<String, BetslipLinkRow>()
-    for (pick in picks) {
-        val text = pick.title.lowercase()
-        if (pick.sameGame != null || pick.side == "undecided" || "team total" in text ||
-            Regex("""\b(f5|1st 5|first 5)\b""").containsMatchIn(text)) continue
-        val half = Regex("""\b(1h|h1|1st half|first half)\b""").containsMatchIn(text)
-        if (half && (pick.market == "prop" || pick.sport.lowercase() !in listOf("nba", "nfl", "cfb"))) continue
-        val prop = pick.playerMarket?.split("|", limit = 2)
-        val market = when (if (half) pick.periodMarket ?: pick.market else pick.market) {
-            "prop" -> if (prop?.size == 2) "prop" else continue
-            "spread" -> "spreads"
-            "moneyline" -> "h2h"
-            "total" -> "totals"
-            else -> continue
-        } + if (half) "_h1" else ""
-        val candidates = BetslipLinks.match(
-            rows[pick.game].orEmpty().filter { it.bookmakerKey == book },
-            market, pick.side, prop?.getOrNull(0), prop?.getOrNull(1),
-        ).filter { row ->
-            row.link.startsWith("https://") && BetslipLinks.url(book, listOf(row)) != null
-        }
-        val hit = candidates.firstOrNull { it.point == pick.line }
-            ?: candidates.singleOrNull()?.takeIf { pick.line != null && it.point?.isFinite() == true }
-            ?: continue
-        matches[pick.id] = hit
-    }
-    val url = BetslipLinks.url(book, matches.values.toList()) ?: return null
-    return BookOffer(matches, url)
-}
-
-private fun optionDetail(rows: List<BetslipLinkRow>?): String? {
-    val row = rows?.singleOrNull() ?: return null
-    val parts = mutableListOf<String>()
-    row.point?.takeIf { row.market != "h2h" }?.let { point ->
-        parts += if (row.market.startsWith("spreads")) {
-            if (point > 0) "+${trimmed(point)}" else trimmed(point)
-        } else "${if (row.selection == "under") "U" else "O"} ${trimmed(point)}"
-    }
-    row.price?.let { parts += HomeFeedFormat.price(it) }
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
-}
-
-private fun trimmed(value: Double): String =
-    if (value == value.toInt().toDouble()) value.toInt().toString() else value.toString()
-
-/** Compact glass chip beside the bet button. Tap to reveal the other launch books. */
-@Composable
-private fun WatchlistBookChip(
-    selected: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "bookChevron")
-    Row(
-        Modifier
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .liquidGlassCapsule()
-            .clickable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggle()
-            }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .semantics { contentDescription = if (expanded) "Hide sportsbooks" else "Change sportsbook" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        SportsbookLogoView(selected, null, SportsbookLogoStyle.COMPACT)
-        Text("▾", color = AppColors.appTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.rotate(chevron))
-    }
-}
-
-@Composable
-private fun WatchlistBookList(
-    books: List<String>,
-    selected: String,
-    expanded: Boolean,
-    detail: (String) -> String?,
-    onSelect: (String) -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    AnimatedVisibility(visible = expanded, enter = fadeIn(tween(180)) + expandVertically(tween(220)), exit = fadeOut(tween(140)) + shrinkVertically(tween(180))) {
-        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            books.forEach { option ->
-                val on = option == selected
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .liquidGlassCapsule()
-                        .then(if (on) Modifier.border(1.dp, AppColors.appPrimary.copy(alpha = 0.55f), CircleShape) else Modifier)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelect(option)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    SportsbookLogoView(option, null, SportsbookLogoStyle.COMPACT)
-                    Text(BetslipLinks.title(option), Modifier.weight(1f), color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    detail(option)?.let {
-                        Text(it, color = if (on) AppColors.appPrimary else AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    }
-                    if (on) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = AppColors.appPrimary)
-                }
-            }
-        }
-    }
+/** The exact line at [book], or its one current line. Never a guess among alternates. */
+internal fun bookQuote(pick: SavedPick, rows: List<BetslipLinkRow>, book: String): BetslipLinkRow? {
+    val market = pick.bookMarket() ?: return null
+    val prop = pick.playerMarket?.split("|", limit = 2)
+    val candidates = BetslipLinks.match(
+        rows.filter { it.bookmakerKey == book }, market, pick.side, prop?.getOrNull(0), prop?.getOrNull(1),
+    ).filter { row -> row.link.startsWith("https://") && BetslipLinks.url(book, listOf(row)) != null }
+    return candidates.firstOrNull { it.point == pick.line }
+        ?: candidates.singleOrNull()?.takeIf { pick.line != null && it.point?.isFinite() == true }
 }

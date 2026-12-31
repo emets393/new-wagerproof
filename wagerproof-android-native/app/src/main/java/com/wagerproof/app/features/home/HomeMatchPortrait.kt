@@ -59,7 +59,8 @@ internal class MatchMotion(val list: LazyListState, val reduced: Boolean) {
     val behind = mutableLongStateOf(0)
     val moving by derivedStateOf { list.isScrollInProgress }
     val revealed = mutableStateMapOf<String, Boolean>()
-    var speaker by mutableStateOf<String?>(null)
+    /** Row and agent key, with the line that agent is saying. */
+    var speech by mutableStateOf<Pair<String, String>?>(null)
     var presenting by mutableStateOf(false)
     private val spoken = hashSetOf<String>()
     private var nextSpeech = 0L
@@ -82,7 +83,7 @@ internal class MatchMotion(val list: LazyListState, val reduced: Boolean) {
         }
     }
 
-    suspend fun cascade(rows: List<List<String>>) {
+    suspend fun cascade(rows: List<List<String>>, line: (row: String, agent: String) -> String?) {
         val pending = rows.flatMap { it.drop(1) }.filterNot { it in revealed }
         val start = SystemClock.elapsedRealtime()
         val step = minOf(110L, 680L / maxOf(1, pending.size - 1))
@@ -94,9 +95,11 @@ internal class MatchMotion(val list: LazyListState, val reduced: Boolean) {
         val row = rows.firstOrNull { it.first() !in spoken } ?: return
         delay(maxOf(750L, nextSpeech - SystemClock.elapsedRealtime()))
         spoken.add(row.first())
+        // An agent with nothing of its own to say stays quiet.
+        val text = line(row.first(), row[1].removePrefix(row.first() + "|")) ?: return
         nextSpeech = SystemClock.elapsedRealtime() + 9_000
-        speaker = row[1]
-        try { delay(3_200) } finally { speaker = null }
+        speech = row[1] to text
+        try { delay(3_200) } finally { speech = null }
     }
 }
 
@@ -116,7 +119,9 @@ internal fun HomeMatchMotion(
     LaunchedEffect(clock, lifecycle, showing) {
         if (!showing) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { clock.moving to clock.viewport(latest) }.collectLatest { (_, rows) -> clock.cascade(rows) }
+            snapshotFlow { clock.moving to clock.viewport(latest) }.collectLatest { (_, rows) ->
+                clock.cascade(rows) { row, agent -> latest[row]?.let { AgentVoice.line(it, agent) } }
+            }
         }
     }
     val ticking = showing && hasMatches && !clock.reduced && !clock.moving

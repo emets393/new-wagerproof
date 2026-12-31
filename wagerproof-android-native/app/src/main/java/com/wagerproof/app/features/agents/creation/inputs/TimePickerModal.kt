@@ -48,6 +48,17 @@ enum class AgentTimezoneOption(val value: String, val label: String) {
     companion object {
         val all: List<AgentTimezoneOption> = entries
 
+        /** "HH:mm" 24h → "h:mm a" for display. */
+        fun displayTime(time: String): String {
+            val parts = time.split(":")
+            val h = parts.getOrNull(0)?.toIntOrNull()
+            val m = parts.getOrNull(1)?.toIntOrNull()
+            if (parts.size != 2 || h == null || m == null) return time
+            val ampm = if (h >= 12) "PM" else "AM"
+            val h12 = if (h % 12 == 0) 12 else h % 12
+            return String.format("%d:%02d %s", h12, m, ampm)
+        }
+
         /** "Eastern (ET)" → "ET". Fallback "ET". */
         fun abbr(tz: String): String {
             val row = entries.firstOrNull { it.value == tz } ?: return "ET"

@@ -263,7 +263,6 @@ fun MatchupLeanMeter(pick: MatchupPick, modifier: Modifier = Modifier) {
         modifier.semantics(mergeDescendants = true) { contentDescription = "Lean: ${pick.verdict}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(pick.verdict, color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clearAndSetSemantics { })
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
             repeat(3) { index ->
                 Box(Modifier.size(width = 4.dp, height = (8 + index * 4).dp).clip(CircleShape).background(AppColors.appTextPrimary.copy(alpha = 0.14f)), Alignment.BottomCenter) {
@@ -273,6 +272,7 @@ fun MatchupLeanMeter(pick: MatchupPick, modifier: Modifier = Modifier) {
                 }
             }
         }
+        Text(pick.verdict, color = AppColors.appTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clearAndSetSemantics { })
     }
 }
 
@@ -376,7 +376,7 @@ private fun RailLabel(text: String, align: TextAlign, modifier: Modifier) =
 
 private val MatchupPick.displayTitle: String
     get() = if (market == MatchupMarket.MONEYLINE && marketText != "—") {
-        title.removeSuffix(" ML") + " " + marketText
+        "$title $marketText"
     } else title
 
 // MARK: - Sections
@@ -456,7 +456,7 @@ private fun ScoreTeam(team: MatchupTeam, score: Double, isWinner: Boolean, modif
 
 /** Every book's number for the model's side of each main market. */
 @Composable
-fun MatchupBookLines(odds: SportsbookGameOdds?, picks: List<MatchupPick>, selectedBooks: Set<String>) {
+fun MatchupBookLines(matchup: Matchup, odds: SportsbookGameOdds?, picks: List<MatchupPick>, selectedBooks: Set<String>) {
     val columns = picks.map { pick ->
         val market = when (pick.market) {
             MatchupMarket.SPREAD -> SportsbookMarket.Spread(pick.isHome == true)
@@ -472,7 +472,7 @@ fun MatchupBookLines(odds: SportsbookGameOdds?, picks: List<MatchupPick>, select
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.weight(1.2f))
-                columns.forEach { (pick, _) -> BookCell(pick.title.substringBefore(' ') + if (pick.market == MatchupMarket.MONEYLINE) " ML" else "", false, Modifier.weight(1f)) }
+                columns.forEach { (pick, _) -> BookCell((pick.isHome?.let { matchup.team(it).abbr } ?: pick.title.substringBefore(' ')) + if (pick.market == MatchupMarket.MONEYLINE) " ML" else "", false, Modifier.weight(1f)) }
             }
             books.forEach { book ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

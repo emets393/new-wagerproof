@@ -129,6 +129,8 @@ class AgentCreationStore(
     // MARK: - State
 
     var draft by mutableStateOf(Draft())
+    /** The user picked a shape or color, so choosing a style keeps their look. */
+    var hasCustomizedAppearance = false
     var step by mutableStateOf(0)
     var archetypeRows by mutableStateOf<List<PresetArchetypeRow>>(emptyList())
     var archetypesLoadState by mutableStateOf<ArchetypesLoadState>(ArchetypesLoadState.Idle)

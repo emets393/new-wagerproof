@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.agents.components
 
+import com.wagerproof.core.stores.homefeed.commentary
+import com.wagerproof.core.models.PickReasoning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,7 +125,9 @@ fun AgentPickMiniTicket(
                 Spacer(Modifier.weight(1f))
                 MiniPickStamp("Units", PickTicketFormat.units(pick.units), TextAlign.End, tint = accent)
             }
-            val snippet = miniReasoningSnippet(pick.reasoningText, pick.keyFactors)
+            val snippet = androidx.compose.runtime.remember(pick) {
+                PickReasoning.of(pick, "").commentary() ?: miniReasoningSnippet(pick.reasoningText, pick.keyFactors)
+            }
             if (snippet.isNotEmpty()) {
                 Text(snippet, color = AppColors.appTextSecondary, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

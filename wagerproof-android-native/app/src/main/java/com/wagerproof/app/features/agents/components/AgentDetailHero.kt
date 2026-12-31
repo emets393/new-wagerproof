@@ -241,12 +241,6 @@ private fun HeroFace(
                     heroId = agent.id, paused = !agent.isActive && activity == null,
                     crownRank = com.wagerproof.app.di.appGraph().agentsLeaderboard.crownRanks[agent.id.lowercase()],
                 )
-                // A failed or refreshing profile has its own face, and is not thinking.
-                if (activity in reviewingActions) {
-                    com.wagerproof.app.features.home.AgentThinkingBubble(
-                        Modifier.align(Alignment.TopEnd).offset(y = (-2).dp),
-                    )
-                }
             }
         }
         if (message != null) {

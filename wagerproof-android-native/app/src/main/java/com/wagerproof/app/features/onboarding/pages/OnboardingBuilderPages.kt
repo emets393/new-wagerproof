@@ -27,7 +27,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.SportsFootball
 import androidx.compose.material.icons.rounded.SportsBasketball
@@ -291,11 +296,18 @@ fun OnboardingBuilderSportsPage(creation: AgentCreationStore, modifier: Modifier
                 }
                 Icon(symbol, null, tint = if (selected) Color.White else secondary, modifier = Modifier.size(24.dp))
                 Text(sport.label, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White)
+                ChoiceMark(selected)
             }
         }
     }
 }
+
+/** A filled check when chosen, an empty circle when not, so a row reads as a choice. */
+@Composable
+private fun ChoiceMark(selected: Boolean) = Icon(
+    if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+    tint = if (selected) Color.White else Color.White.copy(alpha = .28f), modifier = Modifier.size(24.dp),
+)
 
 @Composable
 internal fun SetupStyleRow(
@@ -313,10 +325,10 @@ internal fun SetupStyleRow(
     ) {
         Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { icon() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
             Text(detail, color = secondary, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White)
+        ChoiceMark(selected)
     }
     HorizontalDivider(color = separator)
 }
@@ -338,7 +350,7 @@ fun OnboardingBuilderArchetypePage(
         SetupStyleRow(
             "Custom", "Start with balanced settings.", customSelected,
             onSelect = {
-                if (!customSelected || copyRow != null) {
+                if (!customSelected) {
                     creation.clearArchetype()
                     creation.draft = creation.draft.copy(copySource = null)
                     onSelectOtherStyle()
@@ -346,7 +358,7 @@ fun OnboardingBuilderArchetypePage(
                 }
                 react()
             },
-        ) { Icon(Icons.Rounded.Tune, null, tint = secondary, modifier = Modifier.size(25.dp)) }
+        ) { Icon(Icons.Rounded.Tune, null, tint = if (customSelected) Color.White else secondary, modifier = Modifier.size(25.dp)) }
         when (creation.archetypesLoadState) {
             AgentCreationStore.ArchetypesLoadState.Idle,
             AgentCreationStore.ArchetypesLoadState.Loading -> Row(
@@ -374,18 +386,28 @@ fun OnboardingBuilderArchetypePage(
                     "plus_money_hunter" -> "Looks for underdogs and plus odds."
                     else -> row.description
                 }
-                SetupStyleRow(row.name, detail, selected, onSelect = {
+                SetupStyleRow(row.name, detail, selected, onSelect = select@{
+                    // Coming back to a preset after tuning must not reset its custom settings.
+                    if (selected) return@select react()
                     val sports = creation.draft.preferredSports
                     creation.applyArchetype(row)
                     creation.draft = creation.draft.copy(
                         preferredSports = sports.ifEmpty { creation.draft.preferredSports },
-                        spriteIndex = index, avatarColor = row.color, copySource = null,
+                        spriteIndex = if (creation.hasCustomizedAppearance) creation.draft.spriteIndex else index,
+                        avatarColor = if (creation.hasCustomizedAppearance) creation.draft.avatarColor else row.color,
+                        copySource = null,
                     )
                     onSelectOtherStyle()
                     store.setArchetypeChosen()
                     react()
                 }) {
-                    AgentMascot(index, row.color, 36.dp, identity = row.id, static = true)
+                    val icon = when (row.id) {
+                        "contrarian" -> Icons.Rounded.SwapHoriz
+                        "chalk_grinder" -> Icons.Outlined.Shield
+                        "plus_money_hunter" -> Icons.Rounded.GpsFixed
+                        else -> Icons.AutoMirrored.Rounded.ShowChart
+                    }
+                    Icon(icon, null, tint = if (selected) Color.White else secondary, modifier = Modifier.size(25.dp))
                 }
             }
         }
@@ -399,8 +421,8 @@ fun OnboardingBuilderIdentityPage(creation: AgentCreationStore, modifier: Modifi
             sprite = creation.draft.spriteIndex ?: 0,
             showPreview = false,
             avatarColor = creation.draft.avatarColor,
-            onShape = { creation.draft = creation.draft.copy(spriteIndex = it) },
-            onColor = { creation.draft = creation.draft.copy(avatarColor = it) },
+            onShape = { creation.hasCustomizedAppearance = true; creation.draft = creation.draft.copy(spriteIndex = it) },
+            onColor = { creation.hasCustomizedAppearance = true; creation.draft = creation.draft.copy(avatarColor = it) },
             modifier = Modifier.padding(horizontal = 24.dp).pageEntrance(0),
         ) {
             val tooLong = creation.draft.name.trim().length > 50

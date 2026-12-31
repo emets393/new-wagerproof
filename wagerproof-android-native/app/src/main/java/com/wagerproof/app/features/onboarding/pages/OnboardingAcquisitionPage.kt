@@ -16,7 +16,7 @@ import com.wagerproof.app.features.onboarding.OnboardingPageScaffold
 import com.wagerproof.app.features.onboarding.pageEntrance
 
 /**
- * Page 6 — single-select "Where did you hear about us?". Port of iOS
+ * Page 6 — single-select "How did you find us?". Port of iOS
  * `OnboardingAcquisitionPage.swift`. Values are the exact persisted strings.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -25,7 +25,7 @@ fun OnboardingAcquisitionPage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
     val haptics = LocalHapticFeedback.current
 
-    OnboardingPageScaffold(title = "Where did you hear about us?", modifier = modifier) {
+    OnboardingPageScaffold(title = "How did you find us?", modifier = modifier) {
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

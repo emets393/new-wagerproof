@@ -84,13 +84,13 @@ import kotlinx.coroutines.delay
 fun OnboardingBettorTypePage(modifier: Modifier = Modifier) {
     val store = appGraph().onboarding
     val options = listOf(
-        BettorOption(OnboardingStore.BettorType.Casual, "Casual", "I bet for fun and want quick, trustworthy reads", "face.smiling"),
+        BettorOption(OnboardingStore.BettorType.Casual, "Casual", "I bet for fun and like a quick read.", "face.smiling"),
         BettorOption(OnboardingStore.BettorType.Serious, "Serious", "I research lines and trends before I play", "chart.line.uptrend.xyaxis"),
         BettorOption(OnboardingStore.BettorType.Professional, "Professional", "I track units, ROI, and closing-line value", "target"),
     )
     OnboardingPageScaffold(
         title = "What kind of bettor are you?",
-        subtitle = "Choose the description that fits you best.",
+        subtitle = "Choose the one that sounds most like you.",
         modifier = modifier,
     ) {
         Column(Modifier.padding(horizontal = 24.dp)) {
@@ -127,7 +127,7 @@ fun OnboardingBettingPitfallsPage(modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
     OnboardingPageScaffold(
         title = "What trips you up?",
-        subtitle = "Select any that sound familiar.",
+        subtitle = "Choose any that sound familiar, or skip this question.",
         modifier = modifier,
     ) {
         FlowRow(
@@ -165,7 +165,7 @@ fun OnboardingPrimaryGoalPage(modifier: Modifier = Modifier) {
         "Track my performance over time" to "chart.bar.fill",
         "Get timely alerts for model picks" to "bell.badge.fill",
     )
-    OnboardingPageScaffold(title = "What's your main goal?", modifier = modifier) {
+    OnboardingPageScaffold(title = "What’s your main goal?", modifier = modifier) {
         Column(Modifier.padding(horizontal = 24.dp)) {
             goals.forEachIndexed { index, (goal, icon) ->
                 OnboardingOptionCard(

@@ -33,7 +33,7 @@ class NFLMatchupPicksTest {
     fun `projections fill in without a published row and never read as a play`() {
         val spread = assertNotNull(nflMarkets(matchup, game, emptyList()).firstOrNull { it.pick.id == "spread" })
         assertEquals(false, spread.pick.isHome)
-        assertEquals("MIA +6.5", spread.pick.title)
+        assertEquals("Dolphins +6.5", spread.pick.title)
         assertEquals(0, nflTier(spread.row))
         val total = assertNotNull(nflMarkets(matchup, game, emptyList()).firstOrNull { it.pick.id == "total" })
         assertEquals(false, total.pick.isOver)

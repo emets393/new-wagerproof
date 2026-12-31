@@ -49,6 +49,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wagerproof.app.features.components.TeamAuraBackground
 import com.wagerproof.app.features.gamecards.teamVisible
 import com.wagerproof.app.features.paywall.LocalFeatureGatePreview
 import com.wagerproof.app.features.props.teamGlassDisc
@@ -156,11 +158,10 @@ internal fun PropDetailPage(
         }
 
         // Team colors fade out behind the first card.
-        Box(
-            Modifier.fillMaxWidth().height(390.dp)
-                .background(Brush.horizontalGradient(listOf(team.teamVisible(0.5f).copy(alpha = 0.3f), opponent.teamVisible(0.5f).copy(alpha = 0.3f))))
-                .background(Brush.verticalGradient(listOf(Color.Transparent, AppColors.appSurface))),
-        )
+        Box(Modifier.fillMaxWidth().height(390.dp)) {
+            TeamAuraBackground(team.teamVisible(0.5f), opponent.teamVisible(0.5f), showBase = false, modifier = Modifier.alpha(0.66f))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, AppColors.appSurface))))
+        }
 
         LazyColumn(
             state = list,

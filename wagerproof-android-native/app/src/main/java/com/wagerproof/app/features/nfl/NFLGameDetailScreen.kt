@@ -3,6 +3,7 @@ package com.wagerproof.app.features.nfl
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.semantics
+import com.wagerproof.app.features.gamecards.saved
 import com.wagerproof.app.features.gamecards.Matchup
 import com.wagerproof.app.features.gamecards.MatchupTeamAvatar
 import com.wagerproof.app.features.gamecards.MatchupInfoButton
@@ -198,7 +199,8 @@ fun NFLGameDetailPage(
     fun savedParlay(ticket: ParlayTicket): SavedPick? {
         val sourceId = ticket.legs.firstOrNull()?.gameKey ?: return null
         val legs = ticket.sameGameLegs(matchup.gameId, sourceId, awayAbbr, homeAbbr) ?: return null
-        return SavedPick.sameGame(matchup.sport, matchup.gameId, matchup.date, matchup.time, awayAbbr, homeAbbr, legs)
+        return SavedPick.sameGame(matchup.sport, matchup.gameId, matchup.date, matchup.time, awayAbbr, homeAbbr, legs,
+            awayTeam = matchup.away.saved(), homeTeam = matchup.home.saved())
     }
 
     val parlayAccess = when {
@@ -351,7 +353,7 @@ fun NFLGameDetailPage(
         if (bookOdds != null && main.isNotEmpty()) {
             item {
                 ProContentSection(title = "Sportsbook Lines", minHeight = 120.dp) {
-                    MatchupBookLines(bookOdds, main.map { it.pick }, SportsbookPreferenceStore.selectedKeys)
+                    MatchupBookLines(matchup, bookOdds, main.map { it.pick }, SportsbookPreferenceStore.selectedKeys)
                 }
             }
         }

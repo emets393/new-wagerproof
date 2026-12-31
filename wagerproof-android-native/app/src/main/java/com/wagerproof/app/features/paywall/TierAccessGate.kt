@@ -7,6 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,9 +62,11 @@ fun TierUpgradeCard(minimum: SubscriptionTier, title: String, modifier: Modifier
                 }
             }
             Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.appPrimary, contentColor = Color.Black), shape = RoundedCornerShape(14.dp)) {
-                GateUnlockLabel("Unlock with ${minimum.title}", Modifier.weight(1f))
-                Text("→", fontSize = 22.sp)
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.appPrimary, contentColor = Color.Black), shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp)) {
+                Icon(Icons.Rounded.LockOpen, null, Modifier.size(18.dp))
+                GateUnlockLabel("Unlock with ${minimum.title}", Modifier.weight(1f).padding(horizontal = 8.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(20.dp))
             }
         }
     }

@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.wagerproof.core.services.SupabaseClients
 import com.wagerproof.core.stores.GamesStore
+import com.wagerproof.core.stores.homefeed.HomeFeedBuilder
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import com.wagerproof.core.stores.homefeed.HomePick
 import com.wagerproof.core.stores.homefeed.SavedPick
+import com.wagerproof.core.stores.homefeed.SavedTeam
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.launch
@@ -16,6 +18,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.roundToInt
 
 // Edge Stories on Android: the same contract as iOS `StoryPage.swift`.
 // See .claude/docs/36_edge_stories.md.
@@ -52,16 +59,45 @@ data class StoryPick(
     fun savedPick(): SavedPick? {
         val sport = GamesStore.Sport.entries.firstOrNull { it.name == this.sport?.lowercase() } ?: return null
         val game = gameId ?: return null
-        val side = HomePick.Side.entries.firstOrNull { it.raw == side } ?: return null
-        val odds = price?.toInt()
-        val label = title ?: return null
+        val date = startsAt.orEmpty().take(10)
+        val odds = price?.roundToInt()
         if (market == "prop") {
-            return SavedPick.playerProp(sport, game, matchup.orEmpty(), startsAt.orEmpty(), startsAt, player ?: return null,
-                propMarket ?: return null, label, side, line, odds)
+            // An anytime touchdown has no over or under; the Watchlist files it as a Yes.
+            val direction = if (side == "under") HomePick.Side.UNDER else HomePick.Side.OVER
+            val key = propMarket ?: return null
+            val label = key.removePrefix("player_").split("_").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+            return SavedPick.playerProp(sport, game, matchup.orEmpty(), date, startsAt, player ?: return null, key, label, direction, line, odds)
         }
+        val side = HomePick.Side.entries.firstOrNull { it.raw == side } ?: return null
         val kind = HomePick.Market.entries.firstOrNull { it.raw == market } ?: return null
-        return SavedPick.matchup(sport, game, startsAt.orEmpty(), startsAt, away?.name ?: return null, home?.name ?: return null,
-            kind, side, line, label, odds, qualifier = if (period == "h1") "1st Half" else null)
+        val away = away?.name?.let { SavedTeam(it, this.away.abbr ?: it) } ?: return null
+        val home = home?.name?.let { SavedTeam(it, this.home.abbr ?: it) } ?: return null
+        val code = if (side == HomePick.Side.HOME) home.abbr else away.abbr
+        // Worded like the game cards, not with the story's own headline title.
+        val row = when (kind) {
+            HomePick.Market.TOTAL -> "${if (side == HomePick.Side.OVER) "Over" else "Under"} ${line?.let(HomeFeedFormat::number).orEmpty()}"
+            HomePick.Market.MONEYLINE -> "$code ML"
+            else -> "$code ${line?.let(HomeFeedFormat::spread).orEmpty()}"
+        }
+        return SavedPick.matchup(sport, game, date, startsAt, away.name, home.name, kind, side, line, row, odds,
+            qualifier = if (period == "h1") "1st Half" else null, awayTeam = away, homeTeam = home)
+    }
+
+    /** "Bucks at Thunder · Tonight" for the intro. */
+    fun context(now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val sport = GamesStore.Sport.entries.firstOrNull { it.name == this.sport?.lowercase() }
+        fun short(team: Team): String? = team.name?.let { name -> sport?.let { HomeFeedBuilder.nickname(name, it) } ?: name } ?: team.abbr
+        val teams = if (away != null && home != null) listOfNotNull(short(away), short(home)).takeIf { it.size == 2 }?.joinToString(" at ") ?: matchup
+        else matchup
+        val time = HomeFeedFormat.instant(startsAt)?.atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val whenLabel = when (time?.toLocalDate()) {
+            null -> null
+            today -> if (time.hour >= 17) "Tonight" else "Today"
+            today.plusDays(1) -> "Tomorrow"
+            else -> time.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
+        }
+        return listOfNotNull(teams, whenLabel).joinToString(" · ")
     }
 }
 
@@ -81,7 +117,14 @@ data class StoryPage(
     @SerialName("has_picks") val hasPicks: Boolean = false,
     @SerialName("picks_locked") val picksLocked: Boolean = false,
     val picks: List<StoryPick> = emptyList(),
-)
+) {
+    /** Bets only: a story can carry a game with nothing to bet on it. */
+    val bets: List<StoryPick> get() = picks.filter { it.market != null && !it.title.isNullOrEmpty() }
+
+    /** One entry per game the story is about, bet or not. Two props in one game are two player pages. */
+    val games: List<StoryPick> get() = picks.filter { it.gameId != null }
+        .distinctBy { "${it.sport}:${it.gameId}" + if (it.market == "prop") "|${it.player}" else "" }
+}
 
 /** One row of the public stories list. Nothing here says which side a locked pick is on. */
 @Serializable
@@ -149,10 +192,12 @@ fun storyLabel(situation: String?): String = when (situation) {
     "team_spot" -> "Team spot"
     "ref_lean" -> "Referee"
     "weather" -> "Weather"
-    "agent_consensus", "hot_agent", "hot_agent_combo", "agent_fade" -> "Agents"
-    "agents_model", "agents_model_signal" -> "Agents + model"
+    "agent_consensus" -> "Agents"
+    "hot_agent" -> "Hot agent"
+    "hot_agent_combo" -> "Hot agents"
+    "agents_model" -> "Agents + model"
+    "agents_model_signal" -> "Agents + model + signal"
+    "agent_fade" -> "Fade"
+    "stacked" -> "Stacked game"
     else -> "Edge"
 }
-
-/** "Bucks at Thunder" for the line under the intro's pick. */
-fun StoryPick.context(): String? = listOfNotNull(away?.name, home?.name).takeIf { it.size == 2 }?.joinToString(" at ") ?: matchup

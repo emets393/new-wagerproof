@@ -606,15 +606,16 @@ until that is fixed.
 
 ## Android
 
-STATUS: the reader side is ported. The intro was run on an emulator (2026-12-29); the story
-page, Save pick, Open game and the Stories list are compile-checked only. The owner's
+STATUS: the reader side is ported. The intro, story page, Save pick, the game chooser,
+the locked page and the Stories list were run on an emulator with local fixtures
+(2026-12-30). Opening a story from a real notification has not been run. The owner's
 screens are deliberately NOT ported: the owner runs everything from an iPhone.
 
 | Piece | Android | Where |
 |---|---|---|
 | Story notification opens the story | built | `WagerproofMessagingService.pushRoute`, `MainActivity`, `DeepLinkRoute.Story`, `RootHost` |
 | Story page inside the app (WebView, links refused, Share, Save pick, Unlock) | built | `features/stories/StoryFlowScreen.kt` |
-| Big-play intro (3-second hold, owner's phrase, burst, pick, button into the story) | built, with the pick picture (team logo; player face; both teams with a green up / red down arrow on totals). Plainer burst than iPhone | same file |
+| Big-play intro (3-second hold, owner's phrase, burst, pick, button into the story) | built, same sequence as iPhone, with the pick picture (team logo; player face; both teams with a green up / red down arrow on totals) | `features/stories/StoryReveal.kt` |
 | Stories list from the side menu | built | `features/stories/StoryListScreen.kt` |
 | Open game / Open player from a story | built | `openPick` in `StoryFlowScreen.kt` |
 | Owner screens (trigger inbox, writer chat, audience, review & send, write a story) | not ported, by the owner's choice | |

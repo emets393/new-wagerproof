@@ -527,7 +527,8 @@ private fun OwnerAgentDetail(agentId: String, modifier: Modifier) {
                             conclusion = noPicksConclusion(store), onGenerate = ::startGeneration,
                             remaining = runsLeft, includesWeekly = canGenerateWeekly,
                             agent = agent, hasPicks = tickets.isNotEmpty(),
-                            reviewOpen = reviewOpen, onOpenReview = { reviewOpen = true },
+                            reviewOpen = reviewOpen, outcome = outcome, onOpenReview = { reviewOpen = true },
+                            automatic = !startedHere && store.activeGenerationRun?.generationType?.equals("manual", ignoreCase = true) == false,
                             // The daily counter can arrive before the run summary, or outlive deleted tickets.
                             reviewed = todaysRun != null || store.dailyReviewState == DailyReviewState.Reviewed,
                             preview = store.isVisualFixture, weekly = isWeeklyGenerating,

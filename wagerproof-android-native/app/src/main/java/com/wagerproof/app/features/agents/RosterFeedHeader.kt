@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.agents
 
+import com.wagerproof.app.features.home.feedPillFill
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -211,9 +212,7 @@ private fun ModeMenu(tab: AgentsStore.InnerTab, onTab: (AgentsStore.InnerTab) ->
 @Composable
 private fun Pill(title: String, isOn: Boolean, tag: String, isAll: Boolean = false, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val fill = if (isAll) AppColors.appTextPrimary else AppColors.appPrimary.copy(alpha = 0.14f)
-    val stroke = if (!isOn) AppColors.appBorder else if (isAll) Color.Transparent else AppColors.appPrimary.copy(alpha = 0.45f)
-    val ink = if (!isOn) AppColors.appTextSecondary else if (isAll) AppColors.appSurface else AppColors.appPrimary
+    val ink = if (isOn) AppColors.appSurface else AppColors.appTextPrimary
     Box(
         Modifier.heightIn(min = 48.dp).testTag("agents.$tag").selectable(selected = isOn, role = Role.Button) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -222,7 +221,7 @@ private fun Pill(title: String, isOn: Boolean, tag: String, isAll: Boolean = fal
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.height(34.dp).liquidGlassCapsule(tint = fill.takeIf { isOn }).border(1.dp, stroke, CircleShape).padding(horizontal = 12.dp),
+            Modifier.height(34.dp).feedPillFill(isOn, isAll).padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) { Text(title, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
     }

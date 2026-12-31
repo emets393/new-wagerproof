@@ -26,7 +26,7 @@ class MLBMatchupPicksTest {
     @Test
     fun `value side can differ from the projected winner`() {
         assertEquals(true, matchup.winnerIsHome)
-        assertEquals("NYY ML", pick("moneyline")?.title)
+        assertEquals("Yankees ML", pick("moneyline")?.title)
     }
 
     @Test

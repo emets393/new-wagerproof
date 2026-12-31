@@ -1,12 +1,12 @@
 # Watchlist (iOS and Android)
 
-Saved picks, kept on the device under the account that saved them. The bookmark on Picks and Agents opens one sheet with the upcoming picks, a combined estimate and a wager slider.
+Saved picks, kept on the device under the account that saved them. The bolt on Picks, Agents and Outliers opens one sheet with the upcoming picks, a combined estimate and a wager slider.
 
 Code: `wagerproof-ios-native/Wagerproof/Features/Watchlist/`. `WatchlistPick.swift` holds the numbers and the shared text and imports only Foundation. `WatchlistSheet.swift` draws them.
 
 Tests: `wagerproof-ios-native/scripts/test-watchlist.sh`. It needs no app build, simulator or network.
 
-Android uses Material swipe actions, a modal sheet and the system share chooser. `features/watchlist/WatchlistStore.kt` keeps the saved selections and slider value in preferences scoped to the account. `core/stores` contains the pricing and ticket conversion rules in `homefeed/Watchlist.kt`. Run `./gradlew :core:stores:testDebugUnitTest --tests "*WatchlistTest"` from the Android project.
+Android uses Material swipe actions, a modal sheet and the system share chooser. `features/watchlist/WatchlistStore.kt` keeps the saved selections and slider value in preferences scoped to the account. `core/stores` contains the pricing and ticket conversion rules in `homefeed/Watchlist.kt`. `WatchlistBody.kt` draws the sheet and `WatchlistCoverage.kt` decides which saved picks each book can fill. Run `./gradlew :core:stores:testDebugUnitTest --tests "*WatchlistTest"` from the Android project.
 
 ## Same-game tickets on Android
 
@@ -18,7 +18,14 @@ Android uses Material swipe actions, a modal sheet and the system share chooser.
 - `ParlayGodDetailSheet(saveTicket = …)` shows the save button. `Modifier.watchTap` adds double tap to save on other bets. `SavedPick.matchup` and `SavedPick.playerProp` build those picks.
 - All five matchup pages save recommended plays and market sections on double tap (`Modifier.matchupSave`). NFL and MLB save Matchup Parlays as tickets. CFB saves its spread and total parlay with the book that posted both prices.
 
-A saved prop opens its player page. Its checkbox controls the estimate. Android has no sportsbook handoff.
+A saved prop opens its player page. Its checkbox controls the estimate.
+
+## Android books and results
+
+- Each book states how many counted picks it can fill. Partial coverage and a changed line or price both open a review dialog before the book opens. A missing selection never blocks the rest.
+- A book that has not posted a price yet shows the pick as pending. A failed or slow price request can be retried.
+- Started picks move to results. `SavedPick.outcome` grades them from `WatchlistResults`. An unknown final stays pending. A market or player it cannot match stays ungraded.
+- The bolt art has three stages and is grey when nothing is saved.
 
 ## Estimate
 

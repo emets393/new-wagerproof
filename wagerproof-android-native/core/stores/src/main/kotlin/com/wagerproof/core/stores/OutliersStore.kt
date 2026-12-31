@@ -44,6 +44,8 @@ class OutliersStore {
         `value`("value", "Prediction Market Alerts"),
         fade("fade", "Model Fade Alerts"),
         ncaabAccuracy("ncaab-accuracy", "NCAAB Model Accuracy"),
+        nflRegression("nfl-regression", "NFL Regression Report"),
+        cfbRegression("cfb-regression", "CFB Regression Report"),
         mlbRegression("mlb-regression", "MLB Regression Report"),
         mlbHistoricalAnalysis("mlb-historical-analysis", "MLB Historical Trends"),
         nflHistoricalAnalysis("nfl-historical-analysis", "NFL Historical Trends"),

@@ -176,7 +176,6 @@ fun PublicBettingScreen(sport: GamesStore.Sport, modifier: Modifier = Modifier) 
                 PublicBettingCard(openGame, item, read, unlocked, false, showsSentence = true, onClick = {})
             }
         } else {
-            Text("Public Betting", color = AppColors.appTextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

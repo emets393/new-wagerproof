@@ -83,6 +83,11 @@ fun DeveloperSettingsScreen(onDismiss: () -> Unit, modifier: Modifier = Modifier
     var showGenerationPreview by remember { mutableStateOf(false) }
     var showVoice by remember { mutableStateOf(false) }
 
+    var showStories by remember(auth.phase) { mutableStateOf(false) }
+    if (showStories && adminMode.isAdmin && adminMode.adminModeEnabled) {
+        StoryReviewScreen { showStories = false }
+        return
+    }
     BackHandler(onBack = onDismiss)
 
     Column(
@@ -139,6 +144,14 @@ fun DeveloperSettingsScreen(onDismiss: () -> Unit, modifier: Modifier = Modifier
                 subtitle = if (revenueCat.forceFreemiumMode) "Viewing as non-subscriber" else "Test the app as a non-subscriber",
                 trailing = { AppSwitch(revenueCat.forceFreemiumMode) { revenueCat.forceFreemiumMode = it } },
             )
+            if (adminMode.isAdmin && adminMode.adminModeEnabled) {
+                DeveloperRow(
+                    icon = AppIcon.RECTANGLE_STACK_FILL.imageVector,
+                    iconColor = Color(0xFF22C55E), iconBackground = Color(0xFFE9F8F0),
+                    title = "Edge Stories", subtitle = "Review triggers and drafts",
+                    onClick = { showStories = true },
+                )
+            }
             if (adminMode.canEnableAdminMode) {
                 DeveloperRow(
                     icon = AppIcon.CHECKMARK_SHIELD_FILL.imageVector,

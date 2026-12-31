@@ -35,9 +35,11 @@ fun ToggleInput(
     enabled: Boolean = true,
 ) {
     val accent = LocalSetupControlAccent.current
+    // Onboarding's accent is white, which would hide the white thumb. iOS dims the track the same way.
+    val track = accent?.let { if (it == Color.White) Color(0xFFCFCFCF) else it } ?: Color(0xFF10B981)
     val haptics = LocalHapticFeedback.current
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = if (accent != null) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -45,13 +47,14 @@ fun ToggleInput(
                 text = label,
                 color = AppColors.appTextPrimary,
                 fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = if (accent != null) FontWeight.Medium else FontWeight.Bold,
             )
             if (description != null) {
                 Text(
                     text = description,
                     color = AppColors.appTextSecondary,
                     fontSize = 13.sp,
+                    lineHeight = 17.sp,
                 )
             }
         }
@@ -64,10 +67,10 @@ fun ToggleInput(
             },
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = if (accent == null) Color.White else Color.Black,
-                checkedTrackColor = accent ?: Color(0xFF10B981),
-                checkedBorderColor = accent ?: Color(0xFF10B981),
-                uncheckedThumbColor = AppColors.appTextSecondary,
+                checkedThumbColor = Color.White,
+                checkedTrackColor = track,
+                checkedBorderColor = track,
+                uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = AppColors.appSurfaceMuted,
                 uncheckedBorderColor = AppColors.appBorder,
             ),

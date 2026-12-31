@@ -51,7 +51,7 @@ internal fun OnboardingPreview(slug: String) {
             draft = if (copy) AgentCreationStore.Draft.copying(VisualFixtures.agents.first().agent)
                 else store.agentDraft.toBuilderDraft()
             archetypeRows = listOf(
-                Triple("contrarian", "Contrarian", "#F97316"),
+                Triple("contrarian", "The Contrarian", "#F97316"),
                 Triple("chalk_grinder", "Chalk Grinder", "#10B981"),
                 Triple("plus_money_hunter", "Plus Money Hunter", "#8B5CF6"),
             ).mapIndexed { index, (id, name, color) ->
@@ -65,7 +65,7 @@ internal fun OnboardingPreview(slug: String) {
     }
     DisposableEffect(creation) { onDispose { creation.close() } }
     val tint = if (store.currentStep == OnboardingStore.Step.AGENT_HQ) Color(0xFF15BC79)
-        else AgentColorPalette.primary(creation.draft.avatarColor)
+        else com.wagerproof.app.features.onboarding.OnboardingTheme.accent(store.survey.bettorType)
     AgentSetupBackground(tint)
     if (copy) {
         val original = remember { creation.draft }

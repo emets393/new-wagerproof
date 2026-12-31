@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import com.wagerproof.app.features.home.PillButton
 import com.wagerproof.app.features.home.SheetHeading
 import com.wagerproof.app.features.home.SheetOption
+import com.wagerproof.app.features.home.SheetTitle
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -235,6 +236,7 @@ private fun OutliersTrendsViewContent(
         ModalBottomSheet(onDismissRequest = { showSort = false }, containerColor = AppColors.appSurface) {
             LazyColumn {
                 item {
+                    SheetTitle("Sort and filter") { showSort = false }
                     SheetHeading("Sort")
                     SheetOption("Strongest Trend", !bySample) { bySample = false }
                     SheetOption("Largest Sample", bySample) { bySample = true }
@@ -245,7 +247,6 @@ private fun OutliersTrendsViewContent(
                 }
                 item {
                     SheetOption("Reset filters", false, AppColors.appLoss) { reset(true) }
-                    SheetOption("Done", false, AppColors.appPrimary) { showSort = false }
                 }
             }
         }

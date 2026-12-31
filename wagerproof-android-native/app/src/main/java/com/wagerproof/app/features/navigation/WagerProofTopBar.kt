@@ -60,7 +60,6 @@ import com.wagerproof.core.stores.MainTabStore
 fun WagerProofWordmark(modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
-            .offset(x = (-8).dp)
             .padding(end = 12.dp)
             .semantics { contentDescription = "WagerProof" },
     ) {

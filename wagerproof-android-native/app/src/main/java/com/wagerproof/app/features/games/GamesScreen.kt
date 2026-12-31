@@ -25,7 +25,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -311,7 +314,11 @@ fun GamesScreen(modifier: Modifier = Modifier) {
     // Tool leaf page as a full-screen overlay (iOS pushes it onto the stack).
     selectedTool?.let { tool ->
         BackHandler(enabled = true) { selectedTool = null }
-        Box(Modifier.fillMaxSize().background(AppColors.appSurface)) {
+        Column(Modifier.fillMaxSize().background(AppColors.appSurface)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { selectedTool = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = AppColors.appTextPrimary) }
+                Text(tool.pageTitle, color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            }
             ToolRouter.LeafView(tool.category)
         }
     }
@@ -562,11 +569,11 @@ private fun PicksIntro(graph: AppGraph) {
 private fun agentStatus(graph: AppGraph): String? {
     val agents = graph.agents.agents.map { it.agent }
     if (agents.isEmpty()) return null
-    val working = agents.count { it.id.lowercase() in graph.agentActivity.activeIds }
-    if (working > 0) return if (working == 1) "1 agent checking" else "$working agents checking"
+    val working = agents.filter { it.id.lowercase() in graph.agentActivity.activeIds }
+    if (working.isNotEmpty()) return working.singleOrNull()?.let { "Checking · ${it.name}" } ?: "${working.size} agents checking"
     val today = HomeFeedFormat.dateKey(Instant.now())
     val active = agents.filter { it.isActive }
-    val checked = active.count { HomeFeedFormat.instant(it.lastGeneratedAt)?.let(HomeFeedFormat::dateKey) == today }
+    val checked = active.count { HomeFeedFormat.checked(it, today) }
     return when {
         checked == 0 -> null
         checked < active.size -> "$checked of ${active.size} checked"

@@ -25,11 +25,10 @@ import com.wagerproof.core.design.tokens.AppColors
 @Composable
 fun WizardSectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
-        text = title.uppercase(),
+        text = title,
         color = AppColors.appTextSecondary,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.45.sp,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
         modifier = modifier.padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 7.dp),
     )
 }

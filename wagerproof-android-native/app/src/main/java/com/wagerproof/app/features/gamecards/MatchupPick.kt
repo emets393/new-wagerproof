@@ -1,6 +1,7 @@
 package com.wagerproof.app.features.gamecards
 
 import com.wagerproof.core.stores.GamesStore
+import com.wagerproof.core.stores.homefeed.HomeFeedBuilder
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import com.wagerproof.core.stores.homefeed.HomePick
 import com.wagerproof.core.stores.homefeed.SavedPick
@@ -17,7 +18,11 @@ data class MatchupTeam(
     val logoURL: String?,
     val colors: TeamColorPair,
     val rank: Int? = null,
-)
+) {
+    /** "Celtics", or the full school name. What a pick is called; [abbr] is for tight columns. */
+    val shortName: String
+        get() = GamesStore.Sport.entries.firstOrNull { it.name == sport }?.let { HomeFeedBuilder.nickname(name, it) } ?: name.ifBlank { abbr }
+}
 
 enum class MatchupMarket { SPREAD, TOTAL, MONEYLINE }
 
@@ -40,7 +45,7 @@ data class LeanCuts(val light: Double, val medium: Double, val strong: Double) {
     fun scaled(by: Double) = LeanCuts(light * by, medium * by, strong * by)
 
     companion object {
-        /** Football leans come from the published play. Without one, no gap may read as a lean. */
+        /** CFB leans come from the published play. Without one, no gap may read as a lean. */
         val none = LeanCuts(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
     }
 }
@@ -149,7 +154,7 @@ data class Matchup(
 
     private fun save(
         market: HomePick.Market, side: HomePick.Side, line: Double?, title: String, odds: Int?, qualifier: String?,
-    ) = SavedPick.matchup(sport, gameId, date, time, away.abbr, home.abbr, market, side, line, title, odds, qualifier)
+    ) = SavedPick.matchup(sport, gameId, date, time, away.abbr, home.abbr, market, side, line, title, odds, qualifier, away.saved(), home.saved())
 
     /**
      * [homeMarket] and [homeModel] are HOME spreads (−3.5 means home lays 3.5).
@@ -174,7 +179,7 @@ data class Matchup(
         val team = team(isHome)
         val line = market?.let { it * sign }
         val resolved = lean ?: MatchupLean.of(gap, cuts)
-        val title = listOfNotNull(team.abbr, line?.let(HomeFeedFormat::spread)).joinToString(" ")
+        val title = listOfNotNull(team.shortName, line?.let(HomeFeedFormat::spread)).joinToString(" ")
         return MatchupPick(
             id = id, label = label, market = MatchupMarket.SPREAD, title = title, isHome = isHome,
             railMarket = market?.let { -it }, railModel = model?.let { -it },
@@ -245,7 +250,7 @@ data class Matchup(
         val implied = price?.let(::impliedChance)
         val edge = if (implied != null && chance != null) (chance - implied) * 100 else null
         val resolved = lean ?: MatchupLean.of(edge, cuts)
-        val title = "${team(isHome).abbr} ML"
+        val title = "${team(isHome).shortName} ML"
         return MatchupPick(
             id = id, label = label, market = MatchupMarket.MONEYLINE, title = title, isHome = isHome,
             railMarket = implied?.let { it * 100 }, railModel = chance?.let { it * 100 },
@@ -285,3 +290,5 @@ data class Matchup(
         }
     }
 }
+
+internal fun MatchupTeam.saved() = com.wagerproof.core.stores.homefeed.SavedTeam(name, abbr, logoURL)

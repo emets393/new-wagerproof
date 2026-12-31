@@ -25,7 +25,7 @@ class MatchupPickTest {
     fun `spread takes the side the model likes and shows both numbers from it`() {
         val pick = assertNotNull(matchup.spread("spread", "Spread", -3.5, 1.0, MatchupCuts.nba.spread))
         assertEquals(false, pick.isHome)
-        assertEquals("BOS +3.5", pick.title)
+        assertEquals("Boston +3.5", pick.title)
         assertEquals("+3.5", pick.marketText)
         assertEquals("-1", pick.modelText.replace('−', '-'))
         assertEquals(MatchupLean.STRONG, pick.lean)

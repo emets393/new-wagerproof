@@ -66,7 +66,7 @@ data class GameRowCardModel(
     data class SlatePicks(
         val totalIsOver: Boolean?,
         val totalLabel: String?,
-        val spreadLogoURL: String?,
+        val spreadAbbr: String?,
         val spreadLabel: String?,
     )
 

@@ -12,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wagerproof.app.features.components.PillSlider
 import com.wagerproof.core.design.tokens.AppColors
 import kotlin.math.roundToInt
 
@@ -50,25 +50,28 @@ fun SliderInput(
     modifier: Modifier = Modifier,
     description: String? = null,
 ) {
+    // Setup screens show the value as plain text; agent settings keep the badge.
+    val setup = LocalSetupControlAccent.current != null
     val accent = LocalSetupControlAccent.current ?: AppColors.appPrimary
     val haptics = LocalHapticFeedback.current
     val clamped = value.coerceIn(1, 5)
     val currentLabel = labels.getOrElse(clamped - 1) { "" }
 
-    Column(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = if (setup) 6.dp else 12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = label,
                     color = AppColors.appTextPrimary,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = if (setup) FontWeight.Medium else FontWeight.Bold,
                 )
                 if (description != null) {
                     Text(
                         text = description,
                         color = AppColors.appTextSecondary,
                         fontSize = 13.sp,
+                        lineHeight = 17.sp,
                     )
                 }
             }
@@ -77,8 +80,8 @@ fun SliderInput(
                 text = currentLabel,
                 color = accent,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
+                fontWeight = if (setup) FontWeight.Medium else FontWeight.SemiBold,
+                modifier = if (setup) Modifier.padding(vertical = 2.dp) else Modifier
                     .clip(RoundedCornerShape(50))
                     .background(AppColors.appBorder.copy(alpha = 0.5f))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -86,7 +89,7 @@ fun SliderInput(
         }
 
         // Native discrete slider — 1..5 with 3 intermediate steps == 5 stops.
-        Slider(
+        PillSlider(
             value = clamped.toFloat(),
             onValueChange = { raw ->
                 val next = raw.roundToInt().coerceIn(1, 5)
@@ -97,13 +100,7 @@ fun SliderInput(
             },
             valueRange = 1f..5f,
             steps = 3,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = AppColors.appBorder,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-            ),
+            tint = accent,
         )
 
         Row(

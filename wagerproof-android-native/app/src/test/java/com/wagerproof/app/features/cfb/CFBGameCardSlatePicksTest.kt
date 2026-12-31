@@ -49,7 +49,7 @@ class CFBGameCardSlatePicksTest {
         val slate = cfbSlatePicks(game(), rows)
 
         assertEquals(true, slate.totalIsOver)
-        assertEquals("O/U OVER 51.5", slate.totalLabel)
+        assertEquals("OVER 51.5", slate.totalLabel)
         assertEquals("+3.5", slate.spreadLabel)
     }
 

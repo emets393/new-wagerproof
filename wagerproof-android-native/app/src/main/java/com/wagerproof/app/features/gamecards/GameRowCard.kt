@@ -384,10 +384,12 @@ private fun BdCell(text: String) {
         Text(
             text,
             color = AppColors.appTextPrimary,
-            fontSize = 13.sp,
+            // Six characters ("O218.5") don't fit the 44dp cell at 13sp and lose their last digit.
+            fontSize = if (text.length > 5) 11.sp else 13.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -469,23 +471,17 @@ private fun BottomRow(model: GameRowCardModel) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                slate.totalLabel?.let { label ->
+                // Both pills stay when there is no pick, so an empty slate reads as "no pick" and not as a bug.
+                EdgePill("O/U") {
                     val color = when (slate.totalIsOver) {
                         true -> PickOverGreen
                         false -> PickUnderRed
-                        null -> AppColors.appTextSecondary
+                        null -> AppColors.appTextMuted
                     }
-                    SlatePickPill {
-                        Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
-                    }
+                    PillValue(slate.totalLabel, color)
                 }
-                slate.spreadLabel?.let { label ->
-                    SlatePickPill {
-                        slate.spreadLogoURL?.let {
-                            RemoteImage(it, "spread pick", Modifier.size(18.dp).clip(CircleShape))
-                        }
-                        Text(label, color = AppColors.appTextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
-                    }
+                EdgePill("SPREAD") {
+                    PillValue(slate.spreadLabel?.let { listOfNotNull(slate.spreadAbbr, it).joinToString(" ") }, AppColors.appTextPrimary)
                 }
                 model.signalCount?.takeIf { it > 0 }?.let { SignalPill(it) }
             }
@@ -558,16 +554,10 @@ private fun SignalPill(count: Int) {
 }
 
 @Composable
-private fun SlatePickPill(content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(AppColors.appSurfaceMuted.copy(alpha = 0.6f))
-            .border(0.5.dp, AppColors.appBorder.copy(alpha = 0.6f), CircleShape)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
+private fun PillValue(text: String?, color: Color) {
+    Text(
+        text ?: "—", color = if (text == null) AppColors.appTextMuted else color,
+        fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
     )
 }
 

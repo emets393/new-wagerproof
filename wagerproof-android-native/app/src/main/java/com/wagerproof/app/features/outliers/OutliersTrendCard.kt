@@ -81,7 +81,7 @@ enum class OutliersTrendCardMode { Compact, Expanded }
 
 private const val COMPACT_ROW_CAP = 3
 private const val FOOTER_PREVIEW_CAP = 3
-private val COMPACT_CARD_HEIGHT = 240.dp
+
 
 /** iOS trends sport → the palette/asset [SportLeague] (`ncaaf` → CFB). */
 internal fun OutliersTrendsSport.league(): SportLeague = when (this) {
@@ -125,7 +125,7 @@ private fun CardContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (isCompact && !marqueeStyle) Modifier.heightIn(min = COMPACT_CARD_HEIGHT) else Modifier)
+
             .clip(shape)
             .background(AppColors.appSurfaceElevated, shape)
             .border(0.5.dp, AppColors.appBorder.copy(alpha = 0.35f), shape)
@@ -151,6 +151,15 @@ private fun CardContent(
         val lines = if (marqueeStyle) card.bettingLines else preferredLines(card, sport, game)
         if (lines.isNotEmpty()) {
             BettingLinesBlock(card, lines, marqueeStyle)
+            if (!isCompact && !marqueeStyle) {
+                lines.forEach { quote ->
+                    val pick = com.wagerproof.core.stores.homefeed.OutlierSelections.from(card, quote, sport, game)
+                    if (pick != null) {
+                        Text(pick.title, color = AppColors.appTextSecondary, fontSize = 13.sp)
+                        com.wagerproof.app.features.watchlist.SaveSelectionsButton(listOf(pick))
+                    }
+                }
+            }
         } else if (card.lineContext != null) {
             Text(
                 text = card.lineContext!!,

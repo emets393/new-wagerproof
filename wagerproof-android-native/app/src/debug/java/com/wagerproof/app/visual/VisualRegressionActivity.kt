@@ -4,6 +4,8 @@ import com.wagerproof.core.models.EntitlementPreview
 import com.wagerproof.core.models.ParlayLeg
 import com.wagerproof.core.models.ParlaySport
 import com.wagerproof.core.models.ParlayGodCategory
+import com.wagerproof.core.stores.homefeed.outcome
+import androidx.compose.foundation.layout.padding
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -51,7 +53,6 @@ import com.wagerproof.app.features.props.detail.NflPropDetailScreen
 import com.wagerproof.app.features.props.detail.PlayerPropDetailScreen
 import com.wagerproof.app.features.search.SearchScreen
 import com.wagerproof.app.features.settings.SettingsScreen
-import com.wagerproof.app.features.watchlist.EstimatePanel
 import com.wagerproof.core.services.BetslipLinkRow
 import com.wagerproof.core.stores.homefeed.SavedPick
 import com.wagerproof.core.stores.homefeed.WatchlistEstimate
@@ -189,17 +190,12 @@ private fun VisualScenarioHost(scenario: VisualScenario) {
                 VisualSurface.AgentCreate -> AgentCreateScreen()
                 VisualSurface.AgentSettings -> AgentSettingsScreen("visual-owner-agent")
                 VisualSurface.Chat -> WagerBotChatScreen(onDismiss = {}, onOpenSettings = {})
-                VisualSurface.Settings -> if (scenario.slug == "watchlist-coverage") {
-                    val picks = remember {
-                        val home = SavedPick("nba|1", "NBA", "Boston -3.5", "BOS @ MIA", "spread", "away",
-                            -3.5, null, "2099-01-01", null, -110)
-                        listOf(home, home.copy(game = "nba|2", title = "Denver +2.5", matchup = "DEN @ LAL", line = 2.5))
-                    }
-                    Box(Modifier.safeDrawingPadding()) {
-                        EstimatePanel(graph.watchlist("coverage-preview"), WatchlistEstimate(picks), picks) { _, game ->
-                            if (game == "1") listOf(BetslipLinkRow("draftkings", market = "spreads", selection = "away",
-                                point = -4.5, price = -105, link = "https://example.invalid", sid = "1")) else emptyList()
-                        }
+                VisualSurface.Settings -> if (scenario.slug.startsWith("watchlist-")) WatchlistFixture(scenario.slug.removePrefix("watchlist-"))
+                else if (scenario.slug.startsWith("story-")) StoryFixture(scenario.slug.removePrefix("story-"))
+                else if (scenario.slug.startsWith("football-report")) {
+                    com.wagerproof.app.features.analytics.FootballReportScreen("nfl", Modifier.safeDrawingPadding()) {
+                        if (scenario.slug.endsWith("failed")) throw java.io.IOException("offline fixture")
+                        footballReportFixture(signedIn = !scenario.slug.endsWith("signed-out"))
                     }
                 } else if (scenario.slug == "release-tour") {
                     com.wagerproof.app.nav.WhatsNew {}
@@ -252,6 +248,8 @@ private object VisualFixtureSeeder {
                 graph.mainTab.selected = MainTabStore.Tab.Agents
                 graph.agentsLeaderboard.debugSet(VisualFixtures.leaderboard)
                 graph.topAgentPicks.debugSet(VisualFixtures.topPicks)
+                VisualFixtures.seedGrades()
+                if (scenario.state == VisualState.Loaded) graph.homeFeed.debugSet(VisualFixtures.rosterPicks)
                 graph.agents.debugSet(
                     agents = if (scenario.state == VisualState.Loaded) VisualFixtures.agents else emptyList(),
                     state = scenario.loadState,

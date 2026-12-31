@@ -55,6 +55,7 @@ import com.wagerproof.app.features.agents.creation.GroupedFormDivider
 import com.wagerproof.app.features.agents.creation.inputs.OddsInput
 import com.wagerproof.app.features.agents.creation.inputs.OddsInputType
 import com.wagerproof.app.features.agents.creation.inputs.SliderInput
+import com.wagerproof.app.features.agents.creation.inputs.AgentTimezoneOption
 import com.wagerproof.app.features.agents.creation.inputs.TimePickerModal
 import com.wagerproof.app.features.agents.creation.inputs.ToggleInput
 import com.wagerproof.app.nav.LocalAppNavigator
@@ -512,7 +513,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
             WizardSectionHeader("Autopilot")
             WizardSectionCard {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Auto-generate picks", color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Use a backup time", color = AppColors.appTextPrimary, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Switch(
                         checked = autoGenerate,
                         enabled = entitlements.canUseAutopilot,
@@ -523,7 +524,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
                                 autoGenerate = checked; hasChanges = true
                             }
                         },
-                        colors = SwitchDefaults.colors(checkedTrackColor = AppColors.brandGreenBright, checkedThumbColor = Color.White),
+                        colors = settingsSwitchColors(),
                     )
                 }
                 if (autoGenerate) {
@@ -532,16 +533,16 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
                         Modifier.fillMaxWidth().clickable { showTimePicker = true }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Preferred time", color = AppColors.appTextPrimary, fontSize = 16.sp)
+                        Text("Backup time", color = AppColors.appTextPrimary, fontSize = 16.sp)
                         Spacer(Modifier.weight(1f))
-                        Text("$autoGenerateTime ${tzAbbr(autoGenerateTimezone)}", color = AppColors.appPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                        Text("${AgentTimezoneOption.displayTime(autoGenerateTime)} ${AgentTimezoneOption.abbr(autoGenerateTimezone)}", color = AppColors.appPrimary, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
                         Spacer(Modifier.width(6.dp))
                         Icon(agentSymbol("chevron.right"), contentDescription = null, tint = AppColors.appTextSecondary, modifier = Modifier.size(12.dp))
                     }
                 }
             }
             WizardSectionFooter(
-                if (entitlements.canUseAutopilot) "When on, the agent will analyze games and generate picks daily."
+                if (entitlements.canUseAutopilot) "Active agents check when you open the app. A backup time lets this agent check in the background if you haven’t opened the app yet."
                 else "Pro subscribers get daily auto-generation. Free users can still manually generate.",
             )
 
@@ -549,7 +550,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
             WizardSectionHeader("Visibility")
             WizardSectionCard {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Public agent", color = AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("Public agent", color = AppColors.appTextPrimary, fontSize = 16.sp, modifier = Modifier.weight(1f))
                     Switch(
                         checked = isPublic,
                         enabled = entitlements.canCreatePublicAgent,
@@ -560,7 +561,7 @@ fun AgentSettingsScreen(agentId: String, modifier: Modifier = Modifier) {
                                 isPublic = checked; hasChanges = true
                             }
                         },
-                        colors = SwitchDefaults.colors(checkedTrackColor = AppColors.brandGreenBright, checkedThumbColor = Color.White),
+                        colors = settingsSwitchColors(),
                     )
                 }
             }
@@ -661,12 +662,12 @@ private fun SegmentedChoice(entries: List<Pair<String, String>>, selected: Strin
             Box(
                 Modifier
                     .weight(1f)
-                    .background(if (active) AppColors.appPrimary else Color.Transparent, RoundedCornerShape(6.dp))
+                    .background(if (active) Color.White.copy(alpha = .28f) else Color.Transparent, RoundedCornerShape(6.dp))
                     .clickable { onSelect(value) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (active) Color.Black else AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = AppColors.appTextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -677,9 +678,9 @@ private fun InsightSection(title: String, icon: String, value: String, maxLength
     val filled = value.isNotEmpty()
     val overLimit = value.length > maxLength
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(agentSymbol(icon), contentDescription = null, tint = if (filled) AppColors.brandGreenBright else AppColors.appTextSecondary, modifier = Modifier.size(14.dp))
+        Icon(agentSymbol(icon), contentDescription = null, tint = if (filled) AppColors.brandGreenBright else AppColors.appTextSecondary, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(6.dp))
-        Text(title, color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = AppColors.appTextSecondary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         if (filled) {
             Spacer(Modifier.width(6.dp))
             Text(
@@ -738,10 +739,8 @@ private fun SettingsTextField(
     )
 }
 
-private fun tzAbbr(tz: String): String = when {
-    tz.contains("New_York") -> "ET"
-    tz.contains("Chicago") -> "CT"
-    tz.contains("Denver") -> "MT"
-    tz.contains("Los_Angeles") -> "PT"
-    else -> tz
-}
+@Composable
+private fun settingsSwitchColors() = SwitchDefaults.colors(
+    checkedTrackColor = AppColors.brandGreenBright, checkedThumbColor = Color.White,
+    uncheckedThumbColor = Color.White, uncheckedTrackColor = AppColors.appSurfaceMuted, uncheckedBorderColor = AppColors.appBorder,
+)

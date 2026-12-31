@@ -1,6 +1,5 @@
 package com.wagerproof.app.features.onboarding.pages
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,24 +72,12 @@ fun OnboardingTermsPage(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 8.dp, bottom = 6.dp).pageEntrance(0),
         )
         Text(
-            text = "Read the agreement before continuing.",
+            text = if (store.hasScrolledTermsToBottom) "You’ve reached the end of the terms." else "Scroll to read the full terms before agreeing.",
             fontSize = 14.sp,
             color = Color.White.copy(alpha = 0.62f),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 24.dp).pageEntrance(1),
         )
-
-        AnimatedVisibility(visible = !store.hasScrolledTermsToBottom) {
-            Row(
-                modifier = Modifier.padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(onboardingIcon("chevron.down"), null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Text("Scroll down to continue", fontSize = 14.sp, color = Color.White)
-                Icon(onboardingIcon("chevron.down"), null, tint = Color.White, modifier = Modifier.size(16.dp))
-            }
-        }
 
         // Scrollable terms body, weighted to fill the space above the checkbox.
         Column(

@@ -6,7 +6,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -66,6 +70,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import com.wagerproof.core.design.components.AppModalBottomSheet
+import com.wagerproof.core.design.components.shimmering
 import com.wagerproof.app.features.agents.components.AgentGradeStamp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -122,7 +127,10 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                         MatchPortrait(pick, agent, graph.agentsLeaderboard.crownRanks[agent.id.lowercase()], index, false, Modifier, inFeed = false)
                         Column(Modifier.weight(1f)) {
                             Text(agent.name, fontWeight = FontWeight.SemiBold)
-                            agent.confidence?.let { Text("Confidence $it/5", color = AppColors.appPrimary) }
+                            AgentVoice.line(pick, agent.id)?.let {
+                                AgentSpeechBubble(it, pick.peerFor(agent.id), agent.color, Modifier.padding(vertical = 6.dp), tailAtStart = true)
+                            }
+                            agent.confidence?.let { Text("$it/5 confidence", color = AppColors.appPrimary) }
                             agent.rationale?.let { Text(it, fontSize = 14.sp) }
                             if (performance != null) {
                                 Text("${performance.recordLabel} · ${performance.netUnitsLabel}", color = AppColors.appTextSecondary)
@@ -156,9 +164,11 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
             HomeTeamPair(pick)
             val hasAgents = pick.agents.isNotEmpty()
             val largeText = LocalDensity.current.fontScale >= 1.3f
-            val speaking = !largeText && pick.agents.firstOrNull()?.let {
-                LocalMatchMotion.current?.speaker == pick.id + "|" + it.id
-            } == true
+            val lead = pick.agents.firstOrNull()
+            val speech = motion?.speech?.takeIf { !largeText && lead != null && it.first == pick.id + "|" + lead.id }?.second
+            // Keeps the words on screen while the bubble scales away.
+            val lastSpeech = remember(pick.id) { mutableStateOf("") }
+            if (speech != null) lastSpeech.value = speech
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HomeMarketMark(pick, Modifier.padding(top = 2.dp))
@@ -168,7 +178,7 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
-                        Column(Modifier.fillMaxWidth().alpha(if (speaking) 0f else 1f)) {
+                        Column(Modifier.fillMaxWidth().alpha(if (speech != null) 0f else 1f)) {
                             Text(
                                 listOf(pick.matchup, pick.sport.label, pick.timeLabel.replace(" ", "\u00a0")).filter { it.isNotEmpty() }.joinToString(" · "),
                                 color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 16.sp,
@@ -177,16 +187,15 @@ fun HomePickRow(pick: HomePick, onTap: () -> Unit, modifier: Modifier = Modifier
                             )
                             if (pick.reasons.isNotEmpty()) ReasonLine(pick.reasons, seed = pick.id, modifier = Modifier.padding(top = 6.dp))
                         }
-                        if (speaking) {
-                            val lead = pick.agents.first()
-                            val text = lead.rationale?.trim()?.takeIf { it.length in 1..46 }
-                                ?: lead.confidence?.takeIf { it in 1..5 }?.let { "I rated this $it out of 5." }
-                                ?: "I’m on ${pick.title}."
-                            Text(text, color = AppColors.appTextPrimary, fontSize = 12.sp, lineHeight = 14.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)
-                                    .background(AppColors.appSurfaceElevated, RoundedCornerShape(14.dp, 14.dp, 3.dp, 14.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp))
+                        if (lead != null) {
+                            val reduced = motion?.reduced == true
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = speech != null, modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd, unbounded = false),
+                                enter = if (reduced) fadeIn(tween(0)) else fadeIn(tween(160)) + scaleIn(spring(0.8f, 420f), 0.7f, TransformOrigin(1f, .5f)),
+                                exit = fadeOut(tween(if (reduced) 0 else 180)),
+                            ) {
+                                AgentSpeechBubble(lastSpeech.value, pick.peerFor(lead.id), lead.color, Modifier.offset(x = 6.dp, y = 2.dp), compact = true)
+                            }
                         }
                     }
                     if (!hasAgents) {
@@ -332,33 +341,52 @@ private fun ReasonLine(reasons: List<HomePick.Reason>, seed: String, modifier: M
             }
         }
     }
+    val maxLines = if (LocalDensity.current.fontScale >= 1.3f) 4 else 2
+    Box(modifier.fillMaxWidth()) {
+    // Reserve the tallest reason, so the next one never moves the rows below.
+    reasons.forEach { Text(reasonText(it), Modifier.alpha(0f), fontSize = 12.sp, lineHeight = 17.sp, maxLines = maxLines, style = TabularFigures) }
     AnimatedContent(
         targetState = index.coerceIn(reasons.indices),
         transitionSpec = {
             (slideInVertically(tween(350, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(350))) togetherWith fadeOut(tween(200))
         },
         label = "home-reason",
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
     ) { shown ->
-        val reason = reasons[shown]
         Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = AppColors.appPrimary, fontWeight = FontWeight.Medium)) { append(reason.highlight) }
-                append("  ${reason.detail}")
-            },
-            color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 17.sp, maxLines = if (LocalDensity.current.fontScale >= 1.3f) 4 else 2, overflow = TextOverflow.Ellipsis, style = TabularFigures,
+            reasonText(reasons[shown]), color = AppColors.appTextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis, style = TabularFigures,
         )
     }
+    }
+}
+
+private fun reasonText(reason: HomePick.Reason) = buildAnnotatedString {
+    withStyle(SpanStyle(color = AppColors.appPrimary, fontWeight = FontWeight.Medium)) { append(reason.highlight) }
+    append("  ${reason.detail}")
 }
 
 @Composable
 internal fun HomePickSkeleton() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-        Box(Modifier.size(30.dp).background(AppColors.appSkeleton, CircleShape))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(170.dp to 15.dp, 130.dp to 10.dp, 150.dp to 10.dp).forEach { (width, height) ->
-                Box(Modifier.width(width).height(height).background(AppColors.appSkeleton, RoundedCornerShape(4.dp)))
-            }
+    @Composable
+    fun Bar(height: Dp, modifier: Modifier) = Box(modifier.height(height).background(AppColors.appSkeleton, CircleShape))
+    // Same frame as a real row: two overlapping logos, three lines, a price over a face.
+    Row(
+        Modifier.fillMaxWidth().shimmering().padding(horizontal = 16.dp, vertical = 14.dp).clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(43.dp, 47.dp)) {
+            Box(Modifier.size(29.dp).background(AppColors.appSkeleton, CircleShape))
+            Box(Modifier.offset(14.dp, 18.dp).size(29.dp).background(AppColors.appSkeleton, CircleShape))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Bar(15.dp, Modifier.widthIn(max = 175.dp).fillMaxWidth())
+            Bar(10.dp, Modifier.widthIn(max = 122.dp).fillMaxWidth())
+            Bar(11.dp, Modifier.widthIn(max = 208.dp).fillMaxWidth())
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Bar(11.dp, Modifier.width(38.dp))
+            Box(Modifier.size(31.dp).background(AppColors.appSkeleton, CircleShape))
         }
     }
 }

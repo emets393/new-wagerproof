@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -94,7 +95,11 @@ internal fun AgentMedalShelf(agentID: String, items: List<AgentBetItem>, modifie
             if (shelf != null) Text("${awards.size} earned", color = AppColors.appTextSecondary, fontSize = 15.sp)
             Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, Modifier.size(18.dp), tint = AppColors.appTextMuted)
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Earned medals load in ahead of the locked ones. A keyed row holds its
+        // first item in place, which would leave them scrolled off to the left.
+        val row = rememberLazyListState()
+        LaunchedEffect(awards) { row.scrollToItem(0) }
+        LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(catalog.preview(awards), key = { it.id }) { medal ->
                 MedalButton(medal, awards[medal.id], Modifier.width(82.dp)) { selected = medal.id }
             }
