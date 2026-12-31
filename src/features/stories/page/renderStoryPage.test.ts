@@ -137,6 +137,12 @@ describe('renderStoryPage', () => {
     expect(losingDay).toContain('How every pick finished');
   });
 
+  it('signs the byline with the WagerProof shield, not a letter', () => {
+    const html = renderStoryPage(story(), app);
+    expect(html).toContain('<span class="seal" aria-hidden="true"><img src="data:image/png;base64,');
+    expect(html).not.toContain('aria-hidden="true">W</span>');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');
