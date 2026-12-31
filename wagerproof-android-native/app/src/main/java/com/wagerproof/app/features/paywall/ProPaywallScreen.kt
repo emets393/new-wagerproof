@@ -1,8 +1,5 @@
 package com.wagerproof.app.features.paywall
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -185,7 +182,7 @@ fun ProPaywallScreen(
             message = "Your current plan is billed outside Google Play. Cancel it there first so you aren't charged twice, then come back to upgrade."
             return
         }
-        val activity = context.paywallActivity() ?: run { message = "Checkout is unavailable. Please try again."; return }
+        val activity = context.findActivity() ?: run { message = "Checkout is unavailable. Please try again."; return }
         busy = true
         scope.launch {
             try {
@@ -463,10 +460,4 @@ private fun PlanCard(
                 .padding(horizontal = 7.dp, vertical = 3.dp).clearAndSetSemantics {},
         )
     }
-}
-
-private tailrec fun Context.paywallActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.paywallActivity()
-    else -> null
 }
