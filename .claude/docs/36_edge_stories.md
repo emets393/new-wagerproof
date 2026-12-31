@@ -656,3 +656,15 @@ Firebase console and a new Play release.
 
 Debug preview of the intro: launch `MainActivity` with `--es story_preview team|player|over|under`
 and optionally `--es story_title 'Huge Edge'`.
+
+## Story page: how the data cards are grouped
+
+`renderStoryPage.ts` draws one card per TRIGGER, not one per fact. `group()` joins a
+trigger's parts (the signal, why it fires in this game, its season record, its past
+record) into a single card split by hairlines, so a record can only be read as belonging
+to the signal named at the top of that card. A stacked game gets one card per angle
+(`triggerGroups`). Each play under "Also in this story" is a single card: matchup, bet
+and its headline number together.
+
+`recordBig()` picks the headline for a record: under 1,000 games it is the record
+("53-35"); from 1,000 up it is the win percentage with "Full record: 1,668-1,341." under it.

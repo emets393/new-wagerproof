@@ -159,6 +159,18 @@ describe('renderStoryPage', () => {
     expect(html).toContain('<strong>Western Kentucky at Kennesaw State</strong>');
   });
 
+  it('keeps one signal in one card and headlines a long record with its win rate', () => {
+    const html = renderStoryPage(story({}, { signal_name: 'New Coach', one_liner: 'Back it.', trigger: 'Fires here.',
+      season_wins: 53, season_losses: 35, last10: 'WLLWWLLWWW', backtest_wins: 1668, backtest_losses: 1341 }, 'hot_signal'), app);
+    const cardHtml = html.split('<section class="card">').find((c) => c.includes('New Coach')) ?? '';
+    // Name, why, season record and past record all sit in the same card.
+    expect(cardHtml.split('<div class="part">').length - 1).toBe(4);
+    expect(cardHtml).toContain('>53-35</span>');
+    expect(cardHtml).toContain('>55%</span>');
+    expect(cardHtml).toContain('Full record: 1,668-1,341.');
+    expect(cardHtml).not.toContain('>1,668-1,341</span>');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');
