@@ -1,10 +1,14 @@
+import { esc, initials, logoUrl, MARKET_LABEL, num, shortName } from './storyFormat';
+import { renderBroadcast } from './storyBroadcast';
+import { BROADCAST_STYLE } from './storyBroadcastStyle';
 import { STORY_LOGO } from './storyLogo';
+export { esc, logoUrl } from './storyFormat';
+
 // Edge Stories — the story page.
 //
 // One pure function turns what `get_story` returns into a complete HTML page.
-// A single responsive article for the apps and website. No React and no
-// imports, so the Netlify function that serves it stays tiny and the output is
-// easy to test.
+// A single responsive article for the apps and website. No React or client
+// scripts, so the function stays small and the output is easy to test.
 //
 // The writer supplies sentences only. Every number, chart and list here is
 // drawn from the story's fact sheet, so the page cannot disagree with the data.
@@ -14,6 +18,7 @@ export interface StoryTeam { name?: string | null; abbr?: string | null; logo?: 
 export interface StoryPick {
   sport?: string | null;
   starts_at?: string | null;
+  venue?: { name?: string; location?: string } | null;
   matchup?: string | null;
   away?: StoryTeam | null;
   home?: StoryTeam | null;
@@ -23,15 +28,17 @@ export interface StoryPick {
   price?: number | null;
   period?: string | null;
   player?: string | null;
+  prop_market?: string | null;
   title?: string | null;
 }
 type Facts = Record<string, any>;
+export interface StoryReason { kind?: string; text?: string; agrees?: boolean }
 export interface StorySubject {
   label?: string | null;
   game?: string | null;
   sport?: string | null;
   starts_at?: string | null;
-  reasons?: { kind?: string; text?: string; agrees?: boolean }[] | null;
+  reasons?: StoryReason[] | null;
   facts?: Facts | null;
 }
 export interface StoryBlock {
@@ -79,10 +86,6 @@ const SITUATIONS: Record<string, { label: string; color: string }> = {
   recap: { label: 'RESULTS', color: GREEN },
 };
 
-export const esc = (v: unknown): string =>
-  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-
-const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const plural = (n: number, word: string) => `${word}${n === 1 ? '' : 's'}`;
 
 /** The owner's rule: a record is only ever shown when it is a winning one. */
@@ -101,39 +104,6 @@ const kicker = (text: string) => `<div class="kicker">${esc(text)}</div>`;
 const para = (text: unknown) => (text ? `<p class="body">${esc(text)}</p>` : '');
 function big(value: unknown, text: string, sub?: string | null, color = GREEN): string {
   return `<div class="big"><span class="num" style="color:${color}">${esc(value)}</span><span class="txt">${esc(text)}</span></div>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}`;
-}
-
-// ESPN serves pro logos by a slug that mostly equals the abbreviation.
-const ESPN_SLUG: Record<string, Record<string, string>> = {
-  nba: { GSW: 'gs', NOP: 'no', NYK: 'ny', SAS: 'sa', UTA: 'utah', WAS: 'wsh', PHO: 'phx', BRK: 'bkn', CHO: 'cha' },
-  nfl: { WAS: 'wsh', LA: 'lar', JAC: 'jax' },
-};
-export function logoUrl(sport: unknown, team: StoryTeam | null | undefined): string | null {
-  const league = String(sport ?? '').toLowerCase();
-  // College teams carry their own logo on the pick (there are 360+ of them and no
-  // abbreviation rule). Only ESPN's image host is accepted: this goes into an <img>.
-  if (team?.logo && /^https:\/\/a\.espncdn\.com\/[\w\-./]+\.png$/.test(team.logo)) return team.logo;
-  const abbr = team?.abbr?.toUpperCase();
-  if (!abbr || (league !== 'nba' && league !== 'nfl')) return null;
-  return `https://a.espncdn.com/i/teamlogos/${league}/500/${ESPN_SLUG[league][abbr] ?? abbr.toLowerCase()}.png`;
-}
-
-const initials = (name: unknown) =>
-  String(name ?? '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
-
-/**
- * Pro teams go by nickname so a matchup fits one line. A school has no nickname
- * rule, so in a tight row (`compact`) it goes by its code ("WKU at KENN"); the
- * cover, which has the room, keeps the full name.
- */
-function shortName(sport: unknown, team: StoryTeam | null | undefined, compact = false): string {
-  const name = team?.name ?? team?.abbr ?? '';
-  const league = String(sport ?? '').toLowerCase();
-  if (league === 'ncaab' || league === 'cfb') return compact && team?.abbr ? team.abbr : name;
-  const words = name.split(' ');
-  if (words.length < 2) return name;
-  const lastTwo = words.slice(-2).join(' ');
-  return ['Trail Blazers', 'Red Sox', 'White Sox', 'Blue Jays'].includes(lastTwo) ? lastTwo : words[words.length - 1];
 }
 
 function badge(sport: unknown, team: StoryTeam | null | undefined, size: number): string {
@@ -159,8 +129,6 @@ function when(iso: unknown): string {
   }).format(date);
   return `${text} ET`;
 }
-
-const MARKET_LABEL: Record<string, string> = { spread: 'Spread', moneyline: 'Moneyline', total: 'Total', prop: 'Player prop' };
 
 // ---------------------------------------------------------------- graphics, one per trigger
 
@@ -197,9 +165,9 @@ function group(cards: string[]): string {
   return parts.length ? card(parts.map((x) => `<div class="part">${x}</div>`).join('')) : '';
 }
 
-function agentConsensus(f: Facts): string[] {
+function agentConsensus(f: Facts, countShown = false): string[] {
   return [
-    card(kicker('The agents') + big(f.agents_on_side, 'agents are on this pick',
+    countShown ? '' : card(kicker('The agents') + big(f.agents_on_side, 'agents are on this pick',
       f.agreement_pct === 100 ? 'Every agent betting this market took the same side.' : null)),
     recordCard('How picks like this have done', f.record_wins, f.record_losses, `over the last ${f.record_days} days`),
   ];
@@ -474,7 +442,9 @@ function birthday(f: Facts): string[] {
 }
 
 /** The graphics for a subject, one list per trigger (a stacked game has several). */
-function triggerGroups(situation: string | null | undefined, f: Facts): string[][] {
+function triggerGroups(situation: string | null | undefined, f: Facts, consensusInTicket = false): string[][] {
+  // The strip took the count. Keep the historical record with the other evidence.
+  if (consensusInTicket) return [agentConsensus(f, true).filter(Boolean)];
   if (situation !== 'stacked') return [graphics(situation, f).filter(Boolean)];
   const angles: Facts[] = f.angles ?? [];
   const hasConsensus = angles.some((a) => a.situation === 'agent_consensus');
@@ -532,10 +502,15 @@ function recapCards(subjects: StorySubject[]): string[] {
   return [record, card(kicker('How every pick finished') + list)];
 }
 
+// A stacked story keeps the pick and the certainty of its start time together on an angle.
+function matchupFacts(subject?: StorySubject): Facts {
+  const f = subject?.facts ?? {};
+  return f.pick ? f : (f.angles ?? []).find((a: Facts) => a.facts?.pick)?.facts ?? f;
+}
+
 function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const f = subject.facts ?? {};
-  // A stacked trigger keeps the bet on each of its angles, not at the top.
-  const pick: StoryPick = f.pick ?? (f.angles ?? []).map((a: Facts) => a.facts?.pick).find(Boolean) ?? {};
+  const pick: StoryPick = matchupFacts(subject).pick ?? {};
   const sport = pick.sport ?? subject.sport;
   const player = pick.player ?? (f.player && (f.headshot_url || pick.market === 'prop') ? f.player : null);
   const teams = pick.away?.name && pick.home?.name
@@ -556,9 +531,9 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   return card(head + market + play);
 }
 
-function reasons(subject: StorySubject): string {
+function reasons(subject: StorySubject, shown?: StoryReason): string {
   // 'matchup' reasons are the pieces of a matchup edge, already drawn as its cards.
-  const items = (subject.reasons ?? []).filter((r) => r.agrees && r.kind !== 'stacked' && r.kind !== 'matchup' && r.text);
+  const items = (subject.reasons ?? []).filter((r) => r !== shown && r.agrees && r.kind !== 'stacked' && r.kind !== 'matchup' && r.text);
   if (!items.length) return '';
   const tick = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
   return card(kicker('What else points this way') + items.map((r) => {
@@ -579,7 +554,7 @@ function words(story: StoryPayload): string[] {
 
 const STYLE = `
 :root{--green:#22C55E;--ink:#F8FAFC;--mute:#94A3B8;--card:#141414;--edge:#262626}
-*{box-sizing:border-box}html,body{margin:0;background:#0A0A0A;color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+*{box-sizing:border-box}html,body{margin:0;background:#0A0A0A;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:620px;margin:0 auto;padding:22px 18px 40px;display:flex;flex-direction:column;gap:14px}
 .meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.chip{font-size:11px;font-weight:700;letter-spacing:.08em;border:1px solid;border-radius:999px;padding:5px 10px}.meta .when{font-size:12px;color:var(--mute)}
 h1{margin:2px 0 0;font-size:26px;line-height:1.15;font-weight:800;letter-spacing:-.02em}
@@ -616,7 +591,7 @@ nav{max-width:620px;margin:0 auto;padding:14px 18px 0;display:flex;align-items:c
 /* Editorial layout shared by the web and both embedded readers. */
 :root{--paper:#f8f9f6;--body:#28352e;--secondary:#57675f;--brand:#087748;--rule:#dae2dc}
 body,html{background:var(--paper);color:#101d16}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+body{overflow-wrap:anywhere}
 nav{max-width:1080px;padding:20px 22px;border-bottom:1px solid var(--rule);gap:16px}
 nav a{color:inherit;letter-spacing:-.045em}nav a.small{color:var(--brand);letter-spacing:0}
 nav a span{color:var(--brand)}
@@ -624,22 +599,16 @@ main{display:block;max-width:1080px;padding:clamp(28px,5vw,72px) 20px 64px}
 header{max-width:780px;margin:auto}
 .meta{color:var(--brand);font-size:11px;letter-spacing:.12em;font-weight:760}
 .meta .when{color:var(--secondary);letter-spacing:0}
-h1,h2,.dek{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
-h1{font-size:clamp(31px,4.2vw,52px);line-height:1.06;letter-spacing:-.048em;margin:18px 0;text-wrap:balance}
-.dek{font-size:clamp(17px,2vw,21px);line-height:1.5;color:var(--secondary);margin:0}
+/* Match the landing page hero and section headings in AgentTour.css. */
+h1{font-size:clamp(31px,4.2vw,52px);font-weight:730;line-height:1.02;letter-spacing:-.033em;margin:18px 0;text-wrap:balance}
+.dek{font-size:clamp(17px,2vw,21px);line-height:1.5;letter-spacing:-.015em;text-wrap:pretty;color:var(--secondary);margin:0}
 .byline{display:flex;align-items:center;gap:12px;margin-top:24px;font-size:14px;font-weight:680}
 .byline small{display:block;color:var(--secondary);font-size:13px;font-weight:450;margin-top:3px}
 .seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;border-radius:50%}.seal img{width:26px;height:26px;object-fit:contain}
-.cover{isolation:isolate;position:relative;overflow:hidden;display:grid;place-content:center;justify-items:center;gap:14px;border-radius:clamp(20px,3vw,32px);margin:clamp(26px,4vw,46px) auto;min-height:clamp(210px,34vw,390px);padding:30px 16px;background:radial-gradient(ellipse at 36% 10%,#227357,transparent 65%),linear-gradient(120deg,#052d23,#071a19 75%);color:#fff;box-shadow:0 18px 44px #12382520}
-.cover svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1;opacity:.23}
-.versus{display:flex;align-items:center;gap:clamp(16px,4vw,55px);font-weight:850;color:#b1f9d6}
-.cover .badge{width:clamp(76px,13vw,148px)!important;height:auto!important;aspect-ratio:1;background:#f8fff9;box-shadow:0 8px 28px #001e1a77,0 0 0 5px #c5ffda21}
-.cover .badge img{width:76%;height:76%}
-.cover strong{font-size:clamp(22px,3.4vw,40px);letter-spacing:-.035em;text-align:center}
-.cover small{letter-spacing:.14em;color:#a8f8cc;font-weight:700}
 .prose,.data,footer,.archive{max-width:720px;margin:auto}
+header+.prose,.broadcast+.prose,.ticket+.prose{margin-top:clamp(28px,3.5vw,42px)}
 .article{padding:0;margin:0 0 32px}
-.article h2,.archive h2{font-size:clamp(23px,2.6vw,32px);line-height:1.18;letter-spacing:-.035em;margin:0 0 14px}
+.article h2,.archive h2{font-size:clamp(23px,2.6vw,32px);font-weight:750;line-height:1.06;letter-spacing:-.035em;margin:0 0 14px}
 .article .body{font-size:clamp(17px,1.6vw,19px);line-height:1.72;color:var(--body)}
 .data{display:grid;gap:12px;margin-block:26px 38px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .card{color:var(--ink);background:#0c1d19;--card:#0c1d19;--mute:#b2c7bd;--green:#55eca2;border:0;padding:clamp(18px,3vw,28px)}
@@ -651,26 +620,10 @@ footer a,.archive a{color:var(--brand);font-weight:700;text-decoration:none}
 .archive a{display:block;border-bottom:1px solid var(--rule);padding:28px 0}
 .archive time{display:block;font-size:13px;margin-bottom:10px;color:var(--secondary)}
 .archive p{color:var(--body);font-weight:400;line-height:1.6}
-@media(max-width:500px){nav{padding:14px 20px}.meta .when{font-size:11px}.cover small{font-size:10px}.byline{margin-top:18px}}
+@media(max-width:500px){nav{padding:14px 20px}.meta .when{font-size:11px}.byline{margin-top:18px}}
 `;
 
 const navigation = '<nav><a href="/">Wager<span>Proof</span></a><a class="small" href="/stories/">Edge Stories</a></nav>';
-
-function cover(subject: StorySubject | undefined, label: string, sport: string) {
-  const pick: StoryPick | undefined = subject?.facts?.pick;
-  const teams = pick?.away?.name && pick?.home?.name;
-  const headline = teams
-    ? [shortName(sport, pick.away), shortName(sport, pick.home)].join(' at ')
-    : subject?.game || pick?.matchup || label;
-  return `<figure class="cover">
-    <svg viewBox="0 0 1000 400" preserveAspectRatio="xMidYMid slice" fill="none" stroke="#96ffce" stroke-width="2" aria-hidden="true">
-      <g transform="rotate(-16 500 200)"><path d="M500 -200V600 M0 -100H1000V500H0Z"/>
-      <circle cx="500" cy="200" r="104"/><circle cx="500" cy="200" r="350" stroke-dasharray="2 10" stroke-width="16"/>
-      <path d="M0 -40a240 240 0 1 1 0 480M1000 -40a240 240 0 1 0 0 480M0 118H160V282H0M1000 118H840V282H1000"/></g>
-    </svg>
-    ${teams ? `<div class="versus">${badge(sport,pick.away,120)}<span>VS</span>${badge(sport,pick.home,120)}</div>` : ''}
-    <strong>${esc(headline)}</strong><small>WAGERPROOF · ${esc(teams ? label : 'EDGE STORIES')}</small></figure>`;
-}
 
 export function renderArchive(stories: StoryPayload[]) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -686,11 +639,16 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   const meta = SITUATIONS[situation] ?? { label: 'EDGE', color: GREEN };
   const subjects = story.facts?.subjects ?? [];
   // A recap is about a whole day, so no one game leads it or heads the cover.
-  const lead = story.picks_locked || situation === 'recap' ? undefined : subjects[0];
   const locked = story.picks_locked === true;
   const showPlay = story.has_picks === true && !locked;
-  const sport = String(lead?.facts?.pick?.sport ?? lead?.sport ?? '').toUpperCase();
-  const whenText = [sport, when(lead?.facts?.pick?.starts_at ?? lead?.starts_at)].filter(Boolean).join(' · ');
+  const allowMatchup = !locked && situation !== 'recap';
+  const lead = allowMatchup ? subjects[0] : undefined;
+  const facts = matchupFacts(lead);
+  const pick: StoryPick | undefined = lead ? facts.pick : allowMatchup && showPlay ? story.picks?.[0] : undefined;
+  const sport = String(pick?.sport ?? lead?.sport ?? '').toUpperCase();
+  const startsAt = facts.start_time_known === false ? null : pick?.starts_at ?? lead?.starts_at;
+  const broadcast = pick && renderBroadcast({ pick, subject: lead, sport, situation, startsAt, showPlay });
+  const whenText = broadcast ? '' : [sport, when(startsAt)].filter(Boolean).join(' · ');
   const title = story.title ?? '';
   const read = story.blocks?.find((b) => b.type === 'read')?.paragraphs ?? [];
   const description = locked ? (story.teaser ?? title) : (read[0] ?? story.teaser ?? title);
@@ -710,25 +668,24 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   } else {
     subjects.forEach((subject, i) => {
       if (i === 1) body.push('<div class="also">Also in this story</div>');
-      const header = subjectHeader(subject, showPlay);
-      const groups = triggerGroups(situation, subject.facts ?? {});
+      const header = i === 0 && broadcast?.ticket ? '' : subjectHeader(subject, showPlay);
+      const groups = triggerGroups(situation, subject.facts ?? {}, i === 0 && broadcast?.hasConsensus);
       // The lead gets every graphic, one card per trigger; the rest get their
       // headline one, so a five-game story does not become five full pages.
       // A later play is one card: its matchup, its bet and the number behind it together.
       body.push(...(i === 0 ? [header, ...groups.map(group)] : [group([header, ...(groups[0] ?? []).slice(0, 1)])]));
-      if (i === 0) body.push(reasons(subject));
+      if (i === 0) body.push(reasons(subject, broadcast?.model));
     });
-    // A story the owner wrote himself has no subjects, so its pick has no
-    // matchup card to sit in. It gets a card of its own.
+    // Owner-written stories can have picks without any detector subjects.
     if (!subjects.length && showPlay) {
-      body.push(...(story.picks ?? []).filter((p) => p?.title).map((p) =>
+      body.push(...(story.picks ?? []).slice(broadcast?.ticket ? 1 : 0).filter((p) => p?.title).map((p) =>
         card(`<div class="play"><div><div class="kicker green">The play</div><div class="pick">${esc(p.title)}</div></div></div>`)));
     }
 
   }
 
   const leadText = sections.shift() ?? '';
-  const post = `<article>${heading}${locked ? '' : cover(lead,meta.label,sport)}
+  const post = `<article>${heading}${broadcast?.html ?? ''}
     <div class="prose">${leadText}</div>
     ${body.some(Boolean) ? `<div class="data">${body.filter(Boolean).join('')}</div>` : ''}
     <div class="prose">${sections.join('')}</div></article>
@@ -743,7 +700,7 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`
     + `<title>${esc(title)} | WagerProof</title><meta name="description" content="${esc(description)}">`
     + `<link rel="canonical" href="${esc(opts.url)}"><meta property="og:type" content="article"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(opts.url)}"><meta name="twitter:card" content="summary">`
-    + `<meta name="theme-color" content="#f8f9f6"><style>${STYLE}</style>${jsonLd}</head><body>${navigation}<main>${post}</main></body></html>`;
+    + `<meta name="theme-color" content="#f8f9f6"><style>${STYLE}${broadcast ? BROADCAST_STYLE : ''}</style>${jsonLd}</head><body>${navigation}<main>${post}</main></body></html>`;
 }
 
 /** What a missing or unpublished story gets. */
