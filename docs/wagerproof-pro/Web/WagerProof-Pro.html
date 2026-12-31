@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WagerProof Pro</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f6f8f7;--second:#acb6b2;--mint:#87f6a9;--line:#ffffff17;--accent:#00e676}
+html,body{margin:0;padding:0;overflow:hidden;background:#080a0a}
+body{font-family:-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;letter-spacing:-.018em;color:var(--ink);font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}button,a{letter-spacing:inherit;font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}button{border:0;padding:0;background:none;text-align:inherit}button:focus-visible,a:focus-visible{outline:2px solid var(--mint);outline-offset:3px}a{text-decoration:none}h1,h2,p,figure,blockquote{margin:0}
+#stage{background:radial-gradient(ellipse 63% 85% at 23% 16%,#11241c99,transparent 67%),radial-gradient(ellipse 40% 60% at 86% 90%,#171f2099,transparent 70%),#070909;height:100dvh;min-height:0;display:grid;place-items:center;padding:26px;overflow-y:auto}
+#paywall{position:relative;width:min(100%,954px);border-radius:30px;display:grid;grid-template-columns:1fr 1fr;background:#0a0c0d;isolation:isolate;box-shadow:0 32px 100px #0008,0 0 0 1px #ffffff20;overflow:hidden;--pad:42px}
+#dismiss{position:absolute;z-index:3;display:grid;place-items:center;top:12px;right:12px;width:44px;height:44px;border-radius:50%;color:#e7ecea}
+#dismiss svg{border-radius:50%;padding:7px;width:31px;height:31px;background:#181d1ce8;box-shadow:0 0 0 1px #ffffff1b inset}
+#dismiss:hover svg{background:#343c39}
+#story{position:relative;min-width:0;padding:0 var(--pad) 33px;outline-offset:-3px;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(#0d1611 0%,#090c0c 38%,#090b0c 100%)}
+.hero{text-align:center;position:relative;margin-inline:calc(-1 * var(--pad));padding:40px 0 0}
+.hero-bg{position:absolute;width:100%;top:-12%;left:0;z-index:-2;opacity:.63;mask-image:linear-gradient(#000 5%,transparent 75%);pointer-events:none}
+.hero:before{content:"";position:absolute;inset:0 0 -22%;background:radial-gradient(ellipse 56% 70% at 50% 50%,#04180efc 10%,#05150dbf 42%,transparent 96%);z-index:-1}
+.brand{font-size:41px;font-weight:850;line-height:1.1;letter-spacing:-2.1px;display:grid;gap:9px;justify-items:center;color:white;text-shadow:0 2px 12px #0008}
+.brand em{font-style:normal;color:var(--accent)}.tier{display:flex;align-items:center;gap:10px;margin-left:2px;font-size:13px;font-weight:710;line-height:18px;letter-spacing:3.4px;color:#beffda;text-transform:uppercase}.tier:before,.tier:after{content:"";width:36px;height:1px;background:linear-gradient(90deg,transparent,#70f399af)}.tier:after{transform:rotate(180deg)}
+.benefits{display:grid;gap:20px;margin:33px 0 29px}
+.benefit{display:grid;grid-template-columns:var(--icon) 1fr;--icon:57px;gap:17px;align-items:center}
+.benefit img,.mascot,.mascot svg{height:var(--icon);width:var(--icon);object-fit:contain;display:block}.mascot{border-radius:50%}.mascot svg{overflow:visible}.mascot .shine{fill:#ffdf78;transform-box:fill-box;transform-origin:center;transform:scale(.65);opacity:.84;transition:transform .28s,opacity .28s}.mascot.emote .shine{transform:scale(1.17) rotate(24deg);opacity:1}
+.benefit b,.benefit small{display:block}.benefit b{font-size:17px;font-weight:645;letter-spacing:-.4px;line-height:1.3}.benefit small{font-size:14px;letter-spacing:-.17px;margin-top:4px;line-height:1.4;color:var(--second)}
+#reviews{margin-top:auto;padding-top:20px;border-top:1px solid var(--line)}
+.reviewHead,#rating,#dots,.stars{display:flex;align-items:center}
+.reviewHead{justify-content:space-between;gap:6px}#rating{gap:10px;white-space:nowrap}#rating strong{font-size:19px;letter-spacing:-.5px}#rating .count{font-size:13px;color:#c3ccc8;letter-spacing:-.18px}#rating:hover .count{text-decoration:underline}
+.stars{position:relative;color:#625739;width:86px;height:16px}.stars svg{position:absolute;width:100%;height:100%}.stars svg+svg{color:#ffce59;clip-path:inset(0 5.55% 0 0)}
+#dots button{display:grid;place-items:center;width:20px;height:28px}#dots button:after{content:"";display:block;width:6px;height:6px;border-radius:5px;background:#48504e}#dots button:hover:after{background:#899793}#dots button[aria-pressed=true]:after{width:15px;background:var(--mint)}
+#quotes{margin-top:14px}.quote{padding:17px 18px;min-height:112px;display:flex;flex-direction:column;justify-content:center;gap:12px;background:linear-gradient(110deg,#161b1a,#111415);border:1px solid #ffffff0f;border-radius:16px}
+.quote:not(.current){display:none}.quote blockquote{font-size:16px;font-weight:450;letter-spacing:-.26px;line-height:1.38;text-wrap:pretty}.quote figcaption{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#9ca9a4}.quote figcaption strong{font-weight:550;color:#d3dcd8}
+#checkout{min-width:0;display:flex;flex-direction:column;justify-content:center;position:relative;padding:48px var(--pad) 36px;background:linear-gradient(135deg,#141819,#101213 80%);border-left:1px solid var(--line);font-variant-numeric:tabular-nums}
+h2{font-size:27px;line-height:1.2;letter-spacing:-1px;font-weight:700}
+#choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:32px 0 0}
+.choice{position:relative;min-width:0;display:grid;gap:4px;background:#1b1e1f;box-shadow:0 0 0 1px #3a3f3e inset;border-radius:16px;padding:19px 15px 14px;transition:background .16s;text-align:left}
+.choice:hover{background:#212827}.choice[aria-pressed=true]{background:#11271d;box-shadow:0 0 0 1.5px var(--mint) inset}
+.off{position:absolute;left:15px;top:-10px;border-radius:6px;padding:0 8px;color:#a8faca;background:#244934;font-size:10.5px;font-weight:750;line-height:20px;letter-spacing:.4px;text-transform:uppercase}
+.choice[aria-pressed=true] .off{background:var(--mint);color:#0c311b}
+.pname{display:flex;justify-content:space-between;gap:4px;align-items:center;font-size:16px;font-weight:610;letter-spacing:-.28px}
+.pname i{width:17px;height:17px;flex:none;border-radius:100%;border:1.5px solid #6f7775;display:grid;place-items:center}
+.choice[aria-pressed=true] i{background:var(--mint);border-color:var(--mint)}
+.choice[aria-pressed=true] i:after{content:"";display:block;width:7px;height:4px;border:solid #0a2516;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.price{color:#bac3bf;font-size:14px;white-space:nowrap;line-height:1.24}.price b{color:var(--ink);font-size:25px;letter-spacing:-.8px;margin-right:2px;font-weight:680}
+.frequency{white-space:nowrap;font-size:12.5px;letter-spacing:-.1px;color:#b9c4c0;line-height:17px}
+.dueLabel{display:flex;gap:9px;align-items:center}
+.totalSavings{display:inline-block;font-size:11.5px;letter-spacing:-.1px;font-weight:620;color:#a7f9c2;background:#1d392a;padding:2px 7px;border-radius:6px}
+#showSavings{display:none}
+#bill{margin-top:28px}#items{display:flex;flex-direction:column;gap:12px;font-size:15px;letter-spacing:-.19px}
+.line,.total{display:flex;align-items:center;justify-content:space-between;gap:8px}.line{color:#c2cbc7}.line>span+span{color:#f1f5f3;font-weight:520}.line.discount>span+span{color:var(--mint)}.discount b{font-weight:650;color:#aaefc1;background:#1d392a;font-size:11.5px;letter-spacing:0;margin-left:4px;border-radius:6px;padding:2px 6px}
+.total{padding-top:18px;border-top:1px solid var(--line);margin-top:6px;font-weight:600;font-size:17px;letter-spacing:-.37px}
+.total strong{font-size:24px;letter-spacing:-.82px;font-weight:670;line-height:1.23}
+#stripe,#reopen,#back{width:100%;border-radius:15px;min-height:51px;display:flex;align-items:center;justify-content:center;gap:5px;text-align:center;font-size:16px;letter-spacing:-.28px;font-weight:675;background:linear-gradient(108deg,#a2f7a9,#69ef9e);color:#07190e;margin-top:24px}
+#stripe:hover,#reopen:hover,#back:hover{filter:brightness(1.06)}
+#stripe img{display:block;width:52px;height:22px;object-fit:contain;filter:brightness(0)}
+#renewals{text-align:center;color:#c2ccc8;font-size:13.5px;line-height:20px;margin-top:10px}
+.legal{display:flex;align-items:center;justify-content:center;gap:20px;margin-top:18px;font-size:12.5px;line-height:20px;color:#96a39e}.legal>*:hover{text-decoration:underline;color:white}
+#closed,#sheet{width:min(92%,365px);text-align:center;padding:32px 24px 24px;background:#151a19;border:1px solid #ffffff20;color:var(--ink);border-radius:22px;box-shadow:0 20px 80px #0006}
+#closed h2,#sheet h2{font-size:22px;letter-spacing:-.55px}#sheet p{line-height:1.6;margin-top:14px;color:#bec9c4;font-size:15px;text-wrap:balance}#sheet::backdrop{background:#0009;backdrop-filter:blur(4px)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(min-width:761px) and (max-width:975px){
+ #stage{padding:16px}#paywall{--pad:24px}.benefit{--icon:49px;gap:13px}.benefit b{font-size:15.5px}.benefit small{font-size:13px}#rating{gap:7px}#rating .count{font-size:12px}#dots button{width:17px}#rating .stars{width:72px}.price b{font-size:21px}#choices{gap:10px}.choice{padding:17px 12px 13px}#items{font-size:14px}.frequency{font-size:11.5px}
+}
+
+@media(max-width:760px){
+ #stage{padding:0;overflow:hidden}
+ #paywall{--pad:clamp(16px,5vw,25px);--dock:250px;display:block;width:min(100%,500px);height:min(100dvh,980px);border-radius:22px}
+ #dismiss{right:6px;top:calc(7px + env(safe-area-inset-top,0px))}
+ #story{display:block;position:absolute;inset:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;scroll-padding-block:50px var(--dock);padding:env(safe-area-inset-top,0px) var(--pad) calc(var(--dock) + 20px)}
+ #story::-webkit-scrollbar{display:none}
+ .hero{padding-top:27px}.brand{font-size:35px;letter-spacing:-1.9px;gap:7px}.tier{font-size:12px;line-height:17px;letter-spacing:2.8px}
+ .benefits{margin:22px 0;gap:15px}.benefit{--icon:54px;gap:14px}.benefit b{font-size:15px}.benefit small{font-size:12.8px;margin-top:3px}
+ #reviews{padding-top:0}#rating{gap:9px}#rating .count{font-size:12.5px}#dots{display:none}.reviewHead{justify-content:center;min-height:56px}
+ #quotes{display:grid;margin-top:0;gap:10px}.quote,.quote:not(.current){display:flex;min-height:97px;padding:14px 16px;gap:10px}.quote blockquote{font-size:15.5px}
+ #checkout{display:block;position:absolute;inset:auto 0 0;max-height:100%;overflow:auto;border-left:0;border-top:1px solid #ffffff25;background:#101313;box-shadow:0 -8px 20px #0007;border-radius:23px 23px 0 0;padding:21px var(--pad) calc(env(safe-area-inset-bottom,0px) + 13px)}
+ #checkout h2{display:none}#choices{gap:10px;margin:0}.frequency{font-size:11.5px;line-height:15px}.totalSavings{display:none}.choice{padding:14px 13px 10px;gap:2px;border-radius:14px}
+ .pname{font-size:14px}.pname i{height:16px;width:16px}.price{font-size:12.5px}.price b{font-size:21px;letter-spacing:-.6px}.off{font-size:9.5px;left:13px;line-height:17px;top:-9px}
+ #bill{margin-top:4px}#showSavings{display:flex;gap:6px;align-items:center;justify-content:center;width:100%;min-height:34px;font-size:13px;font-weight:560;color:#aff5c6}
+ .chev{transition:transform .15s}#showSavings[aria-expanded=true] .chev{transform:rotate(180deg)}
+ #showSavings[aria-expanded=false]+#items{display:none}#items{font-size:13.5px;padding:9px 2px 15px;gap:9px}.total{font-size:15px;padding-top:10px;margin-top:3px}.total strong{font-size:19px}
+ #stripe{margin-top:3px;min-height:46px;font-size:15.5px;border-radius:14px}#stripe img{width:49px;height:20px}
+ #renewals{font-size:12.5px;line-height:17px;margin-top:8px}.legal{font-size:11.5px;line-height:18px;gap:18px;margin-top:5px}
+}
+@media(max-width:500px){#paywall{border-radius:0;height:100dvh}}
+@media(max-width:364px){
+ #paywall{--pad:13px}.frequency{font-size:10.5px}#showSavings{font-size:12px}.benefit{--icon:47px;gap:10px}.benefit b{font-size:14px}.benefit small{font-size:12px}.brand{font-size:31px}.choice{padding:14px 11px 10px}.price b{font-size:19px}
+}
+
+
+</style>
+</head>
+<body>
+<main id="stage">
+<section id="paywall" aria-label="WagerProof Pro">
+<button id="dismiss" aria-label="Close paywall"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"/></svg></button>
+
+<div id="story" tabindex="0" aria-label="Pro benefits and reviews">
+<header class="hero">
+<img class="hero-bg" alt="" src="../Assets/hero.png">
+<h1 class="brand"><span>Wager<em>Proof</em></span><span class="tier">Pro</span></h1>
+</header>
+<div class="benefits">
+<div class="benefit"><button class="mascot" id="agent" title="Tap for a reaction" aria-label="Make the agent react"><svg viewBox="-55 -55 110 110" aria-hidden="true">
+<defs><clipPath id="maskFace"><use href="#agentHead"/></clipPath></defs>
+<path id="agentHead" fill="#8981ff"/><path id="agentEyes" fill="#fff" clip-path="url(#maskFace)"/>
+<path class="shine" d="M-42-50Q-40-36-29-36Q-40-35-42-22Q-44-35-55-36Q-44-37-42-50"/>
+<path class="shine" d="M45-34Q46-25 54-24Q46-23 45-14Q44-23 36-24Q44-25 45-34"/>
+</svg></button><div><b>Build your own agents</b><small>Set their sports, markets and strategy.</small></div></div>
+<div class="benefit"><img src="../Assets/daily-picks.png" alt=""><div><b>Get daily picks on autopilot</b><small>See the reasoning behind each pick.</small></div></div>
+<div class="benefit"><img src="../Assets/winning-agents.png" alt=""><div><b>Copy top winning agents globally</b><small>Use their setup or customize it.</small></div></div>
+</div>
+
+<section id="reviews" aria-label="App Store reviews">
+<div class="reviewHead">
+<a id="rating" href="https://apps.apple.com/us/app/wagerproof-sports-research-ai/id6757089957" aria-label="Rated 4.7 out of 5 from 206 App Store ratings" rel="noopener noreferrer" target="_blank"><strong>4.7</strong><span class="stars"><svg aria-hidden="true" viewBox="0 0 88 16" fill="currentColor"><path transform="translate(0,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(18,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(36,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(54,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(72,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/></svg><svg aria-hidden="true" viewBox="0 0 88 16" fill="currentColor"><path transform="translate(0,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(18,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(36,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(54,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(72,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/></svg></span><span class="count">206 <span class="platform-label">App Store </span>ratings</span></a>
+<div id="dots" role="group" aria-label="Choose a review"><button aria-label="Review 1" aria-pressed="true"></button><button aria-label="Review 2" aria-pressed="false"></button><button aria-label="Review 3" aria-pressed="false"></button></div>
+</div>
+<div id="quotes" aria-live="polite"><figure class="quote"><blockquote>“So much information to help you make better decisions.”</blockquote><figcaption><strong>EveeD525</strong>App Store</figcaption></figure>
+<figure class="quote"><blockquote>“…it takes complicated data and makes it easy to read…”</blockquote><figcaption><strong>SpaceGuy4</strong>App Store</figcaption></figure>
+<figure class="quote"><blockquote>“…tons of data for every game…”</blockquote><figcaption><strong>Esoler393</strong>App Store</figcaption></figure>
+</div>
+</section>
+</div>
+<section id="checkout" aria-label="Payment details">
+<h2>Choose your plan</h2>
+<div id="choices" role="group" aria-label="Billing frequency">
+<button class="choice" id="month" aria-pressed="true"><span class="off">7 days free</span><span class="pname">Monthly <i></i></span><span class="price"><b id="monthlyCost"></b>/mo</span><span class="frequency">Billed monthly</span></button>
+<button class="choice" id="year" aria-pressed="false"><span class="off" id="yearSaving"></span><span class="pname">Annual <i></i></span><span class="price"><b id="annualMonthlyCost"></b>/mo</span><span class="frequency" id="annualBilling"></span></button>
+</div>
+<div id="bill">
+<button id="showSavings" aria-controls="items" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8.3" cy="8.3" r="1.2"/></svg><span id="savingsLabel"></span><svg class="chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></button>
+<div id="items">
+<div class="line"><span id="standard"></span><span id="baseCost"></span></div>
+<div class="line discount" id="annualDiscount"><span>Annual savings</span><span id="annualCut"></span></div>
+<div class="line discount"><span>Stripe discount <b>20% off</b></span><span id="stripeCut"></span></div>
+<div class="line" id="trialDiscount"><span>First payment</span><span>In 7 days</span></div>
+<div class="total"><span class="dueLabel">Due today <span class="totalSavings" id="totalSavings" hidden></span></span><strong id="due"></strong></div>
+</div>
+</div>
+<button id="stripe"><span id="payText">Start free trial with</span> <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYwIiBoZWlnaHQ9IjE1MSIgdmlld0JveD0iMCAwIDM2MCAxNTEiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMzYwIDc4LjAwMDJDMzYwIDUyLjQwMDIgMzQ3LjYgMzIuMjAwMiAzMjMuOSAzMi4yMDAyQzMwMC4xIDMyLjIwMDIgMjg1LjcgNTIuNDAwMiAyODUuNyA3Ny44MDAyQzI4NS43IDEwNy45IDMwMi43IDEyMy4xIDMyNy4xIDEyMy4xQzMzOSAxMjMuMSAzNDggMTIwLjQgMzU0LjggMTE2LjZWOTYuNjAwMkMzNDggMTAwIDM0MC4yIDEwMi4xIDMzMC4zIDEwMi4xQzMyMC42IDEwMi4xIDMxMiA5OC43MDAyIDMxMC45IDg2LjkwMDJIMzU5LjhDMzU5LjggODUuNjAwMiAzNjAgODAuNDAwMiAzNjAgNzguMDAwMlpNMzEwLjYgNjguNTAwMkMzMTAuNiA1Ny4yMDAyIDMxNy41IDUyLjUwMDIgMzIzLjggNTIuNTAwMkMzMjkuOSA1Mi41MDAyIDMzNi40IDU3LjIwMDIgMzM2LjQgNjguNTAwMkgzMTAuNloiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMjQ3LjEgMzIuMjAwMkMyMzcuMyAzMi4yMDAyIDIzMSAzNi44MDAyIDIyNy41IDQwLjAwMDJMMjI2LjIgMzMuODAwMkgyMDQuMlYxNTAuNEwyMjkuMiAxNDUuMUwyMjkuMyAxMTYuOEMyMzIuOSAxMTkuNCAyMzguMiAxMjMuMSAyNDcgMTIzLjFDMjY0LjkgMTIzLjEgMjgxLjIgMTA4LjcgMjgxLjIgNzcuMDAwMkMyODEuMSA0OC4wMDAyIDI2NC42IDMyLjIwMDIgMjQ3LjEgMzIuMjAwMlpNMjQxLjEgMTAxLjFDMjM1LjIgMTAxLjEgMjMxLjcgOTkuMDAwMiAyMjkuMyA5Ni40MDAyTDIyOS4yIDU5LjMwMDJDMjMxLjggNTYuNDAwMiAyMzUuNCA1NC40MDAyIDI0MS4xIDU0LjQwMDJDMjUwLjIgNTQuNDAwMiAyNTYuNSA2NC42MDAyIDI1Ni41IDc3LjcwMDJDMjU2LjUgOTEuMTAwMiAyNTAuMyAxMDEuMSAyNDEuMSAxMDEuMVoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMTY5LjggMjYuMzAwMUwxOTQuOSAyMC45MDAxVjAuNjAwMDk4TDE2OS44IDUuOTAwMVYyNi4zMDAxWiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTE5NC45IDMzLjkwMDFIMTY5LjhWMTIxLjRIMTk0LjlWMzMuOTAwMVoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMTQyLjkgNDEuMzAwMUwxNDEuMyAzMy45MDAxSDExOS43VjEyMS40SDE0NC43VjYyLjEwMDFDMTUwLjYgNTQuNDAwMSAxNjAuNiA1NS44MDAxIDE2My43IDU2LjkwMDFWMzMuOTAwMUMxNjAuNSAzMi43MDAxIDE0OC44IDMwLjUwMDEgMTQyLjkgNDEuMzAwMVoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNOTIuODk5OSAxMi4yMDAyTDY4LjQ5OTkgMTcuNDAwMkw2OC4zOTk5IDk3LjUwMDJDNjguMzk5OSAxMTIuMyA3OS40OTk5IDEyMy4yIDk0LjI5OTkgMTIzLjJDMTAyLjUgMTIzLjIgMTA4LjUgMTIxLjcgMTExLjggMTE5LjlWOTkuNjAwMkMxMDguNiAxMDAuOSA5Mi43OTk5IDEwNS41IDkyLjc5OTkgOTAuNzAwMlY1NS4yMDAySDExMS44VjMzLjkwMDJIOTIuNzk5OUw5Mi44OTk5IDEyLjIwMDJaIiBmaWxsPSJ3aGl0ZSIvPgo8cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTI1LjMgNTkuMzAwMkMyNS4zIDU1LjQwMDIgMjguNSA1My45MDAyIDMzLjggNTMuOTAwMkM0MS40IDUzLjkwMDIgNTEgNTYuMjAwMiA1OC42IDYwLjMwMDJWMzYuODAwMkM1MC4zIDMzLjUwMDIgNDIuMSAzMi4yMDAyIDMzLjggMzIuMjAwMkMxMy41IDMyLjIwMDIgMCA0Mi44MDAyIDAgNjAuNTAwMkMwIDg4LjEwMDIgMzggODMuNzAwMiAzOCA5NS42MDAyQzM4IDEwMC4yIDM0IDEwMS43IDI4LjQgMTAxLjdDMjAuMSAxMDEuNyA5LjUgOTguMzAwMiAxLjEgOTMuNzAwMlYxMTcuNUMxMC40IDEyMS41IDE5LjggMTIzLjIgMjguNCAxMjMuMkM0OS4yIDEyMy4yIDYzLjUgMTEyLjkgNjMuNSA5NS4wMDAyQzYzLjQgNjUuMjAwMiAyNS4zIDcwLjUwMDIgMjUuMyA1OS4zMDAyWiIgZmlsbD0id2hpdGUiLz4KPC9zdmc+Cg==" alt="Stripe"></button>
+<div id="renewals" role="status"></div>
+<div class="legal"><a href="https://wagerproof.bet/terms" target="_blank" rel="noopener noreferrer">Terms</a><a href="https://wagerproof.bet/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy</a><button id="restore">Restore purchases</button></div>
+</section>
+</section>
+<section id="closed" hidden><h2>Paywall closed</h2><button id="reopen">Reopen paywall</button></section>
+<dialog id="sheet" aria-labelledby="previewHead"><h2 id="previewHead">Stripe checkout preview</h2><p id="previewCopy"></p><button id="back">Back to plans</button></dialog>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const monthly=2999, yearly=23999, regularYear=monthly*12;
+const web = cents => Math.round(cents*0.8);
+const money = cents => '$'+(cents/100).toFixed(2);
+const monthlyWeb=web(monthly), annualWeb=web(yearly);
+// Compare the two web offers on the cards. The full discount uses the standard monthly price.
+const planSavings = Math.round(100*(1-annualWeb/(12*monthlyWeb)));
+const totalSavings = Math.round(100*(1-annualWeb/regularYear));
+el('monthlyCost').textContent=money(monthlyWeb);
+el('annualMonthlyCost').textContent=money(Math.round(annualWeb/12));
+el('annualBilling').textContent=money(annualWeb)+' billed yearly';
+el('yearSaving').textContent='Save '+planSavings+'%';
+el('totalSavings').textContent='Save '+totalSavings+'% total';
+el('year').setAttribute('aria-label','Annual, equivalent to '+el('annualMonthlyCost').textContent+' per month. '+money(annualWeb)+' billed today and yearly. Save '+planSavings+'% compared with monthly web billing.');
+let annual=false;
+function selectPlan(isYear) {
+  annual=isYear;
+  const price=annual?yearly:monthly;
+  const cost=web(price);
+  el('month').setAttribute('aria-pressed',String(!annual));
+  el('year').setAttribute('aria-pressed',String(annual));
+  el('standard').textContent=annual?'12 months at '+money(monthly):'Standard monthly price';
+  el('baseCost').textContent=money(annual?regularYear:monthly);
+  el('annualDiscount').hidden=!annual;
+  el('totalSavings').hidden=!annual;
+  el('savingsLabel').textContent=annual?'20% off with Stripe · Save '+totalSavings+'% total':'20% Stripe discount applied';
+  el('annualCut').textContent='−'+money(regularYear-yearly);
+  el('stripeCut').textContent='−'+money(price-cost);
+  el('trialDiscount').hidden=annual;
+  el('due').textContent=money(annual?cost:0);
+  el('payText').textContent=annual?'Pay with':'Start free trial with';
+  el('renewals').textContent=annual?'Billed today at '+money(cost)+'/yr':'7 days free, then '+money(cost)+'/mo';
+  el('stripe').setAttribute('aria-label',el('payText').textContent+' Stripe. '+el('renewals').textContent);
+}
+el('month').onclick=()=>selectPlan(false);
+el('year').onclick=()=>selectPlan(true);
+selectPlan(location.hash==='#annual');
+const checkout=el('checkout');
+function fit() {if(checkout.offsetHeight) el('paywall').style.setProperty('--dock', checkout.offsetHeight+'px')}
+new ResizeObserver(fit).observe(checkout,{box:'border-box'});
+fit();
+el('showSavings').onclick=()=>{
+  const button=el('showSavings');
+  button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
+  fit();
+};
+const dots=Array.from(el('dots').children);
+function quoteAt(index){
+  dots.forEach((dot,i)=>dot.setAttribute('aria-pressed',String(i===index)));
+  Array.from(el('quotes').children).forEach((card,i)=>card.classList.toggle('current',index===i));
+}
+dots.forEach((dot,i)=>dot.onclick=()=>quoteAt(i));
+quoteAt(0);
+let startX=0;
+el('quotes').addEventListener('touchstart',e=>{startX=e.touches[0].clientX},{passive:true});
+el('quotes').addEventListener('touchend',e=>{
+  if(!el('dots').offsetHeight)return;
+  const dx=e.changedTouches[0].clientX-startX;
+  if(Math.abs(dx)>45)quoteAt((dots.findIndex(d=>d.getAttribute('aria-pressed')==='true')+(dx<0?1:2))%3);
+},{passive:true});
+function sheet(title,copy){
+  el('previewHead').textContent=title;el('previewCopy').textContent=copy;
+  el('sheet').showModal();
+}
+el('stripe').onclick=()=>sheet('Stripe checkout preview',el('renewals').textContent+'. This preview won’t start a subscription or charge your card.');
+el('restore').onclick=()=>sheet('Restore purchases','This preview does not connect to a billing account.');
+el('back').onclick=()=>el('sheet').close();
+el('dismiss').onclick=()=>{
+  el('paywall').hidden=true;el('closed').hidden=false;el('reopen').focus();
+};
+el('reopen').onclick=()=>{
+  el('closed').hidden=true;el('paywall').hidden=false;el('story').scrollTop=0;fit();el('dismiss').focus({preventScroll:true});
+};
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!el('sheet').open&&!el('paywall').hidden)el('dismiss').click()
+});
+
+</script>
+<script>
+(()=>{var k={yaw:35,pitch:-15,roll:-19},N={yaw:-30,pitch:-10,roll:8},bt={yaw:0,pitch:14,roll:-16,blink:1,blinkRight:1,smile:-.45,eyeWidth:16,eyeHeight:5,eyeGap:30},v=[[[0,0,48]],[[0,6,43],[0,-7,37],[0,-19,29],[0,-32,17]],[[-18,7,31],[18,7,31],[0,-18,31]],Array.from({length:8},(e,t)=>[t&1?-23:23,t&2?-23:23,17,t<4?14:-14]),Array.from({length:5},(e,t)=>[24*Math.sin(t*Math.PI*.4),-24*Math.cos(t*Math.PI*.4),25]),[[-13,0,36],[13,0,36]],[[0,0,21],[-15,0,21],[15,0,21],[0,-15,21],[0,15,21],[-29,0,21],[29,0,21],[0,-29,21],[0,29,21]],[[0,-11,33],[-15,-6,27],[15,-6,27],[-24,24,18,12],[24,24,18,12],[-24,24,18,-12],[24,24,18,-12]]],ft=new Set([2,4,6]),Y=[47,41,30,31,25,34,22,32],y=80,x=Array.from({length:y},(e,t)=>{let n=2*Math.PI*t/y;return[Math.cos(n),Math.sin(n)]}),dt=Array.from({length:24},(e,t)=>{let n=(t+.5)*Math.PI/12;return[Math.cos(n),Math.sin(n)]}),w={width:10.4,height:22,gap:25},xt=v.length,J=e=>Math.min(1,Math.max(-1,e));function K(e,t){if(e===0)return x.map(()=>48);let n=v[e].map(([s,a,r,i=0])=>[...t(s,a,i),r]);if(ft.has(e))return x.map(([s,a])=>n.reduce((r,[i,l,u])=>{let c=i*a-l*s,h=u*u-c*c;return h>=0?Math.max(r,i*s+l*a+Math.sqrt(h)):r},0));let o=x.map(([s,a])=>n.reduce((r,[i,l,u])=>Math.max(r,i*s+l*a+u),0));return o.map((s,a)=>{let r=s;for(let i=1;i<y/5;i+=1)r=Math.min(r,Math.min(o[(a+i)%y],o[(a-i+y)%y])/x[i][0]);return r})}var Q=e=>`M${e.map(([t,n])=>`${t.toFixed(1)} ${n.toFixed(1)}`).join("L")}Z`;function pt(e){let t=Math.PI/180,n=Math.cos(e.yaw*t),o=Math.sin(e.yaw*t),s=Math.cos(e.pitch*t),a=Math.sin(e.pitch*t),r=Math.cos(e.roll*t),i=Math.sin(e.roll*t),{scaleX:l=1,scaleY:u=1,y:c=0}=e;return{cy:n,sy:o,cp:s,sp:a,project:(f,p,S)=>[n*f+o*S,s*p+a*(n*S-o*f)],place:([f,p])=>[(r*f-i*p)*l,(i*f+r*p)*u+c]}}function V(e,t,n){let o=v[e]?e:0,{cy:s,sy:a,cp:r,sp:i,project:l,place:u}=pt(t),c=n&&v[n.to]?n.to:o,h=n?Math.max(0,Math.min(1,n.amount)):0,m=K(h===1?c:o,l);if(h>0&&h<1){let g=K(c,l);for(let d=0;d<m.length;d++)m[d]+=(g[d]-m[d])*h}let f=Q(x.map(([g,d],A)=>u([g*m[A],d*m[A]]))),p=Y[o]+(Y[c]-Y[o])*h,S=o===6?.8:1,{smile:O=0,eyeWidth:z=w.width,eyeHeight:C=w.height,eyeGap:mt=w.gap}=t,ut=[-1,1].map(g=>{let d=(g<0?t.blink:t.blinkRight??t.blink)??0,A=z+(21-z)*Math.abs(O),D=C+(8-C)*Math.abs(O),T=A/2,q=(D+(1.8-D)*d)/2,I=Math.min(T,q),j=[];for(let[X,G]of dt){let W=X*I+J(X*3.4)*(T-I),Z=Math.min(1,Math.abs(W)/(T*.78)),R=g*mt*.5*S+W,_=G*I+J(G*3.4)*(q-I)+(Z*Z-.5)*7*O*(1-d),U=Math.sqrt(Math.max(0,2209-R*R-_*_));r*(s*U*47/p-a*R)-i*_<0||j.push(u(l(R,_,U*p/47)))}return j.length>2?Q(j):""}).join("");return{body:f,eyes:ut}}var kt=2*Math.PI/5;var M=(e,t=0,n=1)=>{let o=Math.min(1,Math.max(0,(e-t)/(n-t)));return o*o*(3-2*o)},b=(e,t,n,o)=>M(e,t,t+o)-M(e,n,n+o),B=(e,t)=>M(e,t,t+.093)-M(e,t+.153,t+.276);function Mt(e,t){let n=e*(.93+t%17*.009)+t%149*.117,o=Math.floor(n/5.6),s=n-o*5.6,a=b(s,.32,1.72,.46),r=b(s,2.06,3.66,.48),i=(o+t)%3===0,l=i?b(s,3.42,4.88,.42):0,u=Math.sin(n*1.7),c=B(s,.69+(t+o*7)%19*.13),h={yaw:N.yaw+2.4*u+31*l,pitch:N.pitch-12*a+23*r+10*l,roll:N.roll+2*u-4*r-8*l,y:1.55*Math.sin(n*2)+1.3*r,blink:c,blinkRight:c,smile:0};if(i){let m=b(s,3.95,4.53,.21),f=(t+Math.floor(o/3))%3;f===0?h.smile=m:f===1?h.blinkRight=Math.max(c,b(s,4.02,4.26,.13)):(h.eyeHeight=w.height+5*m,h.roll-=8*m)}return h}function gt(e,t,n){let o=e*(.91+t%13*.011)+t%101*.37,s=Math.floor(o/6.8),a=o-s*6.8,r=(s*17+t*7+Math.floor(s/9)*5)%13,i=Math.sin(o*.84),l=Math.sin(o*1.42),u=Math.max(B(a,1.1+r%6*.53),B(a,5.83)),c={yaw:k.yaw+3.2*i,pitch:k.pitch+2.4*Math.sin(o*1.13),roll:k.roll+2.7*Math.cos(o*.96),y:(n?.55:1)*1.67*l,scaleX:1+.008*l,scaleY:1-.011*l,blink:u,blinkRight:u,smile:0,eyeHeight:w.height};if(n){let h=o%28.4,m=b(h,13.92,24.96,.96);c.yaw-=54*m,c.pitch+=16*m,c.roll+=29*m,c.eyeHeight+=5*m}else if(r<7)c.yaw-=4*b(a,1.37,3.8,.82);else{let h=b(a,1.15,4.12,.44),m=b(a,1.62,3.37,.22);c.yaw-=(r<11?38:50)*h,c.pitch+=25*h,c.roll+=28*h,r===8&&(c.smile=m),r===10&&(c.blinkRight=Math.max(u,b(a,2.16,2.72,.11)))}return c}function tt(e,t,n,o=!1){if(e==="gaze")return Mt(t,n);if(e==="rest")return gt(t,n,o);let s=Math.sin(t*.9+n);return{...bt,pitch:14+3*s,y:3*s,scaleY:1+.02*s}}var et=1.5;function nt(e,t,n){let o=Math.min(1,Math.max(0,(t-.06)/.53)),s=4*o*(1-o),a=M(t,0,.06)-M(t,.59,.66)-s,r=b(t,.1,1.1,.22);return{...e,y:(e.y??0)+4*a-13*s,scaleX:1+.07*a-.04*s,scaleY:1+.06*s-.09*a,yaw:e.yaw*(1-r)+(n%3===2?360*M(t,.05,.75):0),pitch:e.pitch*(1-r),roll:e.roll*(1-r)-9*r,smile:n%3===1?0:r,blinkRight:n%3===1?r:0,blink:0}}var E=document.getElementById("agent"),yt=7,P=matchMedia("(prefers-reduced-motion: reduce)"),st=-1,rt=-1/0,at=1.7,ct=0,ot=-1,it=!1,H=()=>performance.now()/1e3,L=H();function $(e){let t=tt("rest",e,0,!1),n=e-rt,o=n<et,s={...k,yaw:15,pitch:-9,roll:-9},a=nt(P.matches?s:t,P.matches?.68:n,st),r=V(yt,o?a:P.matches?s:t);E.querySelector("#agentHead").setAttribute("d",r.body),E.querySelector("#agentEyes").setAttribute("d",r.eyes),E.classList.toggle("emote",o)}function ht(e){st++,rt=e,at=e+6.5,$(e)}E.addEventListener("click",()=>{ht(H()-L),P.matches&&setTimeout(()=>$(H()-L),1550)});function lt(){let e=H()-L;e-ot>.032&&(e>at?ht(e):$(e),ot=e),ct=requestAnimationFrame(lt)}function F(){if(cancelAnimationFrame(ct),P.matches||document.hidden||!it){$(H()-L);return}lt()}$(0);var Pt=new IntersectionObserver(([e])=>{it=e.isIntersecting,F()},{root:document.getElementById("story")});Pt.observe(E);document.addEventListener("visibilitychange",F);P.addEventListener("change",F);})();
+
+</script>
+</body>
+</html>

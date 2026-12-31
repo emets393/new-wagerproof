@@ -1,0 +1,315 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>WagerProof Pro • Paywall concept</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans, -apple-system, BlinkMacSystemFont, "Helvetica Neue",sans-serif);font-size:14px;line-height:1.4;letter-spacing:-.015em;color:var(--foreground,#22272f);font-variant-numeric:tabular-nums}button{font:inherit;letter-spacing:inherit;cursor:pointer;color:inherit;border:none;background:none;margin:0;padding:0;text-align:inherit}button:focus-visible{outline:2px solid var(--ring,#56b17d);outline-offset:2px}
+main{display:grid;align-items:start;grid-template-columns:minmax(312px,355px) minmax(252px,1fr);gap:clamp(16px,3.3vw,32px);max-width:790px;margin:0 auto}
+.phone{color-scheme:dark;--mint:#87f6a9;--body:#f5f7f6;--sub:#b1bbb8;--pad:17px;--checkout-h:233px;color:var(--body);background:#090b0c;border-radius:30px;overflow:hidden;position:relative;height:640px;isolation:isolate;container-type:inline-size;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+.phone:after{position:absolute;content:"";inset:0;pointer-events:none;z-index:6;box-shadow:0 0 0 1px #86868652 inset;border-radius:inherit}
+#story{position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0 var(--pad) calc(var(--checkout-h) + 20px);scroll-padding:52px 0 calc(var(--checkout-h) + 18px);outline-offset:-4px;isolation:isolate}
+#story::-webkit-scrollbar{display:none}
+.hero{position:relative;margin-inline:calc(-1 * var(--pad));text-align:center;padding-top:26px}
+.hero-bg{position:absolute;width:100%;left:0;top:-17px;z-index:-2;opacity:.55;mask-image:linear-gradient(black 0%,transparent 75%);pointer-events:none}
+.hero:before{position:absolute;content:'';inset:0 0 -6px;z-index:-1;background:radial-gradient(ellipse at 50% 36%,#03160ffa 8%,#06120dbb 33%,transparent 77%)}
+.brand{font-size:34px;font-weight:850;letter-spacing:-1.9px;line-height:1.1;color:#fff;margin:0;display:grid;justify-items:center;gap:7px;text-shadow:0 2px 10px #0007}
+.brand em{font-style:normal;color:#00e676}
+.tier{display:flex;align-items:center;gap:9px;font-size:12px;line-height:17px;letter-spacing:2.8px;font-weight:710;color:#c1ffdb;text-transform:uppercase}
+.tier:before,.tier:after{content:"";height:1px;width:34px;background:linear-gradient(90deg,transparent,#70f399af)}
+.tier:after{transform:rotate(180deg)}
+
+.benefits{margin:19px 0;display:grid;gap:15px;padding:0 1px}
+.benefit{display:grid;grid-template-columns:54px 1fr;gap:13px;align-items:center}
+.benefit img,.mascot,.mascot svg{display:block;width:54px;height:54px;object-fit:contain}
+.mascot{position:relative;border-radius:50%}.mascot svg{overflow:visible}
+.mascot .shine{fill:#ffdf78;transform-box:fill-box;transform-origin:center;transform:scale(.65);opacity:.84;transition:transform .28s, opacity .28s}
+.mascot.emote .shine{transform:scale(1.17) rotate(24deg);opacity:1}
+@media(prefers-reduced-motion:reduce){.mascot .shine{transition:none}}
+.benefit b{font-size:15px;line-height:1.3;letter-spacing:-.28px;font-weight:650;display:block}
+.benefit small{display:block;font-size:12.5px;line-height:1.38;color:var(--sub);letter-spacing:-.18px;margin-top:3px}
+#reviews{position:relative;border-top:1px solid #ffffff18}
+#rating{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;height:53px;text-align:left}
+#rating strong{font-size:19px;letter-spacing:-.55px}#rating .count{color:#c4ceca;font-size:12px;font-weight:500}
+#rating .stars{position:relative;line-height:1;display:inline-flex;gap:2px;color:#625739;width:86px;height:16px}
+.stars svg{width:100%;height:100%}.stars svg+svg{position:absolute;left:0;color:#ffce59;clip-path:inset(0 5.55% 0 0)}
+#rating .down{width:16px;height:16px;color:#a6b0ae;margin-left:3px;transition:transform .2s}
+#rating[aria-expanded=true] .down{transform:rotate(180deg)}
+.quotes{display:grid;gap:9px}
+.quote{margin:0;padding:12px 16px;background:linear-gradient(115deg,#151a1b,#101314);border-radius:16px;border:1px solid #ffffff10}
+.quote blockquote{margin:0 0 9px;font-size:15.5px;letter-spacing:-.23px;line-height:1.33;font-weight:440;text-wrap:pretty}
+.quote figcaption{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#a3b0ac}
+.quote figcaption strong{color:#dce6e2;font-weight:500}
+.review-source{display:flex;justify-content:center;align-items:center;gap:4px;color:#b4c4bc;font-size:12px;line-height:32px;margin-top:7px;text-decoration:none}
+.review-source:hover{text-decoration:underline}.review-source svg{width:12px;height:12px}
+#checkout{position:absolute;z-index:1;inset:auto 0 0;padding:19px var(--pad) 9px;background:#0e1111f8;backdrop-filter:blur(18px);border-top:1px solid #ffffff21;box-shadow:0 -8px 18px #0007;border-radius:23px 23px 0 0}
+#choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:26px 0 0}.choice{position:relative;min-width:0;width:100%;padding:16px 13px 12px;display:flex;flex-direction:column;align-items:stretch;gap:5px;text-align:left;border-radius:16px;box-shadow:0 0 0 1px #343739 inset;background:#141617;transition:background .16s}.choice[aria-pressed=true]{box-shadow:0 0 0 1.5px var(--mint) inset;background:#11261d}
+.radio{position:absolute;right:13px;top:17px;width:17px;height:17px;border-radius:50%;border:1.5px solid #747d79;flex:none;display:grid;place-items:center}.choice[aria-pressed=true] .radio{background:var(--mint);border-color:var(--mint)}.choice[aria-pressed=true] .radio:before{content:"";width:7px;height:4px;border:solid #0a2516;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.pname{display:block;font-size:15px;font-weight:650;letter-spacing:-.32px}.off{position:absolute;top:-9px;left:13px;display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.35px;line-height:18px;border-radius:6px;background:#244934;color:#a0ffc0;font-weight:750;padding:0 7px;margin:0;white-space:nowrap}.choice[aria-pressed=true] .off{background:var(--mint);color:#0e321b}
+.prices{display:block;text-align:left;white-space:nowrap;line-height:1.18}.prices b{font-size:21px;font-weight:680;letter-spacing:-.65px}.prices span{font-size:12px;color:#c8d1ce}
+#cta{font-size:15px;font-weight:700;letter-spacing:-.36px;margin:15px auto 0;width:100%;height:46px;display:grid;place-items:center;border-radius:30px;color:#07160e;background:linear-gradient(100deg,#a2f7a9,#69ef9e);box-shadow:0 1px 12px #59f69112}
+#dismiss{position:absolute;top:7px;right:6px;width:44px;height:44px;display:grid;place-items:center;z-index:2;border-radius:50%}
+#dismiss svg{height:30px;width:30px;padding:7px;color:#f3f6f5;border-radius:50%;background:rgba(11,17,15,.75);box-shadow:inset 0 0 0 1px #ffffff30;backdrop-filter:blur(10px)}
+#dismiss:hover svg{background:#2a3831}
+#closed{min-height:360px;place-content:center;text-align:center;gap:9px;border-radius:30px;background:#090b0c;color:#f5f7f6;box-shadow:inset 0 0 0 1px #86868652}
+#closed:not([hidden]){display:grid}#closed b{font-size:21px;letter-spacing:-.55px}#closed p{margin:0 0 10px;color:#bfcbc6;font-size:14px}
+#reopen{border-radius:24px;background:#95f2ad;color:#081b10;padding:12px 21px;justify-self:center;font-weight:640}
+.phone .legal{margin-top:13px}
+@media(min-width:607px){#closed{min-height:620px}}
+.legal{display:flex;gap:12px;justify-content:center;color:#939c99;font-size:10.5px;margin:11px auto 0}.sheet{position:absolute;bottom:0;left:0;right:0;padding:22px 20px;border:1px solid #39443e;background:#181e1b;border-radius:25px;box-shadow:0 0 0 750px #000b;z-index:4;text-align:center}.sheet b{font-size:18px}.sheet p{font-size:14px;line-height:1.5;color:#dae7de}.sheet button{width:100%;background:var(--mint);border-radius:24px;padding:11px;text-align:center;font-weight:650;color:#101a16}
+.side{display:flex;flex-direction:column;gap:15px;min-width:0;padding-top:6px}.eyebrow{letter-spacing:1.3px;font-size:10.5px;text-transform:uppercase;color:var(--muted-foreground,#6c757b);font-weight:600;margin-bottom:6px}h1{font-size:22px;line-height:1.18;letter-spacing:-.75px;margin:0;font-weight:650}.helper{font-size:12.5px;color:color-mix(in srgb,var(--foreground,#202529) 76%,transparent);line-height:1.4;margin:6px 0 0}.label{font-size:13px;font-weight:600;display:block;margin-bottom:8px}
+.switches{display:flex;background:var(--secondary,#eef0f1);padding:4px;gap:3px;border-radius:var(--radius,12px)}.switches button{flex:1;text-align:center;font-size:13px;min-height:31px;border-radius:calc(var(--radius,12px)*.7);font-weight:500}.switches button[aria-pressed=true]{background:var(--foreground,#202529);color:var(--background,#fff)}
+.rec{border-top:1px solid var(--border,#e0e3e4);padding-top:15px}.milestone{display:flex;justify-content:space-between;margin-top:9px;align-items:baseline;font-size:13px;gap:10px}.milestone b{font-size:14px;font-weight:600}.milestone span{color:var(--muted-foreground,#696e73)}.bars{display:grid;gap:10px}.bartext{display:flex;justify-content:space-between;font-size:12px;gap:8px;align-items:baseline}.bartext b{font-size:12.5px;font-weight:570}.bar{height:7px;background:var(--secondary,#edf0f2);border-radius:4px;overflow:hidden;margin-top:5px}.bar i{display:block;background:var(--chart-2,#259765);height:7px;border-radius:4px;transition:width .2s}.bar.gray i{background:var(--muted-foreground,#8c97a3);opacity:.58}.bars .helper{margin-top:0;font-size:12px}.bartext span{color:var(--muted-foreground,#62686e)}
+@media(max-width:606px){main{display:flex;flex-direction:column;gap:16px;max-width:374px}main>*{width:100%}.side{display:contents}.side>*{width:100%}.intro-controls{order:-2}.summary{order:-3}.summary .helper{display:none}.price-controls{order:-1;display:flex;align-items:center;gap:10px}.price-controls .label{margin:0;font-size:12px}.price-controls .switches{flex:1}.switches button{font-size:12px}.phone{border-radius:25px}.tests button{min-height:49px;padding:7px 10px}.summary h1{font-size:19px}.rec{padding-top:10px}.intro-controls .label{display:none}.eyebrow{margin-bottom:3px}.side{padding-top:0}.switches button{min-height:35px}}
+@media(max-width:350px){.phone{padding-inline:13px}.choice{padding:11px 9px;gap:7px}.prices b{font-size:15px}.pname{font-size:13px}.off{font-size:8px}.tests span{font-size:10.5px}.benefit small{font-size:11.8px}.price-controls{gap:4px}.switches button{font-size:11.5px}.hero{margin-inline:-13px}}
+
+#cta,#stripe{display:flex;justify-content:center;align-items:center;width:100%;height:49px;border-radius:16px;text-align:center;letter-spacing:-.18px;line-height:1.3}
+#cta{margin-top:14px}#cta b{font-weight:670}
+#stripe{background:#1d1d26;box-shadow:0 0 0 1px #413e55 inset;margin-top:9px;color:#fff}#stripe[hidden],.webcol[hidden]{display:none}
+.stripetitle{display:flex;justify-content:center;align-items:center;gap:5px;font-size:15px;font-weight:610;letter-spacing:-.22px}.stripetitle img{height:20px;width:48px;object-fit:contain}.stripetitle span{font-size:11px;color:#c9c2ff;margin-left:3px;background:#38305a;padding:2px 6px;font-weight:650;border-radius:6px;letter-spacing:-.1px}.stripetitle svg{height:12px;width:12px;margin-left:2px;color:#c3bbff}#renewals{margin:10px 0 0;text-align:center;color:#c8cfcc;font-size:11.5px;letter-spacing:-.13px;line-height:1.4;text-wrap:balance}.compare{display:grid;grid-template-columns:1.5fr 1fr 1fr;font-size:13px;gap:8px 6px;align-items:baseline}.compare.native{grid-template-columns:1fr 1fr}.compare span{color:color-mix(in srgb,var(--foreground,#202529) 73%,transparent)}.compare b{text-align:right;font-weight:550}.compare b:nth-child(2),.compare b:nth-child(3){font-size:12px}.compare b:nth-child(3){font-weight:700}#note{margin-top:12px}.price-controls .label{font-size:13px}
+.bartext span{color:color-mix(in srgb,var(--foreground,#202529) 78%,transparent)}.bartext{font-size:12.8px}.bars{gap:12px}
+.bars .bar i{background:var(--muted-foreground,#8c97a3)}
+.bars .stripe-rate i{background:var(--chart-2,#259765)}
+.bars [data-hilite="yes"] .bartext b{font-weight:720}.bars [data-hilite="yes"] .bartext span{font-weight:570;color:var(--foreground,#202529)}
+.bars [data-hilite="no"] .bar i{opacity:.55}
+.side{gap:18px}.choices-heading{display:flex;gap:6px;align-items:center;justify-content:space-between}.choices-heading .label{margin:0}
+.platform{display:flex;align-items:center;gap:14px;font-size:12px;color:color-mix(in srgb,var(--foreground,#202529) 82%,transparent);flex-wrap:wrap}
+.platform label{display:flex;align-items:center;gap:6px;cursor:pointer}.platform input{margin:0;accent-color:var(--chart-2,#259765);width:15px;height:15px}
+.side .settings{display:grid;gap:10px}.compare{font-size:13px;row-gap:9px}.summary h1{font-size:22px}.eyebrow{letter-spacing:1px}.rec{padding-top:16px}
+.bartext small{font-size:11px;margin-left:4px;color:var(--muted-foreground,#76808b)}
+#sheetNote{white-space:pre-line}
+@media(max-width:606px){.summary .helper{display:none}.summary h1{font-size:18px}.summary{order:-1}.side .settings{order:3}.rec{padding-top:13px}main{gap:14px}.platform{gap:16px}.summary .eyebrow{margin-bottom:1px}.price-controls{order:3}}
+@media(max-width:350px){.brand{font-size:24px}#renewals{font-size:10.5px}.bartext small{font-size:10px}}
+#stripe[data-yearly=true]{background:linear-gradient(120deg,#242232,#19191f);box-shadow:inset 0 0 0 1px #585078}
+#stripe[data-yearly=true] #stripeSavings{color:#eeeaff;background:#443972;font-weight:700}
+.choice .off[hidden]{display:none}
+#saving strong{color:var(--foreground,#202529);font-weight:610}
+@media(max-width:350px){.stripetitle{gap:3px;font-size:14px}.stripetitle #stripeSavings{font-size:10.5px}.stripetitle img{width:43px}}
+.choice .prices>span{margin-left:1px}
+@media(max-width:350px){#choices{gap:8px}.choice{padding:14px 10px 11px;gap:5px}.choice .radio{right:10px;top:15px}.choice .pname{font-size:14px}.choice .prices b{font-size:19px}.choice .off{left:10px}}
+#choices{margin:0;gap:9px}.choice{padding:12px 12px 8px;gap:1px;border-radius:14px;background:#191c1e}
+.choice .pname{font-size:14px;line-height:19px}.choice .prices b{font-size:20px}.choice .radio{right:12px;top:14px;width:16px;height:16px}
+.choice .off{left:12px;font-size:9.5px;line-height:17px;top:-9px}
+#cta,#stripe{height:44px;border-radius:14px}#cta{margin-top:9px}#stripe{margin-top:6px}
+#renewals{margin-top:7px;font-size:11.5px;line-height:15px}
+.phone .legal{margin-top:4px;gap:16px;font-size:11px;line-height:17px;color:#a3aca9}.legal button:hover{color:white}
+@media(max-width:606px){main{max-width:390px}.summary{order:0}.phone{order:-1}.phone,#closed{border-radius:26px}.phone{padding:0}}
+@container (max-width:338px){
+ .hero{padding-top:27px}.brand{font-size:30px}
+ .benefit{grid-template-columns:48px 1fr;gap:10px}.benefit img,.mascot,.mascot svg{width:48px;height:48px}
+ .benefit b{font-size:14px}.benefit small{font-size:11.8px}
+ #story,#checkout{--pad:13px}.benefits{gap:17px}
+ #rating{gap:7px}#rating .count{font-size:11.5px}
+ .choice{padding:12px 10px 8px}.choice .off{left:10px}.choice .radio{right:10px}
+ #renewals{font-size:10.5px}
+}
+@container (max-width:298px){
+ .benefit{gap:8px}.benefit b{font-size:13px}.benefit small{font-size:11.5px}
+ .choice .prices b{font-size:18px}.choice .off{font-size:8.5px}
+ .choice .radio{right:8px;width:14px;height:14px}
+ #rating{gap:5px}#rating .stars{width:62px}#rating .count{font-size:11px}
+ #renewals{font-size:10px}
+}
+#rating[aria-expanded=true]{justify-content:flex-start;max-width:calc(100% - 39px)}
+@container (max-width:338px){
+ #rating[aria-expanded=true]{gap:6px;padding-left:0}
+ #rating[aria-expanded=true] .stars{width:70px}
+ .benefits{margin:23px 0;gap:19px}
+}
+@container (max-width:352px){
+ #rating[aria-expanded=true] .platform-label{display:none}
+}
+@container (max-width:302px){
+
+ #rating[aria-expanded=true] .stars{width:64px}
+ .benefit{gap:7px}
+}
+
+#reviews{min-height:calc(640px - var(--checkout-h) - 22px);display:flex;flex-direction:column}
+#reviews:has([aria-expanded=true]){border-color:transparent}
+#rating{flex-shrink:0}#rating[aria-expanded=true]{gap:7px;padding-left:2px}
+#rating .down{transition:none}
+.quotes{flex:1}.quote{display:flex;flex-direction:column;justify-content:center}
+@container (max-width:352px){#rating[aria-expanded=true]{gap:6px}}
+
+</style><style>
+:root{color-scheme:dark;--background:#101212;--foreground:#f5f8f7;--secondary:#242927;--muted-foreground:#abb7b0;--border:#373d39;--chart-2:#5eddb4;--radius:11px}body{background:var(--background);padding:28px 15px 34px}
+details{max-width:790px;margin:25px auto 0;border-top:1px solid var(--border);padding:18px 0}summary{font-weight:600;cursor:pointer}details p{font-size:13px;color:var(--muted-foreground)}.gallery{display:flex;gap:11px;overflow:auto}.gallery figure{margin:0;min-width:213px;flex:1;max-width:299px}.gallery img{display:block;width:100%;height:auto;border-radius:12px}.gallery small{display:block;color:var(--muted-foreground)}.gallery figcaption{margin:8px 0}.gallery a{color:inherit;text-decoration:none}
+@media(max-width:606px){body{padding:16px 9px}details{max-width:374px}}</style><style>
+:root{--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);-webkit-text-size-adjust:100%;background:#090b0c;}
+html,body,main{position:fixed;inset:0;margin:0;padding:0;overflow:hidden;max-width:none;width:100%;height:100%;display:block;background:#090b0c}
+main .side,details,.phone:after{display:none}
+.phone,#closed{height:100%;max-width:none;width:100%;border:0;border-radius:0;padding:0;box-shadow:none;}
+button{-webkit-tap-highlight-color:transparent;-webkit-appearance:none;touch-action:manipulation}
+#story{top:0;padding-top:var(--safe-top);scroll-padding-top:calc(var(--safe-top) + 48px);overscroll-behavior-y:contain}
+#dismiss{top:calc(var(--safe-top) + 7px)}
+#checkout{padding-bottom:calc(var(--safe-bottom) + 9px)}
+.hero-bg{top:calc(0px - var(--safe-top));mask-image:linear-gradient(black 10%,transparent 79%);-webkit-mask-image:linear-gradient(black 10%,transparent 79%);}
+.phone:before{content:"";position:absolute;z-index:1;inset:0 0 auto;height:calc(var(--safe-top) + 16px);pointer-events:none;background:linear-gradient(#090b0ced,#090b0c7d 58%,transparent)}
+.phone.reading:before{background:linear-gradient(#090b0c 74%,transparent 100%)}
+#reviews{min-height:0}
+.quotes{flex:0 0 auto}
+.quote{min-height:108px;padding-block:14px}
+.quote:last-child{min-height:80px}
+.review-source{margin-top:5px;line-height:30px}
+#story{padding-bottom:calc(var(--checkout-h) + 11px)}
+.hero:before{top:calc(-1 * var(--safe-top));background:radial-gradient(ellipse at 50% 52%,#03160ffa 6%,#06120dbb 30%,transparent 74%)}
+#reviews:has([aria-expanded=true]){border-color:#ffffff18}
+#rating[aria-expanded=true]{justify-content:center;max-width:100%;gap:9px;padding-left:0}
+.sheet{padding-bottom:calc(var(--safe-bottom) + 12px);border-radius:25px 25px 0 0}
+#closed[hidden],.phone[hidden],.sheet[hidden]{display:none}
+.phone .legal button{position:relative}
+.phone .legal button:after{position:absolute;content:"";inset:-6px -6px -8px}
+
+
+</style></head>
+<body><main>
+<section class="phone" id="paywall" aria-label="Customer paywall preview">
+<button id="dismiss" aria-label="Close paywall"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"/></svg></button>
+<div id="story" role="region" aria-label="Pro benefits and App Store reviews" tabindex="0">
+<header class="hero">
+<img class="hero-bg" alt="" src="../Assets/hero.png">
+<h2 class="brand"><span>Wager<em>Proof</em></span><span class="tier">Pro</span></h2>
+</header>
+<div class="benefits">
+<div class="benefit"><button class="mascot" id="agent" title="Tap for a reaction" aria-label="Make the agent react"><svg viewBox="-55 -55 110 110" aria-hidden="true">
+<defs><clipPath id="maskFace"><use href="#agentHead"/></clipPath></defs>
+<path id="agentHead" fill="#8981ff"/><path id="agentEyes" fill="#fff" clip-path="url(#maskFace)"/>
+<path class="shine" d="M-42-50Q-40-36-29-36Q-40-35-42-22Q-44-35-55-36Q-44-37-42-50"/>
+<path class="shine" d="M45-34Q46-25 54-24Q46-23 45-14Q44-23 36-24Q44-25 45-34"/>
+</svg></button><div><b>Build your own agents</b><small>Set their sports, markets and strategy.</small></div></div>
+<div class="benefit"><img src="../Assets/daily-picks.png" alt=""><div><b>Get daily picks on autopilot</b><small>See the reasoning behind each pick.</small></div></div>
+<div class="benefit"><img src="../Assets/winning-agents.png" alt=""><div><b>Copy top winning agents globally</b><small>Use their setup or customize it.</small></div></div>
+</div>
+<section id="reviews" aria-label="App Store reviews">
+<button id="rating" aria-label="4.7 out of 5 from 206 App Store ratings. Read reviews" aria-expanded="false" aria-controls="quotes"><strong>4.7</strong><span class="stars"><svg aria-hidden="true" viewBox="0 0 88 16" fill="currentColor"><path transform="translate(0,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(18,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(36,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(54,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(72,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/></svg><svg aria-hidden="true" viewBox="0 0 88 16" fill="currentColor"><path transform="translate(0,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(18,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(36,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(54,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/><path transform="translate(72,0)" d="M8 .6Q8.4.6 8.7 1.2l1.95 4.04 4.38.62q1.4.22.4 1.18l-3.18 3.1.75 4.45q.22 1.27-.95.67L8 13.14l-4.05 2.12q-1.17.6-.95-.67l.75-4.45L.57 7.04q-1-.96.4-1.18l4.38-.62L7.3 1.2Q7.6.6 8 .6Z"/></svg></span><span class="count">206 <span class="platform-label">App Store </span>ratings</span><svg class="down" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7 10 13 16 7"/></svg></button>
+<div class="quotes" id="quotes">
+<figure class="quote"><blockquote>“So much information to help you make better decisions.”</blockquote><figcaption><strong>EveeD525</strong>App Store</figcaption></figure>
+<figure class="quote"><blockquote>“…it takes complicated data and makes it easy to read…”</blockquote><figcaption><strong>SpaceGuy4</strong>App Store</figcaption></figure>
+<figure class="quote"><blockquote>“…tons of data for every game…”</blockquote><figcaption><strong>Esoler393</strong>App Store</figcaption></figure>
+</div>
+<a class="review-source" href="https://apps.apple.com/us/app/wagerproof-sports-research-ai/id6757089957" target="_blank" rel="noopener noreferrer">View on the US App Store <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 16 16" stroke-width="1.4"><path d="M5 3h8v8M13 3 3 13"/></svg></a>
+</section></div>
+<div id="checkout" role="group" aria-label="Choose a plan and check out">
+<div id="choices" role="group" aria-label="Billing frequency">
+<button class="choice" id="month" aria-pressed="true"><span class="radio"></span><span class="pname">Monthly <span id="trial" class="off">7 days free</span></span><span class="prices"><b>$29.99</b><span>/mo</span></span></button>
+<button class="choice" id="year" aria-pressed="false"><span class="radio"></span><span class="pname">Annual <span id="save" class="off">Save 33%</span></span><span class="prices"><b id="annual">$239.99</b><span>/yr</span></span></button>
+</div>
+<button id="cta"><b id="payLabel"></b></button>
+<button id="stripe"><span class="stripetitle">Pay with <img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYwIiBoZWlnaHQ9IjE1MSIgdmlld0JveD0iMCAwIDM2MCAxNTEiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMzYwIDc4LjAwMDJDMzYwIDUyLjQwMDIgMzQ3LjYgMzIuMjAwMiAzMjMuOSAzMi4yMDAyQzMwMC4xIDMyLjIwMDIgMjg1LjcgNTIuNDAwMiAyODUuNyA3Ny44MDAyQzI4NS43IDEwNy45IDMwMi43IDEyMy4xIDMyNy4xIDEyMy4xQzMzOSAxMjMuMSAzNDggMTIwLjQgMzU0LjggMTE2LjZWOTYuNjAwMkMzNDggMTAwIDM0MC4yIDEwMi4xIDMzMC4zIDEwMi4xQzMyMC42IDEwMi4xIDMxMiA5OC43MDAyIDMxMC45IDg2LjkwMDJIMzU5LjhDMzU5LjggODUuNjAwMiAzNjAgODAuNDAwMiAzNjAgNzguMDAwMlpNMzEwLjYgNjguNTAwMkMzMTAuNiA1Ny4yMDAyIDMxNy41IDUyLjUwMDIgMzIzLjggNTIuNTAwMkMzMjkuOSA1Mi41MDAyIDMzNi40IDU3LjIwMDIgMzM2LjQgNjguNTAwMkgzMTAuNloiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMjQ3LjEgMzIuMjAwMkMyMzcuMyAzMi4yMDAyIDIzMSAzNi44MDAyIDIyNy41IDQwLjAwMDJMMjI2LjIgMzMuODAwMkgyMDQuMlYxNTAuNEwyMjkuMiAxNDUuMUwyMjkuMyAxMTYuOEMyMzIuOSAxMTkuNCAyMzguMiAxMjMuMSAyNDcgMTIzLjFDMjY0LjkgMTIzLjEgMjgxLjIgMTA4LjcgMjgxLjIgNzcuMDAwMkMyODEuMSA0OC4wMDAyIDI2NC42IDMyLjIwMDIgMjQ3LjEgMzIuMjAwMlpNMjQxLjEgMTAxLjFDMjM1LjIgMTAxLjEgMjMxLjcgOTkuMDAwMiAyMjkuMyA5Ni40MDAyTDIyOS4yIDU5LjMwMDJDMjMxLjggNTYuNDAwMiAyMzUuNCA1NC40MDAyIDI0MS4xIDU0LjQwMDJDMjUwLjIgNTQuNDAwMiAyNTYuNSA2NC42MDAyIDI1Ni41IDc3LjcwMDJDMjU2LjUgOTEuMTAwMiAyNTAuMyAxMDEuMSAyNDEuMSAxMDEuMVoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMTY5LjggMjYuMzAwMUwxOTQuOSAyMC45MDAxVjAuNjAwMDk4TDE2OS44IDUuOTAwMVYyNi4zMDAxWiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTE5NC45IDMzLjkwMDFIMTY5LjhWMTIxLjRIMTk0LjlWMzMuOTAwMVoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMTQyLjkgNDEuMzAwMUwxNDEuMyAzMy45MDAxSDExOS43VjEyMS40SDE0NC43VjYyLjEwMDFDMTUwLjYgNTQuNDAwMSAxNjAuNiA1NS44MDAxIDE2My43IDU2LjkwMDFWMzMuOTAwMUMxNjAuNSAzMi43MDAxIDE0OC44IDMwLjUwMDEgMTQyLjkgNDEuMzAwMVoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNOTIuODk5OSAxMi4yMDAyTDY4LjQ5OTkgMTcuNDAwMkw2OC4zOTk5IDk3LjUwMDJDNjguMzk5OSAxMTIuMyA3OS40OTk5IDEyMy4yIDk0LjI5OTkgMTIzLjJDMTAyLjUgMTIzLjIgMTA4LjUgMTIxLjcgMTExLjggMTE5LjlWOTkuNjAwMkMxMDguNiAxMDAuOSA5Mi43OTk5IDEwNS41IDkyLjc5OTkgOTAuNzAwMlY1NS4yMDAySDExMS44VjMzLjkwMDJIOTIuNzk5OUw5Mi44OTk5IDEyLjIwMDJaIiBmaWxsPSJ3aGl0ZSIvPgo8cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTI1LjMgNTkuMzAwMkMyNS4zIDU1LjQwMDIgMjguNSA1My45MDAyIDMzLjggNTMuOTAwMkM0MS40IDUzLjkwMDIgNTEgNTYuMjAwMiA1OC42IDYwLjMwMDJWMzYuODAwMkM1MC4zIDMzLjUwMDIgNDIuMSAzMi4yMDAyIDMzLjggMzIuMjAwMkMxMy41IDMyLjIwMDIgMCA0Mi44MDAyIDAgNjAuNTAwMkMwIDg4LjEwMDIgMzggODMuNzAwMiAzOCA5NS42MDAyQzM4IDEwMC4yIDM0IDEwMS43IDI4LjQgMTAxLjdDMjAuMSAxMDEuNyA5LjUgOTguMzAwMiAxLjEgOTMuNzAwMlYxMTcuNUMxMC40IDEyMS41IDE5LjggMTIzLjIgMjguNCAxMjMuMkM0OS4yIDEyMy4yIDYzLjUgMTEyLjkgNjMuNSA5NS4wMDAyQzYzLjQgNjUuMjAwMiAyNS4zIDcwLjUwMDIgMjUuMyA1OS4zMDAyWiIgZmlsbD0id2hpdGUiLz4KPC9zdmc+Cg==" alt="Stripe"><span id="stripeSavings">Save 20%</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 3h8v8M13 3 3 13"/></svg></span></button>
+<div id="renewals" aria-live="polite" aria-atomic="true"></div>
+<div class="legal"><button id="terms">Terms</button><button id="privacy">Privacy</button><button id="restore">Restore purchases</button></div>
+</div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-label="Concept preview"><b id="sheetTitle"></b><p id="sheetNote"></p><button id="back">Back to preview</button></div>
+</section>
+<section id="closed" hidden aria-label="Dismissed preview"><b>Paywall closed</b><p>Free access continues.</p><button id="reopen">Reopen paywall</button></section>
+<aside class="side">
+<section class="summary"><div class="eyebrow">WagerProof · Paywall preview</div><h1>Free or Pro</h1><p class="helper">Free includes feed previews and public agent profiles. Pro unlocks all research, picks and personal agents.</p></section>
+<section class="rec" aria-live="polite">
+<div class="label" id="methodHead">Monthly billing</div>
+<div class="compare"><span></span><b id="nativeName">Apple</b><b class="webcol">Stripe</b>
+<span>Today</span><b id="today"></b><b id="webtoday" class="webcol"></b>
+<span id="when"></span><b id="then"></b><b id="webthen" class="webcol"></b></div>
+<p id="note" class="helper"></p></section>
+<section class="rec"><div class="label">Effective monthly price</div><div class="bars" id="chart"></div><p id="saving" class="helper"></p></section>
+<section class="rec settings"><div class="choices-heading"><div class="label">Preview settings</div></div>
+<div class="platform"><label><input type="checkbox" id="eligible" checked>Trial eligible</label><label><input id="android" type="checkbox">Android preview</label></div>
+</section></aside></main>
+<script>
+const el=id=>document.getElementById(id);
+const money=cents=>'$'+(Math.round(cents)/100).toFixed(2);
+const stripeCost=cents=>Math.round(cents*80/100);
+const monthly=2999,anchor=12*monthly;
+const vsMonthly=amount=>Math.round((anchor-amount)*100/anchor)+'%';
+const yearly=23999;
+let annual=false;
+function sync(){
+ const trial=!annual&&el('eligible').checked;
+ const play=el('android').checked;
+ const platform=play?'Google Play':'Apple';
+ const cost=annual?yearly:monthly, web=stripeCost(cost);
+ const term=annual?'year':'month';
+ const info=cents=>trial?'7 days free, then '+money(cents)+'/month':money(cents)+'/'+term+' starting today';
+ el('month').setAttribute('aria-pressed',!annual);
+ el('year').setAttribute('aria-pressed',annual);
+ el('trial').hidden=!el('eligible').checked;
+ el('annual').textContent=money(yearly);
+ const annualSaving=vsMonthly(yearly),stripeYear=stripeCost(yearly),totalSaving=vsMonthly(stripeYear);
+ el('save').textContent='Save '+annualSaving;
+ el('stripe').dataset.yearly=annual;
+ el('stripeSavings').textContent=annual?'Save '+totalSaving:'Save 20%';
+ el('payLabel').textContent=trial?'Start free trial with '+platform:'Continue with '+platform;
+ el('cta').dataset.billing=info(cost);
+ el('cta').setAttribute('aria-label',el('payLabel').textContent+'. '+info(cost));
+ el('stripe').hidden=play;
+ el('stripe').dataset.billing=info(web);
+ el('stripe').setAttribute('aria-label','Pay with Stripe. '+el('stripeSavings').textContent+'. '+info(web));
+ const period=annual?'/yr':'/mo';
+ el('renewals').textContent=(trial?'7 days free, then ':'Billed today at ')+money(cost)+period+(play?'':' or '+money(web)+period+' via Stripe');
+ el('year').setAttribute('aria-label','Annual, '+money(yearly)+' billed today, save '+annualSaving);
+ el('methodHead').textContent=annual?'Annual billing':'Monthly billing';
+ el('nativeName').textContent=platform;
+ el('today').textContent=money(trial?0:cost);
+ el('webtoday').textContent=money(trial?0:web);
+ el('when').textContent=trial?'After 7 days':annual?'After one year':'After one month';
+ el('then').textContent=money(cost);
+ el('webthen').textContent=money(web);
+ document.querySelectorAll('.webcol').forEach(e=>e.hidden=play);
+ document.querySelector('.compare').classList.toggle('native',play);
+ const first=annual?'The full year is charged today.':trial?'Monthly billing starts after the free week.':'Monthly billing starts today for customers who have used their trial.';
+ el('note').textContent=play?first+' This Android preview uses Google Play only.':annual?'Annual billing saves '+money(anchor-yearly)+' compared with 12 monthly payments. Stripe takes another 20% off the annual price, saving '+money(yearly-stripeYear)+' more.':first+' Stripe saves '+money(cost-web)+' on every monthly payment.';
+ const rows=[{label:platform+' · Monthly',amount:monthly,annual:false}];
+ if(!play)rows.push({label:'Stripe · Monthly',amount:stripeCost(monthly),annual:false,stripe:true});
+ rows.push({label:platform+' · Annual',amount:yearly/12,annual:true});
+ if(!play)rows.push({label:'Stripe · Annual',amount:stripeCost(yearly)/12,annual:true,stripe:true});
+ el('chart').replaceChildren();
+ for(const row of rows.sort((a,b)=>b.amount-a.amount)){
+   const n=document.createElement('div');
+   n.dataset.hilite=row.annual===annual?'yes':'no';
+   n.innerHTML='<div class="bartext"><span>'+row.label+'</span><b>'+money(row.amount)+'</b></div><div class="bar '+(row.stripe?'stripe-rate':'')+'"><i style="width:'+100*row.amount/monthly+'%"></i></div>';
+   el('chart').appendChild(n);
+ }
+ el('saving').innerHTML=play?'Annual billing saves '+money(anchor-yearly)+' compared with 12 monthly payments.':'<strong>Annual via Stripe saves '+money(anchor-stripeYear)+' ('+totalSaving+')</strong> compared with 12 in-app payments of '+money(monthly)+'. You pay '+money(stripeYear)+' up front instead of '+money(anchor)+'.';
+ el('sheet').hidden=true;
+}
+el('eligible').onchange=sync;el('android').onchange=sync;
+el('month').onclick=()=>{annual=false;sync()};el('year').onclick=()=>{annual=true;sync()};
+let prev;function show(title,note){prev=document.activeElement;el('sheetTitle').textContent=title;el('sheetNote').textContent=note;el('sheet').hidden=false;el('back').focus({preventScroll:true})}
+el('back').onclick=()=>{el('sheet').hidden=true;prev?.focus({preventScroll:true})};document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!el('sheet').hidden)el('back').click();else if(!el('paywall').hidden)closePaywall()}});
+el('cta').onclick=()=>show(el('nativeName').textContent+' checkout preview',el('cta').dataset.billing+'. Auto-renews until canceled. No purchase will be made.');
+el('stripe').onclick=()=>show('Stripe checkout preview',el('stripe').dataset.billing+'. Auto-renews until canceled.'+(annual?'\n\n'+el('saving').textContent:'')+'\n\nNo purchase will be made.');
+function closePaywall(){
+ el('paywall').hidden=true;
+ el('closed').hidden=false;
+ el('reopen').focus({preventScroll:true});
+}
+el('dismiss').onclick=closePaywall;
+el('reopen').onclick=()=>{
+ el('closed').hidden=true;
+ el('paywall').hidden=false;story.scrollTop=0;fitCheckout();
+ el('dismiss').focus({preventScroll:true});
+};
+el('terms').onclick=()=>show('Terms','The app would open its subscription terms here.');el('privacy').onclick=()=>show('Privacy','The app would open its privacy policy here.');el('restore').onclick=()=>show('Restore purchases','The app would check for an existing subscription. This preview does not contact the store.');
+sync();
+const story=el('story'),checkout=el('checkout'),rating=el('rating');
+function markScroll(){
+ el('paywall').classList.toggle('reading', story.scrollTop>22);
+ const seen=story.scrollTop>Math.min(125,(story.scrollHeight-story.clientHeight)*0.6);
+ if (rating.getAttribute('aria-expanded')===String(seen))return;
+ rating.setAttribute('aria-expanded',String(seen));
+ rating.setAttribute('aria-label','4.7 out of 5 from 206 App Store ratings. '+(seen?'Back to benefits':'Read reviews'));
+}
+function fitCheckout(){
+ if(checkout.offsetHeight) {
+  el('paywall').style.setProperty('--checkout-h',checkout.offsetHeight+'px');
+  markScroll();
+ }
+}
+new ResizeObserver(fitCheckout).observe(checkout,{box:'border-box'});
+story.addEventListener('scroll',markScroll,{passive:true});
+rating.addEventListener('click',()=>{
+ fitCheckout();const next=rating.getAttribute('aria-expanded')==='true'?0:story.scrollHeight;
+ story.scrollTo({top:next,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+});
+fitCheckout();
+</script>
+<script>
+(()=>{var k={yaw:35,pitch:-15,roll:-19},N={yaw:-30,pitch:-10,roll:8},bt={yaw:0,pitch:14,roll:-16,blink:1,blinkRight:1,smile:-.45,eyeWidth:16,eyeHeight:5,eyeGap:30},v=[[[0,0,48]],[[0,6,43],[0,-7,37],[0,-19,29],[0,-32,17]],[[-18,7,31],[18,7,31],[0,-18,31]],Array.from({length:8},(e,t)=>[t&1?-23:23,t&2?-23:23,17,t<4?14:-14]),Array.from({length:5},(e,t)=>[24*Math.sin(t*Math.PI*.4),-24*Math.cos(t*Math.PI*.4),25]),[[-13,0,36],[13,0,36]],[[0,0,21],[-15,0,21],[15,0,21],[0,-15,21],[0,15,21],[-29,0,21],[29,0,21],[0,-29,21],[0,29,21]],[[0,-11,33],[-15,-6,27],[15,-6,27],[-24,24,18,12],[24,24,18,12],[-24,24,18,-12],[24,24,18,-12]]],ft=new Set([2,4,6]),Y=[47,41,30,31,25,34,22,32],y=80,x=Array.from({length:y},(e,t)=>{let n=2*Math.PI*t/y;return[Math.cos(n),Math.sin(n)]}),dt=Array.from({length:24},(e,t)=>{let n=(t+.5)*Math.PI/12;return[Math.cos(n),Math.sin(n)]}),w={width:10.4,height:22,gap:25},xt=v.length,J=e=>Math.min(1,Math.max(-1,e));function K(e,t){if(e===0)return x.map(()=>48);let n=v[e].map(([s,a,r,i=0])=>[...t(s,a,i),r]);if(ft.has(e))return x.map(([s,a])=>n.reduce((r,[i,l,u])=>{let c=i*a-l*s,h=u*u-c*c;return h>=0?Math.max(r,i*s+l*a+Math.sqrt(h)):r},0));let o=x.map(([s,a])=>n.reduce((r,[i,l,u])=>Math.max(r,i*s+l*a+u),0));return o.map((s,a)=>{let r=s;for(let i=1;i<y/5;i+=1)r=Math.min(r,Math.min(o[(a+i)%y],o[(a-i+y)%y])/x[i][0]);return r})}var Q=e=>`M${e.map(([t,n])=>`${t.toFixed(1)} ${n.toFixed(1)}`).join("L")}Z`;function pt(e){let t=Math.PI/180,n=Math.cos(e.yaw*t),o=Math.sin(e.yaw*t),s=Math.cos(e.pitch*t),a=Math.sin(e.pitch*t),r=Math.cos(e.roll*t),i=Math.sin(e.roll*t),{scaleX:l=1,scaleY:u=1,y:c=0}=e;return{cy:n,sy:o,cp:s,sp:a,project:(f,p,S)=>[n*f+o*S,s*p+a*(n*S-o*f)],place:([f,p])=>[(r*f-i*p)*l,(i*f+r*p)*u+c]}}function V(e,t,n){let o=v[e]?e:0,{cy:s,sy:a,cp:r,sp:i,project:l,place:u}=pt(t),c=n&&v[n.to]?n.to:o,h=n?Math.max(0,Math.min(1,n.amount)):0,m=K(h===1?c:o,l);if(h>0&&h<1){let g=K(c,l);for(let d=0;d<m.length;d++)m[d]+=(g[d]-m[d])*h}let f=Q(x.map(([g,d],A)=>u([g*m[A],d*m[A]]))),p=Y[o]+(Y[c]-Y[o])*h,S=o===6?.8:1,{smile:O=0,eyeWidth:z=w.width,eyeHeight:C=w.height,eyeGap:mt=w.gap}=t,ut=[-1,1].map(g=>{let d=(g<0?t.blink:t.blinkRight??t.blink)??0,A=z+(21-z)*Math.abs(O),D=C+(8-C)*Math.abs(O),T=A/2,q=(D+(1.8-D)*d)/2,I=Math.min(T,q),j=[];for(let[X,G]of dt){let W=X*I+J(X*3.4)*(T-I),Z=Math.min(1,Math.abs(W)/(T*.78)),R=g*mt*.5*S+W,_=G*I+J(G*3.4)*(q-I)+(Z*Z-.5)*7*O*(1-d),U=Math.sqrt(Math.max(0,2209-R*R-_*_));r*(s*U*47/p-a*R)-i*_<0||j.push(u(l(R,_,U*p/47)))}return j.length>2?Q(j):""}).join("");return{body:f,eyes:ut}}var kt=2*Math.PI/5;var M=(e,t=0,n=1)=>{let o=Math.min(1,Math.max(0,(e-t)/(n-t)));return o*o*(3-2*o)},b=(e,t,n,o)=>M(e,t,t+o)-M(e,n,n+o),B=(e,t)=>M(e,t,t+.093)-M(e,t+.153,t+.276);function Mt(e,t){let n=e*(.93+t%17*.009)+t%149*.117,o=Math.floor(n/5.6),s=n-o*5.6,a=b(s,.32,1.72,.46),r=b(s,2.06,3.66,.48),i=(o+t)%3===0,l=i?b(s,3.42,4.88,.42):0,u=Math.sin(n*1.7),c=B(s,.69+(t+o*7)%19*.13),h={yaw:N.yaw+2.4*u+31*l,pitch:N.pitch-12*a+23*r+10*l,roll:N.roll+2*u-4*r-8*l,y:1.55*Math.sin(n*2)+1.3*r,blink:c,blinkRight:c,smile:0};if(i){let m=b(s,3.95,4.53,.21),f=(t+Math.floor(o/3))%3;f===0?h.smile=m:f===1?h.blinkRight=Math.max(c,b(s,4.02,4.26,.13)):(h.eyeHeight=w.height+5*m,h.roll-=8*m)}return h}function gt(e,t,n){let o=e*(.91+t%13*.011)+t%101*.37,s=Math.floor(o/6.8),a=o-s*6.8,r=(s*17+t*7+Math.floor(s/9)*5)%13,i=Math.sin(o*.84),l=Math.sin(o*1.42),u=Math.max(B(a,1.1+r%6*.53),B(a,5.83)),c={yaw:k.yaw+3.2*i,pitch:k.pitch+2.4*Math.sin(o*1.13),roll:k.roll+2.7*Math.cos(o*.96),y:(n?.55:1)*1.67*l,scaleX:1+.008*l,scaleY:1-.011*l,blink:u,blinkRight:u,smile:0,eyeHeight:w.height};if(n){let h=o%28.4,m=b(h,13.92,24.96,.96);c.yaw-=54*m,c.pitch+=16*m,c.roll+=29*m,c.eyeHeight+=5*m}else if(r<7)c.yaw-=4*b(a,1.37,3.8,.82);else{let h=b(a,1.15,4.12,.44),m=b(a,1.62,3.37,.22);c.yaw-=(r<11?38:50)*h,c.pitch+=25*h,c.roll+=28*h,r===8&&(c.smile=m),r===10&&(c.blinkRight=Math.max(u,b(a,2.16,2.72,.11)))}return c}function tt(e,t,n,o=!1){if(e==="gaze")return Mt(t,n);if(e==="rest")return gt(t,n,o);let s=Math.sin(t*.9+n);return{...bt,pitch:14+3*s,y:3*s,scaleY:1+.02*s}}var et=1.5;function nt(e,t,n){let o=Math.min(1,Math.max(0,(t-.06)/.53)),s=4*o*(1-o),a=M(t,0,.06)-M(t,.59,.66)-s,r=b(t,.1,1.1,.22);return{...e,y:(e.y??0)+4*a-13*s,scaleX:1+.07*a-.04*s,scaleY:1+.06*s-.09*a,yaw:e.yaw*(1-r)+(n%3===2?360*M(t,.05,.75):0),pitch:e.pitch*(1-r),roll:e.roll*(1-r)-9*r,smile:n%3===1?0:r,blinkRight:n%3===1?r:0,blink:0}}var E=document.getElementById("agent"),yt=7,P=matchMedia("(prefers-reduced-motion: reduce)"),st=-1,rt=-1/0,at=1.7,ct=0,ot=-1,it=!1,H=()=>performance.now()/1e3,L=H();function $(e){let t=tt("rest",e,0,!1),n=e-rt,o=n<et,s={...k,yaw:15,pitch:-9,roll:-9},a=nt(P.matches?s:t,P.matches?.68:n,st),r=V(yt,o?a:P.matches?s:t);E.querySelector("#agentHead").setAttribute("d",r.body),E.querySelector("#agentEyes").setAttribute("d",r.eyes),E.classList.toggle("emote",o)}function ht(e){st++,rt=e,at=e+6.5,$(e)}E.addEventListener("click",()=>{ht(H()-L),P.matches&&setTimeout(()=>$(H()-L),1550)});function lt(){let e=H()-L;e-ot>.032&&(e>at?ht(e):$(e),ot=e),ct=requestAnimationFrame(lt)}function F(){if(cancelAnimationFrame(ct),P.matches||document.hidden||!it){$(H()-L);return}lt()}$(0);var Pt=new IntersectionObserver(([e])=>{it=e.isIntersecting,F()},{root:document.getElementById("story")});Pt.observe(E);document.addEventListener("visibilitychange",F);P.addEventListener("change",F);})();
+
+</script></body></html>
