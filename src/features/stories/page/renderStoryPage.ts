@@ -75,6 +75,7 @@ const SITUATIONS: Record<string, { label: string; color: string }> = {
   star_out: { label: 'STAR OUT', color: '#EF4444' },
   book_gap: { label: 'BOOK GAP', color: '#F59E0B' },
   stacked: { label: 'STACKED EDGE', color: GREEN },
+  recap: { label: 'RESULTS', color: GREEN },
 };
 
 export const esc = (v: unknown): string =>
@@ -475,6 +476,30 @@ function graphics(situation: string | null | undefined, f: Facts): string[] {
 
 // ---------------------------------------------------------------- page assembly
 
+// A recap: how the picks WagerProof already gave out finished. One list, every
+// pick with its result and the final. The big record only when the day was a
+// winning one (the owner's rule); the list itself always shows every result.
+function recapCards(subjects: StorySubject[]): string[] {
+  const rows = subjects.map((s) => s.facts ?? {}).filter((f) => f.graded_pick?.title);
+  if (!rows.length) return [];
+  const rec: Facts = rows[0].record ?? {};
+  const mark: Record<string, [string, string]> = {
+    win: ['#22C55E', '<path d="M5 12.5l4.5 4.5L19 7.5"/>'], loss: ['#EF4444', '<path d="M6 6l12 12M18 6L6 18"/>'],
+    push: ['#A1A1AA', '<path d="M6 12h12"/>'], pending: ['#A1A1AA', '<circle cx="12" cy="12" r="7"/>'],
+  };
+  const word: Record<string, string> = { win: 'Won', loss: 'Lost', push: 'Push', pending: 'Not final' };
+  const list = rows.map((f) => {
+    const r = String(f.result ?? 'pending');
+    const [color, path] = mark[r] ?? mark.pending;
+    const icon = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+    const final = f.final_text ? `<div class="sub">${esc(f.final_text)}</div>` : '';
+    return `<div class="row top">${icon}<span class="grow">${esc(f.graded_pick.title)}${final}</span><span style="color:${color}">${word[r] ?? word.pending}</span></div>`;
+  }).join('');
+  const record = winning(rec.wins, rec.losses)
+    ? recordCard('The record', rec.wins, rec.losses, `on ${rec.wins + rec.losses} ${plural(rec.wins + rec.losses, 'pick')}`) : '';
+  return [record, card(kicker('How every pick finished') + list)];
+}
+
 function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const f = subject.facts ?? {};
   // A stacked trigger keeps the bet on each of its angles, not at the top.
@@ -627,7 +652,8 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   const situation = story.situation ?? story.facts?.situation ?? '';
   const meta = SITUATIONS[situation] ?? { label: 'EDGE', color: GREEN };
   const subjects = story.facts?.subjects ?? [];
-  const lead = story.picks_locked ? undefined : subjects[0];
+  // A recap is about a whole day, so no one game leads it or heads the cover.
+  const lead = story.picks_locked || situation === 'recap' ? undefined : subjects[0];
   const locked = story.picks_locked === true;
   const showPlay = story.has_picks === true && !locked;
   const sport = String(lead?.facts?.pick?.sport ?? lead?.sport ?? '').toUpperCase();
@@ -646,6 +672,8 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   if (locked) {
     // A locked reader got no facts from the server, so there is nothing here to leak.
     body.push(`<section class="card lock"><div class="kicker green">Members only</div><div class="strong">The pick is for WagerProof Pro members</div><a class="cta" href="https://wagerproof.bet/account">Unlock the pick</a></section>`);
+  } else if (situation === 'recap') {
+    body.push(...recapCards(subjects));
   } else {
     subjects.forEach((subject, i) => {
       if (i === 1) body.push('<div class="also">Also in this story</div>');

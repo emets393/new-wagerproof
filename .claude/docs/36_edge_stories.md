@@ -63,6 +63,7 @@ Sports database — `scripts/sql/story_detectors_cfb.sql`:
 | `prop_signal` | A research flag is on a prop **and that flag is winning this season** (55%+, 20+ graded) | NBA |
 | `prop_context` | Four or more pieces of matchup context agree on one prop and none disagree (three in rebounds, assists, reb+ast). See "NBA prop context" below | NBA |
 | `ncaab_matchup` | A league-wide combo of a situation and a KenPom profile fires on a game (nine combos, some limited to months). Several on the same bet are one story. See "College basketball matchup edge" below | NCAAB |
+| `recap` | Picks from yesterday's published stories have results. One trigger for the day, one subject per pick. Not a bet: see "Recaps" below | all |
 | `prop_streak` | Player over/under this kind of line in 8+ of his last 10 | NFL |
 | `team_streak` | 5+ straight covers / non-covers / overs / unders / wins / losses | NBA, NFL |
 | `team_spot` | Team is 75%+ ATS or O/U in tonight's situation (rest, after loss, road dog…), 8+ games | NBA |
@@ -180,13 +181,37 @@ records over all six seasons and were NOT held out the way the combos were. A te
   `scoring.ts`); one combo lands near 50, two near 64. Models, agents and sharp money on
   the same side add to it as for any game bet.
 
+### Recaps (`agents-v3/src/stories/recap.ts`, `scripts/sql/story_grade_picks.sql`)
+
+"How did yesterday's picks do" as a story. Three parts:
+
+- **Grading.** Every detector run, the worker takes picks on published stories that
+  tipped 2+ hours ago and have no grade, sends them to `story_grade_picks` (sports DB)
+  and saves the answers in `stories.pick_results`, aligned by index with `stories.picks`.
+  A pick is graded on **its own line** — the number the story showed — not the close.
+  Sources: `all_game_results` (NBA, NCAAB, full game and first half), `nfl_slate_games` /
+  `cfb_slate_games` finals, `nba_slate_props.actual_value`.
+  **Not graded:** NFL and college football player props and anytime touchdowns (no
+  actuals in `nfl_slate_props`); they stay "pending".
+- **The trigger.** Once any pick from yesterday (Eastern date of the start time) has a
+  result, the run adds one `recap` candidate (`group_key` = that date) with a subject per
+  distinct bet. Its facts hold `graded_pick` — deliberately not `pick`, so nothing about a
+  recap is saveable — plus `result`, `final_text` and the day's `record`. Priority is 75
+  on a winning day and 45 otherwise: a losing day still reaches the inbox, the owner
+  decides. It never counts as an angle toward a `stacked` story (migration
+  `20261231150000_story_recap.sql`). The inbox has a **Recaps** filter.
+- **The story.** `story-writer` treats `recap` as past-tense results with no new bet; the
+  story is created with `include_picks = false`, `pick_access = 'everyone'`. The page draws
+  one results list (won / lost / push / not final, with the final score) and the big record
+  card only on a winning day.
+
 ### Not built yet
 
 Steam moves and game-line book disagreement (NBA odds snapshots carry only 2 books),
 Polymarket-vs-book, revenge games (no transactions table — derive former team from box
 scores), milestone watch (no career totals), NBA soft-matchup, MLB anything (birthdates
 and umpire tendencies missing; offseason), agents-vs-public (needs a cross-database
-name match), system-fired, Parlay God, receipts (needs published stories to grade).
+name match), system-fired, Parlay God.
 
 `stacked` matches on `game_label`, which is team abbreviations for NBA/NFL detectors
 but short team names for `sharp_split` and full names for `agent_consensus`, so those

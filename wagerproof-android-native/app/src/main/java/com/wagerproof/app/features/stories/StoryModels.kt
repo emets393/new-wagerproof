@@ -183,6 +183,7 @@ fun storyLabel(situation: String?): String = when (situation) {
     "hot_signal" -> "Hot signal"
     "prop_signal" -> "Prop signal"
     "prop_context", "ncaab_matchup" -> "Matchup edge"
+    "recap" -> "Results recap"
     "prop_streak" -> "Player streak"
     "owns_opponent" -> "Owns this opponent"
     "birthday" -> "Birthday"

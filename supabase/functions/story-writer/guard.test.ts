@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.168.0/testing/asserts.ts';
-import { draftProblems, numbersIn, unsupportedNumbers, type StoryDraft } from './guard.ts';
+import { draftProblems, missingSubjects, numbersIn, unsupportedNumbers, type StoryDraft } from './guard.ts';
 
 const sheet = {
   subjects: [
@@ -57,11 +57,11 @@ Deno.test('a notification without emojis is sent back', () => {
 
 Deno.test('a short article can stand alone and still gets number and emoji checks', () => {
   const section = (heading: string, p: string) => ({ heading, paragraphs: [p] });
-  const good = draft({ article: [section('The signal', 'It is 61-48 this season.'), section('Tonight', '3 teams fit.'), section('Denver', 'Denver +14.5.')] });
+  const good = draft({ article: [section('The signal', 'It is 61-48 this season.'), section('Tonight', '3 teams fit: Princeton and Air Force too.'), section('Denver', 'Denver +14.5.')] });
   assertEquals(draftProblems(good, sheet, '', 3), []);
-  const invented = draft({ article: [section('The signal', 'It is 88-13.'), section('Tonight', 'x'), section('Denver', 'y')] });
+  const invented = draft({ article: [section('The signal', 'It is 88-13.'), section('Princeton and Air Force', 'x'), section('Denver', 'y')] });
   assertEquals(draftProblems(invented, sheet, '', 3), ["these numbers are not in the fact sheet or the owner's notes: 88, 13"]);
-  const thin = draft({ article: [section('Only one', 'x 🔥')] });
+  const thin = draft({ article: [section('Denver, Princeton and Air Force', 'x 🔥')] });
   assertEquals(draftProblems(thin, sheet, '', 3), ['no emojis in read or article']);
 });
 
@@ -94,4 +94,14 @@ Deno.test('sends an inverted under result back for repair', () => {
     [`He had 17 carries. That was enough to ${result} the under at 19.`] }] }), sheet, '', 1);
   assertEquals(issue('lose')[0], 'check the grading: 17 against under 19 is a win; at 12.5 it is a loss');
   assertEquals(issue('win').some(w => w.startsWith('check the grading')), false);
+});
+
+Deno.test('flags every play the article never mentions, and leaves a recap alone', () => {
+  const subject = (title: string, away: string, home: string) => ({ label: title, game: `${away} @ ${home}`, facts: { pick: { title, away: { name: away }, home: { name: home } } } });
+  const sheet = { situation: 'agents_model', subjects: [subject('Timberwolves Spread (+1.5)', 'Denver Nuggets', 'Minnesota Timberwolves'),
+    subject('Heat Spread (+2.5)', 'Miami Heat', 'Oklahoma City Thunder'), { label: 'Over 44.5', game: 'Baylor @ Missouri', facts: {} }] };
+  const draft = (paragraphs: string[]) => ({ headline: 'h', push_title: 'p', push_body: 'b', read: [], teaser: 't', note: 'n', article: [{ heading: '', paragraphs }] }) as StoryDraft;
+  assertEquals(missingSubjects(draft(['I like Minnesota here.']), sheet), ['Heat Spread (+2.5)', 'Over 44.5']);
+  assertEquals(missingSubjects(draft(['I like Minnesota here.', 'Miami can hang around.', 'Baylor and Missouri will score.']), sheet), []);
+  assertEquals(missingSubjects(draft(['Good day.']), { ...sheet, situation: 'recap' }), []);
 });

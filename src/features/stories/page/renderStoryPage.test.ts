@@ -119,6 +119,24 @@ describe('renderStoryPage', () => {
     expect(html).not.toContain('17-19');
   });
 
+  it('draws a recap as one results list, with the record only on a winning day', () => {
+    const sub = (title: string, result: string, final: string | null, record: Record<string, number>) =>
+      ({ label: title, sport: 'nba', facts: { graded_pick: { title }, result, final_text: final, record } });
+    const page = (record: Record<string, number>) => renderStoryPage({ ...story({ has_picks: false, picks: [] }, {}, 'recap'),
+      facts: { situation: 'recap', subjects: [sub('Warriors Spread (+1.5)', 'win', 'HOU 105, GSW 106', record),
+        sub('Under 219.5', 'loss', 'DEN 120, MIN 110', record), sub('Heat Moneyline (+120)', 'pending', null, record)] } }, app);
+    const winningDay = page({ wins: 3, losses: 1, pushes: 0, pending: 1 });
+    expect(winningDay).toContain('RESULTS');
+    expect(winningDay).toContain('>3-1</span>');
+    expect(winningDay).toContain('Warriors Spread (+1.5)<div class="sub">HOU 105, GSW 106</div>');
+    expect(winningDay).toContain('>Lost</span>');
+    expect(winningDay).toContain('>Not final</span>');
+    expect(winningDay).not.toContain('The play');
+    const losingDay = page({ wins: 1, losses: 3, pushes: 0, pending: 0 });
+    expect(losingDay).not.toContain('The record');
+    expect(losingDay).toContain('How every pick finished');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');
