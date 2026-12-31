@@ -101,6 +101,7 @@ private struct HistoricalAnalysisContent: View {
         .onChange(of: store.analysis != nil) { _, loaded in
             if loaded && !isFeaturePreview { Task { await achievements.record(.historicalAnalysis) } }
         }
+        .onAppear { AnalyticsService.shared.track("Historical Trends Viewed") }
         .task {
             guard !isFeaturePreview else { return }
             store.loadRecentQueries()

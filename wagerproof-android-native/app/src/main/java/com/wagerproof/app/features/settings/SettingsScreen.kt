@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.settings
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -126,6 +128,7 @@ fun SettingsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
+        AnalyticsService.track("Push Permission Result", mapOf("granted" to granted))
         scope.launch {
             settings.refreshNotificationPermission(userId)
             if (granted && userId != null) {
@@ -221,6 +224,7 @@ fun SettingsScreen(
                         if (granted) {
                             scope.launch { userId?.let { settings.enableNotifications(it) } }
                         } else if (Build.VERSION.SDK_INT >= 33) {
+                            AnalyticsService.track("Push Permission Requested")
                             permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             // Pre-13: nothing to request at runtime — blocked at the

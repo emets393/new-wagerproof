@@ -119,7 +119,7 @@ serve(async (req) => {
 
     const { data: tokens, error: tokensError } = await supabaseClient
       .from('user_push_tokens')
-      .select('id, expo_push_token, platform, apns_env')
+      .select('id, user_id, expo_push_token, platform, apns_env')
       .eq('user_id', run.user_id)
       .eq('is_active', true);
 
@@ -172,7 +172,7 @@ serve(async (req) => {
       androidCollapseKey: `agent-picks-${run.avatar_id}`,
       androidChannelId: ANDROID_CHANNEL_ID,
       expoChannelId: EXPO_CHANNEL_ID,
-    });
+    }, { analyticsDb: supabaseClient });
 
     const tokensSucceeded = outcomes.filter((o) => o.ok).length;
     const tokensFailed = outcomes.length - tokensSucceeded;

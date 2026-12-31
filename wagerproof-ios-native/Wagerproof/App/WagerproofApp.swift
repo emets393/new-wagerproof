@@ -101,6 +101,7 @@ struct WagerproofApp: App {
         // the foreground — cheap, and keeps the widgets from going stale
         // between the cron-driven backend refreshes and the next cold launch.
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active { AnalyticsService.shared.track("Product Opened") }
             guard newPhase == .active, case .authenticated(let userId) = authStore.phase else { return }
             Task {
                 await achievementsStore.refresh()
@@ -193,6 +194,12 @@ struct WagerproofApp: App {
                 // claim it, fall through to the deep-link router.
                 if GIDSignIn.sharedInstance.handle(url) { return }
                 #endif
+                if url.scheme == "wagerproof" {
+                    let widget = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains {
+                        $0.name == "wp_source" && $0.value == "widget"
+                    } == true
+                    AnalyticsService.shared.track(widget ? "Widget Opened" : "Deep Link Opened")
+                }
                 rootRouter.handle(deepLink: url)
             }
     }

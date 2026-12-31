@@ -5,11 +5,8 @@ import debug from '@/utils/debug';
 import type { AgentProfile } from '@/types/agent';
 import { createAgent } from '@/services/agentService';
 import { getPrimaryColor } from '@/utils/agentColors';
-import {
-  trackOnboardingCompleted,
-  trackOnboardingStarted,
-  trackOnboardingStepCompleted,
-} from '@/lib/mixpanel';
+import { trackEvent } from '@/lib/mixpanel';
+import { onboardingAnalytics } from '@/lib/onboardingAnalytics';
 import {
   AGENT_NAME_MAX_LENGTH,
   AGENT_PITCH_SLIDE_COUNT,
@@ -101,17 +98,20 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const [creationError, setCreationError] = useState<string | null>(null);
   const creationPromiseRef = useRef<Promise<AgentProfile | null> | null>(null);
   const completedRef = useRef(false);
-  const hasTrackedStartRef = useRef(false);
+  const analytics = useRef<ReturnType<typeof onboardingAnalytics> | null>(null);
   const highestCompletedStepRef = useRef(0);
-  const onboardingStartedAtRef = useRef(Date.now());
 
   const step = ONBOARDING_STEPS[stepIndex];
 
   useEffect(() => {
-    if (hasTrackedStartRef.current) return;
-    hasTrackedStartRef.current = true;
-    trackOnboardingStarted();
-  }, []);
+    if (!user || step === 'paywall' || completedRef.current) return;
+    if (analytics.current?.userId !== user.id) analytics.current = onboardingAnalytics(user.id);
+    const run = analytics.current;
+    const view = () => { run.visibility(); run.view(step, pitchSlide); };
+    view();
+    document.addEventListener('visibilitychange', view);
+    return () => document.removeEventListener('visibilitychange', view);
+  }, [user?.id, step, pitchSlide]);
 
   useEffect(() => {
     async function fetchLaunchMode() {
@@ -188,8 +188,8 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     const completedStepNumber = analyticsStepNumber(completed);
     if (completedStepNumber == null || completedStepNumber <= highestCompletedStepRef.current) return;
     highestCompletedStepRef.current = completedStepNumber;
-    trackOnboardingStepCompleted(completedStepNumber, completed);
-  }, []);
+    analytics.current?.completeStep(completed, completedStepNumber, survey.acquisitionSource);
+  }, [survey.acquisitionSource]);
 
   const nextStep = useCallback(() => {
     setDirection(1);
@@ -212,6 +212,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   }, [pitchSlide, step, stepIndex, trackCompletedIfNeeded]);
 
   const prevStep = useCallback(() => {
+    analytics.current?.back(step);
     setDirection(-1);
     setStepIndex((prev) => {
       const current = ONBOARDING_STEPS[prev];
@@ -221,7 +222,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       }
       return Math.max(prev - 1, 0);
     });
-  }, [pitchSlide]);
+  }, [pitchSlide, step]);
 
   const canGoBack = stepIndex > 0 && isCarouselStep(step);
 
@@ -251,7 +252,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
           auto_generate_time: '09:00',
           auto_generate_timezone: 'America/New_York',
           is_widget_favorite: false,
-        });
+        }, 'onboarding');
         setCreatedAgent(agent);
         return agent;
       } catch (err: any) {
@@ -277,7 +278,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     debug.log('Marking onboarding complete for user:', user.id, payload);
 
     trackCompletedIfNeeded(step);
-    trackOnboardingCompleted(Date.now() - onboardingStartedAtRef.current);
+    analytics.current?.finish(survey.acquisitionSource);
 
     // Fire-and-forget like iOS — never block the flow on the network.
     supabase
@@ -285,6 +286,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       .update({ onboarding_data: payload as any, onboarding_completed: true })
       .eq('user_id', user.id)
       .then(({ error }) => {
+        trackEvent('Onboarding Profile Sync', { success: !error });
         if (error) debug.error('Error updating profile with onboarding data:', error);
         else debug.log('Onboarding data saved');
       });

@@ -90,7 +90,7 @@ struct TopOutliersWidget: Widget {
             provider: TopOutliersProvider()
         ) { entry in
             TopOutliersEntryView(entry: entry)
-                .widgetURL(URL(string: "wagerproof://outliers"))
+                .widgetURL(URL(string: "wagerproof://outliers?wp_source=widget"))
                 .containerBackground(for: .widget) { WidgetPalette.background }
         }
         .configurationDisplayName("Outliers")

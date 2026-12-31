@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import * as React from 'react';
 import { WidgetCard } from '@/components/ios';
 import { americanText, decimalOdds } from '@/features/parlayGod/engine';
@@ -40,6 +41,20 @@ export function BetslipGameLines({ game }: { game: GameFeedItem }) {
   const sport = game.sport;
   const query = useBetslipLinks(sport, game.id);
   const [selected, setSelected] = React.useState<string[]>([]);
+  // One result per game lookup, even when every button is hidden.
+  const reported = React.useRef<string>();
+  React.useEffect(() => {
+    if (!isBetslipSport(sport) || (!query.isSuccess && !query.isError)) return;
+    const key = [sport, game.id, query.dataUpdatedAt, query.errorUpdatedAt].join('/');
+    if (reported.current === key) return;
+    reported.current = key;
+    const books = new Set(choicesFor(game).flatMap(choice => rowsForTarget(query.data ?? [], {
+      sport, gameId: game.id, market: choice.market, selection: choice.selection,
+    }).map(row => row.bookmaker_key)));
+    trackEvent('Sportsbook Coverage', {
+      source: 'game', sport, available_books: books.size, failed_games: query.isError ? 1 : 0,
+    });
+  }, [game, sport, query.isSuccess, query.isError, query.dataUpdatedAt, query.errorUpdatedAt, query.data]);
   if (!isBetslipSport(sport)) return null;
 
   const rows = query.data || [];
@@ -134,7 +149,7 @@ function ParlayBar({
             <button
               key={book}
               type="button"
-              onClick={() => openBetslip(url, eventLink)}
+              onClick={() => openBetslip(url, eventLink, book, legs.length)}
               className="rounded-md border border-black/10 bg-white/80 px-2 py-1 text-[11px] font-semibold dark:border-white/10 dark:bg-white/10"
             >
               {BOOK_TITLES[book]} · {estimateText(prices)}

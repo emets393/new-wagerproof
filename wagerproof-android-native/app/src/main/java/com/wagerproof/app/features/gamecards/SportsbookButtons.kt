@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.gamecards
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,7 +82,12 @@ fun SportsbookButtons(
             .height(if (compact) 32.dp else 44.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(AppColors.appPrimary)
-            .clickable { sheetVisible = true },
+            .clickable {
+                AnalyticsService.track("Sportsbook Options Viewed", mapOf(
+                    "source" to "game", "available_books" to betslipLinks.size,
+                ))
+                sheetVisible = true
+            },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -106,7 +113,15 @@ fun SportsbookButtons(
                 items(ordered, key = { it.first }) { (key, name) ->
                     Row(
                         Modifier.fillMaxWidth().clickable {
-                            betslipLinks[key]?.let { uriHandler.openUri(it) }
+                            betslipLinks[key]?.let { link ->
+                                val fields = mapOf(
+                                    "book" to key, "source" to "game", "handoff_id" to java.util.UUID.randomUUID().toString(),
+                                    "requested_legs" to 1, "matched_legs" to 1,
+                                )
+                                AnalyticsService.track("Sportsbook Open Tapped", fields)
+                                val opened = runCatching { uriHandler.openUri(link) }.isSuccess
+                                AnalyticsService.track("Sportsbook Handoff Result", fields + ("result" to if (opened) "url_accepted" else "failed"))
+                            }
                             sheetVisible = false
                         }.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,

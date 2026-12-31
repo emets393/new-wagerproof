@@ -54,6 +54,7 @@ struct FootballRegressionReportView: View {
         .sheet(item: $selectedSignal) { signal in
             signalSheet(signal)
         }
+        .onAppear { AnalyticsService.shared.track("Football Regression Report Viewed") }
         .task { await load() }
     }
 

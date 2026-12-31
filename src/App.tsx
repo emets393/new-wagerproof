@@ -8,7 +8,7 @@ import { HelmetProvider } from "react-helmet-async";
 import { lazy, Suspense, useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { logMixpanelStatus } from "@/lib/mixpanel";
+import { trackEvent, logMixpanelStatus } from "@/lib/mixpanel";
 import { DEFAULT_AUTHENTICATED_ROUTE } from "@/lib/routes";
 import Landing from "./pages/NewLanding";
 import { GameAnalysis, Account, Welcome, PressKit } from "./pages";
@@ -222,6 +222,20 @@ function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const { user } = useAuth();
   const isSplitView = SPLIT_VIEW_ROUTES.includes(location.pathname);
+  useEffect(() => {
+    if (!user) return;
+    // Only report signed-in product sections. Never send URLs, IDs in paths or query strings.
+    const path = location.pathname;
+    const sections: Record<string, string> = {
+      '/games': 'feed', '/agents': 'agents', '/props': 'props', '/scoreboard': 'scoreboard',
+      '/todays-trends': 'trends', '/historical-trends': 'historical_trends', '/public-betting': 'public_betting',
+      '/competition': 'competition', '/account': 'settings', '/agents/create': 'agent_builder',
+    };
+    if (sections[path]) trackEvent('Section Viewed', { section: sections[path] });
+    if (path === '/agents/create') trackEvent('Agent Builder Started', { source: 'agents' });
+    if (path === '/historical-trends') trackEvent('Historical Trends Viewed');
+    if (path.endsWith('/regression-report')) trackEvent('Football Regression Report Viewed');
+  }, [location.pathname, user?.id]);
 
   useEffect(() => {
     if (!user || localStorage.getItem('wagerproof_show_welcome') !== 'true') return;

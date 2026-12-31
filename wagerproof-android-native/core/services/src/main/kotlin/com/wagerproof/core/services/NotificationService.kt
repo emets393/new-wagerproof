@@ -66,6 +66,7 @@ object NotificationService {
     private val pushPrefs get() = AppGroup.context.getSharedPreferences("push", Context.MODE_PRIVATE)
     fun pushDisabled(userId: String) = pushPrefs.getBoolean("disabled.${userId.lowercase()}", false)
     fun setPushDisabled(userId: String, disabled: Boolean) {
+        if (disabled != pushDisabled(userId)) AnalyticsService.track("Push Preference Changed", mapOf("enabled" to !disabled))
         pushPrefs.edit().putBoolean("disabled.${userId.lowercase()}", disabled).apply()
     }
 

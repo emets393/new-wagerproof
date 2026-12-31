@@ -142,10 +142,10 @@ class OnboardingGenesisModel(
     }
 
     private suspend fun createAgentWithRetry(): Agent? {
-        var result = creation.submit(autoModeForcedOff = false)
+        var result = creation.submit(autoModeForcedOff = false, source = "onboarding")
         if (result == null) {
             delay(1_500)
-            result = creation.submit(autoModeForcedOff = false)
+            result = creation.submit(autoModeForcedOff = false, source = "onboarding", attempt = 2)
         }
         val agent = result ?: return null
         return agents.rememberCreated(agent, creation.draft.spriteIndex)

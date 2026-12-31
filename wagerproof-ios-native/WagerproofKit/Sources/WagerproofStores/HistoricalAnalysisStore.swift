@@ -176,6 +176,7 @@ public final class HistoricalAnalysisStore {
             sinceSaved: nil,
             createdAt: ISO8601DateFormatter().string(from: Date())
         )
+        AnalyticsService.shared.track("System Saved", properties: ["system_id": id.uuidString.lowercased(), "public": isPublic])
         savedFilters = [optimistic] + savedFilters.filter { $0.id != id }
         await refreshSaved(userId: userId)
         if isPublic {
@@ -209,6 +210,7 @@ public final class HistoricalAnalysisStore {
     }
 
     public func restoreSaved(_ filter: HistoricalAnalysisSavedFilter) {
+        AnalyticsService.shared.track("System Opened", properties: ["system_id": filter.id.uuidString.lowercased()])
         applyFilterSnapshot(filter.filters, betType: filter.betType)
         if let verdict = filter.verdict {
             viewingSystemBanner = ViewingSystemBanner(

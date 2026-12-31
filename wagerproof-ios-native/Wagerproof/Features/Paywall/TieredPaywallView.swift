@@ -203,6 +203,7 @@ struct TieredPaywallView: View {
             ForEach(PaywallTier.allCases.filter { $0.rawValue >= minimumTier.rawValue }) { item in
                 Button {
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { tier = item }
+                    record("paywall_plan_selected")
                 } label: {
                     HStack(spacing: 14) {
                         ZStack {
@@ -515,6 +516,7 @@ struct TieredPaywallView: View {
 
     private func selectPeriod(_ value: Bool) {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { yearly = value }
+        record("paywall_plan_selected")
     }
     private func amountLabel(for item: PaywallTier) -> some View {
         Text(price(for: item)).font(.system(size: 22, weight: .bold)).monospacedDigit()
@@ -557,6 +559,7 @@ struct TieredPaywallView: View {
         PicksExpiryService.shared.startLiveActivity(reason: reason)
     }
     private func closeWithoutPurchase() {
+        record("paywall_dismissed")
         startPicksActivity(reason: "tiered_close")
         onRequestClose()
     }
@@ -606,22 +609,31 @@ struct TieredPaywallView: View {
         PaywallConversionTracker.shared.trackPaywallView(source: source, offering: offering)
     }
 
+    private func record(_ event: String) {
+        guard !preview else { return }
+        AnalyticsService.shared.track(event, properties: [
+            "source": source, "variant": "tiered_v1", "plan": tier.title.lowercased(), "yearly": yearly,
+        ])
+    }
     private func buy() async {
         if preview { message = "Design preview. \(tier.title) costs \(price(for: tier)) per \(yearly ? "year" : "month"). No purchase was started."; return }
         guard !busy, catalogReady, let selectedPackage else { return }
         busy = true
         defer { busy = false }
+        record("paywall_checkout_started")
         PaywallConversionTracker.shared.trackCheckoutStarted(source: source, package: selectedPackage)
         do {
             let result = try await Purchases.shared.purchase(package: selectedPackage)
-            guard !result.userCancelled else { return }
+            guard !result.userCancelled else { record("paywall_purchase_cancelled"); return }
             guard RevenueCatService.shared.subscriptionTier(result.customerInfo)?.includes(tier.accessTier) == true else {
                 message = "Your purchase is processing. Restore purchases to refresh your access."; return
             }
             await revenueCat.refreshCustomerInfo()
             PaywallConversionTracker.shared.trackConversion(source: source, transaction: result.transaction, customerInfo: result.customerInfo, package: selectedPackage, offering: offering)
+            record("paywall_converted")
             finalizePurchase(result.transaction, result.customerInfo)
         } catch {
+            record((error as NSError).asErrorCode == .purchaseCancelledError ? "paywall_purchase_cancelled" : "paywall_purchase_failed")
             if (error as NSError).asErrorCode != .purchaseCancelledError { message = error.localizedDescription }
         }
     }
@@ -631,7 +643,9 @@ struct TieredPaywallView: View {
         busy = true
         defer { busy = false }
         do {
+            record("paywall_restore_tapped")
             let info = try await Purchases.shared.restorePurchases()
+            record("paywall_restore_completed")
             await revenueCat.refreshCustomerInfo()
             if hasTierEntitlement(info) { finalizePurchase(nil, info) }
             else { message = "No active WagerProof subscription was found for this Apple account." }

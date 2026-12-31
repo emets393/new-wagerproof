@@ -1,5 +1,7 @@
 package com.wagerproof.app
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -60,6 +62,16 @@ class MainActivity : ComponentActivity() {
 
     /** Route RevenueCat, Supabase recovery, then product ACTION_VIEW intents. */
     private fun handleDeepLink(intent: Intent?) {
+        if (intent?.hasExtra("wp_message_id") == true) {
+            AnalyticsService.notification(intent.getStringExtra("wp_message_id"), intent.getStringExtra("type"),
+                intent.getStringExtra("route"), true)
+            intent.removeExtra("wp_message_id")
+        } else if (intent?.getBooleanExtra("wp_widget", false) == true) {
+            AnalyticsService.track("Widget Opened")
+            intent.removeExtra("wp_widget")
+        } else if (intent?.data?.scheme == "wagerproof") {
+            AnalyticsService.track("Deep Link Opened")
+        }
         // FCM background notifications arrive as launcher extras. Accept only
         // known in-app destinations here, never an arbitrary URL from a push.
         if (intent?.action == Intent.ACTION_MAIN) {

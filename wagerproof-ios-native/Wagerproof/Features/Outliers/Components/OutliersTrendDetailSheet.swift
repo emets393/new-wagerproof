@@ -64,7 +64,7 @@ struct OutlierSheet<Content: View>: View {
     private func addAll(for user: String) {
         guard !picks.isEmpty, picks.count == expected,
               !WatchlistStore.shared.containsAll(picks.map(\.id), for: user) else { return }
-        WatchlistAction.apply(picks, user: user, rowY: buttonY)
+        WatchlistAction.apply(picks, user: user, rowY: buttonY, analyticsSource: "outliers")
         dismiss()
     }
 

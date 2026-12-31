@@ -13,6 +13,7 @@ struct OnboardingView: View {
     @State private var creationStore = AgentCreationStore()
     /// Generation theater + real agent creation + teaser picks. Created on
     /// entry to `.generation`; survives into `.reveal`.
+    @Environment(\.scenePhase) private var scenePhase
     @State private var genesis: OnboardingGenesisModel?
 
     private enum Phase: Equatable { case carousel, generation, reveal, privacy, summary }
@@ -94,11 +95,20 @@ struct OnboardingView: View {
         // Trigger on the step (not advanceCount) so BACK navigation gets the
         // same light tick as forward.
         .sensoryFeedback(.impact(weight: .light), trigger: store.currentStep)
+        .onChange(of: scenePhase) { _, phase in store.setOnboardingActive(phase == .active) }
+        .onChange(of: store.agentPitchSlide) { _, _ in store.trackVisibleStep() }
         .onChange(of: store.currentStep) { _, step in
+            store.trackVisibleStep()
+            if step == .reveal {
+                AnalyticsService.shared.track("Agent Reveal Viewed", properties: [
+                    "confirmed": genesis?.createdAgent != nil, "is_teaser": true,
+                ])
+            }
             startGenesisIfNeeded(for: step)
         }
         .onAppear {
             store.trackOnboardingStartedIfNeeded()
+            store.trackVisibleStep()
             // Harness/debug can land directly on a cinematic step.
             startGenesisIfNeeded(for: store.currentStep)
         }

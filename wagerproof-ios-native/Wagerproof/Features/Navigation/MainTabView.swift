@@ -1,3 +1,4 @@
+import WagerproofServices
 import SwiftUI
 import WagerproofDesign
 import WagerproofStores
@@ -127,6 +128,7 @@ struct MainTabView: View {
             return
         }
         tabStore.apply(deepLink: route)
+        AnalyticsService.shared.reached(tabStore.selected == .games ? "feed" : tabStore.selected.rawValue)
     }
 
     /// The feed already holds a photo for every player on today's prop boards.
@@ -368,6 +370,9 @@ struct MainTabView: View {
             if let consumed = rootRouter.consumePendingDeepLink() {
                 openDeepLink(consumed)
             }
+        }
+        .onChange(of: tabStore.selected, initial: true) { _, tab in
+            AnalyticsService.shared.track("Section Viewed", properties: ["section": tab == .games ? "feed" : tab.rawValue])
         }
         .sensoryFeedback(.selection, trigger: tabStore.selected)
         #if DEBUG

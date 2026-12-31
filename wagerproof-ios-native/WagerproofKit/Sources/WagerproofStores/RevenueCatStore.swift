@@ -139,6 +139,7 @@ public final class RevenueCatStore {
         entitlementStatus = .denied
         subscriptionType = nil
         subscriptionTier = nil
+        AnalyticsService.shared.setTier("unknown")
         isTieredCustomer = false
         isLoading = false
         // Reset the gate so the next sign-in re-runs the live login fetch
@@ -227,6 +228,7 @@ public final class RevenueCatStore {
 
         customerInfo = info
         subscriptionTier = nextTier
+        AnalyticsService.shared.setTier(nextTier.map { String(describing: $0) } ?? "free")
         isTieredCustomer = RevenueCatService.shared.isTieredCustomer(info) || server?.isTieredCustomer == true
         entitlementStatus = nextStatus
         subscriptionType = nextType

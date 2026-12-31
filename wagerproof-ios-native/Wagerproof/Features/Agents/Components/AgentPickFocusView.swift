@@ -1,3 +1,4 @@
+import WagerproofServices
 import SwiftUI
 import CoreMotion
 import WagerproofDesign
@@ -11,6 +12,7 @@ import UIKit
 /// Keep the set and its order fixed while a check adds tickets underneath.
 struct AgentPickFocusView: View {
     let items: [AgentBetItem]
+    let relationship: String
     let agentName: String
     let accent: Color
     let spriteIndex: Int
@@ -26,8 +28,9 @@ struct AgentPickFocusView: View {
     @Environment(\.scenePhase) private var scene
 
     init(items: [AgentBetItem], agentName: String, accent: Color, spriteIndex: Int,
-         startIndex: Int, onAudit: @escaping (AgentPick) -> Void, onClose: @escaping () -> Void) {
+         startIndex: Int, relationship: String = "unknown", onAudit: @escaping (AgentPick) -> Void, onClose: @escaping () -> Void) {
         self.items = items
+        self.relationship = relationship
         self.agentName = agentName
         self.accent = accent
         self.spriteIndex = spriteIndex
@@ -78,6 +81,30 @@ struct AgentPickFocusView: View {
         .presentationBackground(Color.appSurface)
         .sensoryFeedback(.selection, trigger: index)
         // The ticket can't be seen behind a factor, so it stops leaning there.
+        .onChange(of: index, initial: true) { _, page in
+            guard items.indices.contains(page) else { return }
+            let item = items[page]
+            switch item {
+            case .pick(let pick):
+                AnalyticsService.shared.track("Pick Opened", properties: [
+                    "run_id": pick.aiAuditPayload?["run_id"]?.stringValue ?? "unknown",
+                    "relationship": relationship, "source": "agent", "pick_id": pick.id, "agent_id": pick.avatarId,
+                    "sport": pick.sport.rawValue, "market": pick.betType, "result": pick.result.rawValue,
+                ])
+            case .parlay(let ticket):
+                AnalyticsService.shared.track("Parlay Opened", properties: [
+                    "relationship": relationship, "source": "agent", "parlay_id": ticket.id, "agent_id": ticket.avatarId,
+                ])
+            }
+            if item.result != .pending {
+                AnalyticsService.shared.track("Pick Result Viewed", properties: [
+                    "ticket_id": item.id, "result": item.result.rawValue,
+                ])
+            }
+        }
+        .onChange(of: path.count) { old, new in
+            if new > old { AnalyticsService.shared.track("Pick Reasoning Expanded") }
+        }
         .onChange(of: scene == .active && !reduceMotion && path.isEmpty, initial: true) { _, active in
             if active { motion.start(); motion.goLive() } else { motion.stop() }
         }
@@ -247,6 +274,7 @@ struct AgentPickFocusView: View {
         #endif
         presentActivityShare(items: [image]) { completed in
             if completed {
+                AnalyticsService.shared.track("Pick Shared")
                 ReviewPromptCoordinator.shared.recordContentShared()
             }
         }

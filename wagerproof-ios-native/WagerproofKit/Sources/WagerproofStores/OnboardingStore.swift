@@ -253,6 +253,44 @@ public final class OnboardingStore {
     private var validationTask: Task<Void, Never>?
     private var hasTrackedOnboardingStart = false
     private var highestCompletedStep = 0
+    private var runID = ""
+    private var runKey: String { "analytics.onboarding.v2." + (attachedUserId ?? "guest") }
+    private var viewedAt: TimeInterval?
+    private var elapsed: TimeInterval = 0
+    private var viewedStep: Step?
+    private var viewedSlide: Int?
+
+    public func setOnboardingActive(_ active: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let start = viewedAt { elapsed += now - start }
+        viewedAt = active ? now : nil
+    }
+
+    public func trackVisibleStep() {
+        guard hasTrackedOnboardingStart, !isComplete else { return }
+        let step = currentStep
+        if viewedStep != step {
+            viewedStep = step
+            viewedSlide = nil
+            elapsed = 0
+            viewedAt = ProcessInfo.processInfo.systemUptime
+            AnalyticsService.shared.track("Onboarding Step Viewed", properties: [
+                "flow_version": "agents_v2", "onboarding_run_id": runID,
+                "step_name": step.analyticsName, "step_number": step.analyticsStepNumber ?? 0,
+                "step_position": step.analyticsPosition ?? 0,
+                "step_count": Step.analyticsTotalSteps, "platform_only": step == .attPriming,
+            ])
+            if step == .builderSports {
+                AnalyticsService.shared.track("Agent Builder Started", properties: ["source": "onboarding", "onboarding_run_id": runID])
+            }
+        }
+        if step == .agentValueIntro, viewedSlide != agentPitchSlide {
+            viewedSlide = agentPitchSlide
+            AnalyticsService.shared.track("Onboarding Slide Viewed", properties: [
+                "onboarding_run_id": runID, "step_name": step.analyticsName, "slide_index": agentPitchSlide,
+            ])
+        }
+    }
 
     public init() {}
 
@@ -265,6 +303,7 @@ public final class OnboardingStore {
     public func attachUser(userId: String) {
         if attachedUserId == userId { return }
         hasTrackedOnboardingStart = false
+        viewedStep = nil
         highestCompletedStep = 0
         attachedUserId = userId
 
@@ -311,6 +350,10 @@ public final class OnboardingStore {
             guard attachedUserId == userId else { return }
             let serverCompleted = row.onboardingCompleted ?? false
             if serverCompleted && !isComplete {
+                if hasTrackedOnboardingStart {
+                    AnalyticsService.shared.track("Onboarding Reconciled", properties: ["onboarding_run_id": runID])
+                }
+                AppGroup.defaults.removeObject(forKey: runKey)
                 isComplete = true
                 AppGroup.defaults.set(true, forKey: AppGroupKey.onboardingComplete(userId: userId))
             }
@@ -334,7 +377,11 @@ public final class OnboardingStore {
     public func trackOnboardingStartedIfNeeded() {
         guard !hasTrackedOnboardingStart else { return }
         hasTrackedOnboardingStart = true
-        AnalyticsService.shared.track("Onboarding Started", properties: [
+        let previous = AppGroup.defaults.string(forKey: runKey)
+        runID = previous ?? UUID().uuidString.lowercased()
+        AppGroup.defaults.set(runID, forKey: runKey)
+        AnalyticsService.shared.track(previous == nil ? "Onboarding Started" : "Onboarding Resumed", properties: [
+            "flow_version": "agents_v2", "onboarding_run_id": runID,
             "start_time": ISO8601DateFormatter().string(from: Date()),
         ])
     }
@@ -359,6 +406,9 @@ public final class OnboardingStore {
         guard !isTransitioning else { return }
         guard let prev = currentStep.previous else { return }
         isTransitioning = true
+        AnalyticsService.shared.track("Onboarding Back", properties: [
+            "onboarding_run_id": runID, "step_name": currentStep.analyticsName,
+        ])
         currentStep = prev
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -380,15 +430,25 @@ public final class OnboardingStore {
         hasSeenCostReveal = false
         hasSeenReclaimReveal = false
         hasTrackedOnboardingStart = false
+        viewedStep = nil
         highestCompletedStep = 0
     }
 
     private func trackStepCompletedIfNeeded(_ step: Step) {
-        guard let stepNumber = step.analyticsStepNumber, let position = step.analyticsPosition else { return }
+        setOnboardingActive(false)
+        guard let stepNumber = step.analyticsStepNumber, let position = step.analyticsPosition else {
+            AnalyticsService.shared.track("Onboarding Platform Step Completed", properties: [
+                "onboarding_run_id": runID, "step_name": step.analyticsName, "time_on_step_ms": Int(elapsed * 1000),
+            ])
+            return
+        }
         guard stepNumber > highestCompletedStep else { return }
         highestCompletedStep = stepNumber
         let totalSteps = Step.analyticsTotalSteps
         AnalyticsService.shared.track("Onboarding Step Completed", properties: [
+            "onboarding_run_id": runID, "flow_version": "agents_v2",
+            "time_on_step_ms": Int(elapsed * 1000),
+            "acquisition_source": survey.acquisitionSource ?? "unknown",
             "step_number": stepNumber,
             "step_position": position,
             "step_name": step.analyticsName,
@@ -569,7 +629,10 @@ public final class OnboardingStore {
             method: AuthStore.lastAuthProvider
         )
         trackStepCompletedIfNeeded(currentStep)
+        AppGroup.defaults.removeObject(forKey: runKey)
         AnalyticsService.shared.track("Onboarding Completed", properties: [
+            "onboarding_run_id": runID, "flow_version": "agents_v2",
+            "acquisition_source": survey.acquisitionSource ?? "unknown",
             "auth_method": AuthStore.lastAuthProvider,
             "steps_completed": Step.analyticsTotalSteps,
         ])
@@ -588,6 +651,7 @@ public final class OnboardingStore {
     /// cache so the user re-experiences onboarding on next launch. Production
     /// callers should prefer `detachUser()` (sign-out) instead.
     public func reset() {
+        AppGroup.defaults.removeObject(forKey: runKey)
         isComplete = false
         if let userId = attachedUserId {
             AppGroup.defaults.set(false, forKey: AppGroupKey.onboardingComplete(userId: userId))
@@ -612,7 +676,9 @@ public final class OnboardingStore {
                 .update(payload)
                 .eq("user_id", value: user.id)
                 .execute()
+            AnalyticsService.shared.track("Onboarding Profile Sync", properties: ["success": true])
         } catch {
+            AnalyticsService.shared.track("Onboarding Profile Sync", properties: ["success": false])
             // FIDELITY-WAIVER #027: Offline write queue not ported — failure log + drop.
             // Acceptable since the call is fire-and-forget and the local cache
             // is authoritative for gating.

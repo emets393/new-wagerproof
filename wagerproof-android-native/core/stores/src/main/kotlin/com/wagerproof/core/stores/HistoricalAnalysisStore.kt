@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -419,6 +421,7 @@ class HistoricalAnalysisStore(
                 sinceSaved = null,
                 createdAt = null,
             )
+            AnalyticsService.track("System Saved", mapOf("system_id" to id, "public" to isPublic))
             savedFilters = listOf(optimistic) + savedFilters.filter { it.id != id }
             refreshSaved(userId)
             // Shared systems need a grade pass for filters_hash + all_time before the
@@ -473,6 +476,7 @@ class HistoricalAnalysisStore(
     }
 
     fun restoreSaved(filter: HistoricalAnalysisSavedFilter) {
+        AnalyticsService.track("System Opened", mapOf("system_id" to filter.id))
         applyFilterSnapshot(filter.filters, filter.betType)
         // Legacy bookmarks have no bet-side, so there is no rule to announce.
         viewingSystemBanner = filter.verdict?.let {

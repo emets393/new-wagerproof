@@ -41,7 +41,7 @@ serve(async (req) => {
           .map((row) => row.batch_id),
       prepare: async (id) =>
         await call('prepare_agent_win_alert', { p_batch_id: id, p_worker_id: worker }) as Prepared,
-      send: (tokens, content) => sendPush(tokens, content),
+      send: (tokens, content) => sendPush(tokens, content, { analyticsDb: db }),
       finish: async (id, result) => {
         await call('finish_agent_win_alert', {
           p_batch_id: id, p_worker_id: worker, p_status: result.status, p_reason: result.reason ?? null,

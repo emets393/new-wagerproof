@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { trackEvent } from '@/lib/mixpanel';
+import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { useRevenueCat } from '@/contexts/RevenueCatContext';
@@ -7,6 +8,10 @@ import { tierRestricted, tierTitle, type SubscriptionTier } from './access';
 /** Additional gates apply only to the dedicated catalog's customers. */
 export function TierAccessGate({ minimum, title, children }: { minimum: SubscriptionTier; title: string; children: ReactNode }) {
   const { subscriptionTier, isTieredCustomer, loading } = useRevenueCat();
+  const blocked = !loading && tierRestricted(subscriptionTier, isTieredCustomer, minimum);
+  useEffect(() => {
+    if (blocked) trackEvent('Feature Gate Hit', { feature: title, minimum });
+  }, [blocked, minimum, title]);
   if (loading) return null;
   if (!tierRestricted(subscriptionTier, isTieredCustomer, minimum)) return <>{children}</>;
   const name = tierTitle(minimum);

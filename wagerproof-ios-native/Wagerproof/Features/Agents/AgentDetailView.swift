@@ -192,6 +192,9 @@ struct AgentDetailView: View {
             if AgentProfilePreview.enabled { return }
             #endif
             guard canSeePicks else { return }
+            AnalyticsService.shared.track("Agent Profile Opened", properties: [
+                "agent_id": agentId, "relationship": isOwnAgent ? "own" : "public",
+            ])
             ReviewPromptCoordinator.shared.recordAgentDetailViewed(agentID: agentId)
             guard store.snapshot != nil else { return }
             Task {
@@ -286,6 +289,7 @@ struct AgentDetailView: View {
                     accent: agentTint,
                     spriteIndex: agent?.spriteIndex ?? 0,
                     startIndex: start,
+                    relationship: isOwnAgent ? "own" : "public",
                     onAudit: { pick in auditStore.present(pick: pick) },
                     onClose: finishFocusPresentation
                 )

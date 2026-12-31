@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +69,7 @@ class AgentWinAlertStore(
             if (userId != uid) return ChangeResult.FAILED
             val saved = runCatchingCancellable { service.setEnabled(enabled) }.getOrNull() ?: return ChangeResult.FAILED
             settled = shown(saved)
+            AnalyticsService.track("Push Preference Changed", mapOf("notification_type" to "agent_wins", "enabled" to enabled))
             return if (userId == uid) ChangeResult.SAVED else ChangeResult.FAILED
         } finally {
             if (userId == uid) {

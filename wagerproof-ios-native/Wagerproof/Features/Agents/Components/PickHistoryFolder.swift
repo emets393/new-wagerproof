@@ -79,7 +79,7 @@ struct PickHistorySheet: View {
         .modifier(TicketDeleteFailure(store: ownerStore))
         .sheet(isPresented: Binding(get: { startIndex != nil }, set: { if !$0 { startIndex = nil } })) {
             AgentPickFocusView(items: results, agentName: agentName, accent: agentColor, spriteIndex: spriteIndex,
-                               startIndex: startIndex ?? 0,
+                               startIndex: startIndex ?? 0, relationship: ownerStore == nil ? "unknown" : "own",
                                onAudit: { auditStore.present(pick: $0) }, onClose: { startIndex = nil })
                 .sheet(isPresented: $auditStore.isPresented) {
                     if let pick = auditStore.selectedPick {

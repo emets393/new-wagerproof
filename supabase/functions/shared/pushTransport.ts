@@ -6,6 +6,8 @@
 // are the load-bearing contract — see .claude/docs/agents/11_PUSH_NOTIFICATIONS.md.
 // =============================================================================
 
+import { enqueuePushOutcomes } from './productAnalytics.ts';
+
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
@@ -18,6 +20,7 @@ export interface PushTokenRow {
   expo_push_token: string;
   platform: string | null;
   user_id?: string;
+  message_id?: string;
   apns_env?: string | null;
 }
 
@@ -45,6 +48,7 @@ export interface PushContent {
 }
 
 export interface SendPushOptions {
+  analyticsDb?: unknown;
   /** Max parallel APNs requests. Unset = unbounded (pick-ready fan-out). */
   apnsConcurrency?: number;
   /** Max parallel FCM requests. Unset = unbounded. */
@@ -73,7 +77,9 @@ export async function sendPush(
 ): Promise<SendOutcome[]> {
   const buckets: Record<Transport, PushTokenRow[]> = { expo: [], apns: [], fcm: [] };
   for (const row of tokens) {
-    buckets[classifyToken(row.expo_push_token, row.platform)].push(row);
+    buckets[classifyToken(row.expo_push_token, row.platform)].push({
+      ...row, message_id: options.analyticsDb ? crypto.randomUUID() : undefined,
+    });
   }
 
   const [expoOutcomes, apnsOutcomes, fcmOutcomes] = await Promise.all([
@@ -81,7 +87,18 @@ export async function sendPush(
     sendViaApns(buckets.apns, content, options.apnsConcurrency),
     sendViaFcm(buckets.fcm, content, options.fcmConcurrency),
   ]);
-  return [...expoOutcomes, ...apnsOutcomes, ...fcmOutcomes];
+  const outcomes = [...expoOutcomes, ...apnsOutcomes, ...fcmOutcomes];
+  if (options.analyticsDb) {
+    const recipients = new Map(Object.values(buckets).flat().map(row => [row.id, row]));
+    await enqueuePushOutcomes(options.analyticsDb, outcomes.flatMap(outcome => {
+      const row = recipients.get(outcome.tokenId);
+      return row?.message_id ? [{
+        message_id: row.message_id, platform: row.platform, user_id: row.user_id,
+        ok: outcome.ok, transport: outcome.transport,
+      }] : [];
+    }), content.data);
+  }
+  return outcomes;
 }
 
 export function isRetryableOutcome(outcome: SendOutcome): boolean {
@@ -125,7 +142,7 @@ async function sendExpoChunk(tokens: PushTokenRow[], content: PushContent): Prom
     title: content.title,
     body: content.body,
     channelId: content.expoChannelId || EXPO_CHANNEL_ID,
-    data: content.data,
+    data: { ...content.data, wp_message_id: t.message_id },
   }));
 
   try {
@@ -196,11 +213,6 @@ async function sendViaApns(
   };
   if (content.threadId) aps['thread-id'] = content.threadId;
 
-  const payload = JSON.stringify({
-    aps,
-    ...content.data,
-  });
-
   const sendOne = async (t: PushTokenRow): Promise<SendOutcome> => {
     const host = apnsHostFor(t);
     try {
@@ -218,7 +230,7 @@ async function sendViaApns(
       const response = await fetch(`https://${host}/3/device/${t.expo_push_token.trim()}`, {
         method: 'POST',
         headers,
-        body: payload,
+        body: JSON.stringify({ aps, ...content.data, wp_message_id: t.message_id }),
       });
 
       if (response.ok) {
@@ -317,7 +329,7 @@ async function sendViaFcm(
         token: t.expo_push_token.trim(),
         notification: { title: content.title, body: content.body },
         android,
-        data: content.data,
+        data: { ...content.data, wp_message_id: t.message_id },
       },
     };
 

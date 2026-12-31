@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.agents
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -231,6 +233,9 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
 
     fun fail(message: String) { notice = RosterNotice("Couldn't complete action", message) }
 
+    LaunchedEffect(store.activeTab) {
+        AnalyticsService.track("Agents Section Viewed", mapOf("section" to store.activeTab.name.lowercase()))
+    }
     var reordering by remember(store.activeTab, animationsActive) { mutableStateOf(false) }
     var gridBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var rootOffset by remember { mutableStateOf(Offset.Zero) }

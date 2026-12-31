@@ -67,6 +67,9 @@ struct WatchlistSheet: View {
         }
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.success, trigger: copied)
+        .onAppear {
+            AnalyticsService.shared.track("Watchlist Opened", properties: ["list_size": store.picks(for: user).count])
+        }
         .task(id: feed.revision) { store.sync(feed: feed, games: games, for: user) }
         #if DEBUG
         .sheet(item: $handoff) { WatchlistBookHandoffSheet(source: $0, sample: .bundled) }
@@ -121,6 +124,13 @@ struct WatchlistSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { undoRow }
             .task(id: [String(retry)] + requested.map(\.id)) {
                 await loadBetslipLinks(requested)
+                guard !Task.isCancelled, !requested.isEmpty else { return }
+                let latest = WatchlistCoverage(picks: savedUpcoming, links: linkRows, failed: failedGames,
+                    chosen: chosenBook, preferred: BetslipBook.preferred(SportsbookPreference.selectedBookKeys))
+                AnalyticsService.shared.track("Sportsbook Coverage", properties: [
+                    "source": "watchlist", "requested_legs": requested.count,
+                    "available_books": latest.offers.filter { $0.url != nil }.count, "failed_games": failedGames.count,
+                ])
             }
             .alert("Price pending", isPresented: $showingPriceInfo) {
                 Button("OK", role: .cancel) {}
@@ -493,12 +503,27 @@ struct WatchlistSheet: View {
     // MARK: - Sportsbook
 
     /// System browser / universal link only. A failed betslip URL falls back to the event page.
-    private func openBetslip(_ url: URL, fallback: String?) {
+    private func openBetslip(_ url: URL, fallback: String?, offer: WatchlistCoverage.Offer) {
+        let handoff = UUID().uuidString.lowercased()
+        let book = offer.book.rawValue
+        AnalyticsService.shared.track("Sportsbook Open Tapped", properties: [
+            "handoff_id": handoff, "book": book, "source": "watchlist",
+            "requested_legs": offer.total, "matched_legs": offer.count,
+            "selection_ids": offer.included.map { AnalyticsService.selectionKey($0.id) },
+        ])
+        let report: @Sendable (String) -> Void = { result in
+            AnalyticsService.shared.track("Sportsbook Handoff Result", properties: [
+                "handoff_id": handoff, "book": book, "result": result, "source": "watchlist",
+            ])
+        }
         UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
-            if opened { return }
-            UIApplication.shared.open(url) { browserOpened in
-                guard !browserOpened, let fallback, let event = URL(string: fallback), !fallback.contains("{") else { return }
-                UIApplication.shared.open(event)
+            if opened { report("app"); return }
+            UIApplication.shared.open(url) { opened in
+                if opened { report("url_accepted"); return }
+                guard let fallback, let event = URL(string: fallback), !fallback.contains("{") else {
+                    report("failed"); return
+                }
+                UIApplication.shared.open(event) { report($0 ? "event_fallback" : "failed") }
             }
         }
     }
@@ -558,7 +583,7 @@ struct WatchlistSheet: View {
             retry += 1
             return
         }
-        openBetslip(url, fallback: offer.count == 1 ? offer.rows.first?.eventLink : nil)
+        openBetslip(url, fallback: offer.count == 1 ? offer.rows.first?.eventLink : nil, offer: offer)
     }
 
     private func availability(_ offer: WatchlistCoverage.Offer) -> String {
@@ -606,6 +631,7 @@ struct WatchlistSheet: View {
                 if !loadingLinks {
                     Button {
                         booksOpen.toggle()
+                        if booksOpen { AnalyticsService.shared.track("Sportsbook Options Viewed", properties: ["source": "watchlist"]) }
                     } label: {
                         Image(systemName: "chevron.down")
                             .rotationEffect(.degrees(booksOpen ? 180 : 0))
@@ -644,6 +670,7 @@ struct WatchlistSheet: View {
     private func bookOption(_ option: WatchlistCoverage.Offer, selected: Bool) -> some View {
         let theme = WatchlistBookTheme(book: option.book)
         return Button {
+            AnalyticsService.shared.track("Sportsbook Selected", properties: ["book": option.book.rawValue, "source": "watchlist"])
             chosenBook = option.book
             booksOpen = false
         } label: {

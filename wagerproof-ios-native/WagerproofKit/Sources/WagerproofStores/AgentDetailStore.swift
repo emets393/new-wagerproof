@@ -819,6 +819,7 @@ public final class AgentDetailStore {
             await resumeActiveGenerationIfNeeded()
             return !Task.isCancelled && !lastRunTimedOut && lastGenerationError == nil
         }
+        AnalyticsService.shared.track("Manual Generation Tapped", properties: ["agent_id": agentId, "scope": window.rawValue])
         isGenerating = true
         // Lights the thinking bubble on the Agents tab for as long as this run is followed.
         let runningAgentId = agentId

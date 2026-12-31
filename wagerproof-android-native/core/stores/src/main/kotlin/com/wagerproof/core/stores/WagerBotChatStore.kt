@@ -1,5 +1,7 @@
 package com.wagerproof.core.stores
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -142,6 +144,7 @@ class WagerBotChatStore(
         val binding = currentBinding() ?: return
         streamJob?.cancel()
 
+        AnalyticsService.track("WagerBot Message Sent", mapOf("follow_up" to messages.isNotEmpty()))
         val userMsg = WagerBotMessage.user(trimmed)
         val assistantMsg = WagerBotMessage.assistantPlaceholder()
         messages = messages + userMsg + assistantMsg
@@ -153,15 +156,36 @@ class WagerBotChatStore(
 
         streamJob = scope.launch {
             try {
+                var reported = false
                 service.startRun(userMessage = trimmed, threadId = pinnedThreadId)
-                    .collect { event -> if (isCurrent(binding)) apply(event, assistantId) }
+                    .collect { event ->
+                        if (!isCurrent(binding)) return@collect
+                        if (!reported) {
+                            when (event) {
+                                is WagerBotStreamEvent.Error -> {
+                                    AnalyticsService.track("WagerBot Response Failed")
+                                    reported = true
+                                }
+                                is WagerBotStreamEvent.ContentDelta, is WagerBotStreamEvent.GameCards,
+                                is WagerBotStreamEvent.ChatWidgets, is WagerBotStreamEvent.AppComponents -> {
+                                    AnalyticsService.track("WagerBot Response Received")
+                                    reported = true
+                                }
+                                else -> Unit
+                            }
+                        }
+                        apply(event, assistantId)
+                    }
             } catch (cancel: CancellationException) {
                 // A newer send (or cancel()) cancelled us — bail without
                 // touching isStreaming/streamJob so we don't clobber the
                 // replacement stream's bookkeeping.
                 throw cancel
             } catch (error: Throwable) {
-                if (isCurrent(binding)) applyTransportError(error, assistantId)
+                if (isCurrent(binding)) {
+                    AnalyticsService.track("WagerBot Transport Failed")
+                    applyTransportError(error, assistantId)
+                }
             }
             if (!isCurrent(binding)) return@launch
             isStreaming = false

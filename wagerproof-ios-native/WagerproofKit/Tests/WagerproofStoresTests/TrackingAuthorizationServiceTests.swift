@@ -87,3 +87,9 @@ final class TrackingAuthorizationServiceTests: XCTestCase {
         XCTAssertFalse(service.isRequesting)
     }
 }
+
+final class ProductAnalyticsTests: XCTestCase {
+    func testSelectionIDMatchesAndroidWithoutSendingSelectionDetails() {
+        XCTAssertEqual(AnalyticsService.selectionKey("sample|MLB|over"), "e0899688cc724b05b7014fe3865b8545")
+    }
+}

@@ -1,5 +1,7 @@
 package com.wagerproof.app.features.outliers
 
+import com.wagerproof.core.services.AnalyticsService
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -545,7 +547,7 @@ private fun OverflowContent(card: OutliersTrendsCard, modifier: Modifier, onExpa
             .clip(shape)
             .background(AppColors.appPrimary.copy(alpha = 0.08f), shape)
             .border(1.dp, AppColors.appPrimary.copy(alpha = 0.25f), shape)
-            .clickable(enabled = onExpandPlayers != null) { onExpandPlayers?.invoke() }
+            .clickable(enabled = onExpandPlayers != null) { AnalyticsService.track("Trend Opened", mapOf("source" to "outliers")); onExpandPlayers?.invoke() }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import * as React from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SplitViewLayout, useIsDesktopSplit } from '@/components/layout/SplitViewLayout';
@@ -16,7 +17,7 @@ import { AgentsListPanel, type AgentsSegment } from '@/components/agents/split/A
 import { AgentDetailPane } from '@/components/agents/split/AgentDetailPane';
 import { TicketDetailPane } from '@/components/agents/split/TicketDetailPane';
 import { AgentsAvatarRail, type AgentRailItem } from '@/components/agents/split/AgentsAvatarRail';
-import type { AgentHistoryItem } from '@/components/agents/split/AgentPicksSection';
+import { TicketRelationship, type AgentHistoryItem } from '@/components/agents/split/AgentPicksSection';
 import {
   clearActiveGeneration,
   loadActiveGenerations,
@@ -117,6 +118,10 @@ export default function Agents() {
         ? 'leaderboard'
         : 'mine';
 
+  React.useEffect(() => {
+    trackEvent('Agents Section Viewed', { section: segment === 'mine' ? 'myagents' : segment.toLowerCase() });
+  }, [segment]);
+
   const setSegment = (next: AgentsSegment) => {
     setSearchParams(
       (prev) => {
@@ -132,6 +137,7 @@ export default function Agents() {
     (id: string | null, options?: { replace?: boolean; tab?: AgentsSegment }) => {
       setSelectedTicket(null);
       if (id) {
+        if (!options?.replace) trackEvent('Agent Profile Opened', { agent_id: id });
         const followed = followedAgents.find((agent) => agent.avatar_id === id);
         if (followed) markAgentPicksSeen(id, followed.last_generated_at);
       }
@@ -176,6 +182,7 @@ export default function Agents() {
     setGenerationByAgent((prev) => ({ ...prev, [agentId]: initialState }));
     persistActiveGeneration(agentId, initialState);
     try {
+      trackEvent('Manual Generation Tapped', { source: 'agents' });
       const result = await generateMutation.mutateAsync({
         agentId,
         isAdmin,
@@ -241,14 +248,16 @@ export default function Agents() {
       }));
   }, [agents, leaderboard, segment, sportFilter]);
   const agentDetail = (
-    <AgentDetailPane
-      agentId={selectedId}
-      generation={selectedId ? generationByAgent[selectedId] : undefined}
-      onGenerate={handleGenerate}
-      onClearSelection={() => selectAgent(null)}
-      selectedTicketId={selectedTicketId}
-      onSelectTicket={(item, accent) => setSelectedTicket({ item, accent })}
-    />
+    <TicketRelationship.Provider value={isSelectedMine ? 'own' : isSelectedFollowed ? 'followed' : 'public'}>
+      <AgentDetailPane
+        agentId={selectedId}
+        generation={selectedId ? generationByAgent[selectedId] : undefined}
+        onGenerate={handleGenerate}
+        onClearSelection={() => selectAgent(null)}
+        selectedTicketId={selectedTicketId}
+        onSelectTicket={(item, accent) => setSelectedTicket({ item, accent })}
+      />
+    </TicketRelationship.Provider>
   );
 
   return (

@@ -1,3 +1,4 @@
+import { reportUsage } from "./analytics";
 import { accountTag, release } from "./outcome";
 import { Hono } from "hono";
 import type { Env } from "./types";
@@ -172,6 +173,7 @@ authApp.post("/callback", async (c) => {
   });
 
   await env.OAUTH_KV.delete(authReqKey(ls));
+  if (env.MIXPANEL_TOKEN) reportUsage(c.executionCtx, env, verified.userId, "AI Integration Connected");
   console.log({ event: "mcp_consent", release, account: await accountTag(env, verified.userId) });
   return c.json({ redirectTo });
 });

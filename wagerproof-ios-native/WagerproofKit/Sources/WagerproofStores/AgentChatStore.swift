@@ -83,6 +83,7 @@ public final class AgentChatStore {
                 agentId: agentId,
                 content: body
             )
+            AnalyticsService.shared.track("Agent Message Sent", properties: ["agent_id": agentId, "follow_up": messages.count > 1])
             // Swap temp with persisted row so we have the canonical id.
             if let idx = messages.firstIndex(where: { $0.id == tempId }) {
                 messages[idx] = persisted
@@ -98,6 +99,7 @@ public final class AgentChatStore {
         defer { isAssistantTyping = false }
         do {
             let reply = try await AgentChatService.requestAssistantReply(agentId: agentId)
+            AnalyticsService.shared.track("Agent Response Received")
             messages.append(reply)
         } catch {
             lastError = Self.message(from: error)

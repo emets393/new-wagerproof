@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import { supabase } from '@/integrations/supabase/client';
 import { ZodError } from 'zod';
 import {
@@ -84,8 +85,9 @@ export async function fetchAgentById(agentId: string): Promise<AgentWithPerforma
   };
 }
 
-export async function createAgent(userId: string, data: CreateAgentInput): Promise<AgentProfile> {
+export async function createAgent(userId: string, data: CreateAgentInput, source = "agents"): Promise<AgentProfile> {
   const validated = CreateAgentSchema.parse(data);
+  trackEvent('Agent Creation Submitted', { source, attempt: 1, sport_count: data.preferred_sports.length, auto_generate: data.auto_generate });
 
   // Insert immediately with is_public=false; check entitlement in the background.
   const insertData = {
@@ -113,6 +115,8 @@ export async function createAgent(userId: string, data: CreateAgentInput): Promi
     .single();
 
   if (error) {
+    trackEvent('Agent Creation Attempt Failed', { source, attempt: 1 });
+    trackEvent('Agent Creation Failed', { source });
     if (
       error.code === '23505' ||
       error.message?.toLowerCase().includes('unique_avatar_name_per_user') ||
@@ -130,6 +134,7 @@ export async function createAgent(userId: string, data: CreateAgentInput): Promi
     throw error;
   }
 
+  trackEvent('Agent Creation Confirmed', { source, attempt: 1, agent_id: agent.id });
   // Await public status check so the agent is immediately visible on detail pages
   try {
     const { data: canAccess } = await (supabase as any).rpc('can_access_agent_picks', { p_user_id: userId });

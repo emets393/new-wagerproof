@@ -17,9 +17,10 @@ struct WatchlistAction: View {
     }
 
     @MainActor static func apply(_ picks: [WatchlistPick], user: String,
-                                 source: WatchlistFeedback.Source = .picks, rowY: CGFloat? = nil) {
+                                 source: WatchlistFeedback.Source = .picks, rowY: CGFloat? = nil,
+                                 analyticsSource: String? = nil) {
         guard !picks.isEmpty else { return }
-        let saved = WatchlistStore.shared.toggle(picks, for: user)
+        let saved = WatchlistStore.shared.toggle(picks, for: user, source: analyticsSource ?? (source == .picks ? "feed" : "agent"))
         WatchlistFeedback.shared.save = saved ? .init(user: user, source: source, rowY: rowY) : nil
         AccessibilityNotification.Announcement(saved ? WatchlistToast.savedMessage : "Removed from Watchlist").post()
     }
@@ -162,7 +163,7 @@ private struct MatchupSave: ViewModifier {
             announce("Game already started")
             return
         }
-        guard store.toggle([selection], for: user) else { announce("Couldn’t save"); return }
+        guard store.toggle([selection], for: user, source: "detail") else { announce("Couldn’t save"); return }
         announce(WatchlistToast.savedMessage)
     }
 

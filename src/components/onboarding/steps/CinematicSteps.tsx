@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 /**
  * The closing cinematic — web port of OnboardingGenerationCinematic,
  * OnboardingRevealView and OnboardingTimeSummaryView. The generation step
@@ -228,6 +229,9 @@ const CONFETTI = ['🏈', '🏀', '💵', '📈', '🎯', '🎟️', '⚾️', '
 
 export function RevealStep() {
   const { draft, createdAgent, nextStep, accent } = useOnboarding();
+  useEffect(() => {
+    trackEvent('Agent Reveal Viewed', { confirmed: !!createdAgent, is_teaser: true });
+  }, []);
   const agentName = createdAgent?.name || draft.name.trim() || 'Your Agent';
   const sports = (createdAgent?.preferred_sports ?? draft.preferred_sports).map((s) => s.toUpperCase());
 

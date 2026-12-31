@@ -115,6 +115,11 @@ fun TieredPaywallScreen(
         message = "Your purchase is processing. Restore purchases to refresh your access."
         return false
     }
+    fun record(event: String) {
+        if (!designPreview) AnalyticsService.track(event, mapOf(
+            "source" to source, "variant" to "tiered_v1", "plan" to tier.name.lowercase(), "yearly" to yearly,
+        ))
+    }
     fun purchase() {
         if (designPreview) { message = "Design preview only. No purchase was started."; return }
         if (busy || !catalogReady || selectedPackage == null) return
@@ -123,13 +128,17 @@ fun TieredPaywallScreen(
         busy = true
         scope.launch {
             try {
+                record("paywall_checkout_started")
                 PaywallConversionTracker.trackCheckoutStarted(source, selectedPackage)
                 val result = RevenueCatService.purchaseTier(activity, selectedPackage, graph.revenueCat.customerInfo)
                 PaywallConversionTracker.trackConversion(source, result.storeTransaction, result.customerInfo, selectedPackage, offering)
-                finish(result.customerInfo, purchasingTier)
+                if (finish(result.customerInfo, purchasingTier)) record("paywall_converted")
             } catch (e: CancellationException) { throw e }
-            catch (e: PurchasesTransactionException) { if (!e.userCancelled) message = e.message }
-            catch (e: Exception) { message = e.localizedMessage ?: "Checkout failed. Please try again." }
+            catch (e: PurchasesTransactionException) {
+                record(if (e.userCancelled) "paywall_purchase_cancelled" else "paywall_purchase_failed")
+                if (!e.userCancelled) message = e.message
+            }
+            catch (e: Exception) { record("paywall_purchase_failed"); message = e.localizedMessage ?: "Checkout failed. Please try again." }
             finally { busy = false }
         }
     }
@@ -139,7 +148,9 @@ fun TieredPaywallScreen(
         busy = true
         scope.launch {
             try {
+                record("paywall_restore_tapped")
                 val info = RevenueCatService.restorePurchases()
+                record("paywall_restore_completed")
                 graph.revenueCat.refreshCustomerInfo()
                 if (RevenueCatService.subscriptionTier(info)?.includes(minimumTier) == true) onDismiss()
                 else message = "No qualifying subscription was found for this Google account."
@@ -185,7 +196,7 @@ fun TieredPaywallScreen(
             Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp)) {
                 Image(painterResource(R.drawable.wagerproof_logo), "WagerProof", Modifier.align(Alignment.CenterStart).size(24.dp), contentScale = ContentScale.Fit)
                 if(showsPicksExpiry && !graph.proAccess.hasSubscription) PicksExpiryLabel(Modifier.align(Alignment.Center), designPreview)
-                if(allowClose) TextButton(onClick = onDismiss, enabled = !busy, modifier = Modifier.align(Alignment.CenterEnd)) { Text("✕", color = Color.White.copy(.6f), fontSize = 17.sp) }
+                if(allowClose) TextButton(onClick = { record("paywall_dismissed"); onDismiss() }, enabled = !busy, modifier = Modifier.align(Alignment.CenterEnd)) { Text("✕", color = Color.White.copy(.6f), fontSize = 17.sp) }
             }
             Text("Choose your plan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 32.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -193,13 +204,13 @@ fun TieredPaywallScreen(
                 .border(1.dp,Color.White.copy(.09f),CircleShape).padding(horizontal = 18.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Monthly", color = Color.White.copy(.65f), fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                    modifier = Modifier.clickable(enabled = !busy) { yearly = false }.padding(vertical = 12.dp))
-                Switch(checked = yearly, onCheckedChange = { yearly = it }, enabled = !busy,
+                    modifier = Modifier.clickable(enabled = !busy) { yearly = false; record("paywall_plan_selected") }.padding(vertical = 12.dp))
+                Switch(checked = yearly, onCheckedChange = { yearly = it; record("paywall_plan_selected") }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "Yearly billing" },
                     colors = SwitchDefaults.colors(checkedTrackColor = AppColors.appPrimary, checkedThumbColor = Color.White,
                         uncheckedTrackColor = Color(0xFF535358), uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent))
                 Text("Yearly", color = Color.White.copy(.65f), fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                    modifier = Modifier.clickable(enabled = !busy) { yearly = true }.padding(vertical = 12.dp))
+                    modifier = Modifier.clickable(enabled = !busy) { yearly = true; record("paywall_plan_selected") }.padding(vertical = 12.dp))
             }
             if(graph.proAccess.hasSubscription || graph.proAccess.isPreviewing) Text("${if(graph.proAccess.isPreviewing) "Previewing" else "Current plan"}: ${graph.proAccess.planTitle}",
                 color = Color(0xFFA6E9C4), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -209,7 +220,7 @@ fun TieredPaywallScreen(
                     val compare = comparison(item)
                     val micros = pkg(item)?.product?.price?.amountMicros ?: if(designPreview) TieredPaywallCatalog.priceCents(item, yearly).toLong()*10000 else 0
                     val tag = if(!yearly) (if(item == SubscriptionTier.PRO) "Most popular" else null) else compare?.let { TieredPaywallCatalog.savings(micros,it.first)?.let { "Save $it%" } }
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Color(0xFF171717)).border(if(item == tier) 2.dp else 1.dp, if(item == tier) AppColors.appPrimary else Color.White.copy(.04f), RoundedCornerShape(11.dp)).clickable(enabled = !busy) { tier = item }.semantics { selected = item == tier }.padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(Color(0xFF171717)).border(if(item == tier) 2.dp else 1.dp, if(item == tier) AppColors.appPrimary else Color.White.copy(.04f), RoundedCornerShape(11.dp)).clickable(enabled = !busy) { tier = item; record("paywall_plan_selected") }.semantics { selected = item == tier }.padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(24.dp).background(if(item == tier) AppColors.appPrimary else Color.Black, CircleShape), contentAlignment = Alignment.Center) { if(item == tier) Text("✓", color = Color.Black, fontWeight = FontWeight.Bold) }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             TierTitle("${item.title} ${if(yearly) "Yearly" else "Monthly"}", item, item == tier, 18)

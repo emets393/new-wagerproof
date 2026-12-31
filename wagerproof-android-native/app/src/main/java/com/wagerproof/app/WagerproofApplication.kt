@@ -1,5 +1,7 @@
 package com.wagerproof.app
 
+import com.wagerproof.core.services.AnalyticsService
+
 import android.app.Application
 import com.google.firebase.messaging.FirebaseMessaging
 import com.wagerproof.app.widgets.WidgetSyncCoordinator
@@ -64,6 +66,7 @@ class WagerproofApplication : Application(), DefaultLifecycleObserver {
 
     /** Retry transient registration failures whenever the app foregrounds. */
     override fun onStart(owner: LifecycleOwner) {
+        AnalyticsService.track("Product Opened")
         graph.reviewPrompts.recordAppActive()
         registerCachedPushToken()
         refreshVisibleSlate()

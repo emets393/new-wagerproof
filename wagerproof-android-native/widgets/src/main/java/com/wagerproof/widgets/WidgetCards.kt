@@ -63,6 +63,7 @@ internal data class WidgetCard(
 }
 
 private fun Intent.route(context: Context, url: String) = apply {
+    putExtra("wp_widget", true)
     action = Intent.ACTION_VIEW
     data = Uri.parse(url)
     setPackage(context.packageName)

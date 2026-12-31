@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import { useState } from 'react';
 import {
   Check,
@@ -163,6 +164,7 @@ export function McpConnectionPanel({
   const handleCopy = async (value: string, label: string) => {
     try {
       await copyToClipboard(value);
+      trackEvent('AI Integration Setup Copied');
       setCopiedValue(value);
       toast.success(`${label} copied`, {
         description:

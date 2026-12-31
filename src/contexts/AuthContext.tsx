@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef } from 'r
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import debug from '@/utils/debug';
-import { identifyUser, trackSignIn, trackSignUp, trackSignOut, resetTracking } from '@/lib/mixpanel';
+import { trackEvent, identifyUser, trackSignIn, trackSignUp, trackSignOut, resetTracking } from '@/lib/mixpanel';
 import { trackCompleteRegistration } from '@/lib/metaPixel';
 
 interface AuthContextType {
@@ -89,6 +89,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const activityTouchedRef = useRef(false);
+  useEffect(() => {
+    if (!user) return;
+    const foreground = () => { if (!document.hidden) trackEvent('Product Opened'); };
+    foreground();
+    document.addEventListener('visibilitychange', foreground);
+    return () => document.removeEventListener('visibilitychange', foreground);
+  }, [user?.id]);
+  const analyticsUser = useRef<string | null>(null);
 
   useEffect(() => {
     // Set up auth state listener FIRST
@@ -98,7 +106,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         
         // If user just signed in (including OAuth), set welcome flag
         // OnboardingGuard will handle the redirection logic based on onboarding status
+        if (event === 'INITIAL_SESSION' && session?.user) {
+          identifyUser(session.user.id);
+          analyticsUser.current = session.user.id;
+        }
         if (event === 'SIGNED_IN' && session?.user) {
+          const newSession = analyticsUser.current !== session.user.id;
+          analyticsUser.current = session.user.id;
           debug.log('✅ User signed in, setting welcome flag');
           localStorage.setItem('wagerproof_show_welcome', 'true');
           
@@ -140,14 +154,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
           
           // Track sign in event
-          trackSignIn(authMethod);
+          if (newSession) trackSignIn(authMethod);
 
           // OAuth signups surface only as SIGNED_IN — there is no separate
           // "signed up" event — so this is the only place a Google/Apple
           // registration can be detected. Guarded twice: the account must be
           // newly created AND not already reported.
           if (isNewAccount(session.user.created_at)) {
-            trackSignUp(authMethod);
+            if (newSession && authMethod !== 'email') trackSignUp(authMethod);
             fireCompleteRegistrationOnce(userId, authMethod);
           }
 
@@ -158,6 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (event === 'SIGNED_OUT') {
           debug.log('User signed out, resetting Mixpanel tracking');
           resetTracking();
+          analyticsUser.current = null;
           activityTouchedRef.current = false;
         }
         
@@ -192,6 +207,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signUp = async (email: string, password: string) => {
     const redirectUrl = `${window.location.origin}/`;
     
+    trackEvent('Sign Up Started', { auth_method: 'email' });
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -200,6 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     });
     
+    if (error) trackEvent('Auth Failed', { action: 'signup', auth_method: 'email' });
     // Track successful sign up and identify user immediately
     if (!error && data.user) {
       const userId = data.user.id;
@@ -229,15 +246,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signIn = async (email: string, password: string, rememberMe: boolean = false) => {
+    trackEvent('Auth Started', { auth_method: 'email' });
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password
     });
+    if (error) trackEvent('Auth Failed', { action: 'signin', auth_method: 'email' });
     return { error };
   };
 
   const signInWithProvider = async (provider: 'google' | 'apple') => {
     const redirectUrl = `${window.location.origin}/agents`;
+    trackEvent('Auth Started', { auth_method: provider });
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: {

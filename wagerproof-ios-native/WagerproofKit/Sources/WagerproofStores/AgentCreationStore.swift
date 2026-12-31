@@ -221,7 +221,7 @@ public final class AgentCreationStore {
     /// Submit the draft via the edge function. Sets `submitState` to either
     /// `.succeeded(agent)` or `.failed(reason)`.
     @discardableResult
-    public func submit(autoModeForcedOff: Bool) async -> Agent? {
+    public func submit(autoModeForcedOff: Bool, source: String = "agents", attempt: Int = 1) async -> Agent? {
         // Both hosts share this store. Re-entering while the appearance
         // update is in flight must never issue another create_agent.
         if case .succeeded(let agent) = submitState { return agent }
@@ -243,12 +243,23 @@ public final class AgentCreationStore {
             autoGenerateTime: draft.autoGenerateTime,
             autoGenerateTimezone: draft.autoGenerateTimezone
         )
+        AnalyticsService.shared.track("Agent Creation Submitted", properties: [
+            "source": source, "attempt": attempt,
+            "sport_count": draft.preferredSports.count, "auto_generate": shouldStartAuto,
+        ])
         submitState = .submitting
         do {
             let agent = try await AgentService.create(input: input, spriteIndex: draft.spriteIndex)
+            AnalyticsService.shared.track("Agent Creation Confirmed", properties: ["agent_id": agent.id, "source": source, "attempt": attempt])
             submitState = .succeeded(agent)
             return agent
         } catch {
+            if !Task.isCancelled {
+                AnalyticsService.shared.track("Agent Creation Attempt Failed", properties: ["source": source, "attempt": attempt])
+                if source != "onboarding" || attempt == 2 {
+                    AnalyticsService.shared.track("Agent Creation Failed", properties: ["source": source])
+                }
+            }
             submitState = .failed((error as NSError).localizedDescription)
             return nil
         }

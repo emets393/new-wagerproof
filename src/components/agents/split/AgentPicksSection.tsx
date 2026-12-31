@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import * as React from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, History, Lock, Search, Target, Trophy } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -102,7 +103,20 @@ const RESULT_STYLE: Record<PickResult, string> = {
   pending: 'bg-slate-500/15 text-slate-400',
 };
 
+export const TicketRelationship = React.createContext('unknown');
+
+function recordTicket(item: AgentHistoryItem, relationship: string) {
+  const ticket = item.kind === 'pick' ? item.pick : item.parlay;
+  const fields = { relationship, source: 'agent', agent_id: ticket.avatar_id, result: ticket.result };
+  if (item.kind === 'pick') trackEvent('Pick Opened', {
+    ...fields, pick_id: ticket.id, run_id: item.pick.ai_audit_payload?.run_id, sport: item.pick.sport, market: item.pick.bet_type,
+  });
+  else trackEvent('Parlay Opened', { ...fields, parlay_id: ticket.id });
+  if (ticket.result !== 'pending') trackEvent('Pick Result Viewed', { ...fields, ticket_id: ticket.id });
+}
+
 export function MiniHistoryTicket({ item, accent, selected, onSelect }: { item: HistoryItem; accent?: string; selected: boolean; onSelect: () => void }) {
+  const relationship = React.useContext(TicketRelationship);
   const isPick = item.kind === 'pick';
   const sport = isPick ? item.pick.sport : item.parlay.sport;
   const result = isPick ? item.pick.result : item.parlay.result;
@@ -122,7 +136,7 @@ export function MiniHistoryTicket({ item, accent, selected, onSelect }: { item: 
     const status = TICKET_STATUS[item.pick.result];
     return (
       <div className={`h-[264px] w-[178px] shrink-0 snap-start rounded-[18px] transition duration-200 hover:-translate-y-1 ${selected ? 'z-10 ring-2 ring-inset' : ''}`} style={{ '--tw-ring-color': accent } as React.CSSProperties}>
-        <AgentTicketShell tear={116} interactive onClick={onSelect} className="h-[264px] w-[178px] overflow-hidden rounded-[18px] shadow-[0_10px_24px_rgba(50,42,28,0.16)] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
+        <AgentTicketShell tear={116} interactive onClick={() => { recordTicket(item, relationship); onSelect(); }} className="h-[264px] w-[178px] overflow-hidden rounded-[18px] shadow-[0_10px_24px_rgba(50,42,28,0.16)] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
           <TicketSportIcon sport={item.pick.sport} className="pointer-events-none absolute -right-6 -top-5 h-[92px] w-[92px] text-slate-900 opacity-[0.04] dark:text-white dark:opacity-[0.055]" />
           <div className="flex h-[116px] flex-col px-[14px] pt-3">
             <div className="flex items-center gap-1.5">
@@ -160,7 +174,7 @@ export function MiniHistoryTicket({ item, accent, selected, onSelect }: { item: 
   return (
     <button
       type="button"
-      onClick={onSelect}
+      onClick={() => { recordTicket(item, relationship); onSelect(); }}
       aria-pressed={selected}
       className={`group relative h-[264px] w-[178px] shrink-0 snap-start overflow-hidden rounded-[18px] border border-stone-300/80 bg-gradient-to-b from-[#fffdf8] to-[#f3efe5] text-left text-slate-950 shadow-[0_10px_24px_rgba(50,42,28,0.16)] transition duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset dark:border-white/[0.07] dark:from-[#141927] dark:to-[#0D101A] dark:text-white dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)] ${selected ? 'z-10 ring-2 ring-inset' : ''}`}
       style={{ borderColor: selected ? accent : undefined, '--tw-ring-color': accent } as React.CSSProperties}
@@ -379,7 +393,7 @@ export function AgentPicksSection({
           </div>
           <button
             type="button"
-            onClick={() => setHistoryOpen(true)}
+            onClick={() => { trackEvent('Pick History Opened'); setHistoryOpen(true); }}
             className="group col-span-full mt-2 flex w-full items-center justify-between rounded-2xl border border-border/60 bg-background/35 px-4 py-3 text-left transition-colors hover:bg-background/60"
           >
             <span><span className="block text-sm font-bold text-foreground">View all pick history</span><span className="block text-xs text-muted-foreground">Search and explore all {items.length} tickets</span></span>

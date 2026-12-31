@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import { includesTier, resolveSubscriptionTier } from './access';
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { Offering } from '@revenuecat/purchases-js';
@@ -82,7 +83,12 @@ export default function TieredPlansPage({ origin: entryOrigin, onDismiss, onPurc
   const ready = TIERED_CHECKOUT_ENABLED && pkg !== undefined;
   const covered = (feature: typeof catalog.features[number]) => catalog.plans.findIndex(plan => plan.id === feature.tier) <= tierIndex;
 
+  useEffect(() => {
+    trackEvent('paywall_presented', { source: origin, variant: 'tiered_v1', checkout_enabled: TIERED_CHECKOUT_ENABLED });
+  }, [origin]);
+  const payment = { source: origin, plan: tier.id, yearly, variant: 'tiered_v1' };
   function select(id: string, annual = yearly) {
+    trackEvent('paywall_plan_selected', { ...payment, plan: id, yearly: annual });
     setParams({ tier: id, period: annual ? 'yearly' : 'monthly', origin, ...(params.get('minimum') ? { minimum: params.get('minimum')! } : {}) }, { replace: true });
     setMessage('');
   }
@@ -117,13 +123,16 @@ export default function TieredPlansPage({ origin: entryOrigin, onDismiss, onPurc
         setMessage('This plan is no longer available. Please reload your subscription options.');
         return;
       }
+      trackEvent('paywall_checkout_started', payment);
       const result = await purchase(checkoutPackage);
       if (includesTier(resolveSubscriptionTier(Object.keys(result.customerInfo.entitlements.active)), tier.id as 'standard' | 'premium' | 'pro')) {
+        trackEvent('paywall_converted', payment);
         await refreshCustomerInfo();
         setMessage('Your subscription is active. You can continue using WagerProof.');
         onPurchased?.();
       } else setMessage('Your payment is processing. Refresh your subscription status before trying again.');
     } catch (error) {
+      trackEvent(isUserCancelledPurchaseError(error) ? 'paywall_purchase_cancelled' : 'paywall_purchase_failed', payment);
       if (!isUserCancelledPurchaseError(error)) setMessage(error instanceof Error ? error.message : 'Checkout could not be completed.');
     } finally { setBusy(false); }
   }
@@ -136,7 +145,7 @@ export default function TieredPlansPage({ origin: entryOrigin, onDismiss, onPurc
       <div className="tiered-layout" data-unavailable={optionsUnavailable}>
       <section className="tiered-options" aria-label="Choose a subscription">
       <header className="tiered-header">
-        <nav><Link to="/">WAGERPROOF</Link><Link to="/" aria-label="Close plans" onClick={onDismiss ? event => { event.preventDefault(); onDismiss(); } : undefined}><X size={20} /></Link></nav>
+        <nav><Link to="/">WAGERPROOF</Link><Link to="/" aria-label="Close plans" onClick={onDismiss ? event => { event.preventDefault(); trackEvent('paywall_dismissed', payment); onDismiss(); } : undefined}><X size={20} /></Link></nav>
         <h1>Choose your plan</h1>
         <div className="tiered-period"><button onClick={() => select(tier.id, false)} disabled={busy}>Monthly</button><button role="switch" aria-checked={yearly} aria-label="Yearly billing" onClick={() => select(tier.id, !yearly)} disabled={busy} className="tiered-switch"><span /></button><button onClick={() => select(tier.id, true)} disabled={busy}>Yearly</button></div>
       </header>
@@ -187,7 +196,7 @@ export default function TieredPlansPage({ origin: entryOrigin, onDismiss, onPurc
       </div>
       <footer className="tiered-legal">
         {user && <><button disabled={busy} onClick={async () => { await refreshCustomerInfo(); setMessage('Subscription status refreshed.'); }}>Refresh subscription</button><button disabled={busy} onClick={() => signOut()}>Sign out</button></>}
-        <div>{onDismiss && <button disabled={busy} onClick={onDismiss}>Not right now</button>}<Link to="/terms-and-conditions">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></div>
+        <div>{onDismiss && <button disabled={busy} onClick={() => { trackEvent('paywall_dismissed', payment); onDismiss(); }}>Not right now</button>}<Link to="/terms-and-conditions">Terms of Use</Link><Link to="/privacy-policy">Privacy Policy</Link></div>
         <p>Subscriptions renew automatically. Cancel before your next renewal through your billing portal. Prices are in USD; applicable taxes appear at checkout.</p>
         <p>© {new Date().getFullYear()} WagerProof. All rights reserved.</p>
       </footer>

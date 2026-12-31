@@ -1,3 +1,4 @@
+import WagerproofServices
 import SwiftUI
 import WagerproofDesign
 import WagerproofModels
@@ -30,7 +31,13 @@ struct HomePickRow: View {
     var body: some View {
         matchup
             .background {
-                Button(action: onTap) {
+                Button {
+                    AnalyticsService.shared.track("Pick Opened", properties: [
+                        "source": "feed", "selection_id": AnalyticsService.selectionKey(WatchlistPick.id(pick)),
+                        "sport": pick.sport.rawValue, "market": pick.market.rawValue,
+                    ])
+                    onTap()
+                } label: {
                     Rectangle().fill(Color.clear).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -44,7 +51,7 @@ struct HomePickRow: View {
     @ViewBuilder
     private var agentsButton: some View {
         if !pick.agents.isEmpty {
-            Button { showingAgents = true } label: {
+            Button { AnalyticsService.shared.track("Consensus Opened"); showingAgents = true } label: {
                 HomeAgentStack(pick: pick, isActive: isActive)
                     .fixedSize()
                     .frame(minWidth: 44, minHeight: 44)

@@ -1,3 +1,4 @@
+import { trackEvent } from '@/lib/mixpanel';
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
@@ -241,6 +242,7 @@ function SportWorkbench({
       }
       const ops = Array.isArray(patchData?.ops) ? patchData.ops : [];
       const result = adapter.applyChat(snapshot, ops, { sentence, data });
+      trackEvent('Research Filter Applied', { source: 'chat' });
       if (result.applied.length) setSnapshot(result.snapshot);
       const skipped =
         (patchData?.couldnt_map?.length ?? 0) + (patchData?.ambiguous?.length ?? 0) + result.rejected.length;
@@ -276,6 +278,7 @@ function SportWorkbench({
       },
       {
         onSuccess: () => {
+          trackEvent('System Saved');
           setSaveOpen(false);
           if (args.isPublic) {
             toast.success('System saved & shared — scoring for the leaderboard…', {
@@ -306,6 +309,7 @@ function SportWorkbench({
   };
 
   const handleApplyMySystem = (row: SavedSystemRow) => {
+    trackEvent('System Opened', { source: 'saved' });
     const verdict = row.verdict;
     onApplySystem({
       targetSport: row.sport,
@@ -320,6 +324,7 @@ function SportWorkbench({
   };
 
   const handleApplyLeaderboardSystem = (sys: LeaderboardSystem) => {
+    trackEvent('System Opened', { source: 'leaderboard' });
     const target: Sport = isSport(sys.sport) ? sys.sport : sport;
     const viewing: ViewingSystem = {
       name: sys.name,
