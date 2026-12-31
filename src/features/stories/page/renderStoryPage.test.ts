@@ -150,6 +150,15 @@ describe('renderStoryPage', () => {
     expect(logoUrl('ncaab', { name: 'Gonzaga', abbr: null })).toBeNull();
   });
 
+  it('names a college matchup by school codes in the matchup row and in full on the cover', () => {
+    const college = { sport: 'ncaab', market: 'moneyline', side: 'home', title: 'Kennesaw State Moneyline (-140)',
+      away: { name: 'Western Kentucky', abbr: 'WKU' }, home: { name: 'Kennesaw State', abbr: 'KENN' } };
+    const html = renderStoryPage(story({}, { pick: college }), app);
+    expect(html).toContain('<span>WKU</span><span class="at">at</span>');
+    expect(html).toContain('<span>KENN</span>');
+    expect(html).toContain('<strong>Western Kentucky at Kennesaw State</strong>');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

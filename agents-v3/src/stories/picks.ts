@@ -23,6 +23,9 @@ export interface SlateGame {
   /** College teams only: the logo URL the app's game cards use. Pro logos come from the abbreviation. */
   away_logo?: string | null;
   home_logo?: string | null;
+  /** College teams only: the school's short code ("WKU"), for display. Never used to match text. */
+  away_short?: string | null;
+  home_short?: string | null;
   home_spread: number | null;
   total: number | null;
   home_ml: number | null;
@@ -353,8 +356,8 @@ export function pickFor(d: Detection, slate: SlateGame[]): StoryPick | null {
     game_key: `${g.sport}|${g.game_id.toLowerCase()}`,
     starts_at: g.starts_at ?? d.starts_at,
     matchup: `${g.away_abbr ?? g.away_team} @ ${g.home_abbr ?? g.home_team}`,
-    away: { name: g.away_team, abbr: g.away_abbr, ...(g.away_logo ? { logo: g.away_logo } : {}) },
-    home: { name: g.home_team, abbr: g.home_abbr, ...(g.home_logo ? { logo: g.home_logo } : {}) },
+    away: { name: g.away_team, abbr: g.away_abbr ?? g.away_short ?? null, ...(g.away_logo ? { logo: g.away_logo } : {}) },
+    home: { name: g.home_team, abbr: g.home_abbr ?? g.home_short ?? null, ...(g.home_logo ? { logo: g.home_logo } : {}) },
     ...bet,
     title: titleFor(bet, g),
   };

@@ -227,7 +227,7 @@ writes one object into its fact sheet:
 | Field | Meaning |
 |---|---|
 | `game_id`, `game_key` | The feed's id; `game_key` is `<sport>|<id>`, the key the feed and Watchlist use |
-| `away`, `home` | `{name, abbr}`. College teams also carry `logo` (ESPN URL from `ncaab_team_mapping` / `cfb_team_mapping`, added by `story_slate_games`); pro logos are derived from `abbr` on the page |
+| `away`, `home` | `{name, abbr}`. College teams also carry `logo` (ESPN URL) and get their school code as `abbr` (`WKU`), both from `ncaab_team_mapping` / `cfb_team_mapping` via `story_slate_games` (`*_logo`, `*_short`). The page's matchup row shows the code so two schools fit one line; the cover keeps full names. Pro logos are derived from `abbr` on the page |
 | `market`, `side`, `line`, `price` | `spread` / `moneyline` / `total` / `prop`; `away` / `home` / `over` / `under`; American odds |
 | `period` | `full` or `h1`. A first-half bet keeps its own line and never borrows the full-game one |
 | `player`, `prop_market` | Props only |

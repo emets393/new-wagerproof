@@ -11,7 +11,7 @@ const slate: SlateGame[] = [
     home_spread: -5.5, total: 233.5, home_ml: -216, away_ml: 180 },
   { sport: "ncaab", game_id: "376300", game_date: "2026-12-29", starts_at: "2026-12-30T01:00:00+00:00",
     away_team: "Denver", home_team: "Colorado", away_abbr: null, home_abbr: null,
-    away_logo: "https://a.espncdn.com/i/teamlogos/ncaa/500/2172.png", home_logo: null,
+    away_logo: "https://a.espncdn.com/i/teamlogos/ncaa/500/2172.png", home_logo: null, away_short: "DEN", home_short: "COLO",
     home_spread: -15.5, total: 150.5, home_ml: -1011, away_ml: 1100 },
   { sport: "nfl", game_id: "2026_17_BAL_CIN", game_date: "2026-12-31", starts_at: "2027-01-01T01:15:00+00:00",
     away_team: "Baltimore Ravens", home_team: "Cincinnati Bengals", away_abbr: "BAL", home_abbr: "CIN",
@@ -70,8 +70,8 @@ describe("pickFor", () => {
       facts: { market: "spread", bet: "Denver +15.5", bet_team: "Denver" } }), slate)!;
     expect(side).toMatchObject({ market: "spread", side: "away", line: 15.5, period: "full" });
     // A college pick carries its logo; a team without one carries no logo key at all.
-    expect(side.away).toEqual({ name: "Denver", abbr: null, logo: "https://a.espncdn.com/i/teamlogos/ncaa/500/2172.png" });
-    expect(side.home).toEqual({ name: "Colorado", abbr: null });
+    expect(side.away).toEqual({ name: "Denver", abbr: "DEN", logo: "https://a.espncdn.com/i/teamlogos/ncaa/500/2172.png" });
+    expect(side.home).toEqual({ name: "Colorado", abbr: "COLO" });
   });
 
   it("keeps a first-half signal on its own line, never the full-game one", () => {

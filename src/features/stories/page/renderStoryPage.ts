@@ -121,11 +121,15 @@ export function logoUrl(sport: unknown, team: StoryTeam | null | undefined): str
 const initials = (name: unknown) =>
   String(name ?? '').split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
 
-/** Pro teams go by nickname so a matchup fits one line; a school keeps its name. */
-function shortName(sport: unknown, team: StoryTeam | null | undefined): string {
+/**
+ * Pro teams go by nickname so a matchup fits one line. A school has no nickname
+ * rule, so in a tight row (`compact`) it goes by its code ("WKU at KENN"); the
+ * cover, which has the room, keeps the full name.
+ */
+function shortName(sport: unknown, team: StoryTeam | null | undefined, compact = false): string {
   const name = team?.name ?? team?.abbr ?? '';
   const league = String(sport ?? '').toLowerCase();
-  if (league === 'ncaab' || league === 'cfb') return name;
+  if (league === 'ncaab' || league === 'cfb') return compact && team?.abbr ? team.abbr : name;
   const words = name.split(' ');
   if (words.length < 2) return name;
   const lastTwo = words.slice(-2).join(' ');
@@ -511,7 +515,7 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const sport = pick.sport ?? subject.sport;
   const player = pick.player ?? (f.player && (f.headshot_url || pick.market === 'prop') ? f.player : null);
   const teams = pick.away?.name && pick.home?.name
-    ? `${badge(sport, pick.away, player ? 22 : 34)}<span>${esc(shortName(sport, pick.away))}</span><span class="at">at</span>${badge(sport, pick.home, player ? 22 : 34)}<span>${esc(shortName(sport, pick.home))}</span>`
+    ? `${badge(sport, pick.away, player ? 22 : 34)}<span>${esc(shortName(sport, pick.away, true))}</span><span class="at">at</span>${badge(sport, pick.home, player ? 22 : 34)}<span>${esc(shortName(sport, pick.home, true))}</span>`
     : esc(subject.game ?? pick.matchup ?? subject.label ?? '');
   const head = player
     ? `<div class="who">${face(f.headshot_url, player)}<div><div class="name">${esc(player)}</div><div class="teams small">${teams}</div></div></div>`
