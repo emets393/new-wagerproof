@@ -4,11 +4,10 @@ The debug build contains an isolated `VisualRegressionActivity` modeled after
 iOS `ScreenshotHarness`. It renders a named scenario directly and never enters
 `RootHost`, changes production routes, or ships in release builds.
 
-Current evidence (2026-07-31): the harness is present, but the Wave 2 onboarding,
-paywall, Historical Trends, Parlay God, and widget surfaces have not been captured
-on a device in this workspace because no Android device is connected. Do not treat
-the scenario matrix as executed visual-regression proof until fresh artifacts are
-recorded.
+Current evidence (2026-12-30): the main surfaces were captured on a Pixel 9 API 35
+emulator beside iOS and compared by eye. The scenarios marked `stable` have no committed
+golden images yet. Most fixtures are local, but some hosts still make read-only calls
+to the live backend. Use airplane mode before testing anything that could save to it.
 
 ## Capture
 

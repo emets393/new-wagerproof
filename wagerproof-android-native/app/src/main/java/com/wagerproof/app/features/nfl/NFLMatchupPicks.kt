@@ -1,8 +1,7 @@
 package com.wagerproof.app.features.nfl
 
-import com.wagerproof.app.features.gamecards.LeanCuts
 import com.wagerproof.app.features.gamecards.Matchup
-import com.wagerproof.app.features.gamecards.MatchupLean
+import com.wagerproof.app.features.gamecards.MatchupCuts
 import com.wagerproof.app.features.gamecards.MatchupPick
 import com.wagerproof.app.features.gamecards.MatchupTeam
 import com.wagerproof.app.features.games.GameConsensusKey
@@ -64,7 +63,8 @@ private fun nflPick(matchup: Matchup, game: NFLPrediction, row: NFLSlatePickRow)
     val qualifier = if (isHalf) "1st Half" else null
     val isHome = matchup.isHome(row)
     val model = row.projection
-    val published = nflTier(row).takeIf { it > 0 }?.let { MatchupLean.entries[it] }
+    // The bars measure the gap, as on iOS. Conviction only decides which projections count as plays.
+    val cuts = MatchupCuts.nfl
     val posted = (row.vegasLine ?: row.bestLine)?.takeIf { it.isFinite() }
     fun odds(line: Double?) = row.vegasPrice.american() ?: row.bestOdds?.takeIf { row.bestLine == line }.american()
 
@@ -74,8 +74,8 @@ private fun nflPick(matchup: Matchup, game: NFLPrediction, row: NFLSlatePickRow)
             // Slate rows quote the PICKED team's spread; the builder takes home spreads.
             val sign = if (home) 1 else -1
             matchup.spread(
-                group, "${prefix}Spread", posted?.let { it * sign }, model?.let { it * sign }, LeanCuts.none,
-                pickHome = home, odds = odds(posted), qualifier = qualifier, lean = published,
+                group, "${prefix}Spread", posted?.let { it * sign }, model?.let { it * sign }, cuts.spread,
+                pickHome = home, odds = odds(posted), qualifier = qualifier,
             )
         }
         "moneyline", "h1_ml" -> {
@@ -83,8 +83,8 @@ private fun nflPick(matchup: Matchup, game: NFLPrediction, row: NFLSlatePickRow)
             val price = row.vegasPrice.american() ?: row.bestOdds.american()
             matchup.moneyline(
                 group, "${prefix}Moneyline", model?.let { if (home) it else 1 - it },
-                homePrice = price.takeIf { home }, awayPrice = price.takeIf { !home }, cuts = LeanCuts.none,
-                pickHome = home, qualifier = qualifier, lean = published,
+                homePrice = price.takeIf { home }, awayPrice = price.takeIf { !home }, cuts = cuts.moneyline,
+                pickHome = home, qualifier = qualifier,
             )
         }
         else -> {
@@ -99,14 +99,14 @@ private fun nflPick(matchup: Matchup, game: NFLPrediction, row: NFLSlatePickRow)
             matchup.total(
                 id = if (abbr == null) group else "team_total-$abbr",
                 label = if (abbr == null) "${prefix}Total" else "$abbr Team Total",
-                market = close ?: posted, model = model, cuts = LeanCuts.none, pickOver = nflDirection(row)?.let { it == "OVER" },
-                odds = odds(close ?: posted), qualifier = if (abbr == null) qualifier else "$abbr total", lean = published,
+                market = close ?: posted, model = model, cuts = cuts.total, pickOver = nflDirection(row)?.let { it == "OVER" },
+                odds = odds(close ?: posted), qualifier = if (abbr == null) qualifier else "$abbr total",
             )
         }
     }
 }
 
-/** 0 when the model published no play, else 1–3 in [MatchupLean] order. */
+/** 0 when the model published no play, else 1–3 by conviction. */
 internal fun nflTier(row: NFLSlatePickRow): Int {
     val conviction = row.conviction?.lowercase(Locale.US)
     return when {

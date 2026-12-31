@@ -38,10 +38,7 @@ import com.wagerproof.core.stores.AgentCreationStore
 @Composable
 private fun PresetNote(store: AgentCreationStore) {
     store.draft.archetype?.let {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(onboardingIcon("wand.and.stars"), null, tint = Color.White, modifier = Modifier.size(13.dp))
-            Text("Pre-tuned by ${it.displayName}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
+        Text("Based on ${it.displayName}", color = Color.White.copy(alpha = .62f), fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 

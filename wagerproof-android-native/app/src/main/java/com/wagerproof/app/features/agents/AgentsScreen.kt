@@ -35,7 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Settings
@@ -525,6 +525,7 @@ private fun AgentsScreenContent(currentUserId: String?, modifier: Modifier = Mod
                         store = store,
                         follows = followedAgents.follows,
                         followsLoaded = followedAgents.loadState is LoadState.Loaded,
+                        followsFailed = followedAgents.loadState is LoadState.Failed,
                         tickets = if (canSeePicks) graph.homeFeed.agentPicks else emptyList(),
                         parlays = if (canSeePicks) store.parlays else emptyList(),
                         sortOption = sortOption, listOnly = listOnly,
@@ -731,6 +732,7 @@ private fun MyAgentsBody(
     store: AgentsStore,
     follows: List<FollowedAgentsStore.FollowedAgent>,
     followsLoaded: Boolean,
+    followsFailed: Boolean,
     tickets: List<AgentPick>,
     parlays: List<AgentParlay>,
     sortOption: AgentSortOption,
@@ -905,11 +907,12 @@ private fun MyAgentsBody(
 
             if (!overview) {
                 // Not while follows are still on their way: that would read as having none.
-                val settled = followsLoaded || filter == RosterFilter.Active || filter == RosterFilter.Paused
+                val settled = followsLoaded || followsFailed || filter == RosterFilter.Active || filter == RosterFilter.Paused
                 if (settled && roster.rows.isEmpty() && roster.following.isEmpty()) item("no-match") {
                     RosterMessage(
                         when {
                             query.isNotEmpty() -> "No agents match “$query”."
+                            filter == RosterFilter.Following && followsFailed -> "Couldn’t load the agents you follow. Pull down to try again."
                             filter == RosterFilter.Following -> "You aren’t following any agents yet."
                             filter == RosterFilter.Active -> "No active agents."
                             else -> "No paused agents."
@@ -1266,7 +1269,7 @@ private fun RosterHeader(title: String, count: Int, expanded: Boolean, toggle: (
         Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = AppColors.appTextPrimary)
         Text(count.toString(), color = AppColors.appTextSecondary)
         Spacer(Modifier.weight(1f))
-        Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+        Icon(if (expanded) Icons.Filled.ExpandMore else Icons.Filled.ChevronRight,
             if (expanded) "Collapse" else "Expand", tint = AppColors.appTextSecondary)
     }
 }

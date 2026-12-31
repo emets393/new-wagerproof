@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.home
 
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -221,15 +222,13 @@ private fun ModeMenu(feed: HomeFeedStore, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun PillButton(title: String, isOn: Boolean, tag: String, isAll: Boolean = false, namespace: String = "home", onClick: () -> Unit) {
-    val fill = if (!isOn) Color.Transparent else if (isAll) AppColors.appTextPrimary else AppColors.appPrimary.copy(alpha = 0.14f)
-    val stroke = if (!isOn) AppColors.appBorder else if (isAll) Color.Transparent else AppColors.appPrimary.copy(alpha = 0.45f)
-    val ink = if (!isOn) AppColors.appTextSecondary else if (isAll) AppColors.appSurface else AppColors.appPrimary
+    val ink = if (isOn) AppColors.appSurface else AppColors.appTextPrimary
     Box(
         Modifier.heightIn(min = 48.dp).testTag("$namespace.pill.$tag").selectable(selected = isOn, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.height(34.dp).liquidGlassCapsule(tint = fill.takeIf { isOn }).border(1.dp, stroke, CircleShape).padding(horizontal = 12.dp),
+            Modifier.height(34.dp).feedPillFill(isOn, isAll).padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(title, color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -237,11 +236,16 @@ internal fun PillButton(title: String, isOn: Boolean, tag: String, isAll: Boolea
     }
 }
 
+/** A selected pill is solid. The glass tint is only 18% strong, which left dark text on dark grey. */
+internal fun Modifier.feedPillFill(isOn: Boolean, isAll: Boolean): Modifier =
+    if (isOn) background(if (isAll) AppColors.appTextPrimary else AppColors.appPrimary, CircleShape) else liquidGlassCapsule()
+
 /** Sort order and pick types. */
 @Composable
 internal fun HomeSortSheet(feed: HomeFeedStore, games: GamesStore, onDismiss: () -> Unit) {
     AppModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+            SheetTitle("Sort and filter", onDismiss)
             if (feed.mode == HomeFeedStore.Mode.PICKS) {
                 SheetHeading("Sort")
                 HomeFeedFilter.Sort.entries.forEach { sort ->
@@ -278,6 +282,20 @@ private val MATCHUP_SORTS = listOf(
     GamesStore.SortMode.TIME to "Time", GamesStore.SortMode.ML to "Moneyline value", GamesStore.SortMode.SPREAD to "Spread value",
     GamesStore.SortMode.OU to "O/U value", GamesStore.SortMode.SIGNALS to "Signals",
 )
+
+/** Centred title with Done, like the iOS sheet's navigation bar. */
+@Composable
+internal fun SheetTitle(title: String, onDone: () -> Unit) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp)) {
+        Text(
+            title, color = AppColors.appTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.Center).semantics { heading() },
+        )
+        TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterEnd)) {
+            Text("Done", color = AppColors.appPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
 
 @Composable
 internal fun SheetHeading(title: String) {

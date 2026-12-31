@@ -56,17 +56,16 @@ internal object HomeFeedFixtures {
                 player("Jordan Love", "4036378", "GB", "DET", false, "player_pass_yds", 239.5, listOf(260, 281, 244, 250, 301, 255, 230, 262, 247, 270), 260.0),
             ),
         )
-        graph.agents.debugSet(VisualFixtures.agents.take(4).map { row ->
-            val id = "visual-${row.id}"
-            row.copy(agent = row.agent.copy(id = id), performance = row.performance?.copy(avatarId = id))
-        })
+        graph.agents.debugSet(VisualFixtures.agents.take(4))
         graph.homeFeed.debugSet(
             listOf(
-                pick("a1", AgentSport.NBA, "2", "moneyline", "New York Knicks ML", "+125"),
-                pick("a1", AgentSport.NBA, "1", "spread", "Boston Celtics -3.5", "-110"),
-                pick("a2", AgentSport.NBA, "1", "spread", "Celtics -3.5", "-110"),
-                pick("a3", AgentSport.NBA, "2", "moneyline", "New York Knicks ML", "+125"),
-                pick("a4", AgentSport.NFL, "kc-buf", "spread", "Buffalo Bills -1.5", "-112"),
+                // Four agreements exercise the three visible faces and overflow count.
+                pick("visual-a1", AgentSport.NBA, "1", "spread", "Boston Celtics -3.5", "-110"),
+                pick("visual-a2", AgentSport.NBA, "1", "spread", "Celtics -3.5", "-110"),
+                pick("visual-a3", AgentSport.NBA, "1", "spread", "Celtics -3.5", "-110"),
+                pick("visual-a4", AgentSport.NBA, "1", "spread", "Boston Celtics -3.5", "-110"),
+                pick("visual-a3", AgentSport.NBA, "2", "moneyline", "New York Knicks ML", "+125"),
+                pick("visual-a4", AgentSport.NFL, "kc-buf", "spread", "Buffalo Bills -1.5", "-112"),
             ),
         )
         if (isThinking) graph.agentActivity.setFollowing(true, "visual-a1")
@@ -76,7 +75,7 @@ internal object HomeFeedFixtures {
 
     private fun pick(agent: String, sport: AgentSport, game: String, type: String, selection: String, odds: String) =
         AgentPick(
-            id = "$agent-$selection", avatarId = "visual-$agent", gameId = game, sport = sport,
+            id = "$agent-$selection", avatarId = agent, gameId = game, sport = sport,
             gameDate = HomeFeedFormat.dateKey(Instant.now().plus(if (game == "1") 4 else 5, ChronoUnit.HOURS)),
             matchup = when (game) {
                 "1" -> "Boston Celtics @ Miami Heat"

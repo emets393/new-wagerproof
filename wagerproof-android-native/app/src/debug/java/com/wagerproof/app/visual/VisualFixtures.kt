@@ -24,20 +24,20 @@ internal object VisualFixtures {
     // Same first five identities as the iOS screenshot harness, plus an ungraded
     // record and two new agents to exercise each of the eight silhouette variants.
     val agents = listOf(
-        agent("a1", "Line Hawk", "#3B82F6", "NFL NBA MLB CFB", 24, 16, 2, 12.4),
-        agent("a2", "Sharp Edge", "#EF4444", "MLB", 11, 14, 0, -3.2, generated = "2026-10-18T13:00:00Z"),
-        agent("a3", "Model Maven", "#8B5CF6", "NBA NCAAB", 18, 12, 1, 5.1),
-        agent("a4", "Value Hunter", "#10B981", "NFL CFB NBA NCAAB MLB", 4, 4, 0, 0.4, active = false),
-        agent("a5", "Trend Spotter", "#F97316", "NFL CFB MLB", 33, 21, 2, 8.7),
-        agent("a6", "Pocket Passer", "#17BECC", "NFL", generated = "2026-10-16T12:00:00Z"),
-        agent("a7", "Extra Innings", "#F2A51A", "MLB"),
-        agent("a8", "Fourth Quarter", "#ED63AD", "NBA"),
+        agent("visual-a1", "Line Hawk", "#3B82F6", "NFL NBA MLB CFB", 24, 16, 2, 12.4, streak = 5),
+        agent("visual-a2", "Sharp Edge", "#EF4444", "MLB", 11, 14, 0, -3.2, streak = -2, generated = java.time.Instant.now().toString()),
+        agent("visual-a3", "Model Maven", "#8B5CF6", "NBA NCAAB", 18, 12, 1, 5.1, streak = 3),
+        agent("visual-a4", "Value Hunter", "#10B981", "NFL CFB NBA NCAAB MLB", 4, 4, 0, 0.4, streak = 1, active = false),
+        agent("visual-a5", "Trend Spotter", "#F97316", "NFL CFB MLB", 33, 21, 2, 8.7, streak = 4),
+        agent("visual-a6", "Pocket Passer", "#17BECC", "NFL", generated = "2026-10-16T12:00:00Z"),
+        agent("visual-a7", "Extra Innings", "#F2A51A", "MLB"),
+        agent("visual-a8", "Fourth Quarter", "#ED63AD", "NBA"),
     )
 
     private fun agent(
         id: String, name: String, color: String, sports: String,
         wins: Int = 0, losses: Int = 0, pushes: Int = 0, units: Double = 0.0,
-        active: Boolean = true, generated: String? = null,
+        streak: Int = 0, active: Boolean = true, generated: String? = null,
     ): AgentWithPerformance {
         val agent = Agent(
             id = id, userId = "visual-owner", name = name,
@@ -47,18 +47,36 @@ internal object VisualFixtures {
         )
         val performance = if (wins + losses > 0) AgentPerformance(
             avatarId = id, totalPicks = wins + losses + pushes, wins = wins,
-            losses = losses, pushes = pushes, netUnits = units,
+            losses = losses, pushes = pushes, netUnits = units, currentStreak = streak,
         ) else null
         return AgentWithPerformance(agent, performance)
     }
 
+    /** Flat −110 ledgers, so the roster's letters come from the same math as a real record. */
+    fun seedGrades() = agents.forEach { (agent, record) ->
+        if (record == null) return@forEach
+        val day = java.time.LocalDate.now()
+        com.wagerproof.core.stores.AgentGradeStore.shared.debugSet(agent.id, List(record.wins + record.losses) { index ->
+            val lost = (index + 1) * record.losses / (record.wins + record.losses) > index * record.losses / (record.wins + record.losses)
+            com.wagerproof.core.models.AgentGradeTicket.pick(
+                if (lost) com.wagerproof.core.models.AgentPick.PickResultStatus.LOST else com.wagerproof.core.models.AgentPick.PickResultStatus.WON,
+                1.0, "-110", day.minusDays(index + 1L).toString(),
+            )
+        } + List(record.pushes) {
+            // A ledger that is short of the record reads as incomplete history.
+            com.wagerproof.core.models.AgentGradeTicket.pick(
+                com.wagerproof.core.models.AgentPick.PickResultStatus.PUSH, 1.0, "-110", day.minusDays(it + 1L).toString(),
+            )
+        })
+    }
+
     // Deliberately include winning, losing, tied and ungraded weeks.
     val forms = mapOf(
-        "a1" to listOf(1, 2, -1, 0, 2, -1, 3),
-        "a2" to listOf(1, -2, 1, -2, 1, -1, -2),
-        "a3" to listOf(1, 1, -2, 3, -1, -1, -1),
-        "a4" to listOf(1, -1, 1, 0, 1, -1, 1),
-        "a5" to listOf(1, -1, 2, 2, -1, 1, 2),
+        "visual-a1" to listOf(1, 2, -1, 0, 2, -1, 3),
+        "visual-a2" to listOf(1, -2, 1, -2, 1, -1, -2),
+        "visual-a3" to listOf(1, 1, -2, 3, -1, -1, -1),
+        "visual-a4" to listOf(1, -1, 1, 0, 1, -1, 1),
+        "visual-a5" to listOf(1, -1, 2, 2, -1, 1, 2),
     ).mapValues { (_, deltas) ->
         AgentForm(deltas.map { AgentDay(wins = maxOf(it, 0), losses = maxOf(-it, 0)) })
     }
@@ -99,6 +117,24 @@ internal object VisualFixtures {
             ),
         )
     }
+
+    /** The two open tickets the iOS roster fixture shows under Line Hawk. */
+    val rosterPicks: List<com.wagerproof.core.models.AgentPick>
+        get() {
+            val today = com.wagerproof.core.stores.homefeed.HomeFeedFormat.dateKey(java.time.Instant.now())
+            fun pick(id: String, sport: AgentSport, matchup: String, type: String, selection: String, odds: String, units: Double, factors: List<String>) =
+                com.wagerproof.core.models.AgentPick(
+                    id = id, avatarId = "visual-a1", gameId = id, sport = sport, matchup = matchup, gameDate = today, betType = type,
+                    pickSelection = selection, odds = odds, units = units, confidence = 4, reasoningText = "", keyFactors = factors,
+                    createdAt = java.time.Instant.now().toString(),
+                )
+            return listOf(
+                pick("p0", AgentSport.NBA, "Boston Celtics @ Miami Heat", "spread", "Celtics -3.5", "-110", 1.5,
+                    listOf("Model spread edge: 1.8 points", "Boston covered 7 of its last 10 games", "Fair spread: Boston −5.3")),
+                pick("p1", AgentSport.NFL, "Buffalo Bills @ Kansas City Chiefs", "total", "Over 47.5", "-105", 1.0,
+                    listOf("Model total: 50.2 vs 47.5 market", "The over hit in 7 of 10 meetings")),
+            )
+        }
 
     val nfl: NFLPrediction = WagerproofJson.decodeFromString(
         """{
@@ -149,10 +185,12 @@ internal object VisualFixtures {
         id = "visual-mlb", gamePk = 9003, officialDate = "2027-06-12", gameTimeEt = "7:05 PM",
         awayTeamName = "New York Yankees", homeTeamName = "Boston Red Sox",
         awayTeam = "New York Yankees", homeTeam = "Boston Red Sox",
-        awayAbbr = "NYY", homeAbbr = "BOS", awayMl = 105, homeMl = -120,
-        awaySpread = 1.5, homeSpread = -1.5, totalLine = 8.5,
-        mlHomeWinProb = 0.58, mlAwayWinProb = 0.42, homeMlEdgePct = 5.2,
-        ouEdge = 1.1, ouDirection = "OVER", ouFairTotal = 9.6, ouStrongSignal = true,
+        awayAbbr = "NYY", homeAbbr = "BOS", awayMl = -130, homeMl = 110,
+        awaySpread = -1.5, homeSpread = 1.5, totalLine = 8.5,
+        // Same numbers as iOS InsightWidgetFixtures.game.
+        mlHomeWinProb = 0.44, mlAwayWinProb = 0.56, homeMlEdgePct = -4.0, awayMlEdgePct = 3.2,
+        ouEdge = 4.1, ouDirection = "OVER", ouFairTotal = 9.2,
+        f5HomeMl = 120, f5AwayMl = -140, f5FairTotal = 5.1, f5TotalLine = 4.5, f5OuEdge = 5.0, f5HomeWinProb = 0.42, f5AwayWinProb = 0.58,
         homeSpName = "Garrett Crochet", awaySpName = "Gerrit Cole",
         homeSpConfirmed = true, awaySpConfirmed = true,
         temperatureF = 72.0, windSpeedMph = 8.0, sky = "Clear", venueName = "Fenway Park",

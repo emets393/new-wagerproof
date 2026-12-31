@@ -778,25 +778,36 @@ class HomeFeedBuilder(private val input: Input) {
 
     private fun attachAgents(rows: LinkedHashMap<String, HomePick>) {
         val agents = input.agents.associate { row ->
-            row.agent.id.lowercase() to HomePick.AgentRef(row.agent.id, row.agent.name, row.agent.avatarColor, row.agent.spriteIndex)
+            row.agent.id.lowercase() to HomePick.AgentRef(
+                row.agent.id, row.agent.name, row.agent.avatarColor, row.agent.spriteIndex, streak = row.performance?.currentStreak ?: 0,
+            )
         }
 
         fun attach(agent: HomePick.AgentRef, id: String, odds: Int?) {
             val pick = rows[id] ?: return
             // Recorded ticket odds only fill an exact match without a live quote.
             if (pick.agents.none { it.id == agent.id }) {
-                rows[id] = pick.copy(agents = pick.agents + agent, price = pick.price ?: odds)
+                val told = agent.copy(insights = AgentInsight.options(pick.title, agent.factors, agent.explanation))
+                rows[id] = pick.copy(agents = pick.agents + told, price = pick.price ?: odds)
             }
         }
 
+        val topics = mutableMapOf<String, MutableSet<String>>()
         for (pick in input.agentPicks) {
             if (pick.result != AgentPick.PickResultStatus.PENDING) continue
-            val agent = agents[pick.avatarId.lowercase()]?.copy(
-                confidence = pick.confidence.takeIf { it in 1..5 },
-                rationale = pick.keyFactors?.firstOrNull { it.isNotBlank() } ?: pick.reasoningText.takeIf { it.isNotBlank() },
-            ) ?: continue
+            val owner = agents[pick.avatarId.lowercase()] ?: continue
             val sport = Sport.entries.firstOrNull { it.name == pick.sport.raw } ?: continue
             val game = games[HomeFeedStore.gameKey(sport, pick.gameId)]?.takeIf(::isUpcoming) ?: continue
+            val group = listOf(game.id, sport.name, pick.betType, pick.period, pick.pickSelection.lowercase()).joinToString("|")
+            val used = topics.getOrPut(group) { mutableSetOf() }
+            val fact = com.wagerproof.core.models.PickReasoning.of(pick, owner.name).commentary(used)
+            val rationale = fact ?: (pick.keyFactors.orEmpty() + pick.reasoningText).firstOrNull {
+                it.isNotBlank() && used.add(it.trim().lowercase())
+            }
+            val agent = owner.copy(
+                confidence = pick.confidence.takeIf { it in 1..5 }, rationale = rationale,
+                factors = pick.keyFactors.orEmpty().map(String::trim).filter(String::isNotEmpty), explanation = pick.reasoningText.trim(),
+            )
             val confidence = Reason(agent.name, "${pick.confidence}/5 confidence")
             val odds = pick.odds?.replace("−", "-")?.trim()?.removePrefix("+")?.toIntOrNull()
 
@@ -826,12 +837,39 @@ class HomeFeedBuilder(private val input: Input) {
             if (pick.pickSelection.isBlank()) continue
             val market = parsed?.market ?: if (pick.betType == "team_total") Market.TOTAL else Market.entries.firstOrNull { it.raw == pick.betType } ?: continue
             val side = parsed?.side ?: looseSide(pick.pickSelection, game) ?: continue
+            val title = parsed?.let { title(it, game) } ?: HomeFeedFormat.periodTitle(pick.pickSelection, pick.period)
             val row = gamePick(
-                game, market, side, parsed?.line, parsed?.let { title(it, game) } ?: pick.pickSelection, odds, Scale.MINIMUM, listOf(confidence),
-                idSuffix = if (parsed == null) "|${HomeFeedFormat.fold(pick.pickSelection)}" else "",
+                game, market, side, parsed?.line, title, odds, Scale.MINIMUM, listOf(confidence),
+                idSuffix = if (parsed == null) "|${HomeFeedFormat.fold(title)}" else "",
             )
             rows.putIfAbsent(row.id, row)
             attach(agent, row.id, odds)
+        }
+        attachOpponents(rows)
+    }
+
+    /**
+     * Only compares exact, full-game markets. Loose period and team-total titles and
+     * alternate lines can both win, even with opposite directions.
+     */
+    private fun attachOpponents(rows: LinkedHashMap<String, HomePick>) {
+        val picked = rows.values.filter { it.agents.isNotEmpty() && it.side != Side.UNDECIDED }
+        for (row in picked) {
+            if (row.prop == null && row.id != "${row.gameKey}|${row.market.raw}|${row.side.raw}") continue
+            if (row.market != Market.MONEYLINE && row.line == null) continue
+            val opposite = when (row.side) {
+                Side.AWAY -> Side.HOME
+                Side.HOME -> Side.AWAY
+                Side.OVER -> Side.UNDER
+                else -> Side.OVER
+            }
+            val peer = picked.firstOrNull {
+                it.gameKey == row.gameKey && it.market == row.market && it.side == opposite &&
+                    it.prop?.playerId == row.prop?.playerId && it.prop?.marketKey == row.prop?.marketKey &&
+                    (it.prop != null || it.id == "${it.gameKey}|${it.market.raw}|${it.side.raw}") &&
+                    (row.market == Market.MONEYLINE || it.line == if (row.market == Market.SPREAD) row.line?.let { line -> 0.0 - line } else row.line)
+            } ?: continue
+            rows[row.id] = row.copy(agents = row.agents.map { me -> me.copy(opponents = peer.agents.filter { it.id != me.id }.map { it.peer }) })
         }
     }
 
@@ -962,7 +1000,7 @@ class HomeFeedBuilder(private val input: Input) {
         /** "Celtics", "Trail Blazers". Schools and unknown names stay as they are. */
         internal fun shortName(team: Team, sport: Sport): String = nickname(team.name, sport) ?: team.name
 
-        internal fun nickname(name: String, sport: Sport): String? = when (sport) {
+        fun nickname(name: String, sport: Sport): String? = when (sport) {
             Sport.nfl -> NFLTeams.nickname(name)
             Sport.nba -> NBA_NICKNAMES.firstOrNull { name == it || name.endsWith(" $it") }
             Sport.mlb -> MLB_NICKNAMES.firstOrNull { name == it || name.endsWith(" $it") }

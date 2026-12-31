@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wagerproof.app.features.agents.components.AgentGradeButton
+import com.wagerproof.app.features.agents.components.AgentGradeStamp
 import com.wagerproof.app.features.agents.medals.AgentMedalShelf
 import com.wagerproof.app.features.agents.components.AgentDetailHero
 import com.wagerproof.app.features.agents.components.AgentDetailTabs
@@ -207,7 +208,11 @@ internal fun AgentDetailScaffold(
                     AgentDetailHero(
                         agent, store.snapshot?.performance, accent, canSeePicks, activity = action, celebrate = celebrate,
                         collapse = collapse, large = large, message = message?.takeIf { tab == DetailTab.Picks },
-                        grade = { if (canSeePicks) AgentGradeButton(store.snapshot?.performance) },
+                        // The breakdown spells out net units, which stay locked, so only the letter shows.
+                        grade = {
+                            if (canSeePicks) AgentGradeButton(store.snapshot?.performance)
+                            else AgentGradeStamp(store.snapshot?.performance, size = 32.dp)
+                        },
                         status = status, controls = controls,
                     )
                 }

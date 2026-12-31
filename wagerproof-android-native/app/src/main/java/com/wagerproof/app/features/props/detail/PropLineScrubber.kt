@@ -14,12 +14,10 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -27,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.wagerproof.app.features.components.PillSlider
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.PropLineScale
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
@@ -53,17 +52,13 @@ internal fun PropLineScrubber(label: String, scale: PropLineScale, selected: Dou
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         StepButton(Icons.Rounded.Remove, "Decrease $label line", index > 0) { select(index - 1) }
-        Slider(
+        PillSlider(
             value = index.toFloat(),
             onValueChange = { select(it.roundToInt()) },
             valueRange = 0f..lines.lastIndex.toFloat(),
             steps = lines.size - 2,
-            // A tick for each of up to 301 lines would paint over the track.
-            colors = SliderDefaults.colors(
-                thumbColor = AppColors.appWin, activeTrackColor = AppColors.appWin, inactiveTrackColor = AppColors.appBorderStrong,
-                activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
-            ),
-            modifier = Modifier.weight(1f).semantics {
+            tint = AppColors.appWin,
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics {
                 contentDescription = "$label line"
                 stateDescription = HomeFeedFormat.number(lines[index])
             },

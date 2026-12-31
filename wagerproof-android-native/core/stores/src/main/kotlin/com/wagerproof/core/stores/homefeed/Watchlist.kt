@@ -13,6 +13,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@Serializable
+data class SavedTeam(val name: String, val abbr: String, val logo: String? = null) {
+    companion object {
+        fun of(team: HomePick.Team) = SavedTeam(team.name, team.abbr, team.logoUrl)
+    }
+}
+
 /** Keep the original quote and exact bet offline. An agent and a feed row can represent the same leg. */
 @Serializable
 data class SavedPick(
@@ -34,6 +41,9 @@ data class SavedPick(
     /** Saved as one item. Leg prices are references, never a joint quote. Older saves lack this field. */
     val sameGame: SameGameTicket? = null,
     val periodMarket: String? = null,
+    /** For the team badges. Saves made before this field have none. */
+    val away: SavedTeam? = null,
+    val home: SavedTeam? = null,
 ) {
     val id: String get() = sameGame?.id(game) ?: when (market) {
         "custom" -> "$game|custom|${HomeFeedFormat.fold(title)}"
@@ -94,6 +104,7 @@ data class SavedPick(
         fun sameGame(
             sport: GamesStore.Sport, gameId: String, date: String, time: String?,
             away: String, home: String, legs: List<SameGameLeg>, book: String? = null, now: Instant = Instant.now(),
+            awayTeam: SavedTeam? = null, homeTeam: SavedTeam? = null,
         ): SavedPick? {
             val ticket = SameGameTicket.of(gameId, legs, book) ?: return null
             if (away.isBlank() || home.isBlank() || away.equals(home, ignoreCase = true)) return null
@@ -103,7 +114,7 @@ data class SavedPick(
             if (HomeFeedFormat.day(day) == null || start == null && day == HomeFeedFormat.dateKey(now)) return null
             return SavedPick(
                 HomeFeedStore.gameKey(sport, gameId), sport.label, "Same Game Parlay", "$away @ $home", "custom", "undecided",
-                null, null, day, start?.toEpochMilli(), null, sameGame = ticket,
+                null, null, day, start?.toEpochMilli(), null, sameGame = ticket, away = awayTeam, home = homeTeam,
             )
         }
 
@@ -115,6 +126,7 @@ data class SavedPick(
         fun matchup(
             sport: GamesStore.Sport, gameId: String, date: String, time: String?, away: String, home: String,
             market: HomePick.Market, side: HomePick.Side, line: Double?, title: String, odds: Int?, qualifier: String? = null,
+            awayTeam: SavedTeam? = null, homeTeam: SavedTeam? = null,
         ): SavedPick? {
             val moneyline = market == HomePick.Market.MONEYLINE
             val start = HomeFeedFormat.instant(time)
@@ -127,6 +139,7 @@ data class SavedPick(
                 if (qualifier == null) market.raw else "custom", side.raw, line.takeUnless { moneyline }, null,
                 day, start?.toEpochMilli(), price, quotedAt = price?.let { System.currentTimeMillis() },
                 periodMarket = market.raw.takeIf { qualifier == "1st Half" || qualifier == "1H" },
+                away = awayTeam, home = homeTeam,
             )
         }
 
@@ -151,6 +164,7 @@ data class SavedPick(
                 game?.gameKey ?: HomeFeedStore.gameKey(sport, gameId), sport.label, "$player · $label $direction", game?.matchup ?: matchup,
                 "prop", side.raw, line.takeUnless { touchdown }, "${HomeFeedFormat.fold(player)}|$market",
                 day, start?.toEpochMilli(), price, quotedAt = price?.let { System.currentTimeMillis() },
+                away = game?.away?.let(SavedTeam::of), home = game?.home?.let(SavedTeam::of),
             )
         }
 
@@ -163,6 +177,7 @@ data class SavedPick(
                 if (td && p.side != HomePick.Side.UNDER) "over" else p.side.raw,
                 p.line.takeUnless { td || custom || p.market == HomePick.Market.MONEYLINE }, key,
                 p.dateKey, p.startsAt?.toEpochMilli(), valid(p.price), quotedAt = quotedAt,
+                away = SavedTeam.of(p.away), home = SavedTeam.of(p.home),
             )
         }
 
@@ -184,6 +199,7 @@ data class SavedPick(
         private fun ticket(p: AgentPick, feed: List<HomePick>): SavedPick? {
             val sport = GamesStore.Sport.entries.firstOrNull { it.name == p.sport.raw } ?: return null
             if (p.gameId.isBlank()) return null
+            val selection = HomeFeedFormat.periodTitle(p.pickSelection, p.period)
             val game = HomeFeedStore.gameKey(sport, p.gameId)
             val rows = feed.filter { it.gameKey == game }
             val row = rows.firstOrNull()
@@ -196,7 +212,7 @@ data class SavedPick(
                 else -> t
             }
             val full = p.period.isNullOrBlank() || p.period.equals("full", true)
-            val parsed = if (full) HomeFeedBuilder.parse(p.pickSelection, type, away, home, sport) else null
+            val parsed = if (full) HomeFeedBuilder.parse(selection, type, away, home, sport) else null
             val td = p.propMarket == "player_anytime_td"
             val direction = p.propDirection.orEmpty().lowercase()
             val propSide = when {
@@ -208,10 +224,11 @@ data class SavedPick(
             val key = if (full && propSide != null && !p.propPlayer.isNullOrBlank() && !p.propMarket.isNullOrBlank())
                 "${HomeFeedFormat.fold(p.propPlayer.orEmpty())}|${p.propMarket}" else null
             val saved = SavedPick(
-                game, sport.label, p.pickSelection, p.matchup, if (key != null) "prop" else parsed?.market?.raw ?: "custom",
+                game, sport.label, selection, p.matchup, if (key != null) "prop" else parsed?.market?.raw ?: "custom",
                 if (key != null) requireNotNull(propSide) else parsed?.side?.raw ?: "custom",
                 if (key != null && !td) p.propLine else parsed?.line, key, row?.dateKey ?: p.gameDate.take(10),
                 row?.startsAt?.toEpochMilli(), parsePrice(p.odds), quotedAt = HomeFeedFormat.instant(p.createdAt)?.toEpochMilli(),
+                away = SavedTeam.of(away), home = SavedTeam.of(home),
             )
             return rows.firstOrNull { from(it, null).id == saved.id && valid(it.price) != null }
                 ?.let { from(it, null) } ?: saved
@@ -309,30 +326,37 @@ fun ParlayTicket.sameGameLegs(gameId: String, sourceId: String, awayCode: String
     }
 }
 
-/** One leg per matchup. Same-game odds require a book's correlated quote. */
-class WatchlistEstimate(val picks: List<SavedPick>) {
-    private val counted = picks.filter { it.eligible && !it.excluded }.groupBy { it.selectionGroup }.values.map { group ->
+/**
+ * Selection is separate from pricing. Two counted picks from one game have no combined
+ * price here, because only a sportsbook can price that correlation.
+ * [quotedIds] are picks saved without a price that a sportsbook now quotes.
+ */
+class WatchlistEstimate(val picks: List<SavedPick>, quotedIds: Set<String> = emptySet()) {
+    val selectable: Set<String> = picks.filter { it.eligible || it.id in quotedIds }.mapTo(mutableSetOf()) { it.id }
+    private val counted = picks.filter { it.id in selectable && !it.excluded }.groupBy { it.selectionGroup }.values.map { group ->
         group.firstOrNull { it.chosen } ?: group.reduce { a, b -> if (b.covers(a)) b else a }
     }
     val ids = counted.mapTo(mutableSetOf()) { it.id }
-    private val decimal = counted.fold(1.0) { product, p ->
-        val price = requireNotNull(p.price)
-        product * (1.0 + if (price > 0) price / 100.0 else -100.0 / price)
-    }
-    val odds = if (ids.isEmpty()) null else
-        (if (decimal >= 2) (decimal - 1) * 100 else -100 / (decimal - 1)).coerceIn(-1e9, 1e9).roundToInt()
+    val sameGame = counted.distinctBy { it.game }.size < counted.size
+    private val decimal: Double? = counted.mapNotNull { SavedPick.valid(it.price) }
+        .takeIf { !sameGame && it.isNotEmpty() && it.size == counted.size }
+        ?.fold(1.0) { product, price -> product * (1.0 + if (price > 0) price / 100.0 else -100.0 / price) }
+    val odds: Int? = decimal?.let { (if (it >= 2) (it - 1) * 100 else -100 / (it - 1)).coerceIn(-1e9, 1e9).roundToInt() }
     val chance: String get() = when {
+        decimal == null -> "—"
         decimal > 1000 -> "under 0.1%"
         1 / decimal > .99 -> "over 99%"
         else -> String.format(Locale.US, if (decimal > 10) "%.1f%%" else "%.0f%%", 100 / decimal)
     }
-    fun profit(wager: Int) = wager * (decimal - 1)
+    fun profit(wager: Int): Double? = decimal?.let { wager * (it - 1) }
 
-    fun share(wager: Int) = buildString {
+    /** [lineChanges] is each pick's current line at the chosen book, where it differs from the saved one. */
+    fun share(wager: Int, priceSource: String = "saved prices", lineChanges: Map<String, String> = emptyMap()) = buildString {
         appendLine("WagerProof Watchlist")
         val (legs, other) = picks.partition { it.id in ids }
         fun entry(p: SavedPick) {
             append(p.title)
+            lineChanges[p.id]?.let { append(" → now $it") }
             p.price?.let { append(" (${HomeFeedFormat.price(it)})") }
             appendLine()
             appendLine("   ${p.matchup} · ${p.sport} · ${p.timeLabel}")
@@ -341,17 +365,26 @@ class WatchlistEstimate(val picks: List<SavedPick>) {
                 appendLine("   Individual prices${ticket.book?.let { " at $it" }.orEmpty()}. No combined quote.")
             }
         }
+        if (legs.isNotEmpty()) appendLine()
         legs.forEachIndexed { i, p -> append("${i + 1}. "); entry(p) }
-        odds?.let {
-            appendLine("${if (legs.size == 1) "Odds" else "Combined odds"} ${HomeFeedFormat.price(it)} (estimate)")
-            appendLine("${money(wager.toDouble())} to win ${money(profit(wager))} · $chance implied chance")
+        val profit = profit(wager)
+        if (odds != null && profit != null) {
+            appendLine()
+            appendLine("${if (legs.size == 1) "Odds" else "Combined odds"}: ${HomeFeedFormat.price(odds)} (estimate)")
+            appendLine("${money(wager.toDouble())} to win ${money(profit)}")
+            appendLine("Implied chance: $chance")
+        } else if (legs.isNotEmpty()) {
+            appendLine()
+            appendLine("Check the sportsbook for eligibility and combined odds.")
         }
         if (other.isNotEmpty()) {
-            appendLine(if (legs.isEmpty()) "Saved picks" else "Also saved, excluded from the estimate")
+            appendLine()
+            appendLine(if (legs.isEmpty()) "Saved picks:" else if (odds == null) "Also saved:" else "Also saved, not in these odds:")
             other.forEach { append("• "); entry(it) }
         }
-        append(if (legs.isEmpty()) "Check current prices at your sportsbook." else "Estimates use saved prices. Check current prices at your sportsbook.")
-    }
+        if (legs.isEmpty()) append("\nCheck current prices at your sportsbook.")
+        else if (odds != null) append("\nWorked out from $priceSource. Not a sportsbook quote or a prediction. Check current prices at your sportsbook.")
+    }.trimEnd()
 
     companion object {
         val stops = listOf(1,2,5,10,15,20,25,30,40,50,75,100,150,200,250,300,400,500,750,1000)

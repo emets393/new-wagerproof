@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,7 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.wagerproof.app.features.agents.components.AgentPickFocusView
-import com.wagerproof.app.features.agents.components.PickTeamAvatar
+import com.wagerproof.app.features.agents.components.AgentSlateCard
 import com.wagerproof.app.features.agents.components.PickTicketFormat
 import com.wagerproof.app.features.paywall.isReduceMotionEnabled
 import com.wagerproof.app.features.agents.components.TicketInfoButton
@@ -180,20 +178,17 @@ internal fun RosterPicks(
                     }
                     val prop = remember(item, openProp) { if (openProp == null) null else PlayerPropRoute.of(item) }
                     val openTicket = { onOpen(RosterTicket(agent, items, index)) }
-                    Row(
-                        Modifier.width(card).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(AppColors.appSurfaceMuted),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RosterTicketCard(
+                    val open = { if (prop == null) openTicket() else openProp?.invoke(prop); Unit }
+                    val action = Modifier
+                        .clickable(role = Role.Button, onClickLabel = if (prop == null) "Open pick" else "Open player prop", onClick = open)
+                        .semantics { stateDescription = "${index + 1} of ${items.size}" }
+                    when (item) {
+                        is AgentBetItem.Pick -> RosterPickCard(item, accent, visible, prop?.let { openTicket }, action, Modifier.width(card))
+                        is AgentBetItem.Parlay -> RosterParlayCard(
                             item, accent, today, visible,
-                            Modifier.weight(1f).fillMaxHeight()
-                                .clickable(role = Role.Button, onClickLabel = if (prop == null) "Open pick" else "Open player prop") {
-                                    if (prop == null) openTicket() else openProp?.invoke(prop)
-                                }
-                                .semantics { stateDescription = "${index + 1} of ${items.size}" }
-                                .padding(start = 12.dp, end = if (prop == null) 12.dp else 0.dp, top = 10.dp, bottom = 10.dp),
+                            Modifier.width(card).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(AppColors.appSurfaceMuted)
+                                .then(action).padding(horizontal = 12.dp, vertical = 10.dp),
                         )
-                        if (prop != null) TicketInfoButton(openTicket)
                     }
                 }
             }
@@ -201,23 +196,45 @@ internal fun RosterPicks(
     }
 }
 
+/** The pick on its card, with the agent's own reasons below it. */
 @Composable
-private fun RosterTicketCard(item: AgentBetItem, accent: Color, today: String, isActive: Boolean, modifier: Modifier) {
+private fun RosterPickCard(
+    item: AgentBetItem.Pick,
+    accent: Color,
+    isActive: Boolean,
+    /** Set when the card opens the live prop, so the agent's ticket needs its own button. */
+    onTicket: (() -> Unit)?,
+    action: Modifier,
+    modifier: Modifier,
+) {
+    val reasons = remember(item) { rosterReasons(item) }
+    val lines = if (LocalDensity.current.fontScale >= 1.6f) 4 else 2
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(19.dp)).then(action), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AgentSlateCard(item.pick, accent, Modifier.fillMaxWidth())
+            if (reasons.isNotEmpty()) RosterReasonLine(reasons, item.id, isActive, lines, Modifier.padding(horizontal = 8.dp))
+        }
+        if (onTicket != null) TicketInfoButton(onTicket)
+    }
+}
+
+@Composable
+private fun RosterParlayCard(item: AgentBetItem.Parlay, accent: Color, today: String, isActive: Boolean, modifier: Modifier) {
     // At the largest type sizes the figure, the pick and the price stack instead of sharing a line.
     val stacked = LocalDensity.current.fontScale >= 1.6f
     val reasons = remember(item) { rosterReasons(item) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (stacked) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                TicketFigure(item, accent)
-                TicketSelection(item, today)
-                TicketPrice(item, Alignment.Start)
+                ParlayFigure(accent)
+                ParlaySelection(item, today)
+                ParlayPrice(item, Alignment.Start)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                TicketFigure(item, accent)
-                TicketSelection(item, today, Modifier.weight(1f))
-                TicketPrice(item, Alignment.End)
+                ParlayFigure(accent)
+                ParlaySelection(item, today, Modifier.weight(1f))
+                ParlayPrice(item, Alignment.End)
             }
         }
         if (reasons.isNotEmpty()) {
@@ -226,78 +243,38 @@ private fun RosterTicketCard(item: AgentBetItem, accent: Color, today: String, i
     }
 }
 
-/** Away badge above, home badge below and to the right. A parlay shows a stack. */
 @Composable
-private fun TicketFigure(item: AgentBetItem, accent: Color) {
-    // The matchup is spelled out beside it.
-    Box(Modifier.size(width = 43.dp, height = 47.dp).clearAndSetSemantics {}) {
-        when (item) {
-            is AgentBetItem.Parlay -> Box(
-                Modifier.size(43.dp).background(accent.copy(alpha = 0.11f), CircleShape).align(Alignment.Center),
-                contentAlignment = Alignment.Center,
-            ) { Icon(AppIcon.RECTANGLE_STACK_FILL.imageVector, null, tint = accent, modifier = Modifier.size(22.dp)) }
-            is AgentBetItem.Pick -> {
-                val teams = PickTicketFormat.splitMatchup(item.pick.matchup)
-                if (teams.size == 2) {
-                    PickTeamAvatar(PickTicketFormat.teamVisual(teams[0], item.pick.sport), 29.dp)
-                    // The ring keeps the two badges apart where they overlap.
-                    Box(Modifier.offset(x = 12.5.dp, y = 16.5.dp).background(AppColors.appSurfaceMuted, CircleShape).padding(1.5.dp)) {
-                        PickTeamAvatar(PickTicketFormat.teamVisual(teams[1], item.pick.sport), 29.dp)
-                    }
-                } else {
-                    Icon(item.pick.sport.iconVector(), null, tint = accent, modifier = Modifier.size(26.dp).align(Alignment.Center))
-                }
-            }
-        }
-    }
+private fun ParlayFigure(accent: Color) {
+    Box(
+        Modifier.size(43.dp).background(accent.copy(alpha = 0.11f), CircleShape).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) { Icon(AppIcon.RECTANGLE_STACK_FILL.imageVector, null, tint = accent, modifier = Modifier.size(22.dp)) }
 }
 
 @Composable
-private fun TicketSelection(item: AgentBetItem, today: String, modifier: Modifier = Modifier) {
-    val title: String
-    val details: List<String>
-    val mark: TicketMark?
-    when (item) {
-        is AgentBetItem.Pick -> {
-            val teams = PickTicketFormat.splitMatchup(item.pick.matchup)
-            val matchup = if (teams.size != 2) item.pick.matchup
-                else teams.joinToString(" @ ") { PickTicketFormat.teamCode(it, item.pick.sport) }
-            title = item.pick.pickSelection
-            details = listOf(matchup, item.pick.sport.label)
-            mark = ticketMark(item.pick)
-        }
-        is AgentBetItem.Parlay -> {
-            title = "${item.parlay.displayLegsCount}-leg ${if (item.parlay.isWeekly) "weekly " else ""}parlay"
-            details = listOf(item.parlay.legs.joinToString(", ") { it.pickSelection })
-            mark = null
-        }
-    }
+private fun ParlaySelection(item: AgentBetItem.Parlay, today: String, modifier: Modifier = Modifier) {
+    val parlay = item.parlay
     val date = item.gameDate.takeIf { it.isNotEmpty() && it != today }?.let { key ->
         val label = ticketDay(key, today)
-        if (item is AgentBetItem.Parlay && item.parlay.isWeekly) "Through $label" else label
+        if (parlay.isWeekly) "Through $label" else label
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            mark?.let { TicketMarkBadge(it, Modifier.padding(top = 2.dp)) }
-            // The price or total is often the last word of a long team name, so it is never cut.
-            Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = AppColors.appTextPrimary)
-        }
         Text(
-            (details + listOfNotNull(date)).filter { it.isNotEmpty() }.joinToString(" · "), fontSize = 12.sp, lineHeight = 16.sp,
-            color = AppColors.appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            "${parlay.displayLegsCount}-leg ${if (parlay.isWeekly) "weekly " else ""}parlay",
+            fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = AppColors.appTextPrimary,
+        )
+        Text(
+            listOfNotNull(parlay.legs.joinToString(", ") { it.pickSelection }, date).filter { it.isNotEmpty() }.joinToString(" · "),
+            fontSize = 12.sp, lineHeight = 16.sp, color = AppColors.appTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
 @Composable
-private fun TicketPrice(item: AgentBetItem, alignment: Alignment.Horizontal) {
-    val odds = when (item) {
-        is AgentBetItem.Pick -> item.pick.odds
-        is AgentBetItem.Parlay -> item.parlay.combinedOdds
-    }
+private fun ParlayPrice(item: AgentBetItem.Parlay, alignment: Alignment.Horizontal) {
     // Rails only hold open tickets, so there is never a result to show here.
     Column(horizontalAlignment = alignment, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(odds ?: "—", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = AppColors.appTextPrimary, style = Tabular)
+        Text(item.parlay.combinedOdds ?: "—", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = AppColors.appTextPrimary, style = Tabular)
         Text(PickTicketFormat.units(item.units), fontSize = 12.sp, color = AppColors.appTextSecondary, style = Tabular)
     }
 }
@@ -340,34 +317,6 @@ internal fun ticketMark(pick: AgentPick): TicketMark? {
         "spread" in bet || "run line" in bet || "runline" in bet -> TicketMark.SPREAD
         "total" in bet || "over" in bet || "under" in bet -> side
         else -> null
-    }
-}
-
-@Composable
-private fun TicketMarkBadge(mark: TicketMark, modifier: Modifier = Modifier) {
-    val isArrow = mark == TicketMark.OVER || mark == TicketMark.UNDER
-    val tint = when (mark) {
-        TicketMark.OVER -> AppColors.appPrimary
-        TicketMark.UNDER -> AppColors.appAccentAmber
-        TicketMark.MONEYLINE -> AppColors.appAccentPurple
-        TicketMark.SPREAD -> AppColors.appAccentBlue
-        TicketMark.LINE, TicketMark.TOUCHDOWN -> AppColors.appTextSecondary
-    }
-    val shape = RoundedCornerShape(5.dp)
-    Box(
-        modifier.size(width = if (isArrow) 18.dp else 26.dp, height = if (isArrow) 18.dp else 17.dp)
-            .background(tint.copy(alpha = 0.14f), shape).border(0.5.dp, tint.copy(alpha = 0.28f), shape)
-            // The selection beside it already says the side in words.
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        if (isArrow) {
-            val icon = if (mark == TicketMark.OVER) AppIcon.ARROW_UP else AppIcon.ARROW_DOWN
-            Icon(icon.imageVector, null, tint = tint, modifier = Modifier.size(13.dp))
-        } else {
-            val size = if (mark == TicketMark.SPREAD) 14.sp else 10.sp
-            Text(mark.text, color = tint, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold)
-        }
     }
 }
 

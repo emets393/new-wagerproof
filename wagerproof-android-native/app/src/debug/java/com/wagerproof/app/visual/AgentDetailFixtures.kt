@@ -17,7 +17,7 @@ import java.time.LocalDate
 /** Offline owner, public and in-flight views of the same account-independent sample. */
 internal fun seedAgentDetail(graph: AppGraph, public: Boolean, working: Boolean, empty: Boolean, firstRun: Boolean = false, rosterId: String? = null) {
     val id = rosterId ?: if (public) "visual-public-agent" else "visual-owner-agent"
-    val base = VisualFixtures.agents.first { rosterId == null || it.id == rosterId.removePrefix("visual-") }
+    val base = VisualFixtures.agents.first { rosterId == null || it.id == rosterId }
     val today = LocalDate.now(java.time.ZoneId.of("America/New_York"))
     val source = base.agent.copy(
         id = id, spriteIndexOverride = base.agent.spriteIndex,
@@ -79,7 +79,7 @@ internal fun seedAgentDetail(graph: AppGraph, public: Boolean, working: Boolean,
     val snapshot = AgentDetailSnapshot(
         agent = source,
         performance = if (firstRun) null else base.performance?.copy(
-            avatarId = id, winRate = if (decisions > 0) wins.toDouble() / decisions else null, currentStreak = 1, lastCalculatedAt = "${today}T13:00:00Z",
+            avatarId = id, winRate = if (decisions > 0) wins.toDouble() / decisions else null, currentStreak = base.performance?.currentStreak ?: 0, lastCalculatedAt = "${today}T13:00:00Z",
         ),
         todaysPicks = if (showPicks) singles else emptyList(),
         todaysParlays = if (showPicks) listOf(parlay) else emptyList(),

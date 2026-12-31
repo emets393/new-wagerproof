@@ -36,7 +36,7 @@ class NFLGameCardSlatePicksTest {
         val slate = nflSlatePicks(NFLPrediction(), rows)
 
         assertEquals(false, slate.totalIsOver)
-        assertEquals("O/U UNDER 43.5", slate.totalLabel)
+        assertEquals("UNDER 43.5", slate.totalLabel)
         assertEquals("-2.5", slate.spreadLabel)
     }
 

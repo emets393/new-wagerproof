@@ -672,6 +672,7 @@ object ParlayGodEngine {
                         subject = name,
                         teamAbbr = teamAbbr,
                         playerId = row.playerId,
+                        fullPlayerName = row.playerName,
                         betText = propBetText(row.market, line, over),
                         odds = price,
                         evidence = evidence,
@@ -796,6 +797,7 @@ object ParlayGodEngine {
                         streakN = n,
                         marketKey = market.market,
                         propPlayerId = player.playerId ?: player.playerName,
+                        fullPlayerName = player.playerName,
                         propLine = line,
                         propOver = over,
                     )

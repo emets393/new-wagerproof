@@ -155,6 +155,7 @@ data class ParlayLeg(
     val propOver: Boolean? = null,
     /** Spread for the backed team, or the total. Null for a moneyline. */
     val teamLine: Double? = null,
+    val fullPlayerName: String? = null,
 ) {
     enum class Kind(val raw: String) { TEAM("team"), PROP("prop") }
 

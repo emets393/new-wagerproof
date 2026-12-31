@@ -24,6 +24,8 @@ object ToolRouter {
             com.wagerproof.app.features.paywall.TieredAccessGate(com.wagerproof.core.models.SubscriptionTier.PREMIUM, "Advanced Research") {
                 when (category) {
                     OutliersStore.Category.ncaabAccuracy -> NCAABModelAccuracyView(modifier)
+                    OutliersStore.Category.nflRegression -> com.wagerproof.app.features.analytics.FootballReportScreen("nfl", modifier)
+                    OutliersStore.Category.cfbRegression -> com.wagerproof.app.features.analytics.FootballReportScreen("cfb", modifier)
                     OutliersStore.Category.mlbRegression -> MlbRegressionReportScreen(modifier)
                     OutliersStore.Category.mlbHistoricalAnalysis -> HistoricalAnalysisScreen(HistoricalAnalysisSport.MLB, modifier)
                     OutliersStore.Category.nflHistoricalAnalysis -> HistoricalAnalysisScreen(HistoricalAnalysisSport.NFL, modifier)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import java.time.Duration
 import java.time.Instant
@@ -61,6 +63,7 @@ private fun Row(story: StoryListItem, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(storyIcon(story.situation).imageVector, null, tint = AppColors.appPrimary, modifier = Modifier.padding(end = 6.dp).size(16.dp))
             Text(storyLabel(story.situation).uppercase(), color = AppColors.appPrimary, fontSize = 11.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
             ago(story.publishedAt)?.let { Text(it, color = AppColors.appTextSecondary, fontSize = 12.sp) }
@@ -69,23 +72,42 @@ private fun Row(story: StoryListItem, onClick: () -> Unit) {
         story.teaser?.takeIf { it.isNotBlank() }?.let {
             Text(it, color = AppColors.appTextSecondary, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (story.dramaticIntro) Tag("Big play")
-            if (story.hasPicks) Tag("Pick inside")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (story.dramaticIntro) Tag("Big play", AppIcon.BOLT_FILL)
+            if (story.hasPicks) Tag("Pick inside", AppIcon.CHECKMARK_SEAL_FILL)
+            Spacer(Modifier.weight(1f))
+            Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, tint = AppColors.appTextMuted, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 @Composable
-private fun Tag(text: String) {
-    Text(text, color = AppColors.appTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(CircleShape).background(AppColors.appSurfaceMuted).padding(horizontal = 10.dp, vertical = 5.dp))
+private fun Tag(text: String, icon: AppIcon) {
+    Row(
+        Modifier.clip(CircleShape).background(AppColors.appSurfaceMuted).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(icon.imageVector, null, tint = AppColors.appTextPrimary, modifier = Modifier.size(13.dp))
+        Text(text, color = AppColors.appTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private fun storyIcon(situation: String?): AppIcon = when (situation) {
+    "weather" -> AppIcon.WIND
+    "birthday" -> AppIcon.GIFT_FILL
+    "sharp_split", "book_gap" -> AppIcon.DOLLARSIGN_CIRCLE_FILL
+    "prop_streak", "prop_signal", "prop_context", "star_out" -> AppIcon.PERSON
+    "ref_lean" -> AppIcon.FLAG_FILL
+    "team_streak", "team_spot", "owns_opponent" -> AppIcon.FLAME_FILL
+    "hot_signal" -> AppIcon.CHART_LINE_UPTREND
+    else -> AppIcon.BRAIN_HEAD_PROFILE
 }
 
 @Composable
 private fun Note(title: String, body: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 70.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(AppIcon.BOLT_FILL.imageVector, null, tint = AppColors.appPrimary, modifier = Modifier.size(32.dp))
         Text(title, color = AppColors.appTextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
         Text(body, color = AppColors.appTextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
     }

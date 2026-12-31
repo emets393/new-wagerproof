@@ -28,6 +28,7 @@ import com.wagerproof.app.features.agents.AgentTrendChart
 import com.wagerproof.app.features.onboarding.LocalOnboardingPageIsActive
 import com.wagerproof.app.features.onboarding.LocalOnboardingReduceMotion
 import com.wagerproof.app.features.onboarding.OnboardingPageScaffold
+import com.wagerproof.app.features.agents.components.RankLabel
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.services.AgentDay
 import kotlinx.coroutines.delay
@@ -99,12 +100,14 @@ internal fun SampleLeaderboardRow(index: Int, compact: Boolean = false, highligh
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text((index + 1).toString(), color = AppColors.appTextSecondary, fontSize = if (compact) 12.sp else 15.sp)
         AgentMascot(leader.shape, leader.color, if (compact) 34.dp else 46.dp, identity = leader.name, done = highlighted)
         Column(Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            RankLabel(index + 1)
             Text(leader.name, color = if (highlighted) AppColors.appWin else AppColors.appTextPrimary,
-                fontWeight = FontWeight.SemiBold, fontSize = if (compact) 13.sp else 16.sp,
-                maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                fontWeight = FontWeight.Medium, fontSize = if (compact) 13.sp else 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(leader.detail, color = AppColors.appTextSecondary, fontSize = if (compact) 11.sp else 14.sp)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {

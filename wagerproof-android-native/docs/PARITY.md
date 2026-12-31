@@ -7,7 +7,7 @@ have been audited. Backend-dependent launch gates are listed separately below.
 ## December 24 integration branch
 
 - The [unified feed](../../.claude/docs/34_home_feed.md) combines games and props, with the matchup view in the same filter row. It includes the NFL cheat sheet and Spotlight history. Agent faces load in visible rows and react as checks finish.
-- [Watchlist](../../.claude/docs/35_watchlist.md) uses Material swipe actions, per-account local storage, exact-line price matching, one included leg per game, a stake slider and the Android share chooser. Same-game tickets save as one unpriced item. The counted-pick footer opens a sportsbook betslip and uses the same logo chip to change books.
+- [Watchlist](../../.claude/docs/35_watchlist.md) uses Material swipe actions, per-account local storage, exact-line price matching, one included leg per game, a stake slider and the Android share chooser. Its bolt is on Picks, Agents and Outliers. Same-game tickets save as one unpriced item. The counted-pick footer opens a sportsbook betslip and uses the same logo chip to change books.
 - Props opened from Home, links, agent tickets, parlay legs and the Watchlist go to the player page through `AppRoute.PlayerProp`. The private iOS debug sportsbook experiment is outside this port.
 - My Agents and Following support six shared pins, reordering and discovery previews. The builder suggests names locally using sport, style and risk. It keeps the reacting face visible while editing strategy.
 - Agent profiles share one page for owners and followers: a hero that folds into the top bar, pinned Picks, Performance and Activity tabs, seven days of tickets, full history, and share cards. Owners can pause an agent, expand Check again above existing picks and swipe to delete pending tickets. Opening Check again never starts a job. A second swipe confirms a manual review. The roster and profile use the same ten-agent activation limit as the builder. The activity log reads `agent_generation_runs` for owners only. Speech bubbles use fixed lines, without an on-device model.
@@ -15,6 +15,17 @@ have been audited. Backend-dependent launch gates are listed separately below.
 - Picks, Agents and Outliers have Glance widgets and a size-aware in-app gallery. The Picks widget reads the latest unfiltered snapshot published by the app.
 
 Use `./gradlew :core:models:test testDebugUnitTest :app:lintDebug :app:assembleDebug :app:lintRelease :app:bundleRelease` for the model, Android and release checks. Debug fixture commands are in the feed notes. They do not establish that a paid agent job, live push delivery or the Play upload works.
+
+## December 30 comparison with iOS
+
+Both apps were run side by side with matching fixtures. These behaviours are easy to undo by accident:
+
+- The roster's seven-day trend line needs `canViewAgentPicks`. A locked profile shows the letter grade but not its breakdown, because the breakdown reveals net units.
+- `nflTeamColors` turns the abbreviation on a prop row into a full team name first. Without that, every NFL prop page falls back to one blue.
+- Choosing the current creation style again keeps tuned settings.
+- A failed pick report keeps the typed text and offers Try again.
+- Football reports (`FootballReportScreen`) include splits and game drilldowns. Signed-out readers see why splits are missing.
+- iOS keeps the My agents filter on a locked Picks feed. Android hides it.
 
 ## Earlier audits
 
@@ -55,7 +66,7 @@ Legend: ⬜ not started · 🔨 in progress · ✅ source-complete/validated · 
 | Roast (6) | 6 | 08 | ✅ compiles (🎫 #061 mic seam carried) |
 | Navigation components (5) | 5 | 08 | ✅ compiles |
 | Earlier widgets audit (Glance) | 8 | 08 | ✅ Agent Monitor + per-instance configurable Top Outliers markets; installed-domain sync + Pro-safe Parlay cache/render gate (🎫 #210 gradient, #211 symbols) |
-| Visual regression matrix | 40 scenarios | [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) | 🧪 harness exists; Wave 2 captures not run because no Android device is connected |
+| Visual regression matrix | 50 scenarios | [VISUAL_REGRESSION.md](VISUAL_REGRESSION.md) | 🧪 main surfaces compared with iOS on an emulator (2026-12-30) using fixtures; physical-device checks pending |
 | Play-Store build readiness (release bundle, R8 rules, icon, signing docs) | — | — | ✅ locally verifiable; production credentials and store configuration remain launch gates |
 
 ## Cross-platform features (not from the iOS inventory)
@@ -107,7 +118,8 @@ Notes on the consensus port:
   Recommended Plays, the market section and the double-tap save all read that instance, so they cannot name
   different sides or lines. Add a market there, not in a widget.
 - The check marks the projected winner. The recommended moneyline can be the other team when its price is better.
-- Football leans come only from the published play. A projection without a play shows as Slim, whatever its gap.
+- CFB leans come only from the published play. A projection without a play shows as Slim, whatever its gap.
+  NFL leans measure the gap between Vegas and the model, with the same cut-offs as iOS `leanStrength`.
 - MLB shows full-game and 1st 5 markets together. The old toggle hid the 1st 5 numbers.
 - CFB quotes a same-game parlay only when the spread and total are both official plays at one book.
 - NBA, NCAAB and MLB use one public board snapshot for betting splits and a separate Line Movement section.
@@ -171,6 +183,7 @@ registered only for the production application ID.
 ## Edge Stories (2026-12-29)
 
 Reader side ported: story notification route, in-app story page, big-play intro with the
-pick picture (run on an emulator), Stories list, Open game / player. Owner screens are not
+pick picture, Stories list, Open game / player. The screens run on an emulator; a real
+notification has not been tested. Owner screens are not
 ported by the owner's choice (he works from an iPhone). Details and the Android push-registration gap:
 `.claude/docs/36_edge_stories.md` § Android.

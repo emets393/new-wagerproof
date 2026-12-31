@@ -1,8 +1,10 @@
 package com.wagerproof.core.design.tokens
 
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
@@ -19,14 +21,22 @@ import com.wagerproof.core.design.R
  * Nunito (SIL OFL 1.1), the closest offline analogue to SF Rounded.
  */
 object AppTypography {
+    /**
+     * The file's default instance is weight 200. Without an explicit axis value every
+     * weight draws as that thin default, because Compose assumes the file already matches.
+     */
+    @OptIn(ExperimentalTextApi::class)
+    private fun rounded(weight: FontWeight) =
+        Font(R.font.nunito_variable, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+
     val SystemFontFamily: FontFamily = FontFamily.SansSerif
 
     val RoundedFontFamily: FontFamily = FontFamily(
-        Font(R.font.nunito_variable, weight = FontWeight.Medium),
-        Font(R.font.nunito_variable, weight = FontWeight.SemiBold),
-        Font(R.font.nunito_variable, weight = FontWeight.Bold),
-        Font(R.font.nunito_variable, weight = FontWeight.ExtraBold),
-        Font(R.font.nunito_variable, weight = FontWeight.Black),
+        rounded(FontWeight.Medium),
+        rounded(FontWeight.SemiBold),
+        rounded(FontWeight.Bold),
+        rounded(FontWeight.ExtraBold),
+        rounded(FontWeight.Black),
     )
 
     private val appLineHeightStyle = LineHeightStyle(

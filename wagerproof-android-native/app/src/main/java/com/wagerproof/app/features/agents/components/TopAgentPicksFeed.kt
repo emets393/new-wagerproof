@@ -4,6 +4,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,15 +58,12 @@ import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.app.features.agents.AgentTrendChart
 import com.wagerproof.app.features.agents.LocalAgentForms
 import com.wagerproof.app.features.agents.agentSymbol
-import com.wagerproof.app.features.agents.sportSummary
 import com.wagerproof.core.design.components.SkeletonBlock
 import com.wagerproof.core.design.components.SkeletonCircle
 import com.wagerproof.core.design.components.liquidGlassCapsule
 import com.wagerproof.core.design.components.shimmering
-import com.wagerproof.core.design.components.staggeredAppear
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.Spacing
-import com.wagerproof.core.models.Agent
 import com.wagerproof.core.models.AgentPerformance
 import com.wagerproof.core.models.AgentSpriteIndex
 import com.wagerproof.core.models.TopAgentPickFeedRow
@@ -253,13 +258,8 @@ private fun AgentHeader(
     header: TopAgentPickFeedRow,
     modifier: Modifier = Modifier,
 ) {
-    val sports = section.rows.map { it.sport }.distinct()
-    val strategy = header.archivedPersonality?.let { personality ->
-        Agent(
-            id = header.avatarId, userId = "", name = header.agentName,
-            personalityParams = personality, createdAt = "",
-        ).strategyTags.take(2).joinToString(" · ") { it.text }
-    }
+    val sports = section.rows.map { it.sport.label }.distinct().sorted().joinToString(" · ")
+    val count = section.rows.size
     val performance = AgentPerformance(
         avatarId = header.avatarId,
         wins = header.agentWins, losses = header.agentLosses, pushes = header.agentPushes,
@@ -281,7 +281,7 @@ private fun AgentHeader(
                 )
             }
             Text(
-                strategy?.takeIf { it.isNotEmpty() } ?: sports.sportSummary(),
+                "$sports · $count ${if (count == 1) "pick" else "picks"}",
                 color = AppColors.appTextSecondary, fontSize = 14.sp, lineHeight = 19.sp,
             )
         }
@@ -291,11 +291,13 @@ private fun AgentHeader(
                 if (performance.currentStreak == 0) record else "$record · ${performance.currentStreakLabel}",
                 color = AppColors.appTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
             )
-            Text(
-                performance.netUnitsLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                color = if (performance.netUnits >= 0) AppColors.appWin else AppColors.appLoss,
-            )
-            AgentTrendChart(header.avatarId, compact = true)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AgentTrendChart(header.avatarId, compact = true)
+                Text(
+                    performance.netUnitsLabel, fontSize = 14.sp,
+                    color = if (performance.netUnits >= 0) AppColors.appWin else AppColors.appLoss,
+                )
+            }
         }
     }
 }
@@ -308,25 +310,26 @@ private fun PicksRow(
     onPickTap: (TopAgentPickFeedRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
-    ) {
-        val rows = section.rows.take(4)
-        itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-            Box(Modifier.staggeredAppear(index)) {
-                AgentPickMiniTicket(
-                    pick = row.asAgentPick,
-                    accent = accent,
-                    modifier = Modifier.clickable { onPickTap(row) },
-                )
-                if (loadingPickId == row.id) {
-                    Box(
-                        Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.4f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(color = Color.White)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val room = maxWidth - 36.dp
+        val card = if (LocalDensity.current.fontScale >= 1.2f) minOf(380.dp, room - 18.dp) else minOf(278.dp, room * 0.78f)
+        // Not lazy inside a rail this short: every card takes the tallest one's height.
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min).padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            section.rows.forEach { row ->
+                Box(Modifier.width(card).fillMaxHeight()) {
+                    AgentSlateCard(
+                        row.asAgentPick, accent,
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(19.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Open the pick and reasoning") { onPickTap(row) },
+                    )
+                    if (loadingPickId == row.id) {
+                        Box(
+                            Modifier.matchParentSize().clip(RoundedCornerShape(19.dp)).background(Color.Black.copy(alpha = 0.4f)),
+                            contentAlignment = Alignment.Center,
+                        ) { CircularProgressIndicator(color = Color.White) }
                     }
                 }
             }
@@ -355,7 +358,7 @@ private fun SkeletonSection() {
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
         ) {
-            items(3) { AgentPickMiniTicketSkeleton() }
+            items(3) { SkeletonBlock(height = 130.dp, width = 270.dp, cornerRadius = 19.dp) }
         }
     }
 }

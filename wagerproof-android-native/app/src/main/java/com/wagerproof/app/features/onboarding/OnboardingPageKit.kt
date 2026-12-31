@@ -309,6 +309,7 @@ fun OnboardingOptionCard(
             }
             Box(Modifier.size(24.dp)) {
                 if (isSelected) Icon(Icons.Rounded.Check, null, tint = Color.White)
+                else Box(Modifier.size(19.dp).align(Alignment.Center).border(1.5.dp, Color.White.copy(alpha = .28f), CircleShape))
             }
         }
         HorizontalDivider(color = Color.White.copy(alpha = .09f))

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
@@ -194,6 +195,7 @@ enum class AppIcon(val systemName: String, private val vector: () -> ImageVector
     EXCLAMATION_TRIANGLE_FILL("exclamationmark.triangle.fill", { Icons.Rounded.Warning }),
     EXCLAMATION_CIRCLE("exclamationmark.circle", { Icons.Rounded.ErrorOutline }),
 
+    FLAG_FILL("flag.fill", { Icons.Rounded.Flag }),
     FLAME_FILL("flame.fill", { Icons.Rounded.LocalFireDepartment }),
 
     CLOCK("clock", { Icons.Rounded.Schedule }),

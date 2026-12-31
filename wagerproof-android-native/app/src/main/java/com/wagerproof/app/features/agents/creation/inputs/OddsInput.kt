@@ -106,12 +106,13 @@ fun OddsInput(
                     text = label,
                     color = AppColors.appTextPrimary,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = if (accent != null) FontWeight.Medium else FontWeight.Bold,
                 )
                 Text(
                     text = helperText,
                     color = AppColors.appTextSecondary,
                     fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             Spacer(Modifier.width(12.dp))

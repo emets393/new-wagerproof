@@ -24,6 +24,15 @@ data class SportTool(
     /** The tool's leaf page, shared with the Outliers hub. */
     val category: OutliersStore.Category,
 ) {
+    /** Title on the opened page. iOS shortens the football banners the same way. */
+    val pageTitle: String
+        get() = when {
+            id == "nfl-regression-report" -> "NFL regression"
+            id == "cfb-regression-report" -> "College Football regression"
+            id.endsWith("-historical-trends") -> title.replace("Historical ", "")
+            else -> title
+        }
+
     companion object {
         /** Per-sport tool inventory. Accents mirror each tool's page accent. */
         val registry: Map<GamesStore.Sport, List<SportTool>> = mapOf(
@@ -38,6 +47,14 @@ data class SportTool(
                     seed = 0.41, speedFactor = 0.98, yJitter = -0.02f,
                     category = OutliersStore.Category.nflHistoricalAnalysis,
                 ),
+                SportTool(
+                    id = "nfl-regression-report", sport = GamesStore.Sport.nfl,
+                    title = "NFL Regression Report", subtitle = "Weekly storylines, signals, and the model record",
+                    actionWord = "Open", primaryColor = Color(0xFF6366F1), secondaryColor = Color(0xFFA5B4FC),
+                    symbols = listOf("chart.bar.fill", "football.fill", "chart.line.uptrend.xyaxis", "calendar", "percent", "bolt.fill"),
+                    seed = 0.33, speedFactor = 0.97, yJitter = -0.02f,
+                    category = OutliersStore.Category.nflRegression,
+                ),
             ),
             GamesStore.Sport.cfb to listOf(
                 publicBetting(GamesStore.Sport.cfb, OutliersStore.Category.cfbPublicBetting, "graduationcap.fill", 0.28),
@@ -49,6 +66,14 @@ data class SportTool(
                     symbols = listOf("chart.bar.fill", "chart.line.uptrend.xyaxis", "calendar", "graduationcap.fill", "percent", "arrow.up.arrow.down", "clock.fill", "chart.xyaxis.line", "bolt.fill", "star.fill"),
                     seed = 0.52, speedFactor = 1.0, yJitter = -0.02f,
                     category = OutliersStore.Category.cfbHistoricalAnalysis,
+                ),
+                SportTool(
+                    id = "cfb-regression-report", sport = GamesStore.Sport.cfb,
+                    title = "CFB Regression Report", subtitle = "Weekly storylines, signals, and the model record",
+                    actionWord = "Open", primaryColor = Color(0xFF6366F1), secondaryColor = Color(0xFFA5B4FC),
+                    symbols = listOf("chart.bar.fill", "football.fill", "chart.line.uptrend.xyaxis", "calendar", "percent", "bolt.fill"),
+                    seed = 0.33, speedFactor = 0.97, yJitter = -0.02f,
+                    category = OutliersStore.Category.cfbRegression,
                 ),
             ),
             GamesStore.Sport.mlb to listOf(

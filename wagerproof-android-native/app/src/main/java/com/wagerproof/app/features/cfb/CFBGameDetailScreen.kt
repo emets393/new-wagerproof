@@ -232,7 +232,7 @@ fun CFBGameDetailPage(
         if (bookOdds != null && main.isNotEmpty()) {
             item {
                 ProContentSection(title = "Sportsbook Lines", minHeight = 120.dp) {
-                    MatchupBookLines(bookOdds, main.map { it.pick }, selectedBooks)
+                    MatchupBookLines(matchup, bookOdds, main.map { it.pick }, selectedBooks)
                 }
             }
         }

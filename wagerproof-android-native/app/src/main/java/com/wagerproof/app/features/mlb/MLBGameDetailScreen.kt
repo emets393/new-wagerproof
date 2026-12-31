@@ -45,6 +45,7 @@ import com.wagerproof.app.features.analytics.GamePublicBettingCard
 import com.wagerproof.app.features.components.MatchupWidgetScroll
 import com.wagerproof.app.features.components.WidgetCollapsingSection
 import com.wagerproof.app.features.components.WidgetHeaderAccessory
+import com.wagerproof.app.features.gamecards.saved
 import com.wagerproof.app.features.gamecards.BestBookChip
 import com.wagerproof.app.features.gamecards.Matchup
 import com.wagerproof.app.features.gamecards.MatchupCompactBar
@@ -168,6 +169,7 @@ fun MLBGameDetailPage(
         val legs = ticket.sameGameLegs(matchup.gameId, matchup.gameId, matchup.away.abbr, matchup.home.abbr) ?: return null
         return SavedPick.sameGame(
             matchup.sport, matchup.gameId, matchup.date, matchup.time, matchup.away.abbr, matchup.home.abbr, legs,
+            awayTeam = matchup.away.saved(), homeTeam = matchup.home.saved(),
         )
     }
 

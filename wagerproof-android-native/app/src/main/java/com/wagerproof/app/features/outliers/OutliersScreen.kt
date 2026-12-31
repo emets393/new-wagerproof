@@ -58,6 +58,7 @@ fun OutliersScreen(modifier: Modifier = Modifier) {
         WagerProofTopBar(
             tabStore = graph.mainTab,
             modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars),
+            actions = { com.wagerproof.app.features.watchlist.WatchlistButton() },
         )
         Text(
             text = "Outliers",

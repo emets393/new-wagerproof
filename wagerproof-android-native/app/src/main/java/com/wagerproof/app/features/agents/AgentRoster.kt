@@ -2,6 +2,7 @@ package com.wagerproof.app.features.agents
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.offset
+import com.wagerproof.core.stores.AgentEntitlementsStore
 import com.wagerproof.app.features.agents.components.AgentGradeStamp
 import com.wagerproof.app.features.home.AgentThinkingBubble
 import androidx.compose.foundation.border
@@ -301,7 +302,9 @@ internal fun RosterAgent(
 /** Current run, then the last seven days as a rate and a line. */
 @Composable
 private fun WeeklyForm(row: AgentWithPerformance, latestPick: String?) {
-    val form = LocalAgentForms.current[row.id]
+    // The seven-day line comes from paid picks, so a locked plan only sees the streak.
+    val unlocked = AgentEntitlementsStore(appGraph().proAccess).canViewAgentPicks
+    val form = LocalAgentForms.current[row.id]?.takeIf { unlocked }
     val days = form?.days.orEmpty()
     val rate = weeklyRate(days.sumOf { it.wins }, days.sumOf { it.losses })
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {

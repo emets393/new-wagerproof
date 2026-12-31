@@ -129,13 +129,13 @@ internal fun nflSlatePicks(game: NFLPrediction, picks: List<NFLSlatePickRow>): G
     val totalPick = picks.firstOrNull { it.cardGroup == "total" }
     val totalDir = pickDirection(totalPick?.pickSide ?: totalPick?.pickLabel ?: game.fgTotalPick)
     val totalLine = totalPick?.let { it.bestLine ?: it.vegasLine } ?: game.fgTotalClose
-    val totalLabel = totalDir?.let { "O/U $it ${fmtHalf(totalLine)}" }
+    val totalLabel = totalDir?.let { "$it ${fmtHalf(totalLine)}" }
 
     val spreadPick = picks.firstOrNull { it.cardGroup == "spread" }
     val spreadTeam = spreadPick?.pickTeam
         ?: teamName(game, spreadPick?.pickSide)
         ?: teamName(game, game.fgSpreadPick)
-    val spreadLogo = spreadTeam?.let { NFLTeamAssets.logo(it) }
+    val spreadAbbr = spreadTeam?.let { NFLTeamAssets.abbr(it) }
     val spreadLabel = spreadTeam?.let {
         val line = if (spreadPick != null) {
             spreadPick.bestLine ?: spreadPick.vegasLine
@@ -152,7 +152,7 @@ internal fun nflSlatePicks(game: NFLPrediction, picks: List<NFLSlatePickRow>): G
     return GameRowCardModel.SlatePicks(
         totalIsOver = totalDir?.let { it == "OVER" },
         totalLabel = totalLabel,
-        spreadLogoURL = spreadLogo,
+        spreadAbbr = spreadAbbr,
         spreadLabel = spreadLabel,
     )
 }

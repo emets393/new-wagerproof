@@ -5,53 +5,50 @@ import com.wagerproof.core.services.AnalyticsService
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil3.compose.AsyncImage
 import com.wagerproof.app.AppGraph
 import com.wagerproof.app.features.outliers.OutlierTeamPalette
+import com.wagerproof.app.features.paywall.PaywallDialogHost
+import com.wagerproof.core.design.icons.AppIcon
+import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.CFBTeamAssets
 import com.wagerproof.core.models.NCAABTeamAssets
 import com.wagerproof.core.models.NFLTeamAssets
 import com.wagerproof.core.models.SportLeague
+import com.wagerproof.core.services.EdgeFunctions
 import com.wagerproof.core.stores.MainTabStore
 import com.wagerproof.core.stores.homefeed.HomeFeedFormat
 import com.wagerproof.core.stores.homefeed.HomePropsLink
-import com.wagerproof.app.features.paywall.PaywallDialogHost
-import com.wagerproof.core.design.tokens.AppColors
-import com.wagerproof.core.services.EdgeFunctions
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * A story from notification tap to pick saved: the big-play intro when the
@@ -79,40 +76,90 @@ fun StoryFlowScreen(story: StoryPage, graph: AppGraph, userId: String?) {
 private fun StoryReader(story: StoryPage, graph: AppGraph, userId: String?) {
     val context = LocalContext.current
     val watchlist = remember(userId) { userId?.let(graph::watchlist) }
-    // Only picks the Watchlist can hold: a typed pick names no game.
-    val saveable = remember(story.id) { if (story.picksLocked) emptyList() else story.picks.mapNotNull { it.savedPick() } }
-    val saved = watchlist?.contains(saveable) == true
+    val saveable = remember(story) { if (story.picksLocked) emptyList() else story.bets.filter { it.savedPick() != null } }
+    val items = remember(saveable) { saveable.mapNotNull { it.savedPick() } }
+    val saved = items.isNotEmpty() && watchlist?.contains(items) == true
+    val games = remember(story) { story.games }
+    var choosing by remember { mutableStateOf(false) }
+    var progress by remember(story.id) { mutableFloatStateOf(0f) }
     var showPaywall by remember { mutableStateOf(false) }
     PaywallDialogHost(showPaywall, "tier_upgrade_pro", onDismiss = { showPaywall = false })
+    if (choosing) GameChooser(games, onDismiss = { choosing = false }) { choosing = false; openPick(graph, it) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton("Close") { StoryPresenter.close() }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            BarButton(AppIcon.XMARK, "Close") { StoryPresenter.close() }
             Spacer(Modifier.weight(1f))
-            BarButton("Share") {
+            Row(
+                Modifier.height(32.dp).clip(CircleShape).background(AppColors.appSurfaceMuted).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(AppIcon.LOCK_FILL.imageVector, null, tint = AppColors.appTextSecondary, modifier = Modifier.size(13.dp))
+                Text("wagerproof.bet", color = AppColors.appTextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.weight(1f))
+            BarButton(AppIcon.SQUARE_AND_ARROW_UP, "Share this story") {
                 // The public page, not the in-app view of it.
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, StoryLinks.page(story.id))
                 context.startActivity(Intent.createChooser(send, null))
             }
         }
-        StoryWebPage(story.id, Modifier.weight(1f).fillMaxWidth())
-        when {
-            story.hasPicks && story.picksLocked ->
-                BigButton("Unlock the pick", filled = true) { showPaywall = true }
-            saveable.isNotEmpty() && watchlist != null -> BigButton(
-                when {
-                    saved -> "Saved"
-                    saveable.size > 1 -> "Save all ${saveable.size} picks"
-                    else -> "Save pick"
-                },
-                filled = !saved,
-            ) { watchlist.toggle(saveable, "story") }
+        HorizontalDivider(color = AppColors.appBorder)
+        // Holds its place while the sign-in loads, so the bar below never starts at the top.
+        // Clipped because a loading WebView paints its dark backing over the header.
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            StoryWebPage(story.id, Modifier.fillMaxSize()) { progress = it }
+            if (progress < 1f) Box(Modifier.fillMaxWidth(progress).height(2.dp).background(AppColors.appPrimary))
         }
-        // The first pick with a game behind it decides where "Open" goes.
-        if (!story.picksLocked) story.picks.firstOrNull { it.gameId != null }?.let { pick ->
-            BigButton(if (pick.market == "prop") "Open player" else "Open game", filled = false) { openPick(graph, pick) }
-        }
+        val locked = story.picksLocked
+        val canSave = items.isNotEmpty() && watchlist != null
+        if (locked || canSave || games.isNotEmpty()) {
+            HorizontalDivider(color = AppColors.appBorder)
+            Row(
+                Modifier.fillMaxWidth().background(AppColors.appSurfaceElevated).navigationBarsPadding()
+                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (locked) FilledAction(AppIcon.LOCK_FILL.imageVector, "Unlock the pick", null, Modifier.weight(1f)) { showPaywall = true }
+                if (canSave) FilledAction(
+                    if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    if (saved) "Saved" else if (items.size > 1) "Save all ${items.size} picks" else "Save pick",
+                    saveable.mapNotNull { it.title }.joinToString(" · "), Modifier.weight(1f),
+                ) { watchlist?.toggle(items, "story") }
+                if (games.isNotEmpty()) {
+                    val label = if (games.size > 1) "Open games" else if (games[0].market == "prop") "Open player" else "Open game"
+                    val shape = RoundedCornerShape(14.dp)
+                    Row(
+                        (if (locked || canSave) Modifier.width(136.dp) else Modifier.weight(1f)).height(52.dp).clip(shape)
+                            .border(1.dp, AppColors.appBorderStrong, shape)
+                            .clickable { if (games.size == 1) openPick(graph, games[0]) else choosing = true },
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Icon(AppIcon.CHEVRON_RIGHT.imageVector, null, tint = AppColors.appTextPrimary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        } else Spacer(Modifier.navigationBarsPadding())
     }
+}
+
+/** A story about several games asks which one to open. */
+@Composable
+private fun GameChooser(games: List<StoryPick>, onDismiss: () -> Unit, onPick: (StoryPick) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("Which one?") },
+        text = {
+            Column {
+                games.forEach { game ->
+                    Text(if (game.market == "prop") game.player ?: game.matchup ?: "Player" else game.matchup ?: "Game",
+                        color = AppColors.appPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clickable { onPick(game) }.padding(vertical = 14.dp))
+                }
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 /**
@@ -122,7 +169,7 @@ private fun StoryReader(story: StoryPage, graph: AppGraph, userId: String?) {
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun StoryWebPage(id: String, modifier: Modifier) {
+private fun StoryWebPage(id: String, modifier: Modifier, onProgress: (Float) -> Unit) {
     var token by remember(id) { mutableStateOf<String?>(null) }
     var ready by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id) {
@@ -135,6 +182,9 @@ private fun StoryWebPage(id: String, modifier: Modifier) {
             setBackgroundColor(0xFF0A0A0A.toInt())
             // The weather graphic is animated SVG; nothing on the page needs more.
             settings.javaScriptEnabled = true
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, newProgress: Int) = onProgress(newProgress / 100f)
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (request.url == Uri.parse(StoryLinks.page(id))) return false
@@ -150,22 +200,26 @@ private fun StoryWebPage(id: String, modifier: Modifier) {
 }
 
 @Composable
-private fun BarButton(text: String, onClick: () -> Unit) {
-    Text(text, color = AppColors.appPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp))
+private fun BarButton(icon: AppIcon, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) {
+        Icon(icon.imageVector, label, tint = AppColors.appTextPrimary, modifier = Modifier.size(20.dp))
+    }
 }
 
 @Composable
-private fun BigButton(text: String, filled: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp).clip(shape)
-            .background(if (filled) AppColors.appPrimary else Color.Transparent)
-            .border(1.dp, if (filled) Color.Transparent else AppColors.appBorderStrong, shape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+private fun FilledAction(icon: ImageVector, title: String, detail: String?, modifier: Modifier, onClick: () -> Unit) {
+    val ink = Color(0xFF052E16)
+    Row(
+        modifier.height(52.dp).clip(RoundedCornerShape(14.dp)).background(AppColors.appPrimary).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = if (filled) Color(0xFF052E16) else AppColors.appTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Icon(icon, null, tint = ink, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(title, color = ink, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            if (detail != null) Text(detail, color = ink, fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -197,185 +251,16 @@ private fun headshot(graph: AppGraph, player: String): String? {
     return graph.homeFeed.picks.firstOrNull { it.prop?.playerName?.let(HomeFeedFormat::fold) == name }?.prop?.headshotUrl
 }
 
-private fun teamLogo(team: StoryPick.Team?, sport: String?): String? {
+internal fun teamLogo(team: StoryPick.Team?, sport: String?): String? {
     val name = team?.name ?: return null
     return when (sport?.lowercase()) {
         "nfl" -> NFLTeamAssets.logo(name)
         "nba" -> OutlierTeamPalette.logoURL(name, SportLeague.NBA)
+            ?: team.abbr?.let { "https://a.espncdn.com/i/teamlogos/nba/500/${it.lowercase()}.png" }
         "mlb" -> OutlierTeamPalette.logoURL(name, SportLeague.MLB)
         "ncaab" -> NCAABTeamAssets.logo(name)
         "cfb" -> CFBTeamAssets.logo(name, dark = true)
         else -> null
-    }
-}
-
-/**
- * The picture over the pick: the team's logo for a side, the player's face
- * for a prop, and both teams with a green up or red down arrow for a total,
- * so nobody has to guess which game an over/under is for.
- */
-@Composable
-private fun PickPicture(pick: StoryPick, headshot: (String) -> String?) {
-    val over = pick.side == "over"
-    val arrow: @Composable (Int) -> Unit = { size ->
-        Text(if (over) "\u25B2" else "\u25BC", color = if (over) AppColors.appPrimary else AppColors.appAccentRed,
-            fontSize = size.sp, fontWeight = FontWeight.Black)
-    }
-    when (pick.market) {
-        "prop" -> Box(contentAlignment = Alignment.BottomEnd) {
-            val face = pick.player?.let(headshot)
-            if (face != null) {
-                AsyncImage(face, contentDescription = pick.player,
-                    modifier = Modifier.size(132.dp).clip(CircleShape).background(AppColors.appSurfaceMuted).border(3.dp, AppColors.appPrimary, CircleShape))
-            } else {
-                // No photo on today's board: initials keep the slot from looking broken.
-                Box(Modifier.size(132.dp).clip(CircleShape).background(AppColors.appSurfaceMuted).border(3.dp, AppColors.appPrimary, CircleShape), Alignment.Center) {
-                    Text(pick.player.orEmpty().split(" ").mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""),
-                        color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black)
-                }
-            }
-            if (pick.side == "over" || pick.side == "under") {
-                Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF0A0A0A)), Alignment.Center) { arrow(22) }
-            }
-        }
-        "total" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Logo(teamLogo(pick.away, pick.sport), pick.away, 92)
-            arrow(54)
-            Logo(teamLogo(pick.home, pick.sport), pick.home, 92)
-        }
-        "spread", "moneyline" -> {
-            val team = if (pick.side == "home") pick.home else pick.away
-            Logo(teamLogo(team, pick.sport), team, 132)
-        }
-    }
-}
-
-@Composable
-private fun Logo(url: String?, team: StoryPick.Team?, size: Int) {
-    if (url != null) AsyncImage(url, contentDescription = team?.name, modifier = Modifier.size(size.dp))
-    else Box(Modifier.size(size.dp).clip(CircleShape).background(AppColors.appSurfaceMuted), Alignment.Center) {
-        Text((team?.abbr ?: team?.name.orEmpty()).take(4).uppercase(), color = Color.White, fontSize = (size / 4).sp, fontWeight = FontWeight.Black)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Big-play intro
-// ---------------------------------------------------------------------------
-
-private const val HOLD_MILLIS = 3000L
-
-/**
- * The owner's phrase, a press-and-hold of exactly three seconds, a burst, then
- * the pick and a button into the story. Nothing advances by itself: the reader
- * decides when to move on.
- */
-@Composable
-private fun StoryIntro(story: StoryPage, headshot: (String) -> String?, onFinished: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val pick = story.picks.firstOrNull()
-    var holding by remember { mutableStateOf(false) }
-    var revealed by remember { mutableStateOf(false) }
-    val progress = remember { Animatable(0f) }
-    val burst = remember { Animatable(0f) }
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.96f, 1.04f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-
-    LaunchedEffect(holding) {
-        if (revealed) return@LaunchedEffect
-        if (holding) {
-            // Timed by the animation clock over the part still to fill, so the
-            // hold is three seconds however busy the frame is.
-            progress.animateTo(1f, tween(((1f - progress.value) * HOLD_MILLIS).toInt(), easing = LinearEasing))
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            revealed = true
-            burst.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
-        } else {
-            progress.animateTo(0f, tween(250))
-        }
-    }
-
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF0B2A17), Color(0xFF050505)))), Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2, size.height / 2)
-            // The burst only. While holding, the rays belong to the button and
-            // are drawn there, so they stay centred on it wherever it sits.
-            if (revealed) repeat(28) { i ->
-                val angle = i * (2 * Math.PI / 28)
-                val inner = 190f
-                val outer = inner + size.maxDimension * burst.value
-                drawLine(
-                    AppColors.appPrimary.copy(alpha = (1f - burst.value) * 0.55f),
-                    Offset(center.x + (cos(angle) * inner).toFloat(), center.y + (sin(angle) * inner).toFloat()),
-                    Offset(center.x + (cos(angle) * outer).toFloat(), center.y + (sin(angle) * outer).toFloat()),
-                    strokeWidth = 5f, cap = StrokeCap.Round,
-                )
-            }
-            if (revealed && burst.value < 1f) {
-                drawCircle(Color.White.copy(alpha = (1f - burst.value) * 0.7f), radius = size.maxDimension * burst.value, center = center,
-                    style = Stroke(width = 18f * (1f - burst.value) + 2f))
-            }
-        }
-
-        if (!revealed) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-                // One word per line, the way it lands on iPhone.
-                Text((story.introTitle ?: "Big Play").uppercase().trim().replace(Regex("\\s+"), "\n"),
-                    color = Color.White, fontSize = 56.sp, lineHeight = 56.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                Box(
-                    Modifier.padding(vertical = 34.dp).size(190.dp).scale(if (holding) 1f + 0.08f * progress.value else pulse)
-                        .pointerInput(Unit) {
-                            detectTapGestures(onPress = {
-                                holding = true
-                                tryAwaitRelease()
-                                holding = false
-                            })
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        // Rays grow outward from the ring as the hold fills. A Canvas
-                        // does not clip, so they extend past the button's own box.
-                        val radius = size.minDimension / 2
-                        val grown = progress.value
-                        if (grown > 0f) repeat(32) { i ->
-                            val angle = i * (2 * Math.PI / 32)
-                            val inner = radius * 1.16f
-                            // Kept short of the words above and below the button.
-                            val outer = inner + radius * 0.42f * grown
-                            drawLine(
-                                AppColors.appPrimary.copy(alpha = 0.25f + 0.5f * grown),
-                                Offset(center.x + (cos(angle) * inner).toFloat(), center.y + (sin(angle) * inner).toFloat()),
-                                Offset(center.x + (cos(angle) * outer).toFloat(), center.y + (sin(angle) * outer).toFloat()),
-                                strokeWidth = 5f, cap = StrokeCap.Round,
-                            )
-                        }
-                        drawCircle(AppColors.appPrimary.copy(alpha = 0.16f))
-                        drawCircle(Color.White.copy(alpha = 0.18f), style = Stroke(10f))
-                        drawArc(AppColors.appPrimary, -90f, 360f * progress.value, false, style = Stroke(14f, cap = StrokeCap.Round))
-                    }
-                    // The seconds left, counting down while held.
-                    Text(if (holding) "${(3 - (progress.value * 3).toInt()).coerceIn(1, 3)}" else "\u26A1",
-                        color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Black)
-                }
-                Text(if (holding) "KEEP HOLDING" else "HOLD TO UNLOCK", color = Color.White, fontSize = 22.sp,
-                    fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-            }
-        } else {
-            Column(Modifier.padding(horizontal = 28.dp).scale(0.7f + 0.3f * burst.value), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (pick?.title != null && !story.picksLocked) {
-                    PickPicture(pick, headshot)
-                    Text("THE PLAY", color = Color(0xFF052E16), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp,
-                        modifier = Modifier.clip(CircleShape).background(AppColors.appPrimary).padding(horizontal = 14.dp, vertical = 6.dp))
-                    Text(pick.title, color = Color.White, fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
-                    pick.context()?.let { Text(it, color = AppColors.appTextSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                }
-                Text(story.title.orEmpty(), color = Color.White.copy(alpha = 0.9f), fontSize = 18.sp, lineHeight = 24.sp,
-                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(8.dp))
-                BigButton("Read the full story", filled = true, onClick = onFinished)
-            }
-        }
     }
 }
 
@@ -388,11 +273,11 @@ fun StoryIntroPreview(kind: String, title: String?) {
     val bucks = StoryPick.Team("Milwaukee Bucks", "MIL")
     val thunder = StoryPick.Team("Oklahoma City Thunder", "OKC")
     val pick = when (kind) {
-        "player" -> StoryPick("nba", "1", away = bucks, home = thunder, market = "prop", side = "over", line = 27.5,
+        "player" -> StoryPick("nba", "1", startsAt = java.time.Instant.now().toString(), away = bucks, home = thunder, market = "prop", side = "over", line = 27.5,
             player = "Giannis Antetokounmpo", propMarket = "player_points", title = "Giannis Over 27.5 Points")
-        "over", "under" -> StoryPick("nba", "1", away = bucks, home = thunder, market = "total", side = kind, line = 228.5,
+        "over", "under" -> StoryPick("nba", "1", startsAt = java.time.Instant.now().toString(), away = bucks, home = thunder, market = "total", side = kind, line = 228.5,
             title = "${kind.replaceFirstChar { it.uppercase() }} 228.5")
-        else -> StoryPick("nba", "1", away = bucks, home = thunder, market = "spread", side = "away", line = 12.5, title = "Bucks Spread (+12.5)")
+        else -> StoryPick("nba", "1", startsAt = java.time.Instant.now().toString(), away = bucks, home = thunder, market = "spread", side = "away", line = 12.5, title = "Bucks Spread (+12.5)")
     }
     val story = StoryPage("preview", title = "Every agent betting this game is on the same side", dramaticIntro = true,
         introTitle = title ?: "Big Play", hasPicks = true, picks = listOf(pick))

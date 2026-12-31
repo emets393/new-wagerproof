@@ -27,7 +27,9 @@ internal fun CopyBuildStartingPointPage(
         onSelectOtherStyle = { onCopySelectionChanged(false) },
     ) { react ->
         SetupStyleRow("Copy this build", "Start with ${source.name}’s strategy.", isCopySelected, onSelect = {
+            if (isCopySelected) return@SetupStyleRow react()
             creation.draft = copiedDraft
+            creation.hasCustomizedAppearance = false
             onCopySelectionChanged(true)
             onboarding.setArchetypeChosen()
             react()

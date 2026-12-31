@@ -31,7 +31,7 @@ class WatchlistStore(context: Context, owner: String) {
     var presented by mutableStateOf(false)
     var undo by mutableStateOf<List<SavedPick>?>(null)
         private set
-    var wager by mutableIntStateOf(prefs.getInt("wager", 25).takeIf { it in WatchlistEstimate.stops } ?: 25)
+    var wager by mutableIntStateOf(prefs.getInt("wager", 10).takeIf { it in WatchlistEstimate.stops } ?: 10)
         private set
 
     fun stake(amount: Int) {
@@ -46,6 +46,17 @@ class WatchlistStore(context: Context, owner: String) {
     }
 
     fun contains(legs: List<SavedPick>) = legs.isNotEmpty() && legs.all { leg -> saved.any { it.id == leg.id } }
+
+    fun saveAll(legs: List<SavedPick>, now: Instant = Instant.now()): SaveResult {
+        if (legs.isEmpty() || legs.distinctBy { it.id }.size != legs.size) return SaveResult.UNAVAILABLE
+        if (legs.any { !it.upcoming(now) }) return SaveResult.STARTED
+        if (contains(legs)) return SaveResult.ALREADY_SAVED
+        undo = null
+        val additions = legs.filterNot { contains(listOf(it)) }
+        write(saved + additions)
+        record("Watchlist Added", additions, "detail")
+        return SaveResult.SAVED
+    }
 
     fun toggle(legs: List<SavedPick>, source: String = "feed") {
         val eligible = legs.filter { it.upcoming(Instant.now()) }
@@ -118,8 +129,9 @@ class WatchlistStore(context: Context, owner: String) {
         val live = rows.associateBy { it.id }
         val now = Instant.now()
         write(saved.map { old ->
-            val p = old.copy(start = starts[old.game] ?: old.start)
-            val quote = live[p.id]
+            val quote = live[old.id]
+            // Saves from before badges pick up their teams here.
+            val p = old.copy(start = starts[old.game] ?: old.start, away = old.away ?: quote?.away, home = old.home ?: quote?.home)
             if (p.upcoming(now) && quote?.price != null) p.copy(price = quote.price, quotedAt = quote.quotedAt) else p
         })
     }

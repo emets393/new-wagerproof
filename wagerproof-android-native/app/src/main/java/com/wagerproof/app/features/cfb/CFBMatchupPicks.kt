@@ -1,5 +1,6 @@
 package com.wagerproof.app.features.cfb
 
+import com.wagerproof.app.features.gamecards.saved
 import com.wagerproof.app.features.gamecards.CFBTeamColors
 import com.wagerproof.app.features.gamecards.LeanCuts
 import com.wagerproof.app.features.gamecards.Matchup
@@ -204,6 +205,7 @@ internal data class CFBParlay(val book: String, val legs: List<Leg>) {
 
     fun saved(matchup: Matchup): SavedPick? = SavedPick.sameGame(
         matchup.sport, matchup.gameId, matchup.date, matchup.time, matchup.away.abbr, matchup.home.abbr,
+        awayTeam = matchup.away.saved(), homeTeam = matchup.home.saved(), legs =
         legs.map { leg ->
             val pick = leg.market.pick
             val side = when {
@@ -213,7 +215,7 @@ internal data class CFBParlay(val book: String, val legs: List<Leg>) {
             }
             SameGameLeg(matchup.gameId, leg.market.row.id, side, leg.title, leg.price, leg.line)
         },
-        book,
+        book = book,
     )
 }
 

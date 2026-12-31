@@ -363,6 +363,9 @@ fun ParlayGodDetailSheet(
                 )
             }
             if (saveTicket != null) SaveTicketButton(saveTicket)
+            else com.wagerproof.app.features.watchlist.SaveSelectionsButton(ticket.legs.map {
+                com.wagerproof.core.stores.homefeed.OutlierSelections.from(it)
+            })
         }
     }
 }

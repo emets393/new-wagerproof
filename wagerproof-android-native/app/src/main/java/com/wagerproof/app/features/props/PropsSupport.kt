@@ -43,6 +43,7 @@ import com.wagerproof.app.features.shared.RemoteImage
 import com.wagerproof.core.design.components.liquidGlassCapsule
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
+import com.wagerproof.core.models.NFLTeams
 import com.wagerproof.core.models.SportLeague
 import java.time.LocalDate
 import java.time.ZoneId
@@ -98,7 +99,8 @@ object PropsFormatting {
  * real per-team secondary NFL color (single brand-color table on Android).
  */
 fun nflTeamColors(team: String): Pair<Color, Color> {
-    val primary = OutlierTeamPalette.color(team, SportLeague.NFL, OutlierTeamPalette.Slot.away)
+    // Prop rows carry abbreviations ("KC"), but the palette is keyed by city and name.
+    val primary = OutlierTeamPalette.color(NFLTeams.fullName(team) ?: team, SportLeague.NFL, OutlierTeamPalette.Slot.away)
     val secondary = Color(
         red = primary.red * 0.6f,
         green = primary.green * 0.6f,

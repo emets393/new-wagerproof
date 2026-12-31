@@ -15,13 +15,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.ui.input.pointer.pointerInput
+import com.wagerproof.app.features.agents.AgentColorPalette
 import com.wagerproof.app.features.agents.AgentMascot
 import com.wagerproof.app.features.agents.AgentMotionProvider
+import com.wagerproof.app.features.agents.components.AgentSlateCard
+import com.wagerproof.core.design.icons.AppIcon
+import com.wagerproof.core.models.AgentPick
 import com.wagerproof.app.features.home.HomePickRow
 import com.wagerproof.app.features.home.PillButton
 import com.wagerproof.app.features.watchlist.SaveResult
+import com.wagerproof.app.features.watchlist.WatchlistBolt
 import com.wagerproof.core.stores.GamesStore
 import com.wagerproof.core.stores.homefeed.HomePick
 import androidx.compose.ui.graphics.Color
@@ -39,8 +44,8 @@ import kotlinx.coroutines.launch
 private val titles = listOf("One unified feed", "Swipe to save", "Meet Agents v4")
 private val details = listOf(
     "Browse game picks and player props in one feed, or filter by sport.",
-    "Swipe left on a pick to add it to your Watchlist and track the line.",
-    "See how your agents research picks. With Pro, build unlimited agents and keep up to 10 active each day.",
+    "Swipe left on a pick. When the bolt lights up, it’s in your Watchlist.",
+    "See the odds and confidence behind each pick. With Pro, create unlimited agents and run up to 10 a day.",
 )
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,12 +102,12 @@ private fun Illustration(page: Int, active: Boolean, motion: Boolean) {
     var replay by remember { mutableIntStateOf(0) }
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(active, replay, motion) {
-        step = if (motion) 0 else 3
+        step = if (motion || page == 2) 0 else 3
         if (!active || !motion) return@LaunchedEffect
         val pauses = when (page) {
             0 -> listOf(200L, 380L, 380L)
             1 -> listOf(650L, 1250L, 400L)
-            else -> listOf(350L, 620L, 620L)
+            else -> List(demoPicks.lastIndex) { 1800L }
         }
         for (pause in pauses) { delay(pause); step++ }
     }
@@ -111,26 +116,30 @@ private fun Illustration(page: Int, active: Boolean, motion: Boolean) {
         .clip(shape).background(AppColors.appSurface).border(1.dp, AppColors.appBorder, shape)) {
         val scale = maxWidth.value / 390
         val density = LocalDensity.current.density
-        val count = listOf(0, 5, 8, 10)[step]
         CompositionLocalProvider(LocalDensity provides Density(density * scale, 1f), LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.padding(start = 16.dp, end = 5.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (page == 2) "My Agents" else "Picks", Modifier.weight(1f), color = AppColors.appTextPrimary,
+                Row(Modifier.padding(horizontal = 16.dp).height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (page == 2) "Agents" else "Picks", Modifier.weight(1f), color = AppColors.appTextPrimary,
                         fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                    if (page == 2) Text("$count active", color = AppColors.appPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    if (motion && step == 3) IconButton({ replay++ }) {
-                        Icon(Icons.Rounded.Replay, "Replay demo", tint = AppColors.appTextPrimary)
+                    if (motion) IconButton({ replay++ }) {
+                        Icon(Icons.Rounded.Replay, "Replay demo", tint = AppColors.appTextSecondary)
+                    }
+                    if (page == 2) HeaderPill(AppColors.appPrimary.copy(alpha = .10f)) {
+                        Icon(AppIcon.CROWN_FILL.imageVector, null, Modifier.size(16.dp), tint = AppColors.appPrimary)
+                        Text("Top Picks", color = AppColors.appPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    } else HeaderPill(AppColors.appSurfaceElevated) {
+                        WatchlistBolt(if (page == 1 && step >= 2) 3 else 2, Modifier.size(19.dp, 28.dp))
+                        Text(if (page == 1 && step >= 2) "3" else "2", color = AppColors.appPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                     }
                 }
                 Box(Modifier.fillMaxSize().clearAndSetSemantics { }) {
                     AgentMotionProvider(active && motion) {
-                        Column {
-                            val labels = if (page == 2) listOf("All", "Active", "Paused", "Following")
-                                else listOf("All", "Games", "Props", "My agents", "NFL")
+                        if (page == 2) Roster(step.coerceAtMost(demoPicks.lastIndex), motion) else Column {
+                            val labels = listOf("All", "Games", "Props", "My agents", "NFL")
                             Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 labels.forEach { PillButton(it, it == "All", it, isAll = it == "All", namespace = "tour") {} }
                             }
-                            if (page == 2) Roster(count) else Feed(page == 1, step, motion)
+                            Feed(page == 1, step, motion)
                         }
                     }
                     // Keep sample controls inert while allowing the parent pager to scroll.
@@ -175,7 +184,7 @@ private fun Feed(swipe: Boolean, step: Int, motion: Boolean) {
                 }) {
                     if (swipe && i == 0) Row(Modifier.matchParentSize().background(AppColors.appAccentBlue).padding(end = 14.dp),
                         horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.BookmarkAdd, null, tint = AppColors.appTextPrimary)
+                        Icon(Icons.Filled.Bolt, null, tint = AppColors.appTextPrimary)
                         Text("Save", color = AppColors.appTextPrimary, fontWeight = FontWeight.Bold)
                     }
                     HomePickRow(pick, {}, Modifier.offset(x = if (i == 0) (-86 * reveal).dp else 0.dp).background(AppColors.appSurface))
@@ -184,26 +193,62 @@ private fun Feed(swipe: Boolean, step: Int, motion: Boolean) {
         }
         if (swipe && step < 2) Icon(Icons.Rounded.TouchApp, null, Modifier.offset((291 - 94 * reveal).dp, 42.dp)
             .size(40.dp).background(AppColors.appTextPrimary, CircleShape).padding(8.dp), tint = AppColors.appSurface)
+        if (swipe && motion && step == 2) com.wagerproof.app.features.watchlist.SaveStrike(Modifier.matchParentSize())
         if (swipe && step >= 2) Text(SaveResult.SAVED.message, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
             .background(Color(0xFF113D29), CircleShape).padding(12.dp, 7.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun Roster(count: Int) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        repeat(2) { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                repeat(5) { col ->
-                    val i = row * 5 + col
-                    val live = i < count
-                    val opacity by animateFloatAsState(if (live) 1f else .45f, label = "Active")
-                    Box(Modifier.size(58.dp).graphicsLayer { alpha = opacity }) {
-                        AgentMascot(i % 8, colors[i], 58.dp, paused = !live, identity = "tour-$i", floating = true)
-                        if (live) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(AppColors.appPrimary, CircleShape)
-                            .border(1.dp, AppColors.appSurface, CircleShape))
+private fun HeaderPill(color: Color, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.background(color, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), content = content)
+}
+
+// Local examples only. The tour never reads or saves the user's agents.
+private val demoAgents = listOf("Trend Spotter", "Line Hawk", "Model Maven", "Pace", "Scout")
+private val demoTimes = listOf("3:25 PM", "7:20 PM", "12:00 PM", "3:05 PM", "7:15 PM")
+private val demoPicks = listOf(
+    demoPick(0, "San Francisco 49ers @ Kansas City Chiefs", "spread", "Chiefs +2.5", "-110", 1.5, 4),
+    demoPick(1, "Baltimore Ravens @ Buffalo Bills", "total", "Under 47.5", "-115", 2.0, 5),
+    demoPick(2, "Green Bay Packers @ Detroit Lions", "spread", "Lions −3.5", "+105", 1.0, 4),
+    demoPick(3, "Seattle Seahawks @ Los Angeles Rams", "total", "Over 44.5", "-110", 1.0, 3),
+    demoPick(4, "Dallas Cowboys @ Philadelphia Eagles", "spread", "Eagles −2.5", "-105", 1.5, 4),
+)
+
+private fun demoPick(i: Int, matchup: String, type: String, title: String, odds: String, units: Double, confidence: Int) =
+    AgentPick(id = "demo-$i", avatarId = "tour-$i", gameId = "demo-$i", matchup = matchup, betType = type,
+        pickSelection = title, odds = odds, units = units, confidence = confidence)
+
+/** Each agent in turn, with its pick card sliding into view below. */
+@Composable
+private fun Roster(selection: Int, motion: Boolean) {
+    // The last card stops at the trailing inset, as the live scroller does.
+    val target = 18f - selection * 284 + if (selection == demoPicks.lastIndex) 80 else 0
+    val offset by animateFloatAsState(target, if (motion) spring(dampingRatio = .88f, stiffness = 170f) else snap(), label = "Card")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            demoAgents.forEachIndexed { i, name ->
+                val on = i == selection
+                val tint = AgentColorPalette.primary(colors[i])
+                val size by animateFloatAsState(if (on) 1.06f else .9f, if (motion) spring(dampingRatio = .88f) else snap(), label = "Agent")
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Box(Modifier.graphicsLayer { scaleX = size; scaleY = size }.size(52.dp)
+                        .background(tint.copy(alpha = if (on) .18f else 0f), CircleShape)
+                        .border(2.dp, tint.copy(alpha = if (on) .85f else 0f), CircleShape), contentAlignment = Alignment.Center) {
+                        AgentMascot(i, colors[i], 46.dp, identity = "tour-$i", floating = on)
                     }
                 }
+            }
+        }
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.size(8.dp).background(AgentColorPalette.primary(colors[selection]), CircleShape))
+            Text(demoAgents[selection], color = AppColors.appTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("· NFL", color = AppColors.appTextSecondary, fontSize = 15.sp)
+        }
+        Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = offset.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            demoPicks.forEachIndexed { i, pick ->
+                AgentSlateCard(pick, AgentColorPalette.primary(colors[i]), Modifier.size(274.dp, 134.dp), time = demoTimes[i])
             }
         }
     }

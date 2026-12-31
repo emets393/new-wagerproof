@@ -25,7 +25,7 @@ class WatchlistTest {
     @Test fun combinedOddsProfitAndChance() {
         val estimate = WatchlistEstimate(listOf(leg, second))
         assertEquals(330, estimate.odds)
-        assertEquals(98.863636, estimate.profit(30), .00001)
+        assertEquals(98.863636, assertNotNull(estimate.profit(30)), .00001)
         assertEquals("23%", estimate.chance)
         assertTrue(estimate.share(30).contains("$30 to win $98.86"))
     }
@@ -38,6 +38,28 @@ class WatchlistTest {
         val picks = listOf(leg, total, half, prop, other)
         assertEquals(5, WatchlistEstimate(picks).ids.size)
         assertEquals(setOf(leg.id, half.id, prop.id, other.id), WatchlistEstimate(picks.choose(total, false)).ids)
+    }
+
+    @Test fun sameGameSelectionsHaveNoCombinedPrice() {
+        val total = leg.copy(market = "total", side = "over", line = 211.5, title = "Over 211.5")
+        val estimate = WatchlistEstimate(listOf(leg, total, second))
+        assertEquals(3, estimate.ids.size)
+        assertTrue(estimate.sameGame)
+        assertNull(estimate.odds)
+        assertNull(estimate.profit(10))
+        val text = estimate.share(10)
+        assertTrue("Check the sportsbook for eligibility and combined odds." in text)
+        assertFalse("to win" in text)
+    }
+
+    @Test fun liveQuoteMakesAnUnpricedPickSelectable() {
+        val pending = second.copy(price = null, original = null)
+        assertEquals(setOf(leg.id), WatchlistEstimate(listOf(leg, pending)).ids)
+        val quoted = WatchlistEstimate(listOf(leg, pending.copy(price = 130)), setOf(pending.id))
+        assertEquals(setOf(leg.id, pending.id), quoted.ids)
+        assertNotNull(quoted.odds)
+        // The book quoted it elsewhere, but this copy still has no price.
+        assertNull(WatchlistEstimate(listOf(leg, pending), setOf(pending.id)).odds)
     }
 
     @Test fun onePerMarketAndExplicitSelection() {
