@@ -51,13 +51,13 @@ internal fun SubscriptionTier.artwork() = when (this) {
 fun TierUpgradeCard(minimum: SubscriptionTier, title: String, modifier: Modifier = Modifier, onUnlock: () -> Unit) {
     Box(modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFF0E0E0E))
         .border(1.dp, Color.White.copy(.12f), RoundedCornerShape(24.dp))) {
-        Image(painterResource(minimum.artwork()), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = .28f)
+        Image(painterResource(SubscriptionTier.PRO.artwork()), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = .28f)
         Box(Modifier.matchParentSize().background(Color.Black.copy(.35f)))
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Image(painterResource(minimum.bolt()), null, Modifier.size(44.dp, 64.dp), contentScale = ContentScale.Fit)
+                Image(painterResource(SubscriptionTier.PRO.bolt()), null, Modifier.size(44.dp, 64.dp), contentScale = ContentScale.Fit)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("WAGERPROOF ${minimum.title.uppercase()}", color = AppColors.appPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    Text("WAGERPROOF ${SubscriptionTier.UPGRADE_TITLE.uppercase()}", color = AppColors.appPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -65,7 +65,7 @@ fun TierUpgradeCard(minimum: SubscriptionTier, title: String, modifier: Modifier
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.appPrimary, contentColor = Color.Black), shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp)) {
                 Icon(Icons.Rounded.LockOpen, null, Modifier.size(18.dp))
-                GateUnlockLabel("Unlock with ${minimum.title}", Modifier.weight(1f).padding(horizontal = 8.dp))
+                GateUnlockLabel("Unlock with ${SubscriptionTier.UPGRADE_TITLE}", Modifier.weight(1f).padding(horizontal = 8.dp))
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(20.dp))
             }
         }

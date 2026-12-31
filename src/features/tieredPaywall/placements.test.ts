@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Offering } from '@revenuecat/purchases-js';
 import { checkoutOrigin, resolveWebPlacement } from './placements';
-import { verifiedTierPackage } from './billing';
+import { PRO_WEB_PLACEMENT, verifiedProPackage } from '@/features/proPaywall/offer';
 
 function fixture(offering: Offering | null = null) {
   return {
@@ -26,18 +26,20 @@ describe('web placement routing', () => {
     expect(await resolveWebPlacement(fixture(), 'user-a', null, () => {})).toBeNull();
   });
 
-  it('does not allow a legacy placement result to buy a tiered product', async () => {
+  it('does not allow another placement result to buy a Pro product', async () => {
     const offer = await resolveWebPlacement(fixture({ identifier: 'hardPaywall' } as Offering), 'user-a', null, () => {});
-    expect(verifiedTierPackage(offer ?? undefined, 'pro', false)).toBeUndefined();
+    expect(verifiedProPackage(offer, 'monthly')).toBeUndefined();
   });
 
   it('retains the SDK package and its placement attribution through checkout validation', async () => {
-    const pkg = { identifier: 'pro_monthly', presentedOfferingContext: { placementIdentifier: 'tiered_web_checkout' },
-      webBillingProduct: { identifier: 'wp_tiers_pro_monthly_web', price: { currency: 'USD', amountMicros: 55990000 } } };
-    const offering = { identifier: 'wagerproof_tiers_v1', metadata: { tiered_web_ready: true }, availablePackages: [pkg] } as unknown as Offering;
-    const resolved = await resolveWebPlacement(fixture(offering), 'user-a', 'tier_upgrade_pro', () => {});
+    const pkg = { identifier: '$rc_monthly', presentedOfferingContext: { placementIdentifier: PRO_WEB_PLACEMENT },
+      webBillingProduct: { identifier: 'wp_pro_monthly_web', price: { currency: 'USD', amountMicros: 23990000 } } };
+    const offering = { identifier: 'wagerproof_pro_v1', metadata: { pro_web_ready: true }, availablePackages: [pkg] } as unknown as Offering;
+    const client = fixture(offering);
+    const resolved = await resolveWebPlacement(client, 'user-a', 'tier_upgrade_pro', () => {}, PRO_WEB_PLACEMENT);
+    expect(client.getCurrentOfferingForPlacement).toHaveBeenCalledWith('pro_web_checkout', { currency: 'USD' });
     expect(resolved).toBe(offering);
-    expect(verifiedTierPackage(resolved!, 'pro', false)).toBe(pkg);
+    expect(verifiedProPackage(resolved, 'monthly')).toBe(pkg);
   });
 
   it('does not request another account’s offering', async () => {

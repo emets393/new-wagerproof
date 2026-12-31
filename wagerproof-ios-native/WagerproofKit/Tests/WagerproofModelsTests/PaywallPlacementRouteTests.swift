@@ -20,4 +20,13 @@ final class PaywallPlacementRouteTests: XCTestCase {
             }
         }
     }
+
+    func testProNeedsItsOwnReadinessAndNeverFallsBackToAnOlderRenderer() {
+        for ready in [false, true] {
+            XCTAssertEqual(
+                PaywallPlacementRoute.resolve(offeringID: ProOffer.offeringID, tieredEnabled: true, catalogReady: true, proCatalogReady: ready),
+                ready ? .pro : .unavailable
+            )
+        }
+    }
 }

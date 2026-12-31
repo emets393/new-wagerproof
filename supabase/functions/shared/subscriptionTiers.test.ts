@@ -30,3 +30,23 @@ describe('RevenueCat subscription lifecycle', () => {
     expect(resolveRestSubscription({}, now, { wp_tiers_pro: {} })).toMatchObject({ tier: null, isTieredCustomer: true });
   });
 });
+
+// WagerProof Pro (wagerproof_pro_v1) reuses the existing full-access entitlement.
+describe('WagerProof Pro products', () => {
+  const future = '2099-01-01T00:00:00Z';
+  it.each([
+    'com.wagerproof.mobile.pro.monthly', 'com.wagerproof.mobile.pro.yearly',
+    'wagerproof_pro', 'wagerproof_pro:monthly', 'wagerproof_pro:yearly', 'wp_pro_monthly_web', 'wp_pro_yearly_web',
+  ])('%s unlocks full access outside the tiered cohort', product => {
+    const result = resolveRestSubscription(
+      { 'WagerProof Pro': { expires_date: future, product_identifier: product } }, Date.now(),
+      { [product]: { expires_date: future } },
+    );
+    expect(result.tier).toBe('pro');
+    expect(result.isTieredCustomer).toBe(false);
+  });
+  it('expires with the subscription', () => {
+    const past = '2020-01-01T00:00:00Z';
+    expect(resolveRestSubscription({ 'WagerProof Pro': { expires_date: past, product_identifier: 'wp_pro_monthly_web' } }).tier).toBeNull();
+  });
+});

@@ -33,7 +33,7 @@ internal fun picksCard(now: Instant, allowed: Boolean): WidgetCard {
         )
     }
     val message = when {
-        !allowed -> "Model picks are available with Premium."
+        !allowed -> "Model picks are available with Pro."
         snapshot == null -> "Open WagerProof to load your picks."
         snapshot.items.isEmpty() -> "No picks right now. Check back when new games are posted."
         else -> "Those games have started. Open WagerProof for the next picks."

@@ -12,12 +12,12 @@ vi.mock('react-router-dom', () => ({
   useLocation: () => routing.location,
   Navigate: routing.navigate,
 }));
-vi.mock('@/features/tieredPaywall/TieredPlansPage', () => ({
-  default: () => 'Current tiered checkout',
+vi.mock('@/features/proPaywall/ProPlansPage', () => ({
+  default: () => 'Current Pro checkout',
 }));
 
 describe('legacy web paywall entry points', () => {
-  it('replaces old links with tiered checkout while preserving selection and attribution', () => {
+  it('replaces old links with Pro checkout while preserving selection and attribution', () => {
     renderToStaticMarkup(createElement(AccessDenied));
     expect(routing.navigate.mock.calls[0][0]).toEqual({
       to: '/plans/tiers?tier=premium&period=yearly&minimum=premium&origin=generic_feature#plans',
@@ -25,7 +25,7 @@ describe('legacy web paywall entry points', () => {
     });
   });
 
-  it('previews the current tiered checkout on the admin test page', () => {
-    expect(renderToStaticMarkup(createElement(PaywallTest))).toBe('Current tiered checkout');
+  it('previews the current Pro checkout on the admin test page', () => {
+    expect(renderToStaticMarkup(createElement(PaywallTest))).toBe('Current Pro checkout');
   });
 });

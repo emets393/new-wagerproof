@@ -41,7 +41,7 @@ import {
   BuilderSportRulesStep,
 } from '@/components/onboarding/steps/PersonalitySteps';
 import { GenerationStep, RevealStep, TimeSummaryStep } from '@/components/onboarding/steps/CinematicSteps';
-import TieredPlansPage from '@/features/tieredPaywall/TieredPlansPage';
+import ProPlansPage from '@/features/proPaywall/ProPlansPage';
 import { DEFAULT_AUTHENTICATED_ROUTE } from '@/lib/routes';
 
 const CAROUSEL_COMPONENTS: Partial<Record<OnboardingStepId, React.ComponentType>> = {
@@ -128,7 +128,7 @@ function OnboardingContent() {
   const contentKey = step === 'agentValueIntro' ? `${step}-${pitchSlide}` : step;
 
   if (step === 'paywall') {
-    return <TieredPlansPage origin="onboarding" onDismiss={handlePaywallDismiss} onPurchased={finishToApp} />;
+    return <ProPlansPage origin="onboarding" onDismiss={handlePaywallDismiss} onPurchased={finishToApp} />;
   }
 
   return (

@@ -10,6 +10,13 @@ final class HostedTierCheckoutTests: XCTestCase {
         XCTAssertFalse(url.absoluteString.contains("package_id"))
     }
 
+    func testSelectedPackageIsPreselected() throws {
+        let url = try XCTUnwrap(HostedTierCheckout.url(baseURL: "https://pay.rev.cat/example/", appUserID: user.uuidString.lowercased(), authenticatedUserID: user, packageID: "$rc_annual"))
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(items?.first { $0.name == "package_id" }?.value, "$rc_annual")
+        XCTAssertEqual(items?.first { $0.name == "currency" }?.value, "USD")
+    }
+
     func testRejectsAnonymousOrStaleCustomer() {
         for id in ["$RCAnonymousID:abc", UUID().uuidString.lowercased(), ""] {
             XCTAssertNil(HostedTierCheckout.url(baseURL: "https://pay.rev.cat/example", appUserID: id, authenticatedUserID: user))

@@ -1,6 +1,7 @@
 import type { Offering } from '@revenuecat/purchases-js';
 
 export const TIERED_WEB_PLACEMENT = 'tiered_web_checkout';
+/** Attribution value when a link has no recognized origin. */
 const origins = ['onboarding', 'generic_feature', 'agent_feature', 'tier_upgrade_premium', 'tier_upgrade_pro'] as const;
 
 // Origin is attribution only. It never grants QA eligibility or selects an offer.
@@ -19,6 +20,7 @@ export async function resolveWebPlacement(
   userID: string,
   origin: string | null,
   assertSession: () => void,
+  placement: string = TIERED_WEB_PLACEMENT,
 ): Promise<Offering | null> {
   const assertIdentity = () => {
     assertSession();
@@ -31,7 +33,7 @@ export async function resolveWebPlacement(
   // Do not set tiered_paywall_qa here: that attribute is managed in RevenueCat.
   await client.setAttributes({ tiered_checkout_origin: checkoutOrigin(origin) });
   assertIdentity();
-  const offering = await client.getCurrentOfferingForPlacement(TIERED_WEB_PLACEMENT, { currency: 'USD' });
+  const offering = await client.getCurrentOfferingForPlacement(placement, { currency: 'USD' });
   assertIdentity();
   // Preserve nil and the SDK's original Offering/Package objects for attribution.
   return offering;
