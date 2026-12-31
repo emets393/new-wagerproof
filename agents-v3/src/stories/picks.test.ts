@@ -61,6 +61,15 @@ describe("pickFor", () => {
     expect(p).toMatchObject({ game_id: "2026_17_BAL_CIN", market: "total", side: "under" });
   });
 
+  it("turns a college matchup edge into a first-half under at its own line", () => {
+    const p = pickFor(det({ situation: "ncaab_matchup", sport: "ncaab", subject_key: "ncaab:376300:h1_total:under", game_label: "Denver @ Colorado",
+      facts: { market: "h1_total", bet: "UNDER 70.5", bet_direction: "under", line: 70.5 } }), slate)!;
+    expect(p).toMatchObject({ game_id: "376300", market: "total", side: "under", line: 70.5, period: "h1" });
+    const side = pickFor(det({ situation: "ncaab_matchup", sport: "ncaab", subject_key: "ncaab:376300:spread:1", game_label: "Denver @ Colorado",
+      facts: { market: "spread", bet: "Denver +15.5", bet_team: "Denver" } }), slate)!;
+    expect(side).toMatchObject({ market: "spread", side: "away", line: 15.5, period: "full" });
+  });
+
   it("keeps a first-half signal on its own line, never the full-game one", () => {
     const p = pickFor(det({ sport: "ncaab", game_label: "Denver @ Colorado",
       facts: { market: "h1_spread", bet: "Denver +8.5", bet_team: "Denver" } }), slate)!;

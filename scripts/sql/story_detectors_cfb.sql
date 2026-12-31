@@ -836,6 +836,7 @@ begin
   foreach fn in array array[
     'story_detect_birthdays', 'story_detect_sharp_splits', 'story_detect_hot_signals',
     'story_detect_prop_signals', 'story_detect_prop_streaks', 'story_detect_prop_context',
+    'story_detect_ncaab_matchup',
     'story_detect_team_streaks', 'story_detect_team_spots', 'story_detect_ref_leans',
     'story_detect_weather', 'story_detect_star_out']
   loop
