@@ -1,6 +1,6 @@
 [build]
-  # Keep the app and landing page pinned for screenshot review. Only the commit
-  # introducing the isolated Stories build may ship. Restore npm run build:netlify
+  # Keep the app and landing page pinned for screenshot review. Only the reviewed
+  # Stories release may ship. Restore npm run build:netlify
   # and remove the release script when the full website is approved.
   ignore = 'if [ "$CONTEXT" = production ] || [ "$BRANCH" = main ]; then git diff --quiet HEAD^1 HEAD -- scripts/release-edge-stories.sh; else exit 1; fi'
   command = 'bash scripts/release-edge-stories.sh'
