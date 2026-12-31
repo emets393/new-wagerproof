@@ -21,7 +21,7 @@ dates out of the same App Group record.
 | Live Activity widget (Dynamic Island + config) | `WagerProofWidgetExtension/PicksExpiryLiveActivity.swift` |
 | Live Activity Lock Screen card | `WagerProofWidgetExtension/Views/PicksExpiryLockScreenView.swift` |
 
-Wired from: `OnboardingRevealView` (arms), `CustomPaywallView` (renders the pill),
+Wired from: `OnboardingRevealView` (arms), `CustomPaywallView` (renders the pill; `ProPaywallView` has no pill, but leaving it still starts the Live Activity),
 `PostOnboardingPaywall` (starts / ends the activity), `RootView` (reconciles on
 foreground, re-presents the paywall on activity tap).
 

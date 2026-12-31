@@ -1,5 +1,7 @@
 # Current backend status
 
+> Retired for new versions. From 3.7.0 the apps and website sell one membership, described in [WagerProof Pro](../wagerproof-pro/README.md). This page still applies to older app versions and existing Premium and Premium Plus members.
+
 The September 16 backend deployment is complete for entitlement and agent/leaderboard access. See [deployment and compatibility verification](backend-release-20260916.md), which supersedes source-only backend notes below and identifies the public research-feed and purchase-testing boundaries.
 
 # Tiered paywall experiment

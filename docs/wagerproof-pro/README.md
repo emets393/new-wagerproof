@@ -6,6 +6,8 @@ Start here for the single paid Pro membership with monthly and annual billing. T
 2. [Read the launch plan](Claude-Pro-Launch.md) for pricing, trial eligibility, Stripe savings, RevenueCat mappings, subscriber protections, QA and rollout.
 3. Use the references below for the in-app and web paywalls. These are design previews. They do not make purchases or indicate that a release is live.
 
+4. [Check the rollout record](Rollout.md) for real product IDs, targeting before and after, and rollback.
+
 ## Design references
 
 | Surface | Monthly | Annual | Interactive preview |

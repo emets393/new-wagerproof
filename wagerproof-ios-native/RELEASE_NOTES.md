@@ -11,6 +11,18 @@ Version strings live in four files and must be bumped together — see
 
 ---
 
+## 3.7.0
+
+MEET WAGERPROOF PRO
+One membership now unlocks everything: full research, your own AI agents and their daily picks.
+
+BUILD AND COPY AGENTS
+Set the sports, markets and strategy for your own agents, or start from a top agent and make it yours.
+
+Choose monthly or annual. Existing members keep their current plan and access.
+
+---
+
 ## 3.6.4
 
 BASKETBALL RESEARCH, UPDATED
