@@ -45,6 +45,8 @@ const CFB_DETECTORS: Record<string, string> = {
   ref_lean: "story_detect_ref_leans",
   weather: "story_detect_weather",
   star_out: "story_detect_star_out",
+  // College basketball: situation x KenPom combos. See scripts/sql/ncaab_matchup_edge.sql.
+  ncaab_matchup: "story_detect_ncaab_matchup",
   // No book_gap: a better number at one book is context on a prop_context story, not a story.
 };
 

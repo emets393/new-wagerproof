@@ -39,6 +39,18 @@ describe("scoreDetections", () => {
     expect(three.confluence.map((c) => c.text)).toContain("Agrees: BOS allow the 2nd fewest rebounds to guards");
   });
 
+  it("scores a college matchup edge by its combos, and a second combo on the same bet lifts it", () => {
+    const piece = (w: number, l: number) => ({ key: "k", card_text: "against the spread in this spot", hist_wins: w, hist_losses: l });
+    const mk = (id: string, pieces: unknown[]) => det({ situation: "ncaab_matchup", sport: "ncaab", subject_key: `ncaab:${id}:spread:1`,
+      game_label: "Denver @ Colorado", score: pieces.length, facts: { market: "spread", bet_team: "Denver", bet: "Denver +15.5", pieces } });
+    // Scored apart: two stories on the same team would count as agreeing with each other.
+    const one = byKey(scoreDetections([mk("1", [piece(371, 270)])], DIR), "ncaab:1:spread:1");
+    const two = byKey(scoreDetections([mk("2", [piece(371, 270), piece(743, 554)])], DIR), "ncaab:2:spread:1");
+    expect(one.priority).toBe(36 + 15);
+    expect(one.confluence[0].text).toBe("Agrees: 371-270 against the spread in this spot");
+    expect(two.priority).toBeGreaterThanOrEqual(one.priority + 12);
+  });
+
   it("lifts a prop streak when a flag on the same player points the same way", () => {
     const streak = det({ situation: "prop_streak", subject_key: "nba:1:player_points", game_label: "CLE @ BOS", score: 9,
       facts: { player: "James Harden", market: "player_points", direction: "over", hits_last10: 9 } });

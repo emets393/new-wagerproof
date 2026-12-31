@@ -198,6 +198,7 @@ export function refsOf(resolver: TeamResolver, d: Detection): Ref[] {
       return [{ sport, teams, family, side }];
     }
     case "hot_signal":
+    case "ncaab_matchup":
     case "agent_fade":
     case "ev:signal":
     case "ev:model":
@@ -278,6 +279,8 @@ export function baseScore(d: Detection): number {
       // agreeing pieces lands near 65 and five near 90. A better number at one
       // book lifts the story a little; it never makes one.
       return f.book_gap ? 40 : 36;
+    case "ncaab_matchup": // its combos are scored as confluence (ncaabPieces): one lands near 50, two near 64
+      return 36;
     case "team_streak": {
       const raw = 15 + (s - 5) * 4;
       // A straight-up streak says less about a bet than an ATS or O/U streak.
@@ -325,6 +328,7 @@ const WEIGHT: Record<string, number> = {
   agent_consensus: 15,
   hot_agent_combo: 15,
   prop_context: 20,
+  ncaab_matchup: 15,
   prop_streak: 15,
   owns_opponent: 12,
   team_spot: 12,
@@ -417,6 +421,8 @@ function describe(kind: string, d: Detection): string {
       return `his recent form (${f.hits_last10} of his last 10)`;
     case "prop_context":
       return `${f.pieces_count} pieces of matchup context on the same player`;
+    case "ncaab_matchup":
+      return `a college matchup edge (${d.subject_label})`;
     case "owns_opponent":
       return `his history vs this opponent (${f.hits} of ${f.meetings})`;
     case "team_spot":
@@ -493,6 +499,22 @@ function matchupPieces(d: Detection): ConfluenceItem[] {
   });
 }
 
+/**
+ * A college basketball matchup edge carries one piece per situation x KenPom
+ * combo that fired on the bet. Each is worth 12-18 by its long-run record
+ * (55% -> 12, 61%+ -> 18); a second combo on the same bet is the boost.
+ * Stacks went 137-95 against 882-728 for single combos over three seasons.
+ */
+function ncaabPieces(d: Detection): ConfluenceItem[] {
+  const pieces: Record<string, any>[] = Array.isArray((d.facts as any)?.pieces) ? (d.facts as any).pieces : [];
+  return pieces.map((p) => {
+    const w = Number(p.hist_wins) || 0, l = Number(p.hist_losses) || 0;
+    const pct = w + l > 0 ? w / (w + l) : 0.5;
+    return { kind: "matchup", agrees: true, points: Math.round(12 + clamp((pct - 0.55) * 100, 0, 6)),
+      text: `Agrees: ${w.toLocaleString("en-US")}-${l.toLocaleString("en-US")} ${p.card_text}` };
+  });
+}
+
 export function scoreDetections(all: Detection[], directory: TeamDirectoryRow[]): ScoredDetection[] {
   const resolver = new TeamResolver(directory);
 
@@ -515,7 +537,8 @@ export function scoreDetections(all: Detection[], directory: TeamDirectoryRow[])
     .filter((d) => !d.situation.startsWith("ev:"))
     .map((d) => {
       const myRefs = refsOf(resolver, d);
-      const items: ConfluenceItem[] = d.situation === "prop_context" ? matchupPieces(d) : [];
+      const items: ConfluenceItem[] =
+        d.situation === "prop_context" ? matchupPieces(d) : d.situation === "ncaab_matchup" ? ncaabPieces(d) : [];
       const topFor = new Map<string, string>(); // agent id → name
       const topAgainst = new Map<string, string>();
 

@@ -106,6 +106,19 @@ describe('renderStoryPage', () => {
     expect(html.match(/class="fill on"/g)).toHaveLength(3);
   });
 
+  it('draws a college matchup edge: the combo record, why this team is in it, and a winning season record only', () => {
+    const piece = (over: Record<string, unknown>) => ({ key: 'cold_vs_top25', team: 'New Haven', opp: 'Nebraska', hist_wins: 371, hist_losses: 270,
+      hist_since: '2020-21', card_text: 'against the spread for teams that have been missing the number, when they face a KenPom top-25 opponent',
+      season_wins: 36, season_losses: 26, detail: { ats_l5: -6.3, opp_kp_rank: 14 }, ...over });
+    const html = renderStoryPage(story({}, { market: 'spread', bet_team: 'New Haven', pieces: [piece({}),
+      piece({ key: 'skid_experienced', hist_wins: 523, hist_losses: 402, season_wins: 17, season_losses: 19, detail: { lose_streak: 4 } })] }, 'ncaab_matchup'), app);
+    expect(html).toContain('MATCHUP EDGE');
+    expect(html).toContain('>371-270</span>');
+    expect(html).toContain('New Haven have missed the spread by 6.3 points a game over their last 5. Nebraska are No. 14 in KenPom. This season: 36-26.');
+    expect(html).toContain('New Haven have lost 4 straight.');
+    expect(html).not.toContain('17-19');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

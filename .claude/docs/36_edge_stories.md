@@ -1,17 +1,17 @@
 # 36. Edge Stories
 
-> **STATUS: PARTIALLY BUILT.** The detection layer and candidate queue below are written
-> and tested against live data. The owner inbox, trigger and writer-chat screens exist on
-> iOS, and the `story-writer` edge function is written but **not deployed** (see "Owner
-> screens" and "The writer"). The send screen, create-my-own, the user-facing story
-> page and the push send are **not built** — the sections marked
-> PROPOSAL describe intent, not code.
+> **STATUS: BUILT, PARTLY VERIFIED (2026-12-30).** Detection, the owner screens, the writer,
+> the story page, the send step and the reader (iOS + Android) are merged to `main`.
 >
-> **Installed 2026-12-29:** the detector functions (sports DB) and the tables + agent
-> functions (MAIN) are live in both databases and verified by direct calls. **Not yet
-> deployed:** the `story-detectors` Trigger.dev task, so nothing runs on a schedule and
-> the candidate tables are empty. It also needs `CFB_SUPABASE_SERVICE_ROLE_KEY` set in
-> the Trigger.dev environment first.
+> **Live in production:** the detector functions (sports DB) and tables + agent functions
+> (MAIN); the `story-detectors` Trigger.dev schedule (worker version `20261231.1`, with
+> `CFB_SUPABASE_SERVICE_ROLE_KEY` set in Trigger.dev prod) — first verified run found 158
+> detections and created 25 candidates; the `story-writer` and `admin-push-broadcast`
+> edge functions.
+>
+> **Never run end to end:** a real or test send from the owner screen, the writer loop
+> from the app, and the public `/stories/*` route on the website. Sections still marked
+> PROPOSAL describe intent, not code.
 
 ## What it is
 
@@ -62,6 +62,7 @@ Sports database — `scripts/sql/story_detectors_cfb.sql`:
 | `hot_signal` | A signal firing today has positive season ROI (5+ bets) or won its last 4+ | NBA, NCAAB, NFL |
 | `prop_signal` | A research flag is on a prop **and that flag is winning this season** (55%+, 20+ graded) | NBA |
 | `prop_context` | Four or more pieces of matchup context agree on one prop and none disagree (three in rebounds, assists, reb+ast). See "NBA prop context" below | NBA |
+| `ncaab_matchup` | A league-wide combo of a situation and a KenPom profile fires on a game (nine combos, some limited to months). Several on the same bet are one story. See "College basketball matchup edge" below | NCAAB |
 | `prop_streak` | Player over/under this kind of line in 8+ of his last 10 | NFL |
 | `team_streak` | 5+ straight covers / non-covers / overs / unders / wins / losses | NBA, NFL |
 | `team_spot` | Team is 75%+ ATS or O/U in tonight's situation (rest, after loss, road dog…), 8+ games | NBA |
@@ -130,6 +131,54 @@ fewest rebounds to guards").
 This replaced two NBA triggers. "8+ of his last 10" went 1,257-1,266 this season
 and is gone for the NBA (NFL keeps it). "Owns this opponent" is now the
 `vs_opponent` piece; `story_detect_owns_opponent` still exists but nothing calls it.
+
+### College basketball matchup edge (`scripts/sql/ncaab_matchup_edge.sql`)
+
+College basketball has no player props, so its matchup edge is about teams: a
+**situation** (losing streak, failing to cover lately, big underdog, neutral site, tight
+spread) paired with a **KenPom profile** of the team or its opponent (rank, defense, bench
+minutes, experience, offensive rebounding, three-point rate).
+
+How the nine combos were chosen (2026-12-30): 129 conditions on ~64,000 team-games over six
+seasons with KenPom ratings as of game day, every 2-, 3- and 4-way mix, five markets. A
+combo had to win at 55%+ on 2020-21 to 2023-24, then on two seasons it had never seen,
+then on 2026-27 to date. Two-condition combos held (spread 54.9% unseen, 54.3% this
+season); three- and four-condition stacks fell back to 50%, and so did team-specific and
+coach-specific records in a spot (65%+ earlier -> 50.1% later; 80%+ through December ->
+49.7% from January). Those are therefore not triggers.
+
+| Combo | Bet | Months | Record |
+|---|---|---|---|
+| `cold_vs_top25` — missing the spread by 5+ a game over the last 5, opponent KenPom top 25 | team spread | all | 371-270 |
+| `skid_short_bench` — lost 3+ straight, bottom-quarter bench minutes | team spread | Dec-Feb | 743-554 |
+| `skid_experienced` — lost 3+ straight, top-quarter experience | team spread | Dec-Feb | 523-402 |
+| `h1_dog_soft_boards` — underdog of 10+, favorite bottom-quarter offensive rebounding | team 1H spread | all | 486-368 |
+| `h1_under_cold_low3` — a team missing the spread, opponent bottom-quarter three-point rate | 1H under | Nov-Feb | 569-442 |
+| `h1_under_low3_tight` — a bottom-quarter three-point-rate team, spread within 3 | 1H under | all | 1,026-835 |
+| `h1_under_cold_young` — a team missing the spread with bottom-quarter experience | 1H under | Nov-Jan | 480-345 |
+| `h1_under_neutral_bad_d` — neutral site, a bottom-fifth KenPom defense | 1H under | all | 355-257 |
+| `h1_over_top25_cold` — a KenPom top-25 team missing the spread | 1H over | all | 131-100 |
+
+First-half lines only go back to 2023-24. The month limits come from month-by-month
+records over all six seasons and were NOT held out the way the combos were. A tenth combo
+(team total over) passed the tests but is not a trigger: the Watchlist cannot save a team total.
+
+- `ncaab_matchup_edge_defs` holds the table above. `ncaab_matchup_edge_fires(date, days)`
+  returns raw firings from `v_cbb_input_values` (today's lines), `ncaab_games_hist` (form)
+  and `ncaab_team_ratings` (today's KenPom snapshot, as league percentiles).
+- `story_detect_ncaab_matchup` groups firings into one story per bet. A game with combos
+  on both teams, or on both the first-half under and over, fires nothing on that market.
+- **`ncaab_matchup_edge_log` exists because the season record cannot be recomputed:** the
+  DB keeps only today's KenPom snapshot. pg_cron job `ncaab-matchup-edge-log` (:05 and
+  :35, 8am-1am ET) saves each firing, refreshes its line until tip, and grades it the
+  morning after. Rows with `source = 'backfill'` are 2026-27 through 12-29 replayed from
+  the test at closing lines (760 rows).
+- First-half lines post on game day, so first-half combos do not appear for tomorrow's games.
+- The live rebounding and three-point tiers read KenPom's numbers; the six-season test
+  used box-score versions of the same stats.
+- **Priority:** base 36 plus 12-18 per combo by its record (`ncaabPieces` in
+  `scoring.ts`); one combo lands near 50, two near 64. Models, agents and sharp money on
+  the same side add to it as for any game bet.
 
 ### Not built yet
 

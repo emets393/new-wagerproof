@@ -115,7 +115,7 @@ const AGENT_SITUATIONS = new Set([
   "agent_consensus", "hot_agent_combo", "hot_agent", "agents_model", "agents_model_signal", "agent_fade",
 ]);
 // Triggers whose label IS the bet, so the label follows today's line.
-const BET_LABEL_SITUATIONS = new Set(["hot_signal", "agent_consensus", "hot_agent_combo", "agents_model", "agents_model_signal"]);
+const BET_LABEL_SITUATIONS = new Set(["hot_signal", "ncaab_matchup", "agent_consensus", "hot_agent_combo", "agents_model", "agents_model_signal"]);
 const PROP_SITUATIONS = new Set(["prop_signal", "prop_context", "prop_streak", "owns_opponent", "book_gap", "birthday", "star_out"]);
 
 const norm = (s: string | null | undefined) =>
@@ -298,6 +298,7 @@ function betFor(d: Detection, g: SlateGame): Bet {
       return teamBet(g, sideOf(side, g), f.market === "ml" ? "moneyline" : "spread", null);
     }
     case "hot_signal":
+    case "ncaab_matchup":
     case "agent_fade": {
       const text = str(d.situation === "agent_fade" ? f.fade_pick : f.bet);
       const market = String(f.market ?? "");

@@ -139,7 +139,7 @@ fun storyLabel(situation: String?): String = when (situation) {
     "sharp_split" -> "Sharp money"
     "hot_signal" -> "Hot signal"
     "prop_signal" -> "Prop signal"
-    "prop_context" -> "Matchup edge"
+    "prop_context", "ncaab_matchup" -> "Matchup edge"
     "prop_streak" -> "Player streak"
     "owns_opponent" -> "Owns this opponent"
     "birthday" -> "Birthday"

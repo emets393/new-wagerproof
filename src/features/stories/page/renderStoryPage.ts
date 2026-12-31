@@ -68,6 +68,7 @@ const SITUATIONS: Record<string, { label: string; color: string }> = {
   sharp_split: { label: 'SHARP MONEY', color: '#F59E0B' },
   prop_streak: { label: 'PLAYER STREAK', color: GREEN },
   prop_context: { label: 'MATCHUP EDGE', color: GREEN },
+  ncaab_matchup: { label: 'MATCHUP EDGE', color: GREEN },
   ref_lean: { label: 'REFEREE', color: '#F59E0B' },
   weather: { label: 'WEATHER', color: '#60A5FA' },
   birthday: { label: 'BIRTHDAY', color: '#F472B6' },
@@ -360,6 +361,45 @@ function propContext(f: Facts): string[] {
   return [...cards, best, propStreak(f)[1] ?? ''];
 }
 
+const NCAAB_COMBO: Record<string, string> = {
+  cold_vs_top25: 'Cold team, top-25 opponent', skid_short_bench: 'Losing streak, short bench',
+  skid_experienced: 'Losing streak, veteran roster', h1_dog_soft_boards: 'Big underdog, first half',
+  h1_under_cold_low3: 'Cold team against few threes', h1_under_low3_tight: 'Few threes, tight line',
+  h1_under_cold_young: 'Cold young team', h1_under_neutral_bad_d: 'Neutral site, weak defense',
+  h1_over_top25_cold: 'Top-25 team running cold',
+};
+
+// College basketball: one card per situation x KenPom combo behind the bet.
+// The headline is the combo's long-run record from the side being bet; the
+// line under it says why THIS team is in the spot. This season's record is
+// added only when it is a winning one. See scripts/sql/ncaab_matchup_edge.sql.
+function ncaabMatchup(f: Facts): string[] {
+  const pieces: Facts[] = Array.isArray(f.pieces) ? f.pieces : [];
+  return pieces.map((x) => {
+    const w = num(x.hist_wins), l = num(x.hist_losses);
+    if (w === null || l === null || !winning(w, l)) return '';
+    const d: Facts = x.detail ?? {};
+    const miss = num(d.ats_l5) !== null ? Math.abs(Number(d.ats_l5)) : null;
+    const cold = miss !== null ? `${x.team} have missed the spread by ${miss} points a game over their last 5.` : '';
+    const why: Record<string, string> = {
+      cold_vs_top25: `${cold} ${x.opp} are No. ${d.opp_kp_rank} in KenPom.`,
+      skid_short_bench: `${x.team} have lost ${d.lose_streak} straight.`,
+      skid_experienced: `${x.team} have lost ${d.lose_streak} straight.`,
+      h1_dog_soft_boards: `${x.opp} are in the bottom quarter of the country in offensive rebounding.`,
+      h1_under_cold_low3: `${cold} ${x.opp} are in the bottom quarter of the country in three-point attempts.`,
+      h1_under_low3_tight: `${x.team} are in the bottom quarter of the country in three-point attempts.`,
+      h1_under_cold_young: `${cold} They are one of the youngest teams in the country.`,
+      h1_under_neutral_bad_d: `${x.team} have a bottom-fifth KenPom defense.`,
+      h1_over_top25_cold: `${x.team} are No. ${d.kp_rank} in KenPom. ${cold}`,
+    };
+    const sw = num(x.season_wins), sl = num(x.season_losses);
+    const season = sw !== null && sl !== null && winning(sw, sl) ? ` This season: ${sw}-${sl}.` : '';
+    return card(kicker(NCAAB_COMBO[String(x.key)] ?? 'Matchup edge')
+      + big(`${w.toLocaleString('en-US')}-${l.toLocaleString('en-US')}`, `${x.card_text} since ${x.hist_since}`,
+        `${(why[String(x.key)] ?? '').trim()}${season}`.trim() || null));
+  });
+}
+
 function refLean(f: Facts): string[] {
   const over = num(f.over_pct);
   if (over === null) return [];
@@ -414,6 +454,7 @@ function graphics(situation: string | null | undefined, f: Facts): string[] {
     case 'sharp_split': return sharpSplit(f);
     case 'prop_streak': return propStreak(f);
     case 'prop_context': return propContext(f);
+    case 'ncaab_matchup': return ncaabMatchup(f);
     case 'ref_lean': return refLean(f);
     case 'weather': return weather(f);
     case 'birthday': return birthday(f);
