@@ -96,6 +96,7 @@ struct SettingsView: View {
                 settingsIntro
                 #endif
                 preferencesSection
+                adminSection
                 supportSection
                 legalSection
                 accountSection
@@ -310,10 +311,6 @@ struct SettingsView: View {
             )
             ProfileRow(icon: "sparkles", title: "What’s New") { showRelease = true }
             rowDivider
-            #if DEBUG
-            ProfileRow(icon: "hammer", title: "Developer") { modal = .secretSettings }
-            rowDivider
-            #endif
             preferredSportsbookRow
             rowDivider
             ProfileRow(
@@ -386,6 +383,65 @@ struct SettingsView: View {
     private var notificationSubtitle: String {
         if settings.isCheckingNotificationPermission { return "Checking permission…" }
         return settings.notificationPermission.isEnabled ? "On — agent picks & alerts" : "Off"
+    }
+
+    // MARK: - Admin
+
+    /// Admins get an Admin Mode toggle in the main Settings list. Turning it on
+    /// reveals the Developer row; the hidden version double-tap still opens the
+    /// same Developer page. Non-admins never see this section.
+    @ViewBuilder
+    private var adminSection: some View {
+        if adminMode.canEnableAdminMode {
+            ProfileSectionHeader(title: "Admin")
+            VStack(spacing: 0) {
+                adminModeRow
+                if adminMode.adminModeEnabled {
+                    rowDivider
+                    ProfileRow(
+                        icon: "hammer",
+                        title: "Developer",
+                        subtitle: "Diagnostics, toggles, and weekly storylines",
+                        accessory: .chevron,
+                        action: { modal = .secretSettings }
+                    )
+                    .accessibilityIdentifier("settings.developer")
+                }
+            }
+        }
+    }
+
+    /// Matches the push-notification row: title, subtitle, and a trailing toggle.
+    /// Uses the same `toggleAdminMode()` path as the Developer page so the two
+    /// switches stay in sync.
+    @ViewBuilder
+    private var adminModeRow: some View {
+        HStack(spacing: Spacing.lg) {
+            Image(systemName: "checkmark.shield")
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(Color.appTextSecondary)
+                .frame(width: Self.iconColumnWidth)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Admin Mode")
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(Color.appTextPrimary)
+                Text(adminMode.adminModeEnabled
+                     ? "Admin features enabled"
+                     : "Enable editor picks management")
+                    .font(AppFont.caption)
+                    .foregroundStyle(Color.appTextMuted)
+            }
+            Spacer(minLength: Spacing.sm)
+            Toggle("", isOn: Binding(
+                get: { adminMode.adminModeEnabled },
+                set: { _ in adminMode.toggleAdminMode() }
+            ))
+            .labelsHidden()
+            .tint(Color.appPrimary)
+            .accessibilityIdentifier("settings.adminMode")
+        }
+        .padding(.horizontal, Spacing.lg)
+        .padding(.vertical, 14)
     }
 
     // MARK: - Support
