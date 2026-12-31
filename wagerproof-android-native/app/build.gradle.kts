@@ -100,7 +100,7 @@ android {
         // The repo is NOT a reliable source for the next code — 92 was the last value it knew
         // about and 93 turned out to be taken. Read the live number from the Play Console
         // before bumping, the same trap the iOS build number has.
-        // 96 = 3.7.0 (WagerProof Pro). Confirm against the Play Console before release.
+        // 95 = 3.6.1, live on Play in September. 96 = 3.7.0 (WagerProof Pro).
         versionCode = 96
         versionName = "3.7.0"
         buildConfigField("String", "FACEBOOK_APP_ID", quotedBuildConfig(facebookAppId))

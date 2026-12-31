@@ -1,16 +1,26 @@
 # WagerProof Pro rollout record
 
-STATUS: the app and web code is built. The products, offering and targeting below are **not live**. Update this file as each step is done.
+STATUS on 2026-12-31: no customer sees WagerProof Pro yet. Update this table as each step is done.
+
+| Step | State |
+| --- | --- |
+| Google products | Created and active. Prices, trial and 174 countries read back from Google Play |
+| Web products, production and sandbox | Created. Prices and trial read back |
+| Offering and access | `ofrngbed34c1472` created, not current. All eight products linked to `WagerProof Pro` |
+| Apple products | **Not created.** App Store Connect rejects creation through RevenueCat's saved key. RevenueCat already holds matching records |
+| Targeting | Not added. Needs the RevenueCat dashboard |
+| Purchase tests | Not started |
 
 ## Products to packages to access
 
 Every product unlocks the existing `WagerProof Pro` entitlement (`entl1acf95b090`). The offering is `wagerproof_pro_v1`.
 
-| Store | `$rc_monthly` | `$rc_annual` |
+| Store | `$rc_monthly` (`pkge34187e4645`) | `$rc_annual` (`pkge5fb7070782`) |
 | --- | --- | --- |
-| Apple (`app450d144c7c`) | `com.wagerproof.mobile.pro.monthly`, $29.99, 1 week free | `com.wagerproof.mobile.pro.yearly`, $239.99 |
-| Google (`app7ff48fcbb1`) | `wagerproof_pro:monthly`, $29.99, offer `free-trial-7d` | `wagerproof_pro:yearly`, $239.99 |
-| Web (`appff2fe0e0af`) and web sandbox (`app94a5d45dff`) | `wp_pro_monthly_web`, $23.99, 1 week free | `wp_pro_yearly_web`, $191.99 |
+| Apple (`app450d144c7c`) | `com.wagerproof.mobile.pro.monthly` (`prod33af18306e`), $29.99, 1 week free | `com.wagerproof.mobile.pro.yearly` (`prodbe0ddd8253`), $239.99 |
+| Google (`app7ff48fcbb1`) | `wagerproof_pro:monthly` (`prod62452330eb`), $29.99, offer `free-trial-7d` | `wagerproof_pro:yearly` (`proddd9be9e396`), $239.99 |
+| Web (`appff2fe0e0af`) | `wp_pro_monthly_web` (`prodcf118f3fe6`), $23.99, 1 week free | `wp_pro_yearly_web` (`prod7f625f9b66`), $191.99 |
+| Web sandbox (`app94a5d45dff`) | `wp_pro_monthly_web` (`prodc8b93f2010`), same terms | `wp_pro_yearly_web` (`prod26e604826a`), same terms |
 
 The IDs avoid the `tiers.` and `wp_tiers_` prefixes on purpose. Clients and the server use those prefixes to spot customers of the older plans, whose access is limited by tier.
 
