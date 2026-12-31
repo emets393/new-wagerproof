@@ -15,7 +15,7 @@ import UserNotifications
 /// toggles + diagnostics:
 ///   - Simulate Freemium (uses the session preview when available)
 ///   - Admin Mode toggle (only shown when `adminMode.canEnableAdminMode`)
-///   - Live NFL / CFB weekly storylines (read-only; generation stays on the cron)
+///   - Story triggers (Edge Stories owner inbox, admin role only)
 ///   - WagerBot Voice (incubating — moved here from the public Settings page)
 ///   - Push diagnostics / register & test
 ///   - RevenueCat sync / fetch offerings / present paywall
@@ -57,10 +57,6 @@ struct SecretSettingsView: View {
     // when the cover opens.
     @State private var isAgentStatsPresented = false
     @State private var platformStatsStore = PlatformStatsStore()
-    @State private var nflStorylinePayload: FootballRegressionPayload?
-    @State private var cfbStorylinePayload: FootballRegressionPayload?
-    @State private var storylinesLoading = false
-    @State private var storylinesLoaded = false
 
     private struct DiagMessage: Identifiable {
         let id = UUID()
@@ -76,14 +72,14 @@ struct SecretSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // First on the page: this is what the owner opens Developer for.
+                if adminMode.isAdmin { storiesSection }
                 if ProAccessStore.previewAvailable { entitlementPreviewSection }
                 Section("Release tour") {
                     Button("Replay What’s New") { showRelease = true }
                         .accessibilityIdentifier("developer.whatsNew")
                 }
-                if adminMode.isAdmin { storiesSection }
                 testingTogglesSection
-                storylinesSection
                 uiPreviewsSection
                 analyticsSection
                 agentV3Section
@@ -98,8 +94,6 @@ struct SecretSettingsView: View {
             .background(Color.appSurface.ignoresSafeArea())
             .navigationTitle("Developer")
             .navigationBarTitleDisplayMode(.large)
-            .refreshable { await loadStorylines() }
-            .task { await loadStorylines() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -401,120 +395,6 @@ struct SecretSettingsView: View {
             }
             .buttonStyle(.plain)
         }
-    }
-
-    /// Live weekly storylines from the current NFL and CFB regression reports.
-    /// Generation stays on the Render cron; this page only loads and refreshes.
-    @ViewBuilder
-    private var storylinesSection: some View {
-        Section {
-            Button {
-                Task { await loadStorylines() }
-            } label: {
-                row(
-                    icon: "arrow.clockwise",
-                    iconColor: Color(hex: 0x2A86FF),
-                    iconBackground: Color(hex: 0xEDF5FF),
-                    title: "Refresh Storylines",
-                    subtitle: storylinesLoading
-                        ? "Loading the current NFL and CFB reports"
-                        : "Reload the live weekly storylines"
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(storylinesLoading)
-            .accessibilityIdentifier("developer.storylines.refresh")
-
-            sportStorylines(
-                league: "NFL",
-                payload: nflStorylinePayload
-            )
-            sportStorylines(
-                league: "CFB",
-                payload: cfbStorylinePayload
-            )
-        } header: {
-            Text("Weekly Storylines")
-        } footer: {
-            Text("Unresolved storylines from the current NFL and CFB regression reports. Pull to refresh or tap Refresh Storylines. Generation runs on the weekly report job.")
-        }
-        .accessibilityIdentifier("developer.storylines")
-    }
-
-    @ViewBuilder
-    private func sportStorylines(
-        league: String,
-        payload: FootballRegressionPayload?
-    ) -> some View {
-        if storylinesLoading && payload == nil && !storylinesLoaded {
-            HStack(spacing: Spacing.md) {
-                ProgressView()
-                Text("Loading \(league) storylines")
-                    .font(AppFont.caption)
-                    .foregroundStyle(Color.appTextSecondary)
-            }
-        } else if let report = payload?.report {
-            let live = liveStorylines(payload)
-            labelRow(
-                "\(league) · Week \(report.week) · \(report.season)",
-                value: live.isEmpty
-                    ? "No live storylines"
-                    : "\(live.count) live storyline\(live.count == 1 ? "" : "s")"
-            )
-            if live.isEmpty {
-                Text("No live \(league) storylines for Week \(report.week).")
-                    .font(AppFont.caption)
-                    .foregroundStyle(Color.appTextSecondary)
-            } else {
-                ForEach(live) { story in
-                    storylineRow(story, sport: league, week: report.week)
-                }
-            }
-        } else if storylinesLoaded {
-            Text("No current \(league) report.")
-                .font(AppFont.caption)
-                .foregroundStyle(Color.appTextSecondary)
-        }
-    }
-
-    private func liveStorylines(_ payload: FootballRegressionPayload?) -> [FootballStoryline] {
-        (payload?.storylines ?? []).filter { $0.status != "resolved" }
-    }
-
-    private func storylineRow(_ story: FootballStoryline, sport: String, week: Int) -> some View {
-        let family = FootballRegressionCopy.familyMeta(story.family).label
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("\(sport) · Week \(week) · \(family)")
-                .font(AppFont.captionEmphasized)
-                .foregroundStyle(Color.appTextSecondary)
-            if let matchup = story.matchup, !matchup.isEmpty {
-                Text(matchup)
-                    .font(AppFont.caption)
-                    .foregroundStyle(Color.appTextMuted)
-            }
-            Text(story.title)
-                .font(AppFont.headline)
-                .foregroundStyle(Color.appTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            if !story.body.isEmpty {
-                Text(story.body)
-                    .font(AppFont.caption)
-                    .foregroundStyle(Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func loadStorylines() async {
-        storylinesLoading = true
-        defer { storylinesLoading = false }
-        async let nfl = FootballRegressionService.shared.load(sport: "nfl")
-        async let cfb = FootballRegressionService.shared.load(sport: "cfb")
-        nflStorylinePayload = await nfl
-        cfbStorylinePayload = await cfb
-        storylinesLoaded = true
     }
 
     @ViewBuilder

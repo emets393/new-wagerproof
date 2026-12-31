@@ -77,6 +77,8 @@ struct SettingsView: View {
     )!
 
     @State private var showRelease = false
+
+    @State private var showStoryInbox = false
     #if DEBUG
     @State private var localStoryStatus = "Only this iPhone · latest published story or test draft"
     @State private var schedulingStory = false
@@ -150,6 +152,16 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showRelease) {
             WhatsNewView { showRelease = false }
+        }
+        .fullScreenCover(isPresented: $showStoryInbox) {
+            NavigationStack {
+                StoryInboxView()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Close") { showStoryInbox = false }
+                        }
+                    }
+            }
         }
         .sheet(isPresented: $isPaywallPresented) {
             RevenueCatPaywallView(placementId: RevenueCatService.Placement.tierUpgradePro)
@@ -387,21 +399,32 @@ struct SettingsView: View {
 
     // MARK: - Admin
 
-    /// Admins get an Admin Mode toggle in the main Settings list. Turning it on
-    /// reveals the Developer row; the hidden version double-tap still opens the
+    /// Admins get Story triggers and an Admin Mode toggle in the main Settings
+    /// list. Turning the toggle on reveals the Developer row; the hidden version double-tap still opens the
     /// same Developer page. Non-admins never see this section.
     @ViewBuilder
     private var adminSection: some View {
         if adminMode.canEnableAdminMode {
             ProfileSectionHeader(title: "Admin")
             VStack(spacing: 0) {
+                // Edge Stories owner inbox. Not behind the Admin Mode toggle: the
+                // role alone gates it, and it is the screen the owner opens most.
+                ProfileRow(
+                    icon: "bolt.badge.clock",
+                    title: "Story triggers",
+                    subtitle: "Review today's triggers, write the story, send the alert",
+                    accessory: .chevron,
+                    action: { showStoryInbox = true }
+                )
+                .accessibilityIdentifier("settings.storyTriggers")
+                rowDivider
                 adminModeRow
                 if adminMode.adminModeEnabled {
                     rowDivider
                     ProfileRow(
                         icon: "hammer",
                         title: "Developer",
-                        subtitle: "Diagnostics, toggles, and weekly storylines",
+                        subtitle: "Story triggers, diagnostics and toggles",
                         accessory: .chevron,
                         action: { modal = .secretSettings }
                     )
