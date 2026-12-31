@@ -137,6 +137,12 @@ describe('renderStoryPage', () => {
     expect(losingDay).toContain('How every pick finished');
   });
 
+  it('signs the byline with the WagerProof shield, not a letter', () => {
+    const html = renderStoryPage(story(), app);
+    expect(html).toContain('<span class="seal" aria-hidden="true"><img src="data:image/png;base64,');
+    expect(html).not.toContain('aria-hidden="true">W</span>');
+  });
+
   it('draws a college logo from the pick, and refuses an image from anywhere else', () => {
     const espn = 'https://a.espncdn.com/i/teamlogos/ncaa/500/2250.png';
     expect(logoUrl('ncaab', { name: 'Gonzaga', abbr: null, logo: espn })).toBe(espn);
