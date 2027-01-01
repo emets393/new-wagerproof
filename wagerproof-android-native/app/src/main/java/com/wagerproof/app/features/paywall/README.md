@@ -15,6 +15,17 @@ them here. Port of iOS `Wagerproof/Features/Paywall/` +
 composable (dashboard-owned layout). The post-onboarding gate does not — see
 below.
 
+## WagerProof Pro (`ProPaywallScreen.kt`)
+
+Both surfaces render `ProPaywallScreen` when the placement resolves to the
+`wagerproof_pro_v1` offering. It sells one full-access membership, monthly or
+annual, from the `wagerproof_pro` Play subscription. The free week shows only
+when Play returns that offer, and the purchase passes the exact offer shown.
+Older offerings keep their own renderers.
+
+Google Play Billing is the only checkout on Android. No paywall, fallback or
+offering metadata may open a browser purchase; `TieredPaywallCatalogTest` checks it.
+
 ## The post-onboarding gate is remote-configured
 
 `PostOnboardingPaywall` reads one boolean off the **placement offering's

@@ -8,6 +8,8 @@ enum class SubscriptionTier(val title: String, val entitlementId: String) {
     val slug get() = name.lowercase()
     fun includes(minimum: SubscriptionTier) = ordinal >= minimum.ordinal
     companion object {
+        /** Every upgrade now leads to the one full-access membership. */
+        const val UPGRADE_TITLE = "Pro"
         fun resolve(activeIds: Set<String>) = entries.lastOrNull { it.entitlementId in activeIds }
         fun isTieredCustomer(productIds: Set<String>, entitlementIds: Set<String>) =
             STANDARD.entitlementId in entitlementIds || PREMIUM.entitlementId in entitlementIds ||

@@ -39,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +58,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -180,85 +176,6 @@ internal fun CustomPaywallView(
     var confirmSignOut by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
-
-    val webCheckoutSavings = remember(offering) {
-        PaywallPlanResolver.webCheckoutSavingsPercent(offering?.metadata.orEmpty())
-    }
-    val webCheckoutUrl = remember(offering, selectedId) {
-        PaywallPlanResolver.webCheckoutUrl(
-            metadata = offering?.metadata.orEmpty(),
-            appUserId = RevenueCatService.appUserId,
-            packageId = selectedId,
-            isDebugBuild = BuildConfig.DEBUG,
-        )
-    }
-    /**
-     * Set when we hand off to the browser. RevenueCat's own paywall button
-     * invalidates cached customer info when the shopper comes back; a custom
-     * button has to do it by hand, or someone who just paid on the web returns
-     * to the very paywall they paid to remove.
-     */
-    var awaitingWebCheckoutReturn by remember { mutableStateOf(false) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event != Lifecycle.Event.ON_RESUME || !awaitingWebCheckoutReturn) return@LifecycleEventObserver
-            awaitingWebCheckoutReturn = false
-            scope.launch {
-                RevenueCatService.invalidateCustomerInfoCache()
-                // Silent on failure by design: the shopper may simply have
-                // backed out of the browser, which is not an error worth an
-                // alert. Restore stays as the manual fallback.
-                val info = runCatching { RevenueCatService.customerInfo() }.getOrNull()
-                    ?: return@launch
-                if (info.entitlements.active[RevenueCatService.ENTITLEMENT_IDENTIFIER] == null) return@launch
-                AnalyticsService.track(
-                    "paywall_web_checkout_completed",
-                    mapOf("source" to source, "variant" to PAYWALL_VARIANT),
-                )
-                // No StoreTransaction exists for a web purchase. Meta's
-                // Subscribe/StartTrial is sent server-side by RevenueCat's own
-                // integration, so passing null is correct — a client-side
-                // conversion here would double-count.
-                // See .claude/docs/18_meta_attribution.md
-                onPurchaseFinalized(null, info)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Hoisted so the normal CTA stack and the plans-unavailable card render the
-    // same button — the latter matters most, since a failed catalog leaves the
-    // web as the only checkout left.
-    val webCheckoutCta: (@Composable () -> Unit)? = webCheckoutUrl?.let { url ->
-        {
-            PaywallPurchaseButton(
-                title = "Or save $webCheckoutSavings% with web checkout",
-                subtitle = "Opens in your browser",
-                loading = false,
-                enabled = !isPurchasing && !isRestoring,
-                accent = accent,
-                reduceMotion = reduceMotion,
-                emphasis = PaywallCtaEmphasis.GRADIENT,
-                onClick = {
-                    AnalyticsService.track(
-                        "paywall_web_checkout_tapped",
-                        mapOf(
-                            "source" to source,
-                            "variant" to PAYWALL_VARIANT,
-                            "savings_percent" to webCheckoutSavings.toString(),
-                        ),
-                    )
-                    // Play's alternative-billing rules require the web flow to
-                    // complete OUTSIDE the app, so this opens the system
-                    // browser — never an in-app WebView.
-                    awaitingWebCheckoutReturn = true
-                    uriHandler.openUri(url)
-                },
-            )
-        }
-    }
 
     var didTrackPresented by remember(offeringKey) { mutableStateOf(false) }
     LaunchedEffect(offeringKey, selectedId) {
@@ -469,7 +386,6 @@ internal fun CustomPaywallView(
                         )
                         onRequestClose()
                     },
-                    webCheckout = webCheckoutCta,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
                 )
             } else {
@@ -540,8 +456,6 @@ internal fun CustomPaywallView(
                         emphasis = PaywallCtaEmphasis.SOLID,
                         onClick = { buy() },
                     )
-
-                    webCheckoutCta?.invoke()
 
                     PaywallFooter(
                         isRestoring = isRestoring,
@@ -919,11 +833,6 @@ private fun UnavailablePlans(
     onOpenPrivacy: () -> Unit,
     onRetry: () -> Unit,
     onContinueWithout: () -> Unit,
-    /**
-     * Highest-value placement for the link-out: Play Billing gave us nothing to
-     * sell, so the web is the only checkout left. Null hides it.
-     */
-    webCheckout: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
@@ -977,7 +886,6 @@ private fun UnavailablePlans(
                 textAlign = TextAlign.Center,
             )
         }
-        webCheckout?.invoke()
         Text(
             text = "Continue without subscription",
             color = AppColors.appTextSecondary,

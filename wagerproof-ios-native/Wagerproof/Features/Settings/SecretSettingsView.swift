@@ -135,7 +135,7 @@ struct SecretSettingsView: View {
                 .environment(proAccess)
             }
             .fullScreenCover(isPresented: $isTieredPaywallPresented) {
-                TieredPaywallView(preview: true, onRequestClose: { isTieredPaywallPresented = false })
+                ProPaywallView(preview: true, onRequestClose: { isTieredPaywallPresented = false })
                     .environment(auth)
                     .environment(revenueCat)
                     .environment(proAccess)
@@ -523,7 +523,7 @@ struct SecretSettingsView: View {
             Button {
                 isTieredPaywallPresented = true
             } label: {
-                row(icon: "rectangle.stack", iconColor: .appPrimary, iconBackground: .appPrimarySubtle, title: "Preview Tiered Design", subtitle: "Visual preview only. Does not start a purchase.")
+                row(icon: "rectangle.stack", iconColor: .appPrimary, iconBackground: .appPrimarySubtle, title: "Preview Pro Paywall", subtitle: "Visual preview only. Does not start a purchase.")
             }
             .buttonStyle(.plain)
 
@@ -531,7 +531,7 @@ struct SecretSettingsView: View {
                 Button {
                     isTieredPurchaseTestPresented = true
                 } label: {
-                    row(icon: "creditcard.fill", iconColor: .appPrimary, iconBackground: .appPrimarySubtle, title: "Test Tiered Purchases", subtitle: proAccess.isPreviewing ? "Turn off subscription preview to test real entitlements" : "Apple sandbox purchases; browser checkout uses real payments")
+                    row(icon: "creditcard.fill", iconColor: .appPrimary, iconBackground: .appPrimarySubtle, title: "Test Pro Purchases", subtitle: proAccess.isPreviewing ? "Turn off subscription preview to test real entitlements" : "Apple sandbox purchases; browser checkout uses real payments")
                 }
                 .buttonStyle(.plain)
                 .disabled(proAccess.isPreviewing)
@@ -765,8 +765,8 @@ private struct TieredPurchaseTestView: View {
     var body: some View {
         Group {
             if let offering {
-                TieredPaywallView(
-                    source: "tiered_sandbox_qa",
+                ProPaywallView(
+                    source: "pro_sandbox_qa",
                     placementID: RevenueCatService.Placement.onboarding,
                     offering: offering,
                     onPurchaseFinalized: { _, _ in dismiss() },
@@ -786,7 +786,7 @@ private struct TieredPurchaseTestView: View {
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.appSurface)
-                    .navigationTitle("Test Tiered Purchases")
+                    .navigationTitle("Test Pro Purchases")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("Close") { dismiss() }
@@ -810,11 +810,10 @@ private struct TieredPurchaseTestView: View {
         defer { loading = false }
         do {
             let resolved = try await revenueCat.fetchOffering(forPlacement: RevenueCatService.Placement.onboarding)
-            guard TieredPaywallConfiguration.enabled,
-                  let resolved,
-                  resolved.identifier == TieredPaywallConfiguration.offeringID,
-                  resolved.metadata["tiered_catalog_ready"] as? Bool == true else {
-                error = "This WagerProof account and app version are not enrolled in the tiered purchase test. Check the RevenueCat QA audience and try again."
+            guard let resolved,
+                  resolved.identifier == ProOffer.offeringID,
+                  resolved.metadata["pro_catalog_ready"] as? Bool == true else {
+                error = "This WagerProof account and app version are not enrolled in the Pro purchase test. Check the RevenueCat QA audience and try again."
                 return
             }
             offering = resolved

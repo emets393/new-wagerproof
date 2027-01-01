@@ -1,5 +1,6 @@
 import { resolveSubscriptionTier } from '@/features/tieredPaywall/access';
 import { resolveWebPlacement } from '@/features/tieredPaywall/placements';
+import { PRO_WEB_PLACEMENT } from '@/features/proPaywall/offer';
 import { entitlementID } from '../../supabase/functions/shared/subscriptionTiers';
 import {
   ErrorCode,
@@ -185,13 +186,14 @@ export async function getOfferings(params?: GetOfferingsParams): Promise<Offerin
   }
 }
 
-export async function getTieredCheckoutOffering(userId: string, origin: string | null) {
+/** The Pro offering for this account, or null when targeting serves nothing. */
+export async function getProCheckoutOffering(userId: string, origin: string | null) {
   const purchases = getPurchasesInstance();
   return resolveWebPlacement(purchases, userId, origin, () => {
     if (getPurchasesInstance() !== purchases) {
       throw new Error('Your account changed. Please reload your subscription options.');
     }
-  });
+  }, PRO_WEB_PLACEMENT);
 }
 
 /**

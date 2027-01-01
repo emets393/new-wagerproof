@@ -1,7 +1,6 @@
 package com.wagerproof.app.features.paywall
 
 import com.wagerproof.core.models.SubscriptionTier
-import java.net.URI
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -15,12 +14,6 @@ internal object TieredPaywallCatalog {
     fun productId(tier: SubscriptionTier, yearly: Boolean) = "wp_tiers_${tier.slug}:${if(yearly) "yearly" else "monthly"}"
     fun usd(cents: Int) = String.format(Locale.US, "$%.2f", cents / 100.0)
     fun savings(price: Long, comparison: Long) = if (price > 0 && comparison > price) ((1.0 - price.toDouble()/comparison)*100).roundToInt() else null
-    fun hostedUrl(base: String?, rcUser: String, authUser: String?): String? {
-        if (authUser == null || rcUser != authUser.lowercase() || runCatching { java.util.UUID.fromString(authUser) }.isFailure) return null
-        val uri = runCatching { URI(base ?: return null) }.getOrNull() ?: return null
-        if (uri.scheme != "https" || uri.host != "pay.rev.cat" || uri.userInfo != null || uri.port != -1 || uri.query != null || uri.fragment != null || uri.path.trim('/').contains('/') || uri.path.trim('/').isEmpty()) return null
-        return "https://pay.rev.cat/${uri.path.trim('/')}/$rcUser?currency=USD"
-    }
     data class Feature(val id: String, val title: String, val detail: String, val tier: SubscriptionTier)
     val features = listOf(
         Feature("games", "Game Data & Matchups", "Every matchup, key stats, injury reports, and live scores in one place.", SubscriptionTier.STANDARD),

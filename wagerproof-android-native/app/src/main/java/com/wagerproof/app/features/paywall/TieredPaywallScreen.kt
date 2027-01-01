@@ -44,12 +44,10 @@ import com.wagerproof.app.di.appGraph
 import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.models.SubscriptionTier
-import com.wagerproof.core.services.ExternalCheckoutService
 import com.wagerproof.core.services.AnalyticsService
 import com.wagerproof.core.services.PaywallConversionTracker
 import com.wagerproof.core.services.RevenueCatService
 import com.wagerproof.core.services.PicksExpiryService
-import com.wagerproof.core.stores.AuthStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,25 +74,11 @@ fun TieredPaywallScreen(
     var yearly by remember { mutableStateOf(initialYearly) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var awaitingBrowser by remember { mutableStateOf(false) }
     val catalogReady = offering?.identifier == TieredPaywallCatalog.OFFERING_ID && offering.metadata["tiered_catalog_ready"] == true
     fun pkg(item: SubscriptionTier, annual: Boolean = yearly) = offering?.availablePackages?.firstOrNull {
         it.identifier == TieredPaywallCatalog.packageId(item, annual) && it.product.id == TieredPaywallCatalog.productId(item, annual)
     }
     val selectedPackage = pkg(tier)
-    val authUser = (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId
-    val rcUser = if (RevenueCatService.isConfigured) RevenueCatService.appUserId else ""
-    val hosted = TieredPaywallCatalog.hostedUrl(offering?.metadata?.get("tiered_hosted_web_url") as? String, rcUser, authUser)
-    // Google eligibility and a configured transaction-reporting handoff are both
-    // required. RevenueCat's generic web flag alone must never enable Play link-out.
-    val externalCheckout = remember { ExternalCheckoutService(context) }
-    var externalCheckoutEligible by remember { mutableStateOf(false) }
-    LaunchedEffect(hosted) {
-        externalCheckoutEligible = hosted != null && externalCheckout.isEligible()
-    }
-    DisposableEffect(externalCheckout) { onDispose { externalCheckout.close() } }
-    val webReady = catalogReady && offering?.metadata?.get("tiered_hosted_web_ready") == true &&
-        hosted != null && externalCheckoutEligible
     fun format(amountMicros: Long, currency: String): String = NumberFormat.getCurrencyInstance().apply { this.currency = Currency.getInstance(currency) }.format(amountMicros / 1_000_000.0)
     fun price(item: SubscriptionTier) = pkg(item)?.product?.price?.formatted ?: if (designPreview) TieredPaywallCatalog.usd(TieredPaywallCatalog.priceCents(item, yearly)) else "Unavailable"
     fun comparison(item: SubscriptionTier): Pair<Long, String>? {
@@ -160,24 +144,9 @@ fun TieredPaywallScreen(
         }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, hosted, awaitingBrowser) {
+    DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if(event == Lifecycle.Event.ON_STOP && showsPicksExpiry && !designPreview && !graph.proAccess.hasSubscription) PicksExpiryService.showCountdown()
-            if(event == Lifecycle.Event.ON_RESUME && awaitingBrowser && hosted != null && !busy) {
-                scope.launch {
-                    val checkoutUser = rcUser
-                    busy = true
-                    try {
-                        RevenueCatService.invalidateCustomerInfoCache()
-                        val info = RevenueCatService.customerInfo()
-                        if (RevenueCatService.appUserId == checkoutUser && (graph.auth.phase as? AuthStore.Phase.Authenticated)?.userId == authUser && RevenueCatService.subscriptionTier(info)?.includes(minimumTier) == true) {
-                            awaitingBrowser = false; finish(info, minimumTier)
-                        }
-                    } catch(e: CancellationException) { throw e }
-                    catch(_: Exception) { /* Keep restore and retry available. */ }
-                    finally { busy = false }
-                }
-            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
@@ -192,7 +161,7 @@ fun TieredPaywallScreen(
     val haze = remember { dev.chrisbanes.haze.HazeState() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Image(painterResource(R.drawable.tiered_paywall_artwork), null, Modifier.fillMaxWidth().height(360.dp).blur(24.dp), contentScale = ContentScale.Crop, alpha = .30f)
-        Column(Modifier.fillMaxSize().hazeSource(haze).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 12.dp).padding(bottom = if(webReady || designPreview) 185.dp else 128.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.fillMaxSize().hazeSource(haze).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 12.dp).padding(bottom = 128.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp)) {
                 Image(painterResource(R.drawable.wagerproof_logo), "WagerProof", Modifier.align(Alignment.CenterStart).size(24.dp), contentScale = ContentScale.Fit)
                 if(showsPicksExpiry && !graph.proAccess.hasSubscription) PicksExpiryLabel(Modifier.align(Alignment.Center), designPreview)
@@ -280,36 +249,6 @@ fun TieredPaywallScreen(
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().hazeEffect(state = haze, style = dev.chrisbanes.haze.materials.HazeMaterials.ultraThin(containerColor = Color.Black)) { mask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)) }.background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99080B09), Color(0xE6080B09)))).navigationBarsPadding().padding(horizontal = 12.dp).padding(top = 30.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = ::purchase, enabled = !busy && (designPreview || (catalogReady && selectedPackage != null)), modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) { Text(if(busy) "Processing…" else "Continue with Google Play", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
-            if(webReady || designPreview) {
-                Button(onClick = {
-                    if(designPreview) message = "Design preview. Web checkout uses real discounted payments when enabled."
-                    else if (webReady && !busy) {
-                        context.activity()?.let { activity ->
-                            busy = true
-                            scope.launch {
-                                try {
-                                    when (externalCheckout.launch(activity)) {
-                                        ExternalCheckoutService.Result.Opened -> awaitingBrowser = true
-                                        ExternalCheckoutService.Result.Cancelled -> Unit
-                                        ExternalCheckoutService.Result.Unavailable -> {
-                                            externalCheckoutEligible = false
-                                            message = "Browser checkout is unavailable. You can continue with Google Play."
-                                        }
-                                    }
-                                } catch (cancellation: CancellationException) { throw cancellation }
-                                catch (_: Exception) { message = "Browser checkout could not be opened. Please try Google Play." }
-                                finally { busy = false }
-                            }
-                        }
-                    }
-                }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 49.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF181C19), contentColor = Color.White)) {
-                    Text("Continue with", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Spacer(Modifier.width(6.dp))
-                    Image(painterResource(R.drawable.stripe_wordmark), "Stripe", Modifier.size(46.dp,20.dp))
-                    Text(" · ", color = AppColors.appPrimary)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("30% off", color = AppColors.appPrimary, fontWeight = FontWeight.Bold); Text("additional", color = AppColors.appPrimary, fontSize = 8.sp, lineHeight = 9.sp) }
-                }
-            }
         }
     }
     message?.let { AlertDialog(onDismissRequest = { message = null }, title = { Text("WagerProof") }, text = { Text(it) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } }) }

@@ -84,7 +84,6 @@
 		25EFEB1485EA77E183E5B964 /* ModelAccuracyWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E853F2E6DAF54359DB2EAFAB /* ModelAccuracyWidget.swift */; };
 		25F06B67989B9516F143A8C7 /* OnboardingAcquisitionPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 459B9501529CEFCB117ABBE6 /* OnboardingAcquisitionPage.swift */; };
 		2608DC7275CBB99C729C787C /* WatchlistSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */; };
-		1C41482D665F4BB79C8CBA32 /* WatchlistSaveFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B2833290DC4C3292BDF045 /* WatchlistSaveFeedback.swift */; };
 		276FC8537ECC8B2DAB9BD706 /* AgentPickTicket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82C4B8B60BB25EF5DC118C54 /* AgentPickTicket.swift */; };
 		293CB8A87355EF4163D03B82 /* AgentConsensusSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FCBAA22BBC73EEED580343 /* AgentConsensusSection.swift */; };
 		2958AD4AEADD613F2DEB3120 /* ComingSoonBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C761A74423B6086B843F0F5 /* ComingSoonBanner.swift */; };
@@ -242,6 +241,7 @@
 		740C557158B526C588E01075 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 280EC592678E30077CF2B5AD /* RootView.swift */; };
 		7479E0242ECE8625568D7848 /* OnboardingLeaderboardPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D6319135CBB479D021EB709 /* OnboardingLeaderboardPage.swift */; };
 		74A9D19DD445625F4E66AF79 /* ScreenshotHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18C0659AA10A25366B515DEB /* ScreenshotHarness.swift */; };
+		74D0B8677DBE30DFAA7C02AF /* ProPaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A1F5BE9B7E37019C5537000 /* ProPaywallView.swift */; };
 		75785381F57F94DCB2C4C6F8 /* MLBBestPicksBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D112DB57FD4256E52FF5FF /* MLBBestPicksBanner.swift */; };
 		760491ABAD8DA29775A89347 /* WagerProofWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5B6A2A34F316323522912F66 /* WagerProofWidgetExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		7640694E36A7F811331C1336 /* AuthButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97664199E71282BB3B4BCF93 /* AuthButtons.swift */; };
@@ -295,6 +295,7 @@
 		8E7D9E5FF2EF624546707749 /* AgentPerformanceCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBE34DC0FE659C53FC8A973 /* AgentPerformanceCharts.swift */; };
 		8EDA1C90641E4BEAC65C07BF /* AgentResultsRecapHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4C9301A9A4F50CF6364AAC3 /* AgentResultsRecapHost.swift */; };
 		903B62139C1B909D3CCC9607 /* MLBGameCarousel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E00308E103EA13A4DAF098E /* MLBGameCarousel.swift */; };
+		909A5962701D2B356594BE77 /* WatchlistCoverage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3635A4A6774182D43FB64A9F /* WatchlistCoverage.swift */; };
 		90DA89584AE597728E0B3DF4 /* SliderInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF0BCED960158EECBA5B5740 /* SliderInput.swift */; };
 		913B2BD79828963FCDDACD5A /* CFBGameBottomSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1444CA323DAC3F6BA15A0D7 /* CFBGameBottomSheet.swift */; };
 		937363E620891B476889200E /* CustomPaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60510AEE0BD1A37AA34E8C6E /* CustomPaywallView.swift */; };
@@ -340,6 +341,7 @@
 		A6981A7470273D3304C96AC5 /* RoastIntensitySelectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C53FD343ADB2F96E1F6CEF5D /* RoastIntensitySelectorView.swift */; };
 		A6AAC55EDDC204EF1F2A45A2 /* MatchupGlassHero.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEC09E7AC7904877588142A6 /* MatchupGlassHero.swift */; };
 		A6E0D5579A8AB973DE4B74E8 /* WagerBotChatSharedTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AECEB28092ED6C0748C258BF /* WagerBotChatSharedTypes.swift */; };
+		A7619F09E922F448E07ABAB0 /* WatchlistSaveFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D7F4E4FCFFCD4434AB344E6 /* WatchlistSaveFeedback.swift */; };
 		A7A88F8B059C5ADFDC1943B8 /* RecentPropBarChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29B7A2E5E22A78A6687DCD8F /* RecentPropBarChart.swift */; };
 		A87855CDC85E12E36DB28CA2 /* WagerBotProposalCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F46D3ED52C7E7473D1948E1E /* WagerBotProposalCard.swift */; };
 		A8AB2E058866329BC381A61E /* achievement_Plus50Units_locked.png in Resources */ = {isa = PBXBuildFile; fileRef = 0866DF79D9D0803C117ADF55 /* achievement_Plus50Units_locked.png */; };
@@ -385,7 +387,6 @@
 		C19105B48887F1B51200D7D5 /* ReviewRequestModal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF8809586D12A5FE97C9927E /* ReviewRequestModal.swift */; };
 		C192BA514705BB3339196C6A /* ArchetypeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B1A60D61C9C2DE128CA5134 /* ArchetypeCard.swift */; };
 		C1ACE57B88C1B5E9202731E7 /* achievement_SystemBuilder.png in Resources */ = {isa = PBXBuildFile; fileRef = 889AF61D0A0F61825B4ACCE7 /* achievement_SystemBuilder.png */; };
-		BB744E3BC95A440D9010417B /* WatchlistCoverage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FFB01F4ECC4DA283FCAD27 /* WatchlistCoverage.swift */; };
 		C2128EF86A8812AB6DCF344A /* WatchlistSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */; };
 		C2392ECA0411B7F60EBDCF52 /* ToggleInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = B225665B5320C290CC3810DE /* ToggleInput.swift */; };
 		C27026A52AF4E3A60E08F1DE /* PickSignalPills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B3AE536DB18E0CDA95D7E7F /* PickSignalPills.swift */; };
@@ -631,13 +632,13 @@
 		31C3A32F17A1F0177B86FBCF /* SubmitFeatureRequestSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubmitFeatureRequestSheet.swift; sourceTree = "<group>"; };
 		323975E33545685F90BFC879 /* StoryPickActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryPickActions.swift; sourceTree = "<group>"; };
 		32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSwipe.swift; sourceTree = "<group>"; };
-		E9B2833290DC4C3292BDF045 /* WatchlistSaveFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSaveFeedback.swift; sourceTree = "<group>"; };
 		33AD6A44222CB0E75550D979 /* OnboardingBettingPitfallsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingBettingPitfallsPage.swift; sourceTree = "<group>"; };
 		343AB2A5B66879F126B12A96 /* AgentWinAlertsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentWinAlertsRow.swift; sourceTree = "<group>"; };
 		350108BDB0DDFAECBB1BF88D /* LiveScorePredictionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScorePredictionCard.swift; sourceTree = "<group>"; };
 		352C436C8416FAF008E5543E /* ToolRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolRouter.swift; sourceTree = "<group>"; };
 		35BA5B2B80774E94320C2B2A /* MLBTrendsMatrixAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MLBTrendsMatrixAdapter.swift; sourceTree = "<group>"; };
 		35F84E721A643FB2DB0C1CB9 /* WagerBotToolUseChip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WagerBotToolUseChip.swift; sourceTree = "<group>"; };
+		3635A4A6774182D43FB64A9F /* WatchlistCoverage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistCoverage.swift; sourceTree = "<group>"; };
 		3669CBD32A5821C158490B25 /* achievement_Top10.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = achievement_Top10.png; sourceTree = "<group>"; };
 		36AB77CDB0766248B2A3EC72 /* ThinkingAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThinkingAnimation.swift; sourceTree = "<group>"; };
 		376DBE293A7C04F8B5A33644 /* AgentSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSettingsView.swift; sourceTree = "<group>"; };
@@ -738,6 +739,7 @@
 		6730B961C8D2DA1E1B568590 /* NflCheatSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NflCheatSheetView.swift; sourceTree = "<group>"; };
 		6872050AEA0E79DAB8FF199A /* WeatherDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherDisplay.swift; sourceTree = "<group>"; };
 		68D94C21A19A9F8A734F051A /* AgentChoreography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentChoreography.swift; sourceTree = "<group>"; };
+		6A1F5BE9B7E37019C5537000 /* ProPaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProPaywallView.swift; sourceTree = "<group>"; };
 		6AA9B584B4F34ABA250CE168 /* StorySendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorySendView.swift; sourceTree = "<group>"; };
 		6ACA372DD641549D874EF409 /* achievement_Experience10_locked.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = achievement_Experience10_locked.png; sourceTree = "<group>"; };
 		6AD90887046E4D993D349DF8 /* SaveSystemSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveSystemSheet.swift; sourceTree = "<group>"; };
@@ -792,7 +794,6 @@
 		80C25E8564FE5833EA4E07C7 /* DeleteAccountBottomSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteAccountBottomSheet.swift; sourceTree = "<group>"; };
 		80D058BEE919B5F2E3A3B870 /* LearnWagerProofView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearnWagerProofView.swift; sourceTree = "<group>"; };
 		815F52C76A6CFCA770CFA30E /* GameDateGrouping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameDateGrouping.swift; sourceTree = "<group>"; };
-		81FFB01F4ECC4DA283FCAD27 /* WatchlistCoverage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistCoverage.swift; sourceTree = "<group>"; };
 		82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSheet.swift; sourceTree = "<group>"; };
 		82C4B8B60BB25EF5DC118C54 /* AgentPickTicket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPickTicket.swift; sourceTree = "<group>"; };
 		82DAC11BB7DBE90426F579E4 /* PolymarketWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolymarketWidget.swift; sourceTree = "<group>"; };
@@ -849,6 +850,7 @@
 		9C761A74423B6086B843F0F5 /* ComingSoonBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComingSoonBanner.swift; sourceTree = "<group>"; };
 		9CFEC1F240265B6586B4D623 /* achievement_GameAnalyst_locked.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = achievement_GameAnalyst_locked.png; sourceTree = "<group>"; };
 		9D7DBA7230F6AAE3C14811C2 /* RoastMessageBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoastMessageBubble.swift; sourceTree = "<group>"; };
+		9D7F4E4FCFFCD4434AB344E6 /* WatchlistSaveFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistSaveFeedback.swift; sourceTree = "<group>"; };
 		9EE1D69BD3E5FF901887755A /* RegressionPrimitives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegressionPrimitives.swift; sourceTree = "<group>"; };
 		A18EA25F0B83FE3226937755 /* StoryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryListView.swift; sourceTree = "<group>"; };
 		A1D0F619228AECE5E73B9920 /* StoryWriterChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoryWriterChatView.swift; sourceTree = "<group>"; };
@@ -1601,6 +1603,7 @@
 				B89FEDEF4641A699453FA04C /* PicksExpiryPill.swift */,
 				791A177346B4A503EAF688BE /* ProContentSection.swift */,
 				62FA025FC99904778CDC6EE3 /* ProFeatureGate.swift */,
+				6A1F5BE9B7E37019C5537000 /* ProPaywallView.swift */,
 				AD32FF3D0AFF1B8714D2FDD9 /* RevenueCatPaywallView.swift */,
 				5B501336348277E5F1F753D9 /* TieredPaywallCatalog.swift */,
 				4A413F4D2D01A171E629BBF6 /* TieredPaywallView.swift */,
@@ -2223,13 +2226,13 @@
 			children = (
 				3F550CDDF32526A5C808932B /* WatchlistBookHandoff.swift */,
 				A4C21A13709A67503AD7900B /* WatchlistBookHandoffSheet.swift */,
+				3635A4A6774182D43FB64A9F /* WatchlistCoverage.swift */,
 				A5205E152BB117F126A2745A /* WatchlistPick.swift */,
 				D14E37E7C55B08C7DB66071F /* WatchlistPickSources.swift */,
-				81FFB01F4ECC4DA283FCAD27 /* WatchlistCoverage.swift */,
+				9D7F4E4FCFFCD4434AB344E6 /* WatchlistSaveFeedback.swift */,
 				82B8CE11E3D7B7AB70BB72F9 /* WatchlistSheet.swift */,
 				E5F19E916FE420D0BFEABCE1 /* WatchlistStore.swift */,
 				32C3F3E2ADE7A61D3ACDA93D /* WatchlistSwipe.swift */,
-				E9B2833290DC4C3292BDF045 /* WatchlistSaveFeedback.swift */,
 			);
 			path = Watchlist;
 			sourceTree = "<group>";
@@ -2286,7 +2289,7 @@
 			buildConfigurationList = 72043E467F3A2499DBA00962 /* Build configuration list for PBXNativeTarget "Wagerproof" */;
 			buildPhases = (
 				98D24CB4C41DA88E6F304BD6 /* Sources */,
-				02347507AF13D18A80BCD6C8 /* Include offline samples in Debug only */,
+				7FAAA2B2750FB8492D7CABAB /* Include offline samples in Debug only */,
 				7F0BB07F24C088D486C93255 /* Keep widget App Group entitlement on sim builds */,
 				BE86DE9D0102E0A7E7841A03 /* Resources */,
 				C40CF4CBDC1D95EBD3AED4FB /* Frameworks */,
@@ -2476,25 +2479,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		02347507AF13D18A80BCD6C8 /* Include offline samples in Debug only */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Include offline samples in Debug only";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "preview=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StoryPreview\"\nif [ \"$CONFIGURATION\" = Debug ]; then\n  /usr/bin/ditto \"$SRCROOT/StoryPreview\" \"$preview\"\nelse\n  /bin/rm -rf \"$preview\"\nfi\nsample=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -n \"${WP_BOOK_SAMPLE_PATH:-}\" ]; then\n  /usr/bin/install -m 644 \"$WP_BOOK_SAMPLE_PATH\" \"$sample\"\nelse\n  # An incremental build must never inherit an older test slate.\n  /bin/rm -f \"$sample\"\nfi\n";
-		};
 		285C5BAA5AB6E9F6125872C4 /* Keep widget App Group entitlement on sim builds */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -2532,6 +2516,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "if [ \"${EFFECTIVE_PLATFORM_NAME}\" = \"-iphonesimulator\" ]; then\n  SIM_PLIST='<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>com.apple.security.application-groups</key><array><string>group.com.wagerproof.mobile</string></array></dict></plist>'\n  for XCENT_FILE in \"${TARGET_TEMP_DIR}/${PRODUCT_NAME}.app.xcent\" \"${TARGET_TEMP_DIR}/${PRODUCT_NAME}.app-Simulated.xcent\"; do\n    if [ -f \"$XCENT_FILE\" ]; then\n      printf '%s' \"$SIM_PLIST\" > \"$XCENT_FILE\"\n    fi\n  done\nfi\n";
+		};
+		7FAAA2B2750FB8492D7CABAB /* Include offline samples in Debug only */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Include offline samples in Debug only";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "preview=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StoryPreview\"\nif [ \"$CONFIGURATION\" = Debug ]; then\n  /usr/bin/ditto \"$SRCROOT/StoryPreview\" \"$preview\"\nelse\n  /bin/rm -rf \"$preview\"\nfi\nsample=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/WatchlistBookSample.json\"\nif [ \"$CONFIGURATION\" = Debug ] && [ -n \"${WP_BOOK_SAMPLE_PATH:-}\" ]; then\n  /usr/bin/install -m 644 \"$WP_BOOK_SAMPLE_PATH\" \"$sample\"\nelse\n  # An incremental build must never inherit an older test slate.\n  /bin/rm -f \"$sample\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -2832,6 +2835,7 @@
 				9CCD300AC5D1FBF72EE9A3D8 /* PostOnboardingPaywall.swift in Sources */,
 				4BEFFB9B97CB7947B9F3B80B /* ProContentSection.swift in Sources */,
 				D349637FFDA1487A9C034066 /* ProFeatureGate.swift in Sources */,
+				74D0B8677DBE30DFAA7C02AF /* ProPaywallView.swift in Sources */,
 				AF5D38598D4E03E3A157CCAD /* ProjectedScoreRow.swift in Sources */,
 				709848287E2DB0834BE27232 /* PropCardShimmer.swift in Sources */,
 				9A05EE7D55F104FC301C7F9D /* PropContextTiles.swift in Sources */,
@@ -2946,13 +2950,13 @@
 				E4DD776CFF8ECD07C10B85E6 /* WagerproofApp.swift in Sources */,
 				83D4457951A11CD347E2B165 /* WatchlistBookHandoff.swift in Sources */,
 				D1E8F086466D893810052D27 /* WatchlistBookHandoffSheet.swift in Sources */,
+				909A5962701D2B356594BE77 /* WatchlistCoverage.swift in Sources */,
 				534141F654B9BC384EE11154 /* WatchlistPick.swift in Sources */,
 				35817C3B4682A5A68496F466 /* WatchlistPickSources.swift in Sources */,
-				BB744E3BC95A440D9010417B /* WatchlistCoverage.swift in Sources */,
+				A7619F09E922F448E07ABAB0 /* WatchlistSaveFeedback.swift in Sources */,
 				C2128EF86A8812AB6DCF344A /* WatchlistSheet.swift in Sources */,
 				5E5BD5ED39BDDBCDB838D64B /* WatchlistStore.swift in Sources */,
 				2608DC7275CBB99C729C787C /* WatchlistSwipe.swift in Sources */,
-				1C41482D665F4BB79C8CBA32 /* WatchlistSaveFeedback.swift in Sources */,
 				51A253B3FF8B7A518080F32F /* WeatherDisplay.swift in Sources */,
 				4D067416A7B3DD95DFAC8519 /* WeatherParkFlagCard.swift in Sources */,
 				00D83ED8223DC67A88990428 /* WeatherPrecipitationPreviewView.swift in Sources */,

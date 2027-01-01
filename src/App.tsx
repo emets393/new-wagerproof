@@ -35,7 +35,7 @@ import BetSlipGrader from "./pages/BetSlipGrader";
 import LearnWagerProof from "./pages/LearnWagerProof";
 import Admin from "./pages/Admin";
 import PaywallTest from "./pages/PaywallTest";
-import TieredPlansPage from "./features/tieredPaywall/TieredPlansPage";
+import ProPlansPage from "./features/proPaywall/ProPlansPage";
 // import EditorsPicks from "./pages/EditorsPicks";
 import Discord from "./pages/Discord";
 import FeatureRequests from "./pages/FeatureRequests";
@@ -371,7 +371,7 @@ export function AppRoutes() {
             element={
               import.meta.env.DEV ? (
                 // Local QA must be able to reach the authenticated-only paywall
-                // without already owning Pro. TieredPlansPage still refuses
+                // without already owning Pro. ProPlansPage still refuses
                 // to render plans until a real Supabase user is present.
                 <PaywallTest />
               ) : (
@@ -379,7 +379,7 @@ export function AppRoutes() {
               )
             }
           />
-          <Route path="/plans/tiers" element={<TieredPlansPage />} />
+          <Route path="/plans/tiers" element={<ProPlansPage />} />
           <Route path="/access-denied" element={<AccessDenied />} />
           <Route path="/free-picks" element={<FreePicks />} />
           <Route path="/ai-agents" element={<AgentLanding />} />

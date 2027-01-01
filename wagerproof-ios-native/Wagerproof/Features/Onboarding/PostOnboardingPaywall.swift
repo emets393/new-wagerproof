@@ -65,10 +65,8 @@ struct PostOnboardingPaywall: View {
     var body: some View {
         Group {
             if TieredPaywallConfiguration.onboardingPreviewEnabled {
-                TieredPaywallView(
+                ProPaywallView(
                     preview: true,
-                    allowClose: true,
-                    showsPicksExpiry: true,
                     source: "post_onboarding",
                     placementID: RevenueCatService.Placement.onboarding,
                     onRequestClose: { dismissWithoutPurchase("preview_close") }
@@ -115,7 +113,7 @@ struct PostOnboardingPaywall: View {
     }
 
     private var isShowingCustomPaywall: Bool {
-        (customPaywallEnabled || offering?.identifier == TieredPaywallConfiguration.offeringID) && offering != nil && !isLoadingOffering && loadError == nil
+        (customPaywallEnabled || [TieredPaywallConfiguration.offeringID, ProOffer.offeringID].contains(offering?.identifier)) && offering != nil && !isLoadingOffering && loadError == nil
     }
 
     @ViewBuilder
@@ -124,7 +122,17 @@ struct PostOnboardingPaywall: View {
             Color.black.ignoresSafeArea()
 
             if let offering, !isLoadingOffering, loadError == nil {
-                if offering.identifier == TieredPaywallConfiguration.offeringID {
+                if offering.identifier == ProOffer.offeringID {
+                    ProPaywallView(
+                        source: "post_onboarding",
+                        placementID: RevenueCatService.Placement.onboarding,
+                        offering: offering,
+                        onPurchaseFinalized: { transaction, info in
+                            Task { await finalize(transaction: transaction, customerInfo: info) }
+                        },
+                        onRequestClose: { dismissWithoutPurchase("pro_close") }
+                    )
+                } else if offering.identifier == TieredPaywallConfiguration.offeringID {
                     TieredPaywallView(
                         allowClose: true,
                         showsPicksExpiry: true,
@@ -328,14 +336,15 @@ struct PostOnboardingPaywall: View {
             switch PaywallPlacementRoute.resolve(
                 offeringID: fetched?.identifier,
                 tieredEnabled: TieredPaywallConfiguration.enabled,
-                catalogReady: fetched?.metadata["tiered_catalog_ready"] as? Bool == true
+                catalogReady: fetched?.metadata["tiered_catalog_ready"] as? Bool == true,
+                proCatalogReady: fetched?.metadata["pro_catalog_ready"] as? Bool == true
             ) {
             case .none:
                 // Respect an intentional No Offering without substituting a paywall.
                 onUserDismissed()
             case .unavailable:
                 loadError = "These plans are not available yet. Please try again later."
-            case .legacy, .tiered:
+            case .legacy, .tiered, .pro:
                 offering = fetched
             }
         } catch {

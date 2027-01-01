@@ -132,7 +132,7 @@ fun DeveloperSettingsScreen(onDismiss: () -> Unit, modifier: Modifier = Modifier
                 }
                 DeveloperRow(icon = AppIcon.CHECKMARK_SHIELD_FILL.imageVector,
                     iconColor = AppColors.appPrimary, iconBackground = AppColors.appPrimary.copy(alpha = .12f),
-                    title = "Preview tiered paywall", subtitle = "Premium / Premium Plus / Pro",
+                    title = "Preview Pro paywall", subtitle = "Monthly and annual. No purchase starts.",
                     onClick = { showTieredPaywall = true })
             }
             ProfileSectionHeader("Testing Toggles")
@@ -308,7 +308,7 @@ fun DeveloperSettingsScreen(onDismiss: () -> Unit, modifier: Modifier = Modifier
 
     if (showTieredPaywall) {
         BackHandler { showTieredPaywall = false }
-        com.wagerproof.app.features.paywall.TieredPaywallScreen(preview = true, onDismiss = { showTieredPaywall = false })
+        com.wagerproof.app.features.paywall.ProPaywallScreen(preview = true, onDismiss = { showTieredPaywall = false })
     }
 
     if (showPaywall) {

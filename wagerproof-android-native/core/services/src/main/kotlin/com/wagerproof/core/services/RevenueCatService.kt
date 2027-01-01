@@ -13,6 +13,7 @@ import com.revenuecat.purchases.PurchaseParams
 import com.revenuecat.purchases.PurchaseResult
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesConfiguration
+import com.revenuecat.purchases.Store
 import com.revenuecat.purchases.WebPurchaseRedemption
 import com.revenuecat.purchases.awaitCustomerInfo
 import com.revenuecat.purchases.awaitLogIn
@@ -23,6 +24,7 @@ import com.revenuecat.purchases.awaitPurchase
 import com.revenuecat.purchases.awaitRestore
 import com.revenuecat.purchases.awaitSyncPurchases
 import com.revenuecat.purchases.interfaces.RedeemWebPurchaseListener
+import com.revenuecat.purchases.models.SubscriptionOption
 import com.wagerproof.core.shared.AppGroup
 import com.wagerproof.core.shared.AppGroupKey
 import java.util.Locale
@@ -270,6 +272,24 @@ object RevenueCatService {
         }
         return Purchases.sharedInstance.awaitPurchase(builder.build())
     }
+
+    /**
+     * Buys one exact Play offer. The caller passes the free-trial option only
+     * when Play returned it for this shopper, otherwise the regular base plan,
+     * so the billing sheet always matches the terms on screen.
+     */
+    suspend fun purchasePro(activity: Activity, option: SubscriptionOption, current: CustomerInfo?): PurchaseResult {
+        val builder = PurchaseParams.Builder(activity, option)
+        val owned = current?.let(::highestEntitlement)
+        if (owned?.store == Store.PLAY_STORE) {
+            builder.oldProductId(owned.productIdentifier)
+                .googleReplacementMode(com.revenuecat.purchases.models.GoogleReplacementMode.WITH_TIME_PRORATION)
+        }
+        return Purchases.sharedInstance.awaitPurchase(builder.build())
+    }
+
+    /** The store billing the customer's current plan, or null without one. */
+    fun activeStore(info: CustomerInfo?): Store? = info?.let(::highestEntitlement)?.store
 
     suspend fun restorePurchases(): CustomerInfo =
         Purchases.sharedInstance.awaitRestore()

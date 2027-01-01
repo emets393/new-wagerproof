@@ -40,10 +40,12 @@ struct RevenueCatPaywallView: View {
 
     var body: some View {
         if access.isPreviewing || (isScreenshotPreview && revenueCat.isTieredCustomer) {
-            TieredPaywallView(
-                minimumTier: PaywallTier.allCases.first { $0.accessTier == minimumTier } ?? .pro,
-                preview: true,
+            ProPaywallView(preview: true, source: placementId, onRequestClose: { dismiss() })
+        } else if loadStateIsReady, let offering, offering.identifier == ProOffer.offeringID {
+            ProPaywallView(
                 source: placementId,
+                placementID: placementId,
+                offering: offering,
                 onPurchaseFinalized: { _, _ in dismiss() },
                 onRequestClose: { dismiss() }
             )
@@ -231,11 +233,12 @@ struct RevenueCatPaywallView: View {
             switch PaywallPlacementRoute.resolve(
                 offeringID: fetched?.identifier,
                 tieredEnabled: TieredPaywallConfiguration.enabled,
-                catalogReady: fetched?.metadata["tiered_catalog_ready"] as? Bool == true
+                catalogReady: fetched?.metadata["tiered_catalog_ready"] as? Bool == true,
+                proCatalogReady: fetched?.metadata["pro_catalog_ready"] as? Bool == true
             ) {
             case .none: loadState = .empty
             case .unavailable: loadState = .failed("These plans are not available yet. Please try again later.")
-            case .legacy, .tiered:
+            case .legacy, .tiered, .pro:
                 offering = fetched
                 loadState = .ready
             }

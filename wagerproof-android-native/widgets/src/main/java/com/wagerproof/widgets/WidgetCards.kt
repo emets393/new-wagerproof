@@ -215,7 +215,7 @@ private fun readCard(kind: WidgetKind, selected: String?): WidgetCard {
         WidgetKind.AGENTS -> if (access.agents) agentsCard(now)
             else WidgetCard(kind, emptyList(), message = "Agents are available with Pro.")
         WidgetKind.OUTLIERS -> if (access.outliers) outliersCard(now, selected)
-            else WidgetCard(kind, emptyList(), message = "Outliers are available with Premium Plus.")
+            else WidgetCard(kind, emptyList(), message = "Outliers are available with Pro.")
     }
 }
 

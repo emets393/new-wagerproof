@@ -28,11 +28,11 @@ struct TierUpgradeCard: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                 : AnyLayout(HStackLayout(spacing: 14))
             headerLayout {
-                Image(TierArtwork.bolt(for: minimum))
+                Image(TierArtwork.bolt(for: .pro))
                     .resizable().scaledToFit().frame(width: 44, height: 64)
                     .blendMode(.screen).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(dynamicTypeSize.isAccessibilitySize ? minimum.title.uppercased() : "WAGERPROOF \(minimum.title.uppercased())")
+                    Text(dynamicTypeSize.isAccessibilitySize ? SubscriptionTier.upgradeTitle.uppercased() : "WAGERPROOF \(SubscriptionTier.upgradeTitle.uppercased())")
                         .font(.system(.caption2, design: .rounded, weight: .bold))
                         .tracking(1.4).foregroundStyle(Color.appPrimary)
                     Text(title)
@@ -47,7 +47,7 @@ struct TierUpgradeCard: View {
                     if !dynamicTypeSize.isAccessibilitySize {
                         Image(systemName: "lock.open.fill").font(.system(.subheadline, weight: .semibold))
                     }
-                    GateUnlockLabel(text: dynamicTypeSize.isAccessibilitySize ? "Unlock \(minimum.title)" : "Unlock with \(minimum.title)")
+                    GateUnlockLabel(text: dynamicTypeSize.isAccessibilitySize ? "Unlock \(SubscriptionTier.upgradeTitle)" : "Unlock with \(SubscriptionTier.upgradeTitle)")
                     if !dynamicTypeSize.isAccessibilitySize {
                         Spacer(minLength: 4)
                         Image(systemName: "arrow.right").font(.system(.subheadline, weight: .semibold))
@@ -63,7 +63,7 @@ struct TierUpgradeCard: View {
         .padding(20)
         .background {
             GeometryReader { proxy in
-                Image(TierArtwork.background(for: minimum)).resizable().scaledToFill()
+                Image(TierArtwork.background(for: .pro)).resizable().scaledToFill()
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .opacity(0.28)
                     .overlay(Color.black.opacity(0.35))

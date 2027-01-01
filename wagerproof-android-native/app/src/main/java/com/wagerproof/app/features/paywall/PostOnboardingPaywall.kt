@@ -51,6 +51,7 @@ import com.wagerproof.core.design.icons.AppIcon
 import com.wagerproof.core.design.tokens.AppColors
 import com.wagerproof.core.design.tokens.AppTypography
 import com.wagerproof.core.design.tokens.Spacing
+import com.wagerproof.core.models.ProOffer
 import com.wagerproof.core.services.AnalyticsService
 import com.wagerproof.core.services.PaywallConversionTracker
 import com.wagerproof.core.services.RevenueCatService
@@ -136,7 +137,7 @@ fun PostOnboardingPaywall(
     // CustomPaywallView, and two senders would double-count the funnel step.
     var didTrackPresented by remember { mutableStateOf(false) }
     LaunchedEffect(current, isLoadingOffering, isShowingCustomPaywall) {
-        if (didTrackPresented || isLoadingOffering || current == null || isShowingCustomPaywall || current.identifier == TieredPaywallCatalog.OFFERING_ID) {
+        if (didTrackPresented || isLoadingOffering || current == null || isShowingCustomPaywall || current.identifier in setOf(TieredPaywallCatalog.OFFERING_ID, ProOffer.OFFERING_ID)) {
             return@LaunchedEffect
         }
         didTrackPresented = true
@@ -184,6 +185,11 @@ fun PostOnboardingPaywall(
         }
     }
 
+    if (current?.identifier == ProOffer.OFFERING_ID) {
+        ProPaywallScreen(offering = current, showsPicksExpiry = true, source = PAYWALL_SOURCE,
+            onRetry = { reloadKey++ }, onDismiss = onUserDismissed)
+        return
+    }
     if (current?.identifier == TieredPaywallCatalog.OFFERING_ID) {
         TieredPaywallScreen(offering = current, allowClose = true, showsPicksExpiry = true,
             source = PAYWALL_SOURCE, onDismiss = onUserDismissed)

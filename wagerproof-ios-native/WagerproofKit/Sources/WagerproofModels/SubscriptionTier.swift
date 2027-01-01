@@ -12,6 +12,9 @@ public enum SubscriptionTier: String, CaseIterable, Codable, Sendable {
         case .pro: "Pro"
         }
     }
+    /// Every upgrade now leads to the one full-access membership. `title` still
+    /// names the plan an existing customer actually has.
+    public static let upgradeTitle = "Pro"
     public var rank: Int { Self.allCases.firstIndex(of: self)! }
     /// Billing identifiers are permanent and independent of marketing names.
     public var entitlementID: String {

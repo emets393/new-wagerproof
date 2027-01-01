@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.wagerproof.core.models.ProOffer
 import com.wagerproof.core.models.SubscriptionTier
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.Offering
@@ -102,7 +103,7 @@ fun PaywallScreen(
     var didTrackPresented by remember(placementId) { mutableStateOf(false) }
     LaunchedEffect(placementId, loadState, offering) {
         val current = offering
-        if (didTrackPresented || loadState != LoadState.Ready || current == null || current.identifier == TieredPaywallCatalog.OFFERING_ID) return@LaunchedEffect
+        if (didTrackPresented || loadState != LoadState.Ready || current == null || current.identifier in setOf(TieredPaywallCatalog.OFFERING_ID, ProOffer.OFFERING_ID)) return@LaunchedEffect
         didTrackPresented = true
         AnalyticsService.track(
             "paywall_presented",
@@ -128,9 +129,14 @@ fun PaywallScreen(
         onDismiss()
     }
 
-    if (graph.proAccess.isPreviewing || (loadState == LoadState.Ready && offering?.identifier == TieredPaywallCatalog.OFFERING_ID)) {
+    if (graph.proAccess.isPreviewing || (loadState == LoadState.Ready && offering?.identifier == ProOffer.OFFERING_ID)) {
+        ProPaywallScreen(offering = offering, preview = graph.proAccess.isPreviewing, source = placementId,
+            onRetry = { reloadKey++ }, onDismiss = onDismiss)
+        return
+    }
+    if ((loadState == LoadState.Ready && offering?.identifier == TieredPaywallCatalog.OFFERING_ID)) {
         TieredPaywallScreen(offering = offering, minimumTier = minimumTier,
-            preview = graph.proAccess.isPreviewing, source = placementId, onDismiss = onDismiss)
+            source = placementId, onDismiss = onDismiss)
         return
     }
 

@@ -225,13 +225,13 @@ private struct GalleryContent {
         switch widget {
         case .picks:
             if picks != nil { return "Showing your picks" }
-            return access?.picks == false ? "Example. Model picks come with WagerProof Premium." : "Example"
+            return access?.picks == false ? "Example. Model picks come with WagerProof Pro." : "Example"
         case .agents:
             if !agents.isEmpty { return "Showing your agents" }
             return access?.agents == false ? "Example. Agents come with WagerProof Pro." : "Example"
         case .outliers:
             if market != nil { return "Showing today’s outliers" }
-            return access?.outliers == false ? "Example. Outliers come with WagerProof Premium Plus." : "Example"
+            return access?.outliers == false ? "Example. Outliers come with WagerProof Pro." : "Example"
         }
     }
 }

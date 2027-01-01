@@ -20,12 +20,12 @@ class TieredPaywallCatalogTest {
         assertEquals(58,TieredPaywallCatalog.savings(29999,71988))
         assertEquals(77,TieredPaywallCatalog.savings(35999,155988))
     }
-    @Test fun checkoutRequiresMatchingAuthenticatedIdentityAndTrustedHost() {
-        val uid = "12345678-1234-1234-1234-123456789abc"
-        assertEquals("https://pay.rev.cat/test/$uid?currency=USD", TieredPaywallCatalog.hostedUrl("https://pay.rev.cat/test/",uid,uid))
-        assertNull(TieredPaywallCatalog.hostedUrl("https://pay.rev.cat/test/", "anonymous", uid))
-        for(base in listOf("http://pay.rev.cat/test", "https://example.com/test", "https://user@pay.rev.cat/test", "https://pay.rev.cat/test?package_id=pro", "https://pay.rev.cat/a/b"))
-            assertNull(TieredPaywallCatalog.hostedUrl(base,uid,uid))
+    /** Google Play is the only checkout on Android, including every fallback. */
+    @Test fun noPaywallSourceOpensABrowserCheckout() {
+        val sources = java.io.File("src/main/java/com/wagerproof/app/features/paywall").walk().filter { it.extension == "kt" }.toList()
+        assertTrue(sources.size > 5)
+        for (file in sources) for (term in listOf("pay.rev.cat", "stripe_wordmark", "web_checkout"))
+            assertFalse("${file.name} contains $term", file.readText().contains(term))
     }
     @Test fun featureAnchorsAreAssignedToCorrectTier() {
         assertEquals(listOf(4,4,3), SubscriptionTier.entries.map { tier -> TieredPaywallCatalog.features.count { it.tier == tier } })

@@ -22,9 +22,7 @@ fun TieredPaywallPreview(target: String, access: String?, yearly: Boolean) {
             com.wagerproof.app.features.games.GamesScreen()
         }
         "outliers" -> com.wagerproof.app.features.outliers.OutliersScreen()
-        else -> TieredPaywallScreen(preview = true,
-            initialTier = SubscriptionTier.entries.firstOrNull { it.slug == target } ?: SubscriptionTier.PRO,
-            initialYearly = yearly, showsPicksExpiry = target == "onboarding", onDismiss = {})
+        else -> ProPaywallScreen(preview = true, initialAnnual = yearly, onDismiss = {})
     }
 }
 }

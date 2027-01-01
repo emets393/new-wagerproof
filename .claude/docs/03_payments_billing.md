@@ -1,6 +1,24 @@
 # Payments & Billing (RevenueCat)
 
-> Last verified: December 2024
+> Last verified: December 2024, except the WagerProof Pro section (2026-12-31)
+
+## WagerProof Pro
+
+New app and web versions sell one full-access membership, billed monthly or annually, from the RevenueCat offering `wagerproof_pro_v1`. Product IDs, targeting, rollback and live status are in `docs/wagerproof-pro/Rollout.md`.
+
+| Platform | Screen | Rules, tested |
+|---|---|---|
+| Web | `src/features/proPaywall/ProPlansPage.tsx` (`/plans/tiers`, onboarding) | `offer.ts`, `offer.test.ts` |
+| iOS | `Features/Paywall/ProPaywallView.swift` | `WagerproofModels/ProOffer.swift` |
+| Android | `features/paywall/ProPaywallScreen.kt` | `core/models/ProOffer.kt` |
+
+- A trial shows only when the store confirms eligibility, and it is checked again before purchase. If it is gone, the customer sees the new terms and decides again.
+- A customer whose plan is billed by another store is stopped before a second subscription starts.
+- Android sells through Google Play only. No screen or offering metadata may open browser checkout.
+- Web resolves `pro_web_checkout`. The older `tiered_web_checkout` placement serves the previously deployed site.
+- Locked features lead to Pro. Premium and Premium Plus members keep their plan names and access, which still come from `SubscriptionTier`.
+
+Older offerings (`hardPaywall`, `wagerproof_tiers_v1`) still work for older app versions. The rest of this page describes them.
 
 ## Overview
 
