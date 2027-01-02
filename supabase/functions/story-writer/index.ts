@@ -183,10 +183,15 @@ async function startManual(db: SupabaseClient, openaiKey: string, userId: string
 
 async function reply(db: SupabaseClient, openaiKey: string, storyId: string, message: string) {
   if (!storyId || !message.trim()) return json({ error: 'story_id and message are required' }, 400);
-  const { data: story, error } = await db.from('stories').select('id, facts, status').eq('id', storyId).maybeSingle();
+  const { data: story, error } = await db.from('stories').select('id, facts, status, picks, source').eq('id', storyId).maybeSingle();
   if (error) throw error;
   if (!story) return json({ error: 'Story not found' }, 404);
   if (story.status === 'published') return json({ error: 'This story has already been sent' }, 409);
+  // Repair a draft saved before stacked picks were read from their angles.
+  if (story.source === 'auto' && !(story.picks ?? []).length) {
+    const found = picksOf((story.facts as { subjects?: { facts?: unknown }[] })?.subjects ?? []);
+    if (found.length) await db.from('stories').update({ picks: found }).eq('id', storyId);
+  }
 
   const { data: thread, error: tErr } = await db
     .from('story_messages').select('role, body, draft').eq('story_id', storyId).order('created_at');
@@ -371,10 +376,20 @@ function factSheet(situation: string, slateDate: string, subjects: SubjectRow[])
 // The bets this story is about: each subject's standard pick, when it has a
 // full one. Empty is normal — a birthday or an article has no bet — and the
 // page then shows no Save pick button and nothing to lock.
-function picksOf(subjects: SubjectRow[]): unknown[] {
-  return subjects
-    .map((s) => (s.facts as { pick?: { title?: string | null } } | null)?.pick)
-    .filter((p) => p && p.title);
+// A stacked game keeps its bets on its angles, one per trigger, and the same
+// bet usually sits on several of them: take each distinct bet once. Reading
+// only the top-level pick left every stacked story with no picks at all, so
+// its page showed the matchup and never the bet.
+function picksOf(subjects: { facts?: unknown }[]): unknown[] {
+  type Pick = { title?: string | null; game_id?: string | number | null };
+  const seen = new Set<string>();
+  return subjects.flatMap((s) => {
+    const f = s.facts as { pick?: Pick; angles?: { facts?: { pick?: Pick } }[] } | null;
+    return f?.pick ? [f.pick] : (f?.angles ?? []).map((a) => a.facts?.pick);
+  }).filter((p): p is Pick => {
+    const key = `${p?.game_id ?? ''}|${p?.title ?? ''}`;
+    return !!p?.title && !seen.has(key) && !!seen.add(key);
+  });
 }
 
 function firstTurn(sheet: unknown, notes: string): string {

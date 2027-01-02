@@ -288,6 +288,27 @@ describe('renderStoryPage', () => {
     expect(html).not.toContain('Also in this story');
   });
 
+  it('puts every pick above the article and shows each bet on a game with several signals', () => {
+    const pick = (title: string, market: string) => ({ sport: 'ncaab', market, title, away: { name: 'Kansas State', abbr: 'KSU' }, home: { name: 'Baylor', abbr: 'BAY' } });
+    const stacked = { label: 'Kansas State @ Baylor', sport: 'ncaab', game: 'Kansas State @ Baylor', facts: { angles: [
+      { situation: 'agents_model', facts: { agents_on_side: 5, pick: pick('1H Baylor Spread (-7.5)', 'spread') } },
+      { situation: 'agent_consensus', facts: { agents_on_side: 9, pick: pick('1H Baylor Spread (-7.5)', 'spread') } },
+      { situation: 'agent_consensus', facts: { agents_on_side: 7, pick: pick('Over 151.5', 'total') } }] } };
+    const base = story({}, {}, 'stacked');
+    const html = renderStoryPage({ ...base, blocks: [{ type: 'read', paragraphs: ['Long article paragraph.'] }],
+      facts: { situation: 'stacked', subjects: [stacked] } }, app);
+    const body = html.split('<body>')[1];
+    // Both bets, each once, before the first word of the article.
+    const top = body.slice(0, body.indexOf('Long article paragraph.'));
+    // The lead bet is on the ticket; the game's other bet is listed right under it.
+    expect(top).toContain('class="ticket"');
+    expect(top).toContain('One more pick in this story');
+    expect(top.split('Over 151.5').length - 1).toBe(1);
+    // The hidden-pick case shows no bet anywhere on the page.
+    const hidden = renderStoryPage({ ...base, has_picks: false, facts: { situation: 'stacked', subjects: [stacked] } }, app);
+    expect(hidden.split('<body>')[1]).not.toContain('Over 151.5');
+  });
+
   it('never shows a losing or flat record', () => {
     const losing = renderStoryPage(story({}, { record_wins: 4, record_losses: 9, record_days: 30 }), app);
     expect(losing).not.toContain('4-9');

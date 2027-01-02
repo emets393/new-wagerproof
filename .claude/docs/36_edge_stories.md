@@ -677,6 +677,19 @@ Records always headline with the WIN PERCENTAGE and print the record under it
 (`recordBig`, and `statCell` for the side-by-side "This season" / "Past seasons" pair).
 The one exception is a recap's day record ("3-1"), which stays a record.
 
+## Story page: the picks come first
+
+When a story shows its picks, every bet sits ABOVE the article: the broadcast ticket
+carries the lead bet and `picksOnTop()` lists the rest, grouped by game. Nobody has to
+read the column to find the bet.
+
+A `stacked` game keeps its bets on its angles (`facts.angles[].facts.pick`), one per
+trigger, often several different bets on one game. Both the page (`picksOf`) and the
+writer (`picksOf` in `story-writer/index.ts`, which fills `stories.picks`) read them from
+there and de-duplicate by title. Reading only the top-level `facts.pick` left every
+stacked story with `picks = []`, which makes `has_picks` false and hides the bet
+everywhere. `reply` repairs an older draft's empty `picks` the next time it is revised.
+
 ## The writer: voice, what it is given, and what is checked
 
 `supabase/functions/story-writer/writer.ts` holds the prompt. The writer is a confident,
