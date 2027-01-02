@@ -139,15 +139,21 @@ function tally(wins: number, losses: number): string {
   return `<div class="tally" role="img" aria-label="${wins} wins, ${losses} losses">${cell(true).repeat(wins)}${cell(false).repeat(losses)}</div>`;
 }
 
+const pct = (wins: number, losses: number) => `${Math.round((wins / (wins + losses)) * 100)}%`;
+const recordText = (wins: number, losses: number) => `${wins.toLocaleString('en-US')}-${losses.toLocaleString('en-US')}`;
+
 /**
- * The headline for a record. A short one reads fine as "53-35". A long one
- * ("1,668-1,341") is hard to judge at a glance, so from 1,000 games up the big
- * number is the win percentage and the full record sits under it.
+ * The headline for a record is always its win percentage: "55%" reads at a
+ * glance where "1,668-1,341" (or even "53-35") makes the reader do the sum.
+ * The record itself is always printed right under it.
  */
 function recordBig(wins: number, losses: number, text: string, sub?: string | null): string {
-  if (wins + losses < 1000) return big(`${wins}-${losses}`, text, sub);
-  const full = `Full record: ${wins.toLocaleString('en-US')}-${losses.toLocaleString('en-US')}.`;
-  return big(`${Math.round((wins / (wins + losses)) * 100)}%`, `win rate ${text}`, [full, sub].filter(Boolean).join(' '));
+  return big(pct(wins, losses), `win rate ${text}`, [`Record: ${recordText(wins, losses)}.`, sub].filter(Boolean).join(' '));
+}
+
+/** One record in a side-by-side row: label, win percentage, the record under it. */
+function statCell(label: string, wins: number, losses: number): string {
+  return `<div class="stat"><div class="kicker">${esc(label)}</div><div class="num">${pct(wins, losses)}</div><div class="cap">${recordText(wins, losses)} record</div></div>`;
 }
 
 function recordCard(title: string, wins: unknown, losses: unknown, text: string): string {
@@ -202,21 +208,33 @@ function agentFade(f: Facts): string[] {
   ];
 }
 
-function hotSignal(f: Facts): string[] {
+/**
+ * A signal as the page draws it: `head` is everything true of the signal itself
+ * (name, definition, records) and is drawn ONCE per story; `why` is the line about
+ * one game, and rides with that game in the signal's list of plays.
+ */
+interface Signal { key: string; head: string[]; why: string; pick?: StoryPick }
+
+function hotSignal(f: Facts): Signal[] {
+  if (!f.signal_name) return [];
   const last = String(f.last10 ?? '');
   const lastWins = [...last].filter((c) => c === 'W').length;
   const dots = lastWins > last.length - lastWins
-    ? `<div class="kicker" style="margin-top:4px">Last ${last.length}</div><div class="dots" role="img" aria-label="${lastWins} of the last ${last.length} won">${[...last].map((c) => `<span class="res ${c === 'W' ? 'w' : ''}">${c === 'W' ? 'W' : 'L'}</span>`).join('')}</div>`
+    ? `<div class="kicker" style="margin-top:4px">Last ${last.length} this season</div><div class="dots" role="img" aria-label="${lastWins} of the last ${last.length} won">${[...last].map((c) => `<span class="res ${c === 'W' ? 'w' : ''}">${c === 'W' ? 'W' : 'L'}</span>`).join('')}</div>`
     : '';
-  const season = winning(f.season_wins, f.season_losses)
-    ? card(kicker('This signal this season') + recordBig(Number(f.season_wins), Number(f.season_losses), 'this season') + dots) : '';
-  const past = winning(f.backtest_wins, f.backtest_losses)
-    ? card(kicker('This signal in past seasons') + recordBig(Number(f.backtest_wins), Number(f.backtest_losses), 'in past seasons')) : '';
-  return [
-    card(kicker('The signal') + `<div class="strong">${esc(f.signal_name)}</div>` + para(f.one_liner)),
-    f.trigger ? card(kicker('Why it fires in this game') + para(f.trigger)) : '',
-    season, past,
-  ];
+  const cells = [
+    winning(f.season_wins, f.season_losses) ? statCell('This season', Number(f.season_wins), Number(f.season_losses)) : '',
+    winning(f.backtest_wins, f.backtest_losses) ? statCell('Past seasons', Number(f.backtest_wins), Number(f.backtest_losses)) : '',
+  ].filter(Boolean);
+  return [{
+    key: `signal:${f.signal_key ?? f.signal_name}`,
+    head: [
+      card(kicker('The signal') + `<div class="strong">${esc(f.signal_name)}</div>` + para(f.one_liner)),
+      cells.length ? card(kicker('How this signal has done') + `<div class="stats">${cells.join('')}</div>` + dots) : '',
+    ],
+    why: String(f.trigger ?? ''),
+    pick: f.pick,
+  }];
 }
 
 const SPOT_WORDS: Record<string, string> = {
@@ -372,11 +390,11 @@ const NCAAB_COMBO: Record<string, string> = {
 // The headline is the combo's long-run record from the side being bet; the
 // line under it says why THIS team is in the spot. This season's record is
 // added only when it is a winning one. See scripts/sql/ncaab_matchup_edge.sql.
-function ncaabMatchup(f: Facts): string[] {
+function ncaabMatchup(f: Facts): Signal[] {
   const pieces: Facts[] = Array.isArray(f.pieces) ? f.pieces : [];
-  return pieces.map((x) => {
+  return pieces.flatMap((x): Signal[] => {
     const w = num(x.hist_wins), l = num(x.hist_losses);
-    if (w === null || l === null || !winning(w, l)) return '';
+    if (w === null || l === null || !winning(w, l)) return [];
     const d: Facts = x.detail ?? {};
     const miss = num(d.ats_l5) !== null ? Math.abs(Number(d.ats_l5)) : null;
     const cold = miss !== null ? `${x.team} have missed the spread by ${miss} points a game over their last 5.` : '';
@@ -392,10 +410,19 @@ function ncaabMatchup(f: Facts): string[] {
       h1_over_top25_cold: `${x.team} are No. ${d.kp_rank} in KenPom. ${cold}`,
     };
     const sw = num(x.season_wins), sl = num(x.season_losses);
-    const season = sw !== null && sl !== null && winning(sw, sl) ? ` This season: ${sw}-${sl}.` : '';
-    return card(kicker(NCAAB_COMBO[String(x.key)] ?? 'Matchup edge')
-      + recordBig(w, l, `${x.card_text} since ${x.hist_since}`,
-        `${(why[String(x.key)] ?? '').trim()}${season}`.trim() || null));
+    const cells = [
+      sw !== null && sl !== null && winning(sw, sl) ? statCell('This season', sw, sl) : '',
+      statCell(`Since ${x.hist_since}`, w, l),
+    ].filter(Boolean);
+    return [{
+      key: `cbb:${x.key}`,
+      head: [
+        card(kicker('The matchup edge') + `<div class="strong">${esc(NCAAB_COMBO[String(x.key)] ?? 'Matchup edge')}</div>` + (x.card_text ? para(`Tracks results ${x.card_text}.`) : '')),
+        card(kicker('How this spot has done') + `<div class="stats">${cells.join('')}</div>`),
+      ],
+      why: (why[String(x.key)] ?? '').trim(),
+      pick: f.pick,
+    }];
   });
 }
 
@@ -445,7 +472,7 @@ function birthday(f: Facts): string[] {
 function triggerGroups(situation: string | null | undefined, f: Facts, consensusInTicket = false): string[][] {
   // The strip took the count. Keep the historical record with the other evidence.
   if (consensusInTicket) return [agentConsensus(f, true).filter(Boolean)];
-  if (situation !== 'stacked') return [graphics(situation, f).filter(Boolean)];
+  if (situation !== 'stacked') return [graphics(situation, f).filter(Boolean)].filter((g) => g.length);
   const angles: Facts[] = f.angles ?? [];
   const hasConsensus = angles.some((a) => a.situation === 'agent_consensus');
   return angles.map((a) => {
@@ -455,19 +482,25 @@ function triggerGroups(situation: string | null | undefined, f: Facts, consensus
   }).filter((g) => g.length);
 }
 
+/** The signals behind a subject. These are drawn once per story, not once per play. */
+function signalsOf(situation: string | null | undefined, f: Facts): Signal[] {
+  if (situation === 'hot_signal') return hotSignal(f);
+  if (situation === 'ncaab_matchup') return ncaabMatchup(f);
+  if (situation === 'stacked') return (f.angles ?? []).flatMap((a: Facts) => signalsOf(a.situation, a.facts ?? {}));
+  return [];
+}
+
 function graphics(situation: string | null | undefined, f: Facts): string[] {
   switch (situation) {
     case 'agent_consensus': case 'top_agent': return agentConsensus(f);
     case 'hot_agent_combo': return hotAgentCombo(f);
     case 'agents_model': return agentsModel(f);
     case 'agent_fade': return agentFade(f);
-    case 'hot_signal': return hotSignal(f);
     case 'team_spot': return teamSpot(f);
     case 'team_streak': return teamStreak(f);
     case 'sharp_split': return sharpSplit(f);
     case 'prop_streak': return propStreak(f);
     case 'prop_context': return propContext(f);
-    case 'ncaab_matchup': return ncaabMatchup(f);
     case 'ref_lean': return refLean(f);
     case 'weather': return weather(f);
     case 'birthday': return birthday(f);
@@ -498,7 +531,8 @@ function recapCards(subjects: StorySubject[]): string[] {
     return `<div class="row top">${icon}<span class="grow">${esc(f.graded_pick.title)}${final}</span><span style="color:${color}">${word[r] ?? word.pending}</span></div>`;
   }).join('');
   const record = winning(rec.wins, rec.losses)
-    ? recordCard('The record', rec.wins, rec.losses, `on ${rec.wins + rec.losses} ${plural(rec.wins + rec.losses, 'pick')}`) : '';
+    // One day of results reads as a record ("3-1"); a percentage of four picks says less.
+    ? card(kicker('The record') + big(`${rec.wins}-${rec.losses}`, `on ${rec.wins + rec.losses} ${plural(rec.wins + rec.losses, 'pick')}`) + tally(rec.wins, rec.losses)) : '';
   return [record, card(kicker('How every pick finished') + list)];
 }
 
@@ -529,6 +563,17 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const play = showPlay && title
     ? `<div class="play"><div><div class="kicker green">${pick.market === 'prop' ? 'Player prop' : 'The play'}</div><div class="pick">${esc(title)}</div></div>${price}</div>` : '';
   return card(head + market + play);
+}
+
+/** One play in a signal's list: the matchup, the bet, and why the signal fires in that game. */
+function playRow(subject: StorySubject, signal: Signal, showPlay: boolean): string {
+  const pick: StoryPick = signal.pick ?? matchupFacts(subject).pick ?? {};
+  const sport = pick.sport ?? subject.sport;
+  const teams = pick.away?.name && pick.home?.name
+    ? `${badge(sport, pick.away, 22)}<span>${esc(shortName(sport, pick.away, true))}</span><span class="at">at</span>${badge(sport, pick.home, 22)}<span>${esc(shortName(sport, pick.home, true))}</span>`
+    : esc(subject.game ?? pick.matchup ?? subject.label ?? '');
+  const title = showPlay && pick.title ? `<div class="pick">${esc(pick.title)}</div>` : '';
+  return `<div class="match"><div class="teams small">${teams}</div>${title}${signal.why ? `<p class="sub">${esc(signal.why)}</p>` : ''}</div>`;
 }
 
 function reasons(subject: StorySubject, shown?: StoryReason): string {
@@ -613,6 +658,8 @@ header+.prose,.broadcast+.prose,.ticket+.prose{margin-top:clamp(28px,3.5vw,42px)
 .data{display:grid;gap:12px;margin-block:26px 38px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .card{color:var(--ink);background:#0c1d19;--card:#0c1d19;--mute:#b2c7bd;--green:#55eca2;border:0;padding:clamp(18px,3vw,28px)}
 .card .play{flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px}.stat .num{font-size:38px;font-weight:800;letter-spacing:-.02em;line-height:1;color:var(--green);margin-top:8px}.stat .cap{font-size:13px;font-weight:600;color:var(--mute);margin-top:6px}
+.matches{display:flex;flex-direction:column;gap:8px}.match{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:14px;background:#ffffff0f}.match .pick{font-size:16px;margin:0}.match .teams.small{color:var(--ink);font-weight:600}
 .part{display:flex;flex-direction:column;gap:12px;min-width:0}.part+.part{border-top:1px solid #ffffff24;padding-top:18px;margin-top:6px}
 .also,.foot{color:var(--secondary)}
 footer{border-top:1px solid var(--rule);padding-top:24px;text-align:center}
@@ -666,16 +713,36 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   } else if (situation === 'recap') {
     body.push(...recapCards(subjects));
   } else {
+    // Each signal is drawn once, with every play that matches it listed under it.
+    // Repeating a signal's definition and record under each play read as clutter.
+    const signals = new Map<string, { head: string[]; plays: string[] }>();
+    const perSubject = subjects.map((subject) => signalsOf(situation, subject.facts ?? {}));
+    subjects.forEach((subject, i) => perSubject[i].forEach((sig) => {
+      const entry = signals.get(sig.key) ?? { head: sig.head, plays: [] };
+      const row = playRow(subject, sig, showPlay);
+      if (!entry.plays.includes(row)) entry.plays.push(row);
+      signals.set(sig.key, entry);
+    }));
+    const signalCards = [...signals.values()].map(({ head, plays }) => group([...head,
+      card(kicker(plays.length === 1 ? (subjects.length === 1 ? 'Why it fires in this game' : 'The play that matches') : `${plays.length} plays that match`)
+        + `<div class="matches">${plays.join('')}</div>`)]));
+
+    const later: string[] = [];
     subjects.forEach((subject, i) => {
-      if (i === 1) body.push('<div class="also">Also in this story</div>');
       const header = i === 0 && broadcast?.ticket ? '' : subjectHeader(subject, showPlay);
       const groups = triggerGroups(situation, subject.facts ?? {}, i === 0 && broadcast?.hasConsensus);
-      // The lead gets every graphic, one card per trigger; the rest get their
-      // headline one, so a five-game story does not become five full pages.
-      // A later play is one card: its matchup, its bet and the number behind it together.
-      body.push(...(i === 0 ? [header, ...groups.map(group)] : [group([header, ...(groups[0] ?? []).slice(0, 1)])]));
-      if (i === 0) body.push(reasons(subject, broadcast?.model));
+      if (i === 0) {
+        // The lead gets its matchup, every other graphic, then the signals, then the rest.
+        body.push(header, ...groups.map(group), ...signalCards, reasons(subject, broadcast?.model));
+      } else if (groups.length) {
+        // A later play is one card: its matchup, its bet and the number behind it together.
+        later.push(group([header, ...groups[0].slice(0, 1)]));
+      } else if (!perSubject[i].length) {
+        later.push(header);
+      }
+      // A later play backed only by signals is already listed under each of them.
     });
+    if (later.length) body.push('<div class="also">Also in this story</div>', ...later);
     // Owner-written stories can have picks without any detector subjects.
     if (!subjects.length && showPlay) {
       body.push(...(story.picks ?? []).slice(broadcast?.ticket ? 1 : 0).filter((p) => p?.title).map((p) =>
