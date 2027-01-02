@@ -711,11 +711,22 @@ note to the owner. Recaps are not enriched.
 
 `guard.ts` sends a draft back once when it breaks a rule. Added 2027-01-02:
 
-- `push_title` is at most 32 characters (`PUSH_TITLE_MAX`) so the header fits one line of a
-  lock screen. iOS `StoryAdminService.pushTitleMax` must match.
-- One emoji at the start of the header, exactly one DIFFERENT emoji in the text, never at
-  the start of the text. Emojis used by the last five stories' notifications are passed in
-  and rejected (`recentEmojis`), so alerts do not all open with the same ball.
+- The notification has a fixed format, modelled on Action Network's:
+
+  ```
+  📈 66% BOWL SYSTEM 🏆
+  This 82-42 postseason system is active for the Liberty Bowl 👉
+  ```
+
+  `push_title`: capitals, at most 32 characters (`PUSH_TITLE_MAX`, one line of a lock
+  screen; iOS `StoryAdminService.pushTitleMax` must match), exactly two different emojis,
+  one at each end, leading with the strongest number. `push_body`: one sentence of at most
+  110 characters (`PUSH_BODY_TARGET`) ending with 👉 and no other emoji.
+- A win percentage is the one number the writer may derive. `winRates()` adds the rate
+  for every record on the sheet to the allowed numbers, so "62%" passes when the sheet
+  holds 38-23 and a wrong percentage is still sent back.
+- Header emojis used by the last five stories are passed in and rejected (`recentEmojis`),
+  so alerts do not all open with the same picture. The closing 👉 is exempt.
 - An agent named in the article must be introduced as an agent in the paragraph where it
   first appears (`agentNames` / `unexplainedAgents`): agent names can be anything, including
   a real athlete's.

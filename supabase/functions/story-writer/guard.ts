@@ -30,6 +30,11 @@ export interface ArticleSection {
 // clips, and an emoji is as wide as two letters, so 32 leaves a margin.
 export const PUSH_TITLE_MAX = 32;
 export const PUSH_BODY_MAX = 240;
+// What the writer aims for: one sentence that fits two lines of a notification.
+// PUSH_BODY_MAX stays the hard limit for text the owner types himself.
+export const PUSH_BODY_TARGET = 110;
+// The text always ends by pointing at the story.
+export const PUSH_POINTER = '👉';
 
 /** True when the text opens with an emoji (a flag or a keycap counts). */
 export function startsWithEmoji(text: string): boolean {
@@ -113,6 +118,7 @@ export function unsupportedNumbers(draft: StoryDraft, factSheet: unknown, notes:
     }
   };
   for (const n of numbersIn(JSON.stringify(factSheet ?? {}))) add(n);
+  for (const n of winRates(factSheet)) allowed.add(n);
   for (const n of numbersIn(notes ?? '')) add(n);
   allowed.add(String(subjectCount));
 
@@ -120,6 +126,34 @@ export function unsupportedNumbers(draft: StoryDraft, factSheet: unknown, notes:
   const bad = new Set<string>();
   for (const n of numbersIn(text)) if (!allowed.has(n) && !allowed.has(String(Number(n)))) bad.add(n);
   return [...bad];
+}
+
+/**
+ * Win percentages the draft may quote: one for every record on the sheet. A
+ * notification leads with "62%" where the sheet holds "38-23", so the rate is
+ * derived here instead of trusting the model's arithmetic. Records arrive as
+ * a pair of keys (season_wins / season_losses, wins / losses) or as "38-23".
+ */
+export function winRates(sheet: unknown): string[] {
+  const out = new Set<string>();
+  const add = (w: unknown, l: unknown) => {
+    const wins = Number(w), losses = Number(l);
+    if (Number.isFinite(wins) && Number.isFinite(losses) && wins >= 0 && losses >= 0 && wins + losses > 0) {
+      out.add(String(Math.round((wins / (wins + losses)) * 100)));
+    }
+  };
+  const walk = (v: unknown) => {
+    if (typeof v === 'string') {
+      for (const m of v.replace(/[−–]/g, '-').matchAll(/(?<![\d.+-])(\d{1,5})-(\d{1,5})(?![\d.-])/g)) add(m[1], m[2]);
+    } else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      for (const k of Object.keys(o)) if (/wins$/.test(k)) add(o[k], o[k.replace(/wins$/, 'losses')]);
+      Object.values(o).forEach(walk);
+    }
+  };
+  walk(sheet);
+  return [...out];
 }
 
 // The article can be locked later. Test public copy against the actual
@@ -197,16 +231,24 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
   if ([...(draft.push_body ?? '')].length > PUSH_BODY_MAX) problems.push(`push_body is over ${PUSH_BODY_MAX} characters`);
   // The notification is the only thing most people ever see. The owner's rule:
   // it always carries emojis, without him having to ask.
-  if (draft.push_title?.trim() && !startsWithEmoji(draft.push_title)) problems.push('push_title must start with an emoji');
-  if (draft.push_body?.trim() && !hasEmoji(draft.push_body)) problems.push('push_body must include at least one emoji');
-  // Two of the same emoji in one notification, or a title studded with them,
-  // reads as amateur: one at the front of the header, one different one in the text.
+  // The notification format (the owner's, after Action Network's):
+  //   📈 66% BOWL SYSTEM 🏆
+  //   This 82-42 postseason system is active for the Liberty Bowl 👉
+  // A capitals header framed by two different emojis, then one sentence that
+  // ends by pointing at the story.
   const inTitle = emojisIn(draft.push_title), inBody = emojisIn(draft.push_body);
-  if (inTitle.length > 1) problems.push('push_title must have exactly one emoji, at the start');
-  if (inBody.length > 1) problems.push('push_body must have exactly one emoji');
-  if (inBody.some((e) => inTitle.includes(e))) problems.push(`push_body repeats the emoji from push_title (${inTitle[0]}); use a different one that fits the sentence`);
-  if (startsWithEmoji(draft.push_body ?? '')) problems.push('put the push_body emoji at the end of a sentence, not at the start');
-  const stale = [...inTitle, ...inBody].filter((e) => (opts.avoidEmojis ?? []).includes(e));
+  const title = (draft.push_title ?? '').trim(), body = (draft.push_body ?? '').trim();
+  const endsWithEmoji = (t: string) => /(?:\p{Extended_Pictographic}|\p{Regional_Indicator})[\uFE0F\u{1F3FB}-\u{1F3FF}]?$/u.test(t);
+  if (title && (inTitle.length !== 2 || !startsWithEmoji(title) || !endsWithEmoji(title))) {
+    problems.push('push_title needs exactly two emojis: one at the very start and a different one at the very end');
+  } else if (title && inTitle[0] === inTitle[1]) problems.push('the two emojis in push_title must be different');
+  if (title && /\p{Ll}/u.test(title)) problems.push('push_title must be in CAPITALS');
+  if (inTitle.includes(PUSH_POINTER)) problems.push(`keep ${PUSH_POINTER} out of push_title; it closes push_body`);
+  if (body && (inBody.length !== 1 || inBody[0] !== PUSH_POINTER || !body.endsWith(PUSH_POINTER))) {
+    problems.push(`push_body must end with ${PUSH_POINTER} and use no other emoji`);
+  }
+  if ([...body].length > PUSH_BODY_TARGET) problems.push(`push_body must be one sentence of at most ${PUSH_BODY_TARGET} characters`);
+  const stale = inTitle.filter((e) => (opts.avoidEmojis ?? []).includes(e));
   if (stale.length) problems.push(`recent notifications already used ${[...new Set(stale)].join(' ')}; pick emojis that fit THIS story's angle instead`);
   const unnamed = unexplainedAgents(draft, factSheet);
   if (unnamed.length) problems.push(`readers will not know these are WagerProof agents: ${unnamed.join(', ')}. Say so the first time each is named, e.g. a WagerProof agent called "${unnamed[0]}"`);

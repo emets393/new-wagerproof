@@ -273,7 +273,8 @@ async function threadResponse(db: SupabaseClient, storyId: string, warnings: str
 async function recentEmojis(db: SupabaseClient, storyId: string): Promise<string[]> {
   const { data } = await db.from('stories').select('push_title, push_body')
     .neq('id', storyId).not('push_title', 'is', null).order('created_at', { ascending: false }).limit(5);
-  return [...new Set((data ?? []).flatMap((r) => emojisIn(`${r.push_title ?? ''} ${r.push_body ?? ''}`)))];
+  // Header emojis only: every notification's text ends with the same pointer on purpose.
+  return [...new Set((data ?? []).flatMap((r) => emojisIn(r.push_title ?? '')))];
 }
 
 type Sheet = { situation: string; subjects: { sport?: string; game?: string | null; label?: string | null; starts_at?: string | null; facts?: unknown; context?: unknown }[]; owner_text?: string; [k: string]: unknown };
