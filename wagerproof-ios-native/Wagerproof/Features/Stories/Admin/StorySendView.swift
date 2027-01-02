@@ -120,7 +120,7 @@ struct StorySendView: View {
     private func notification(_ story: EdgeStory) -> some View {
         card("THE NOTIFICATION") {
             if editing {
-                field("HEADER", text: $draftTitle, limit: StoryAdminService.pushTitleMax, lines: 1...2, weight: .bold)
+                field("HEADER", text: $draftTitle, limit: StoryAdminService.pushTitleMax, lines: 1...1, weight: .bold)
                 field("MESSAGE", text: $draftBody, limit: StoryAdminService.pushBodyMax, lines: 2...6, weight: .regular)
                 HStack(spacing: 10) {
                     Button("Cancel") { editing = false }

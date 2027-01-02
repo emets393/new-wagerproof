@@ -668,3 +668,33 @@ and its headline number together.
 
 `recordBig()` picks the headline for a record: under 1,000 games it is the record
 ("53-35"); from 1,000 up it is the win percentage with "Full record: 1,668-1,341." under it.
+
+## The writer: voice, what it is given, and what is checked
+
+`supabase/functions/story-writer/writer.ts` holds the prompt. The writer is a confident,
+slightly smart-ass sports voice that explains things in plain words; the pick is stated
+plainly near the top of every play's section; a single play runs roughly 350 to 600 words,
+and a multi-play story explains a shared signal ONCE and spends each later section on what
+is different about that game.
+
+Before the first draft, `enrich()` in `index.ts` widens the fact sheet (both fail soft):
+
+| Added | From | Notes |
+|---|---|---|
+| `subjects[].context` | `story_games_context` RPC on the sports DB (`scripts/sql/story_game_context.sql`) | Team form and streaks, who is listed out, our model's numbers, KenPom ranks. Called with `CFB_SUPABASE_URL` + `CFB_SUPABASE_ANON_KEY`. Keyed by the pick's `sport:game_id` |
+| `research` | A separate OpenAI call with the built-in `web_search` tool (`STORY_RESEARCH_MODEL`, default the writer's model; 40s cap) | News from the last five days, one sentence per item with source and date |
+
+The writer itself has NO search tool. Research joins the sheet first, so the rule "every
+number comes from the fact sheet" still holds, and the writer lists the news it used in its
+note to the owner. Recaps are not enriched.
+
+`guard.ts` sends a draft back once when it breaks a rule. Added 2027-01-02:
+
+- `push_title` is at most 32 characters (`PUSH_TITLE_MAX`) so the header fits one line of a
+  lock screen. iOS `StoryAdminService.pushTitleMax` must match.
+- One emoji at the start of the header, exactly one DIFFERENT emoji in the text, never at
+  the start of the text. Emojis used by the last five stories' notifications are passed in
+  and rejected (`recentEmojis`), so alerts do not all open with the same ball.
+- An agent named in the article must be introduced as an agent in the paragraph where it
+  first appears (`agentNames` / `unexplainedAgents`): agent names can be anything, including
+  a real athlete's.

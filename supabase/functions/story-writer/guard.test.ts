@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.168.0/testing/asserts.ts';
-import { draftProblems, missingSubjects, numbersIn, unsupportedNumbers, type StoryDraft } from './guard.ts';
+import { agentNames, draftProblems, emojisIn, missingSubjects, numbersIn, unsupportedNumbers, type StoryDraft } from './guard.ts';
 
 const sheet = {
   subjects: [
@@ -10,7 +10,7 @@ const sheet = {
 };
 const draft = (p: Partial<StoryDraft> = {}): StoryDraft => ({
   headline: 'Denver has the signal and the money',
-  push_title: '💰 Denver +14.5 has two things going for it',
+  push_title: '💰 Denver has two things going',
   push_body: 'Our 61-48 road-dog signal fires on Denver 🔥',
   read: ['3 teams fit tonight.'],
   teaser: 'The agents all landed on the same side of tonight\'s Denver game.',
@@ -42,7 +42,7 @@ Deno.test('accepts a number the owner typed in their notes', () => {
 });
 
 Deno.test('reports an over-long notification title', () => {
-  assertEquals(draftProblems(draft({ push_title: '🔥' + 'x'.repeat(70) }), sheet, '', 3), ['push_title is over 65 characters']);
+  assertEquals(draftProblems(draft({ push_title: '💰' + 'x'.repeat(40) }), sheet, '', 3), ['push_title is over 32 characters']);
 });
 
 Deno.test('rejects a teaser that gives away a number', () => {
@@ -51,7 +51,7 @@ Deno.test('rejects a teaser that gives away a number', () => {
 });
 
 Deno.test('a notification without emojis is sent back', () => {
-  const d = draft({ push_title: 'Denver +14.5 has two things going for it', push_body: 'Our 61-48 road-dog signal fires on Denver.' });
+  const d = draft({ push_title: 'Denver has two things going', push_body: 'Our 61-48 road-dog signal fires on Denver.' });
   assertEquals(draftProblems(d, sheet, '', 3), ['push_title must start with an emoji', 'push_body must include at least one emoji']);
 });
 
@@ -104,4 +104,33 @@ Deno.test('flags every play the article never mentions, and leaves a recap alone
   assertEquals(missingSubjects(draft(['I like Minnesota here.']), sheet), ['Heat Spread (+2.5)', 'Over 44.5']);
   assertEquals(missingSubjects(draft(['I like Minnesota here.', 'Miami can hang around.', 'Baylor and Missouri will score.']), sheet), []);
   assertEquals(missingSubjects(draft(['Good day.']), { ...sheet, situation: 'recap' }), []);
+});
+
+Deno.test('a notification never repeats an emoji, stacks them, or opens its text with one', () => {
+  const problems = (p: Partial<StoryDraft>) => draftProblems(draft(p), sheet, '', 3);
+  assertEquals(emojisIn('🏀 Buffalo 👍🏽 again 🇺🇸 ☀️'), ['🏀', '👍', '🇺🇸', '☀']);
+  assertEquals(problems({ push_title: '🏀 Buffalo is the story', push_body: 'Three straight losses and a short bench 🏀' }),
+    ['push_body repeats the emoji from push_title (🏀); use a different one that fits the sentence']);
+  assertEquals(problems({ push_title: '🏀🔥 Buffalo is the story' }), ['push_title must have exactly one emoji, at the start',
+    'push_body repeats the emoji from push_title (🏀); use a different one that fits the sentence']);
+  assertEquals(problems({ push_body: '🪑 Three straight losses and a short bench.' }), ['put the push_body emoji at the end of a sentence, not at the start']);
+  assertEquals(problems({ push_body: 'Three straight losses 🥶 and a short bench 🪑' }), ['push_body must have exactly one emoji']);
+});
+
+Deno.test('emojis from recent notifications are sent back so alerts do not all look alike', () => {
+  assertEquals(draftProblems(draft(), sheet, '', 3, { avoidEmojis: ['💰', '🏀'] }),
+    ["recent notifications already used 💰; pick emojis that fit THIS story's angle instead"]);
+  assertEquals(draftProblems(draft(), sheet, '', 3, { avoidEmojis: ['🏀'] }), []);
+});
+
+Deno.test('an agent must be introduced as a WagerProof agent the first time it is named', () => {
+  const agentSheet = { subjects: [{ label: 'Denver +14.5', facts: { agents: [{ agent_name: 'Lebron James', last7: '5-2' }] },
+    reasons: [{ text: 'Agrees: 3 of the 3 top agents betting this are on this side (The Underdog Sniper, Modelbase)' }] }] };
+  assertEquals(agentNames(agentSheet).sort(), ['Lebron James', 'Modelbase', 'The Underdog Sniper']);
+  const art = (paragraphs: string[]) => draft({ read: [], push_body: 'Denver keeps showing up on the road 🔥', article: [{ heading: '', paragraphs }] });
+  assertEquals(draftProblems(art(['Lebron James is on Denver too.', 'He is an agent, for what it is worth.']), agentSheet, '', 1),
+    ['readers will not know these are WagerProof agents: Lebron James. Say so the first time each is named, e.g. a WagerProof agent called "Lebron James"']);
+  assertEquals(draftProblems(art(['A WagerProof agent called "Lebron James" is on Denver too.', 'Lebron James has been hot.']), agentSheet, '', 1), []);
+  // An agent the article never names is not a problem.
+  assertEquals(draftProblems(art(['Denver keeps covering on the road.']), agentSheet, '', 1), []);
 });

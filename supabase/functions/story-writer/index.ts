@@ -8,7 +8,11 @@
 //   use_draft { story_id, message_id }     make an earlier draft the current one
 //
 // A story is written ONLY when the owner asks: nothing calls this on a
-// schedule. The model writes the headline, the notification text and the article.
+// schedule. Before the first draft the fact sheet is widened twice: `context`
+// per game from the sports database (form, who is out, our model) and `research`
+// (a web search for news, with sources). Both fail soft: a story is still
+// written from the trigger's own facts when either is unavailable.
+// The model writes the headline, the notification text and the article.
 // The app draws charts and lists from the fact sheet. A draft that quotes a number the sheet does not hold is
 // sent back to the model once and otherwise returned flagged — see guard.ts.
 // See .claude/docs/36_edge_stories.md.
@@ -16,7 +20,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
-import { PUSH_BODY_MAX, PUSH_TITLE_MAX, type StoryDraft } from './guard.ts';
+import { PUSH_BODY_MAX, PUSH_TITLE_MAX, emojisIn, type StoryDraft } from './guard.ts';
 import { DRAFT_SCHEMA, SYSTEM_PROMPT, generateDraft, withCurrentLineResults, type GeneratedDraft, type Turn } from './writer.ts';
 
 const corsHeaders = {
@@ -29,7 +33,12 @@ const corsHeaders = {
 // the writer can move without a redeploy of the agents.
 const MODEL = Deno.env.get('STORY_WRITER_MODEL') ?? 'gpt-5.6-luna';
 
-const DEFAULT_BRIEF = "Write it up like you’re texting a buddy who likes the pick. Tell me what you’d say back, in your own words. Be honest if you’d pass. Keep it short and don’t talk like a sportsbook.";
+// The news search is a separate, smaller job; it can run on a cheaper model.
+const RESEARCH_MODEL = Deno.env.get('STORY_RESEARCH_MODEL') ?? MODEL;
+// The app waits on this request, so research gets a fixed slice of the time.
+const RESEARCH_TIMEOUT_MS = 40_000;
+
+const DEFAULT_BRIEF = "Write it up. Make the pick clear, make the case with whatever on the sheet actually matters for this game, and say it the way you'd say it to a friend. Be honest about what could go wrong.";
 
 interface SubjectRow {
   subject_label: string | null;
@@ -102,7 +111,7 @@ async function previewCandidate(db: SupabaseClient, key: string, candidateId: st
   if (candidate instanceof Response) return candidate;
   const subjects = await loadSubjects(db, candidateId, subjectId);
   if (subjects instanceof Response) return subjects;
-  const sheet = factSheet(candidate.situation, candidate.slate_date, subjects);
+  const sheet = await enrich(key, factSheet(candidate.situation, candidate.slate_date, subjects));
   const brief = notes.trim() || DEFAULT_BRIEF;
   const { draft, problems } = await generateDraft(input => callModel(key, input),
     [{ role: 'user', content: firstTurn(sheet, brief) }], sheet, brief);
@@ -138,7 +147,7 @@ async function start(db: SupabaseClient, openaiKey: string, userId: string, cand
   if (candidate.story_id) return await reply(db, openaiKey, candidate.story_id, notes || 'Write a fresh draft.');
   const subjects = await loadSubjects(db, candidateId);
   if (subjects instanceof Response) return subjects;
-  const sheet = factSheet(candidate.situation, candidate.slate_date, subjects);
+  const sheet = await enrich(openaiKey, factSheet(candidate.situation, candidate.slate_date, subjects));
   const { data: story, error: stErr } = await db
     .from('stories')
     .insert({ candidate_id: candidateId, situation: candidate.situation, source: 'auto', status: 'generating',
@@ -160,7 +169,7 @@ async function startManual(db: SupabaseClient, openaiKey: string, userId: string
   const text = notes.trim();
   if (!text) return json({ error: 'notes are required' }, 400);
   const pick = pickTitle.trim();
-  const sheet = { situation: 'custom', owner_text: text, pick: pick || null, subjects: [] };
+  const sheet = await enrich(openaiKey, { situation: 'custom', owner_text: text, pick: pick || null, subjects: [] });
   const { data: story, error } = await db
     .from('stories')
     .insert({ situation: 'custom', source: 'manual', status: 'generating', facts: sheet,
@@ -215,7 +224,12 @@ async function useDraft(db: SupabaseClient, storyId: string, messageId: string) 
 
 async function writeDraft(db: SupabaseClient, openaiKey: string, storyId: string, sheet: unknown, turns: Turn[], ownerText: string) {
   try {
-    const { draft, problems } = await generateDraft(input => callModel(openaiKey, input), turns, sheet, ownerText);
+    const avoidEmojis = await recentEmojis(db, storyId);
+    // The list rides on the last turn so a revision sees it too.
+    const input = avoidEmojis.length
+      ? [...turns.slice(0, -1), { ...turns[turns.length - 1], content: `${turns[turns.length - 1].content}\n\nEmojis recent notifications already used (do not use these): ${avoidEmojis.join(' ')}` }]
+      : turns;
+    const { draft, problems } = await generateDraft(input => callModel(openaiKey, input), input, sheet, ownerText, { avoidEmojis });
     // Trim rather than fail: the columns have hard length checks.
     draft.push_title = [...draft.push_title].slice(0, PUSH_TITLE_MAX).join('');
     draft.push_body = [...draft.push_body].slice(0, PUSH_BODY_MAX).join('');
@@ -249,6 +263,95 @@ async function threadResponse(db: SupabaseClient, storyId: string, warnings: str
   return json({ story, messages: messages ?? [], warnings });
 }
 
+// Emojis on the last few notifications written. Readers see these back to back
+// on a lock screen, so the next one should not open with the same picture.
+async function recentEmojis(db: SupabaseClient, storyId: string): Promise<string[]> {
+  const { data } = await db.from('stories').select('push_title, push_body')
+    .neq('id', storyId).not('push_title', 'is', null).order('created_at', { ascending: false }).limit(5);
+  return [...new Set((data ?? []).flatMap((r) => emojisIn(`${r.push_title ?? ''} ${r.push_body ?? ''}`)))];
+}
+
+type Sheet = { situation: string; subjects: { sport?: string; game?: string | null; label?: string | null; starts_at?: string | null; facts?: unknown; context?: unknown }[]; owner_text?: string; [k: string]: unknown };
+
+// Widen the sheet with everything else we know, then with today's news.
+async function enrich<T extends Sheet>(openaiKey: string, sheet: T): Promise<T> {
+  if (sheet.situation === 'recap') return sheet; // finished games: nothing to preview
+  const [context, news] = await Promise.all([gameContext(sheet), research(openaiKey, sheet)]);
+  const subjects = sheet.subjects.map((s) => {
+    const key = gameKey(s);
+    return key && context[key] ? { ...s, context: context[key] } : s;
+  });
+  return { ...sheet, subjects, ...(news ? { research: news } : {}) };
+}
+
+// A stacked game keeps its pick on an angle rather than at the top.
+function gameKey(s: Sheet['subjects'][number]): string | null {
+  type Pick = { sport?: string; game_id?: string | number };
+  const f = s.facts as { pick?: Pick; angles?: { facts?: { pick?: Pick } }[] } | null;
+  const pick = f?.pick ?? f?.angles?.map((a) => a.facts?.pick).find(Boolean);
+  const sport = String(pick?.sport ?? s.sport ?? '').toLowerCase();
+  return sport && pick?.game_id != null ? `${sport}:${pick.game_id}` : null;
+}
+
+// Team form, who is out and our model's numbers, from the sports database.
+// See scripts/sql/story_game_context.sql.
+async function gameContext(sheet: Sheet): Promise<Record<string, unknown>> {
+  const url = Deno.env.get('CFB_SUPABASE_URL'), key = Deno.env.get('CFB_SUPABASE_ANON_KEY');
+  const games = [...new Set(sheet.subjects.map(gameKey).filter((k): k is string => !!k))]
+    .map((k) => ({ sport: k.slice(0, k.indexOf(':')), game_id: k.slice(k.indexOf(':') + 1) }));
+  if (!url || !key || !games.length) return {};
+  try {
+    const sports = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+    const { data, error } = await sports.rpc('story_games_context', { p_games: games });
+    if (error) throw error;
+    return (data ?? {}) as Record<string, unknown>;
+  } catch (e) {
+    console.error('[story-writer] game context unavailable:', e);
+    return {};
+  }
+}
+
+const RESEARCH_PROMPT = `You are the news desk for a sports column. Search the web for news from the last five days that a fan would want to know before these games: injuries and who is ruled out, doubtful or returning; lineup, starting quarterback or starting pitcher changes; suspensions; coaching changes; trades; unusual travel or rest; and one genuinely interesting storyline per game if there is one.
+Rules: report only what a named source says. One sentence per item, in plain words. Give the source by name (the outlet, or the reporter and outlet) and the date it was published. No betting advice, no predictions, no odds or lines. Do not guess and do not fill gaps from memory. If you find nothing solid for a game, return nothing for it. At most three items per game and ten in total.`;
+
+const RESEARCH_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['items'],
+  properties: { items: { type: 'array', items: {
+    type: 'object', additionalProperties: false, required: ['about', 'fact', 'source', 'date'],
+    properties: { about: { type: 'string' }, fact: { type: 'string' }, source: { type: 'string' }, date: { type: 'string' } },
+  } } },
+};
+
+// A web search for news on the story's games. Its findings join the fact sheet,
+// which keeps the writer's one rule intact: every number comes from the sheet.
+// The writer itself gets no search tool, so it cannot quote what nobody checked in.
+async function research(openaiKey: string, sheet: Sheet): Promise<{ searched_at: string; items: unknown[] } | null> {
+  const lines = sheet.subjects.slice(0, 4).map((s) =>
+    `- ${String(s.sport ?? '').toUpperCase()}: ${s.game ?? s.label ?? ''}${s.label && s.label !== s.game ? ` (${s.label})` : ''}${s.starts_at ? `, starts ${s.starts_at}` : ''}`);
+  if (!lines.length && sheet.owner_text) lines.push(`- The editor is writing about: ${sheet.owner_text.slice(0, 600)}`);
+  if (!lines.length) return null;
+  try {
+    const res = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(RESEARCH_TIMEOUT_MS),
+      body: JSON.stringify({
+        model: RESEARCH_MODEL,
+        instructions: RESEARCH_PROMPT,
+        input: `Today is ${new Date().toISOString().slice(0, 10)}.\n${lines.join('\n')}`,
+        tools: [{ type: 'web_search' }],
+        text: { format: { type: 'json_schema', name: 'story_research', schema: RESEARCH_SCHEMA, strict: true } },
+      }),
+    });
+    if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    const items = (JSON.parse(outputText(await res.json())).items ?? []).slice(0, 10);
+    return items.length ? { searched_at: new Date().toISOString(), items } : null;
+  } catch (e) {
+    console.error('[story-writer] research unavailable:', e);
+    return null;
+  }
+}
+
 function factSheet(situation: string, slateDate: string, subjects: SubjectRow[]) {
   return {
     situation,
@@ -275,7 +378,7 @@ function picksOf(subjects: SubjectRow[]): unknown[] {
 }
 
 function firstTurn(sheet: unknown, notes: string): string {
-  return `FACT SHEET (only quote numbers from here or the editor's notes):\n${JSON.stringify(sheet)}\n\nEDITOR'S NOTES:\n${notes}`;
+  return `FACT SHEET (only quote numbers from here or the editor's notes; it includes each game's context and any research):\n${JSON.stringify(sheet)}\n\nEDITOR'S NOTES:\n${notes}`;
 }
 
 async function callModel(openaiKey: string, turns: Turn[]): Promise<GeneratedDraft> {
@@ -290,16 +393,19 @@ async function callModel(openaiKey: string, turns: Turn[]): Promise<GeneratedDra
     }),
   });
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const body = await res.json();
-  // /v1/responses returns a list of output items; the text lives in the message item.
+  return JSON.parse(outputText(await res.json()));
+}
+
+// /v1/responses returns a list of output items (search calls included); the text lives in the message item.
+function outputText(body: { output?: { type: string; content?: { type: string; text?: string }[] }[] }): string {
   const text = (body.output ?? [])
-    .filter((o: { type: string }) => o.type === 'message')
-    .flatMap((o: { content: { type: string; text?: string }[] }) => o.content ?? [])
-    .filter((c: { type: string }) => c.type === 'output_text')
-    .map((c: { text?: string }) => c.text ?? '')
+    .filter((o) => o.type === 'message')
+    .flatMap((o) => o.content ?? [])
+    .filter((c) => c.type === 'output_text')
+    .map((c) => c.text ?? '')
     .join('');
   if (!text) throw new Error('OpenAI returned no text');
-  return JSON.parse(text);
+  return text;
 }
 
 function json(body: unknown, status = 200) {

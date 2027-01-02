@@ -25,7 +25,10 @@ export interface ArticleSection {
   paragraphs: string[];
 }
 
-export const PUSH_TITLE_MAX = 65;
+// A notification header must sit on ONE line of a phone's lock screen. iOS gives
+// the bold title roughly 35 characters on a standard iPhone before it wraps or
+// clips, and an emoji is as wide as two letters, so 32 leaves a margin.
+export const PUSH_TITLE_MAX = 32;
 export const PUSH_BODY_MAX = 240;
 
 /** True when the text opens with an emoji (a flag or a keycap counts). */
@@ -35,6 +38,44 @@ export function startsWithEmoji(text: string): boolean {
 
 export function hasEmoji(text: string): boolean {
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(text ?? '');
+}
+
+/**
+ * Every emoji in the text, one entry per emoji as a reader sees it. Skin tones
+ * and the invisible "show as emoji" mark are dropped so 👍 and 👍🏽 count as the
+ * same emoji; a joined sequence (👨‍👩‍👧) or a flag counts once.
+ */
+export function emojisIn(text: string): string[] {
+  const found = (text ?? '').match(/\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:[\uFE0F\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic})*/gu) ?? [];
+  return found.map((e) => e.replace(/[\uFE0F\u{1F3FB}-\u{1F3FF}]/gu, ''));
+}
+
+/**
+ * Agent names on the fact sheet. An agent can be called anything, including a
+ * real athlete's name, so the article has to say it is a WagerProof agent.
+ */
+export function agentNames(sheet: unknown): string[] {
+  const names = new Set<string>();
+  const walk = (v: unknown, key = '') => {
+    if (typeof v === 'string') {
+      if (key === 'agent_name' || key === 'top_agent') names.add(v.trim());
+      // "10 of the 10 top agents betting this are on this side (Modelbase, The Underdog Sniper)"
+      const list = /agents?\b[^()]*\(([^()]+)\)/i.exec(v);
+      if (list) for (const n of list[1].split(',')) names.add(n.trim());
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(sheet);
+  return [...names].filter((n) => n.length >= 3);
+}
+
+/** Agents the article names without saying, in that same paragraph, that they are agents. */
+export function unexplainedAgents(draft: StoryDraft, sheet: unknown): string[] {
+  const paragraphs = (draft.article ?? []).flatMap((s) => s.paragraphs ?? []);
+  return agentNames(sheet).filter((name) => {
+    const first = paragraphs.find((p) => p.toLowerCase().includes(name.toLowerCase()));
+    return first !== undefined && !/\bagents?\b/i.test(first);
+  });
 }
 
 export function articleText(draft: StoryDraft): string[] {
@@ -146,7 +187,8 @@ export function missingSubjects(draft: StoryDraft, sheet: unknown): string[] {
 }
 
 /** Everything wrong with a draft, in words the model can act on. Empty = usable. */
-export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: string, subjectCount: number): string[] {
+export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: string, subjectCount: number,
+  opts: { avoidEmojis?: string[] } = {}): string[] {
   const problems: string[] = [];
   if (!draft.headline?.trim()) problems.push('headline is empty');
   if (!draft.push_title?.trim()) problems.push('push_title is empty');
@@ -157,6 +199,17 @@ export function draftProblems(draft: StoryDraft, factSheet: unknown, notes: stri
   // it always carries emojis, without him having to ask.
   if (draft.push_title?.trim() && !startsWithEmoji(draft.push_title)) problems.push('push_title must start with an emoji');
   if (draft.push_body?.trim() && !hasEmoji(draft.push_body)) problems.push('push_body must include at least one emoji');
+  // Two of the same emoji in one notification, or a title studded with them,
+  // reads as amateur: one at the front of the header, one different one in the text.
+  const inTitle = emojisIn(draft.push_title), inBody = emojisIn(draft.push_body);
+  if (inTitle.length > 1) problems.push('push_title must have exactly one emoji, at the start');
+  if (inBody.length > 1) problems.push('push_body must have exactly one emoji');
+  if (inBody.some((e) => inTitle.includes(e))) problems.push(`push_body repeats the emoji from push_title (${inTitle[0]}); use a different one that fits the sentence`);
+  if (startsWithEmoji(draft.push_body ?? '')) problems.push('put the push_body emoji at the end of a sentence, not at the start');
+  const stale = [...inTitle, ...inBody].filter((e) => (opts.avoidEmojis ?? []).includes(e));
+  if (stale.length) problems.push(`recent notifications already used ${[...new Set(stale)].join(' ')}; pick emojis that fit THIS story's angle instead`);
+  const unnamed = unexplainedAgents(draft, factSheet);
+  if (unnamed.length) problems.push(`readers will not know these are WagerProof agents: ${unnamed.join(', ')}. Say so the first time each is named, e.g. a WagerProof agent called "${unnamed[0]}"`);
   const gradingError = wrongPropGrade(articleText(draft).join(' '), factSheet);
   if (gradingError) problems.push(gradingError);
   if (revealsPick(draft, factSheet)) {

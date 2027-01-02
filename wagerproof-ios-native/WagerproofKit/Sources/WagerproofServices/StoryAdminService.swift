@@ -180,7 +180,8 @@ public enum StoryAdminService {
 
     // MARK: - Send
 
-    public static let pushTitleMax = 65
+    // One line on a lock screen. Keep in step with PUSH_TITLE_MAX in supabase/functions/story-writer/guard.ts.
+    public static let pushTitleMax = 32
     public static let pushBodyMax = 240
     private struct PushTextUpdate: Encodable { let push_title: String; let push_body: String }
 
