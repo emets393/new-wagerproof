@@ -542,8 +542,53 @@ function matchupFacts(subject?: StorySubject): Facts {
   return f.pick ? f : (f.angles ?? []).find((a: Facts) => a.facts?.pick)?.facts ?? f;
 }
 
+/**
+ * Every bet a subject carries. A stacked game has one per angle (a first-half
+ * spread, a moneyline, a total), and the same bet usually shows up on several
+ * angles, so they are de-duplicated by title.
+ */
+function picksOf(subject?: StorySubject): StoryPick[] {
+  const f = subject?.facts ?? {};
+  const all: StoryPick[] = f.pick ? [f.pick] : (f.angles ?? []).map((a: Facts) => a.facts?.pick).filter(Boolean);
+  const seen = new Set<string>();
+  return all.filter((p) => p?.title && !seen.has(p.title) && seen.add(p.title));
+}
+
+const playBox = (pick: StoryPick) => {
+  const title = pick.title ?? '';
+  // The title already carries the odds on the bets that must show them.
+  const price = num(pick.price) !== null && !/\([+\-−]?\d{3,}\)/.test(title)
+    ? `<span class="price">${(pick.price as number) > 0 ? '+' : '−'}${Math.abs(pick.price as number)}</span>` : '';
+  return `<div class="play"><div><div class="kicker green">${pick.market === 'prop' ? 'Player prop' : 'The play'}</div><div class="pick">${esc(title)}</div></div>${price}</div>`;
+};
+
+const teamsRow = (sport: unknown, pick: StoryPick, size: number, fallback: string) => (pick.away?.name && pick.home?.name
+  ? `${badge(sport, pick.away, size)}<span>${esc(shortName(sport, pick.away, true))}</span><span class="at">at</span>${badge(sport, pick.home, size)}<span>${esc(shortName(sport, pick.home, true))}</span>`
+  : esc(fallback));
+
+/**
+ * The picks, above the article. A reader who only wants the bet gets it before
+ * a word of the column: every game with every bet on it, in story order.
+ * `skipFirst` is set when the broadcast ticket above already shows the lead bet.
+ */
+function picksOnTop(subjects: StorySubject[], skipFirst: boolean): string {
+  let skip = skipFirst;
+  const games = subjects.map((subject) => {
+    const picks = picksOf(subject).filter(() => (skip ? (skip = false) : true));
+    if (!picks.length) return '';
+    const first = picks[0];
+    const row = teamsRow(first.sport ?? subject.sport, first, 22, subject.game ?? first.matchup ?? subject.label ?? '');
+    return `<div class="match"><div class="teams small">${row}</div>${picks.map((p) => `<div class="pick">${esc(p.title)}</div>`).join('')}</div>`;
+  }).filter(Boolean);
+  if (!games.length) return '';
+  const count = games.join('').split('<div class="pick">').length - 1;
+  const label = skipFirst ? (count === 1 ? 'One more pick in this story' : `${count} more picks in this story`) : count === 1 ? 'The pick' : `The picks (${count})`;
+  return `<div class="data top">${card(`<div class="kicker green">${label}</div><div class="matches">${games.join('')}</div>`)}</div>`;
+}
+
 function subjectHeader(subject: StorySubject, showPlay: boolean): string {
   const f = subject.facts ?? {};
+  const picks = picksOf(subject);
   const pick: StoryPick = matchupFacts(subject).pick ?? {};
   const sport = pick.sport ?? subject.sport;
   const player = pick.player ?? (f.player && (f.headshot_url || pick.market === 'prop') ? f.player : null);
@@ -554,14 +599,11 @@ function subjectHeader(subject: StorySubject, showPlay: boolean): string {
     ? `<div class="who">${face(f.headshot_url, player)}<div><div class="name">${esc(player)}</div><div class="teams small">${teams}</div></div></div>`
     : `<div class="teams">${teams}</div>`;
   const marketName = pick.market ? (MARKET_LABEL[pick.market] ?? pick.market) : '';
-  const market = marketName
+  // One market under the matchup only when the game has one bet; a game with
+  // several bets lists each of them instead of naming just the first.
+  const market = marketName && picks.length <= 1
     ? `<div class="sub">${esc(pick.period === 'h1' ? `First-half ${marketName.toLowerCase()}` : marketName)}</div>` : '';
-  const title = pick.title ?? '';
-  // The title already carries the odds on the bets that must show them.
-  const price = num(pick.price) !== null && !/\([+\-−]?\d{3,}\)/.test(title)
-    ? `<span class="price">${(pick.price as number) > 0 ? '+' : '−'}${Math.abs(pick.price as number)}</span>` : '';
-  const play = showPlay && title
-    ? `<div class="play"><div><div class="kicker green">${pick.market === 'prop' ? 'Player prop' : 'The play'}</div><div class="pick">${esc(title)}</div></div>${price}</div>` : '';
+  const play = showPlay ? picks.map(playBox).join('') : '';
   return card(head + market + play);
 }
 
@@ -651,7 +693,8 @@ h1{font-size:clamp(31px,4.2vw,52px);font-weight:730;line-height:1.02;letter-spac
 .byline small{display:block;color:var(--secondary);font-size:13px;font-weight:450;margin-top:3px}
 .seal{display:grid;place-items:center;width:42px;height:42px;background:#092f22;border-radius:50%}.seal img{width:26px;height:26px;object-fit:contain}
 .prose,.data,footer,.archive{max-width:720px;margin:auto}
-header+.prose,.broadcast+.prose,.ticket+.prose{margin-top:clamp(28px,3.5vw,42px)}
+header+.prose,.broadcast+.prose,.ticket+.prose,.data.top+.prose{margin-top:clamp(28px,3.5vw,42px)}
+.data.top{margin-block:16px 0}.data.top .pick{font-size:17px;font-weight:700}
 .article{padding:0;margin:0 0 32px}
 .article h2,.archive h2{font-size:clamp(23px,2.6vw,32px);font-weight:750;line-height:1.06;letter-spacing:-.035em;margin:0 0 14px}
 .article .body{font-size:clamp(17px,1.6vw,19px);line-height:1.72;color:var(--body)}
@@ -752,7 +795,8 @@ export function renderStoryPage(story: StoryPayload, opts: RenderOptions): strin
   }
 
   const leadText = sections.shift() ?? '';
-  const post = `<article>${heading}${broadcast?.html ?? ''}
+  const top = showPlay && situation !== 'recap' ? picksOnTop(subjects, !!broadcast?.ticket) : '';
+  const post = `<article>${heading}${broadcast?.html ?? ''}${top}
     <div class="prose">${leadText}</div>
     ${body.some(Boolean) ? `<div class="data">${body.filter(Boolean).join('')}</div>` : ''}
     <div class="prose">${sections.join('')}</div></article>
