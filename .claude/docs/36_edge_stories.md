@@ -677,9 +677,6 @@ Records always headline with the WIN PERCENTAGE and print the record under it
 (`recordBig`, and `statCell` for the side-by-side "This season" / "Past seasons" pair).
 The one exception is a recap's day record ("3-1"), which stays a record.
 
-`recordBig()` picks the headline for a record: under 1,000 games it is the record
-("53-35"); from 1,000 up it is the win percentage with "Full record: 1,668-1,341." under it.
-
 ## The writer: voice, what it is given, and what is checked
 
 `supabase/functions/story-writer/writer.ts` holds the prompt. The writer is a confident,
