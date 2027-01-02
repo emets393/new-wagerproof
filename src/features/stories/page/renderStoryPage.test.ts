@@ -42,7 +42,8 @@ describe('renderStoryPage', () => {
     expect(body.indexOf('class="ticket"')).toBeLessThan(body.indexOf('Long article paragraph.'));
     expect(body).toContain('28 of 30 on');
     expect(body).toContain('>+24</span>');
-    expect(body).toContain('>8-3</span>');
+    expect(body).toContain('>73%</span>');
+    expect(body).toContain('Record: 8-3.');
     expect(body).not.toContain('agents are on this pick');
     expect(body).not.toContain('The play');
     expect(body.match(/MIL \+12\.5/g)).toHaveLength(1);
@@ -205,8 +206,10 @@ describe('renderStoryPage', () => {
     const html = renderStoryPage(story({}, { market: 'spread', bet_team: 'New Haven', pieces: [piece({}),
       piece({ key: 'skid_experienced', hist_wins: 523, hist_losses: 402, season_wins: 17, season_losses: 19, detail: { lose_streak: 4 } })] }, 'ncaab_matchup'), app);
     expect(html).toContain('MATCHUP EDGE');
-    expect(html).toContain('>371-270</span>');
-    expect(html).toContain('New Haven have missed the spread by 6.3 points a game over their last 5. Nebraska are No. 14 in KenPom. This season: 36-26.');
+    // Win percentage leads, the record sits under it, for the combo's history and its winning season.
+    expect(html).toContain('<div class="num">58%</div><div class="cap">371-270 record</div>');
+    expect(html).toContain('<div class="num">58%</div><div class="cap">36-26 record</div>');
+    expect(html).toContain('New Haven have missed the spread by 6.3 points a game over their last 5. Nebraska are No. 14 in KenPom.');
     expect(html).toContain('New Haven have lost 4 straight.');
     expect(html).not.toContain('17-19');
   });
@@ -259,11 +262,30 @@ describe('renderStoryPage', () => {
       season_wins: 53, season_losses: 35, last10: 'WLLWWLLWWW', backtest_wins: 1668, backtest_losses: 1341 }, 'hot_signal'), app);
     const cardHtml = html.split('<section class="card">').find((c) => c.includes('New Coach')) ?? '';
     // Name, why, season record and past record all sit in the same card.
-    expect(cardHtml.split('<div class="part">').length - 1).toBe(4);
-    expect(cardHtml).toContain('>53-35</span>');
-    expect(cardHtml).toContain('>55%</span>');
-    expect(cardHtml).toContain('Full record: 1,668-1,341.');
-    expect(cardHtml).not.toContain('>1,668-1,341</span>');
+    // Name, both records and the reason it fires here all sit in the same card.
+    expect(cardHtml.split('<div class="part">').length - 1).toBe(3);
+    expect(cardHtml).toContain('<div class="num">60%</div><div class="cap">53-35 record</div>');
+    expect(cardHtml).toContain('<div class="num">55%</div><div class="cap">1,668-1,341 record</div>');
+    expect(cardHtml).toContain('Why it fires in this game');
+    expect(cardHtml).toContain('Fires here.');
+  });
+
+  it('draws a signal once and lists every play that matches it', () => {
+    const sig = { signal_name: 'New Coach', one_liner: 'Back it.', season_wins: 53, season_losses: 35, backtest_wins: 1668, backtest_losses: 1341 };
+    const play = (away: string, home: string, title: string, trigger: string) => ({ label: title, sport: 'ncaab', game: `${away} @ ${home}`,
+      facts: { ...sig, trigger, pick: { sport: 'ncaab', market: 'spread', title, away: { name: away, abbr: away.slice(0, 3).toUpperCase() }, home: { name: home, abbr: home.slice(0, 3).toUpperCase() } } } });
+    const base = story({}, {}, 'hot_signal');
+    const html = renderStoryPage({ ...base, facts: { situation: 'hot_signal', subjects: [
+      play('Monmouth', 'Stony Brook', 'Monmouth Spread (+3.5)', 'Fires for Monmouth.'),
+      play('Cornell', 'Gonzaga', 'Cornell Spread (+18.5)', 'Fires for Cornell.'),
+      play('Rider', 'Siena', 'Rider Spread (+9.5)', 'Fires for Rider.')] } }, app);
+    // One definition and one pair of records for three plays.
+    expect(html.split('>New Coach</div>').length - 1).toBe(1);
+    expect(html.split('1,668-1,341 record').length - 1).toBe(1);
+    expect(html).toContain('3 plays that match');
+    for (const text of ['Cornell Spread (+18.5)', 'Fires for Cornell.', 'Rider Spread (+9.5)', 'Fires for Rider.', 'Fires for Monmouth.']) expect(html).toContain(text);
+    // Plays backed only by the signal are listed under it, not repeated as cards of their own.
+    expect(html).not.toContain('Also in this story');
   });
 
   it('never shows a losing or flat record', () => {
@@ -276,7 +298,8 @@ describe('renderStoryPage', () => {
 
   it('reads an over/under spot record from the side being bet', () => {
     const html = renderStoryPage(story({}, { kind: 'ou', spot: 'is_after_loss', direction: 'under', record: '4-12-0', team: 'Golden State' }, 'team_spot'), app);
-    expect(html).toContain('>12-4</span><span class="txt">to the under after a loss');
+    expect(html).toContain('>75%</span><span class="txt">win rate to the under after a loss');
+    expect(html).toContain('Record: 12-4.');
   });
 
   it('does not call a moneyline price change a move in points', () => {

@@ -659,12 +659,20 @@ and optionally `--es story_title 'Huge Edge'`.
 
 ## Story page: how the data cards are grouped
 
-`renderStoryPage.ts` draws one card per TRIGGER, not one per fact. `group()` joins a
-trigger's parts (the signal, why it fires in this game, its season record, its past
-record) into a single card split by hairlines, so a record can only be read as belonging
-to the signal named at the top of that card. A stacked game gets one card per angle
-(`triggerGroups`). Each play under "Also in this story" is a single card: matchup, bet
-and its headline number together.
+`renderStoryPage.ts` draws each SIGNAL once per story, however many plays match it.
+`signalsOf()` returns, for a subject, its signals (`hot_signal`, each `ncaab_matchup`
+piece, and those inside a `stacked` game's angles) as `{ key, head, why, pick }`:
+`head` is what is true of the signal itself (name, definition, records) and `why` is
+the line about one game. The page merges signals by `key` across every subject and
+draws one card per signal: definition, records, then the list of plays that match it
+(`playRow`: matchup, bet, why it fires in that game). A single-play story labels that
+last part "Why it fires in this game".
 
-`recordBig()` picks the headline for a record: under 1,000 games it is the record
-("53-35"); from 1,000 up it is the win percentage with "Full record: 1,668-1,341." under it.
+Everything that is not a signal (agent counts, team spots, props, weather) still goes
+through `triggerGroups()` / `group()`: one card per trigger for the lead play, and one
+card per later play under "Also in this story". A later play backed only by signals
+gets no card of its own; it is already listed under each signal.
+
+Records always headline with the WIN PERCENTAGE and print the record under it
+(`recordBig`, and `statCell` for the side-by-side "This season" / "Past seasons" pair).
+The one exception is a recap's day record ("3-1"), which stays a record.
