@@ -12,8 +12,8 @@ const paragraphs = [
 const response = {
   headline: 'All 28 agents agreed on the Bucks–Thunder spread',
   teaser: 'I figured somebody would talk themselves into the other side.',
-  push_title: '🤖 Everybody agreed on this?',
-  push_body: 'All 28 agents who played the spread picked the same side. 👀',
+  push_title: '🤖 28 AGENTS, ONE SIDE 👀',
+  push_body: 'All 28 agents who played the spread picked the same side 👉',
   article: [{ heading: '', paragraphs }],
   note: 'I kept your ending.',
 };
